@@ -959,6 +959,10 @@ export class SessionManager {
         }
         session.agent = agent;
         this.broadcast({ event: 'session.status', payload: { sessionId: session.id, agent } });
+        // Its CLI still reports until the shell ends, and the record of a deleted node stays gone.
+        if (this.deleted.has(session)) {
+            return;
+        }
         try {
             if (agent) {
                 await this.agents?.write(session.id, agent, session.launch?.kind === agent.kind ? session.launch.account : undefined);

@@ -128,10 +128,21 @@ describe('the schedule at takes', () => {
         }
 
         expect(parseSchedule('Thursday,Mon 7:05')).toEqual({ kind: 'weekly', days: [1, 4], time: '07:05' });
+        expect(parseSchedule('tues,Sundays 7:05')).toEqual({ kind: 'weekly', days: [2, 7], time: '07:05' });
     });
 
     test('refuses a time past the clock, a day that is none and a date that does not exist', () => {
-        for (const text of ['daily 24:00', 'someday 09:00', 'once 2026-02-30 09:00', 'weekdays', 'once 2026-10-27']) {
+        for (const text of [
+            'daily 24:00',
+            'someday 09:00',
+            'monthly 09:00',
+            'mo 09:00',
+            'once 2026-02-30 09:00',
+            'once 2026-02-32 09:00',
+            'once 2026-13-01 09:00',
+            'weekdays',
+            'once 2026-10-27'
+        ]) {
             expect(parseSchedule(text)).toBeNull();
         }
     });

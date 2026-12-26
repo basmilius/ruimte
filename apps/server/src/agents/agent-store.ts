@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { KeyedSerializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { AgentInfoSchema, ProviderAccountIdSchema, type AgentInfo } from '@ruimte/contracts';
@@ -18,14 +19,18 @@ interface AgentRecord {
 /* The agent last seen in a session, kept on disk so a daemon restart can offer to resume it. */
 export class AgentStore {
     readonly dir: string;
+    // One write or delete at a time per session, so a write still under way never lands after the delete of its node.
+    private readonly files = new KeyedSerializer();
 
     constructor(home: string) {
         this.dir = join(home, 'sessions');
     }
 
-    async write(sessionId: string, info: AgentInfo, account?: string): Promise<void> {
-        await mkdir(this.dir, { recursive: true, mode: 0o700 });
-        await writeAtomic(join(this.dir, fileName(sessionId)), JSON.stringify(account === undefined ? info : { ...info, account }));
+    write(sessionId: string, info: AgentInfo, account?: string): Promise<void> {
+        return this.files.run(sessionId, async () => {
+            await mkdir(this.dir, { recursive: true, mode: 0o700 });
+            await writeAtomic(join(this.dir, fileName(sessionId)), JSON.stringify(account === undefined ? info : { ...info, account }));
+        });
     }
 
     async read(sessionId: string): Promise<AgentInfo | null> {
@@ -55,7 +60,7 @@ export class AgentStore {
         }
     }
 
-    async delete(sessionId: string): Promise<void> {
-        await rm(join(this.dir, fileName(sessionId)), { force: true });
+    delete(sessionId: string): Promise<void> {
+        return this.files.run(sessionId, () => rm(join(this.dir, fileName(sessionId)), { force: true }));
     }
 }

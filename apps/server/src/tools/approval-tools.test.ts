@@ -194,6 +194,17 @@ describe('with the box on', () => {
         expect(given.calls.routines).toEqual(['p1/morning/abc/true']);
     });
 
+    test('approves a launch whose id holds a tilde', async () => {
+        const given = ports();
+        given.ports.unapprovedLaunches = async () => [
+            { launchId: 'web~dev', name: 'Dev server', command: 'bun dev', folder: '/nowhere/p1', digest: 'd:bun dev' }
+        ];
+        const list = await run(caller(), 'approval_list', {}, given);
+
+        expect((await run(caller(), 'approval_answer', { id: idOf(list.text, 'launch') }, given)).refused).toBe(false);
+        expect(given.calls.launches).toEqual(['p1/web~dev/bun dev']);
+    });
+
     test('approves a held command and a launch only as listed, and refuses once either changed', async () => {
         const given = ports();
         const list = await run(caller(), 'approval_list', {}, given);
@@ -274,6 +285,7 @@ describe('with the box on', () => {
         expect((await run(caller({ projects: ['p2'] }), 'approval_answer', { id }, given)).text).toContain('refused unknown-approval');
         expect((await run(caller(), 'approval_answer', { id: 'launch~p1~nope~nope' }, given)).text).toContain('refused not-waiting');
         expect((await run(caller(), 'approval_answer', { id: 'garbage' }, given)).text).toContain('refused unknown-approval');
+        expect((await run(caller(), 'approval_answer', { id: 'chat~p1~100%~x' }, given)).text).toContain('refused unknown-approval');
         expect(given.calls.launches).toEqual([]);
     });
 });

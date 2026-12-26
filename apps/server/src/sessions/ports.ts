@@ -61,6 +61,7 @@ export class SessionPorts {
     private readonly owners = new WeakMap<PortSession, Owner | null>();
     private readonly cache = new Map<PortSession, SessionPortsResult>();
     private pending: Promise<void> | null = null;
+    private verifying: Promise<void> | null = null;
     private controller: AbortController | null = null;
     private scannedAt = -Infinity;
     private verifiedAt = -Infinity;
@@ -104,11 +105,15 @@ export class SessionPorts {
         if (!this.options.sampler) {
             return UNKNOWN;
         }
-        const now = this.now();
+        // A verification reads one port of one session, so it never stands in for the scan of a stale list.
+        if (this.verifying) {
+            await this.verifying;
+        }
         if (this.pending) {
             await this.pending;
-        } else if (now - this.scannedAt >= INTERVAL_MS) {
-            const pending = this.scan();
+        } else if (this.now() - this.scannedAt >= INTERVAL_MS) {
+            this.cache.clear();
+            const pending = this.scan(this.cache);
             this.pending = pending;
             try {
                 await pending;
@@ -127,18 +132,26 @@ export class SessionPorts {
             throw new CodedError('session-port-closed', 'This session has ended');
         }
         // Verification always reads afresh, with one global scan and no unbounded queue of clicks.
-        if (this.pending || now - this.verifiedAt < VERIFY_INTERVAL_MS) {
+        if (this.pending || this.verifying || now - this.verifiedAt < VERIFY_INTERVAL_MS) {
             throw new CodedError('session-port-busy', 'Port verification is busy. Try again');
         }
         this.verifiedAt = now;
-        const pending = this.scan({ session, port: listener.port });
-        this.pending = pending;
+        const found = new Map<PortSession, SessionPortsResult>();
+        this.verifying = this.scan(found, { session, port: listener.port });
         try {
-            await pending;
+            await this.verifying;
         } finally {
-            this.pending = null;
+            this.verifying = null;
         }
-        const result = this.cache.get(session);
+        const result = found.get(session);
+        const listed = this.cache.get(session);
+        if (result?.status !== 'ready') {
+            // What kept this port from being read may hold for the whole list, so the next one scans again.
+            this.scannedAt = -Infinity;
+        } else if (listed?.status === 'ready') {
+            const others = listed.ports.filter((entry) => entry.port !== listener.port);
+            this.cache.set(session, { status: 'ready', ports: inOrder([...others, ...result.ports]) });
+        }
         if (
             !listener.bindAddress ||
             this.options.current(id) !== session ||
@@ -150,9 +163,9 @@ export class SessionPorts {
         return { url: `http://${listener.host}:${listener.port}/`, machineId: this.options.machineId, validForMs: SESSION_PORT_VERIFY_MAX_AGE_MS };
     }
 
-    private async scan(target?: { session: PortSession; port: number }): Promise<void> {
+    /* Puts what each session listens on in `found`, or for a target only what one session has on one port. */
+    private async scan(found: Map<PortSession, SessionPortsResult>, target?: { session: PortSession; port: number }): Promise<void> {
         const { sampler, probe } = this.options;
-        this.dropCached(target);
         if (!sampler || !probe) {
             return;
         }
@@ -173,7 +186,7 @@ export class SessionPorts {
                     try {
                         trees.set(session, sessionTree(before, session, owner, roots));
                     } catch {
-                        this.cache.set(session, UNKNOWN);
+                        found.set(session, UNKNOWN);
                     }
                 }
             }
@@ -190,25 +203,17 @@ export class SessionPorts {
                 }
                 try {
                     const ports = portsOf(sampler, listeners, tree, sessionTree(after, session, owner, roots), owner);
-                    this.cache.set(session, { status: 'ready', ports });
+                    found.set(session, { status: 'ready', ports });
                 } catch {
-                    this.cache.set(session, UNKNOWN);
+                    found.set(session, UNKNOWN);
                 }
             }
         } catch {
-            this.dropCached(target);
+            found.clear();
         } finally {
             if (this.controller === controller) {
                 this.controller = null;
             }
-        }
-    }
-
-    private dropCached(target: { session: PortSession } | undefined): void {
-        if (target) {
-            this.cache.delete(target.session);
-        } else {
-            this.cache.clear();
         }
     }
 
@@ -250,6 +255,10 @@ function portsOf(
     if (ports.length > MAX_PORTS) {
         throw new Error('Too many session listeners');
     }
+    return inOrder(ports);
+}
+
+function inOrder(ports: SessionPort[]): SessionPort[] {
     return ports.sort((one, other) => one.port - other.port || one.pid - other.pid);
 }
 

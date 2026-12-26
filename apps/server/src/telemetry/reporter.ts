@@ -152,9 +152,10 @@ export function keptMetricAttributes(attributes: Record<string, unknown> | undef
 export function fixedWords(message: string): string {
     const head = message.split(':', 1)[0] ?? '';
 
+    // A dot counts only with more of the token after it, so the end of a sentence costs no word.
     return blankQuoted(head)
         .replace(/\s*\([^)]*\)/g, '')
-        .replace(/(?<![\w<])(?=[\w.-]*[\d_.])[\w.-]*\w(?![\w>])/g, '<id>')
+        .replace(/(?<![\w<])(?=[\w.-]*(?:[\d_]|\.[.-]*\w))[\w.-]*\w(?![\w>])/g, '<id>')
         .trim();
 }
 

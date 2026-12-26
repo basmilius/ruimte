@@ -6,6 +6,7 @@ import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { isCanvasView, type ProjectView, type StandaloneNode } from '@ruimte/contracts';
 import { z } from 'zod';
+import { bestEffort } from '../best-effort.ts';
 import { writeJsonDocument } from '../projects/project-files.ts';
 
 const ApprovalSchema = z.object({
@@ -114,18 +115,11 @@ export class CommandApprovals {
                 return this.approvals.has(hash);
             }
 
-            const had = this.approvals.has(hash);
-
             try {
                 await this.approvals.remove(unbound);
 
-                return await this.approvals.write({ hash, approvedAt: Date.now() });
+                return await this.write(hash);
             } catch {
-                // The directory holds a record in memory before its file lands; a write that failed must not leave a yes there.
-                if (!had) {
-                    await this.approvals.remove(hash).catch(() => undefined);
-                }
-
                 return false;
             }
         });
@@ -157,8 +151,23 @@ export class CommandApprovals {
                 return;
             }
 
-            await this.approvals.write({ hash, approvedAt: Date.now() });
+            await this.write(hash);
         });
+    }
+
+    private async write(hash: string): Promise<boolean> {
+        const had = this.approvals.has(hash);
+
+        try {
+            return await this.approvals.write({ hash, approvedAt: Date.now() });
+        } catch (e) {
+            // The directory holds a record in memory before its file lands; a write that failed must not leave a yes there.
+            if (!had) {
+                await bestEffort('taking back an approval', this.approvals.remove(hash));
+            }
+
+            throw e;
+        }
     }
 
     private async saveUnbound(): Promise<void> {

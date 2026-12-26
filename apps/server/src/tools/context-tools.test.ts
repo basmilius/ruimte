@@ -6,6 +6,7 @@ import { serverActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { type AgentHost } from '../agent-calls/host.ts';
 import { projectReach, reachedPlace } from '../agent-calls/reach.ts';
+import { ContextRefusal } from '../context/context-store.ts';
 import { agentHostFixture, type CanvasFixture } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -122,6 +123,20 @@ describe('reading what a # points at in another form', () => {
         expect(previews[0]!.html).toContain('<svg');
         expect(textOf(await read('chat-1', { sourceId: 'sketch-1', form: 'image' }))).toBe('failed preview-unavailable');
     });
+});
+
+test('a tab in a linked title adds no column', async () => {
+    const host: AgentHost = {
+        ...fx.host(),
+        context: {
+            ...fx.host().context!,
+            list: () => [{ id: 'note-1', kind: 'text', title: 'Plan\twith a tab' }],
+            answer: () => Promise.reject(new ContextRefusal('unknown-source', 'gone is not linked to this session'))
+        }
+    };
+
+    expect((await fx.invoke('context_list', {}, 'chat', host)).lines).toEqual(['note-1\ttext\tPlan with a tab\t-\t-']);
+    expect((await fx.invoke('context_read', { id: 'gone' }, 'chat', host)).lines).toContain('note-1\ttext\tPlan with a tab');
 });
 
 describe('reaching another open project', () => {

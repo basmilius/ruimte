@@ -131,6 +131,11 @@ async function listed<Item>(
 
     const [cursorProvider, cursor] = input.cursor === undefined ? [undefined, undefined] : splitCursor(input.cursor);
     const providers = [...new Set(named.map((checkout) => checkout.provider))].filter((id) => cursorProvider === undefined || id === cursorProvider);
+
+    if (providers.length === 0) {
+        throw badCursor();
+    }
+
     const items: Item[] = [];
     const cursors: string[] = [];
 
@@ -159,11 +164,15 @@ async function listed<Item>(
     return { items, cursors };
 }
 
+function badCursor(): ToolRefusal {
+    return new ToolRefusal('bad-cursor', 'cursor takes the value a cursor row printed for these repositories, such as github:2');
+}
+
 function splitCursor(cursor: string): [string, string] {
     const at = cursor.indexOf(':');
 
     if (at <= 0 || at === cursor.length - 1) {
-        throw new ToolRefusal('bad-cursor', 'cursor takes the value a cursor row printed, such as github:2');
+        throw badCursor();
     }
 
     return [cursor.slice(0, at), cursor.slice(at + 1)];

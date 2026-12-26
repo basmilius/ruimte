@@ -251,7 +251,8 @@ const databaseExecute = defineActionTool('database', {
                 throw new ToolRefusal(result.error.code, `Statement ${index + 1} failed: ${result.error.message}${state}`, [
                     ...lines,
                     ...statementLines(result, index),
-                    'note\tThe statements before it ran; the ones after it did not'
+                    'note\tThe statements before it ran; the ones after it did not',
+                    ...(executed.inTransaction ? ['note\tThe transaction left open was rolled back, so nothing since its BEGIN was saved'] : [])
                 ]);
             }
 

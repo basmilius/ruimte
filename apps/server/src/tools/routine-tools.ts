@@ -5,7 +5,7 @@ import { entryOf } from '../actions/routine-actions.ts';
 import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { effortFlag, modelFlag } from '../agent-calls/model.ts';
 import { routineReportLines } from '../routines/routine-report.ts';
-import { approvalOf, DAY_NAMES, DAY_SETS, runStateOf, scheduleText } from '../routines/routine-words.ts';
+import { approvalOf, DAY_SETS, runStateOf, scheduleText } from '../routines/routine-words.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit } from './tool.ts';
 
@@ -15,6 +15,9 @@ const SCHEDULE_SYNTAX =
 const SCHEDULE_GUIDE = [
     `at\tWhen it runs, in the time zone of this machine: once on a day at a time, every week on some days at a time, on some days every so many minutes from one time to another, or a five-field crontab expression that runs at most every 15 minutes; ${SCHEDULE_SYNTAX}`
 ];
+
+/* Every form of a day name an agent may write, from its first three letters up to the plural. */
+const DAY_WORDS = ['mondays', 'tuesdays', 'wednesdays', 'thursdays', 'fridays', 'saturdays', 'sundays'];
 
 const TOGGLES = ['pause', 'resume'] as const;
 
@@ -32,7 +35,7 @@ function daysOf(text: string): number[] | null {
     if (set !== undefined) {
         return [...set];
     }
-    const days = text.split(',').map((name) => DAY_NAMES.indexOf(name.slice(0, 3) as (typeof DAY_NAMES)[number]) + 1);
+    const days = text.split(',').map((name) => (name.length < 3 ? 0 : DAY_WORDS.findIndex((word) => word.startsWith(name)) + 1));
     if (days.some((day) => day === 0)) {
         return null;
     }
@@ -49,8 +52,9 @@ export function parseSchedule(text: string): RoutineSchedule | null {
     if (words[0] === 'once' && words.length === 3) {
         const time = clockOf(words[2]!);
         const date = words[1]!;
-        const valid = /^\d{4}-\d{2}-\d{2}$/.test(date) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
-        return time === null || !valid ? null : { kind: 'once', date, time };
+        const schedule = RoutineScheduleSchema.safeParse({ kind: 'once', date, time });
+        // The schema takes any month with 31 days, and a day past the end of a shorter one rolls over to the next.
+        return schedule.success && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date) ? schedule.data : null;
     }
     if (words.length === 4 && words[1] === 'every') {
         return intervalOf(words[0]!, words[2]!, words[3]!);

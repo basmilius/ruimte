@@ -432,6 +432,20 @@ describe('agent status via hooks', () => {
         expect(harness.manager.list()).toEqual([]);
         expect(await harness.agents.read('s5')).toBeNull();
     });
+
+    test('a hook between the delete of a node and the end of its shell writes no agent record back', async () => {
+        await create('s6');
+        const token = harness.manager.get('s6')!.hookToken;
+        await harness.manager.applyHook('claude', token, hook('UserPromptSubmit'));
+        const pty = harness.adapter.forSession('s6');
+        // A shell that traps SIGHUP.
+        pty.kill = () => undefined;
+        await harness.manager.kill('s6');
+        expect(await harness.manager.applyHook('claude', token, hook('Stop'))).toBe('applied');
+        pty.exit(0);
+        await harness.agents.settled();
+        expect(await harness.agents.read('s6')).toBeNull();
+    });
 });
 
 describe('the mode of a node no agent opened', () => {

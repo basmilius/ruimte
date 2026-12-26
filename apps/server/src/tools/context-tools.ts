@@ -2,6 +2,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionResult } from '@ruimte/actions';
 import { z } from 'zod';
 import { externalActionCall, serverActionCall } from '../actions/context.ts';
+import { field } from '../agent-calls/host.ts';
 import { linesOf } from './action-tool.ts';
 import { defineTool, defineToolkit, PROJECT_INPUT, VIEW_INPUT, type ToolCall } from './tool.ts';
 
@@ -147,7 +148,7 @@ const contextList = defineTool('context', {
             return ['note\tNothing is linked to this session'];
         }
 
-        return sources.map((source) => `${source.id}\t${source.kind}\t${source.title}\t${source.flag ?? '-'}\t${source.snoozedUntil ?? '-'}`);
+        return sources.map((source) => `${source.id}\t${source.kind}\t${field(source.title)}\t${source.flag ?? '-'}\t${source.snoozedUntil ?? '-'}`);
     }
 });
 
@@ -204,7 +205,7 @@ const contextRead = defineTool('context', {
 
         // A client elsewhere has no node, so nothing is linked to it and the refusal has no list to offer.
         const sources = call.external === undefined ? await listed(call).catch(() => null) : null;
-        const linked = sources?.map((source) => `${source.id}\t${source.kind}\t${source.title}`) ?? [];
+        const linked = sources?.map((source) => `${source.id}\t${source.kind}\t${field(source.title)}`) ?? [];
 
         throw new ToolRefusal(refusal.code, refusal.message, [...linked, ...refusal.lines]);
     }

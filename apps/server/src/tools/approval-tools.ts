@@ -127,11 +127,18 @@ export function commandDigest(command: string): string {
 
 /* The id a tool prints for an approval and takes back: opaque, and every part checked again when it is used. */
 function idOf(item: ApprovalItem): string {
-    return [item.kind, item.projectId, item.subject, item.key].map(encodeURIComponent).join('~');
+    // encodeURIComponent leaves a tilde as it is, and a node or launch id may hold one.
+    return [item.kind, item.projectId, item.subject, item.key].map((part) => encodeURIComponent(part).replaceAll('~', '%7E')).join('~');
 }
 
 function itemOf(id: string): ApprovalItem | null {
-    const parts = id.split('~').map(decodeURIComponent);
+    let parts: string[];
+
+    try {
+        parts = id.split('~').map(decodeURIComponent);
+    } catch {
+        return null;
+    }
 
     return parts.length === 4 && ['chat', 'command', 'launch', 'routine', 'mode'].includes(parts[0]!)
         ? { kind: parts[0] as ApprovalKind, projectId: parts[1]!, subject: parts[2]!, key: parts[3]!, text: '' }

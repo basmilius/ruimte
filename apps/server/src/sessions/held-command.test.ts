@@ -244,6 +244,35 @@ describe('a command from a project file', () => {
         }
     });
 
+    test('a yes that failed to write is not one, and giving it again writes it', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'ruimte-approve-'));
+        let diskFull = true;
+
+        try {
+            const failing = new CommandApprovals(home, {
+                writeRecord: async (path, text) => {
+                    if (diskFull) {
+                        throw new Error('disk full');
+                    }
+
+                    await writeFile(path, text);
+                }
+            });
+
+            await expect(failing.approve(FOLDER, 'term-web', 'bun dev')).rejects.toThrow('disk full');
+            expect(await failing.admit(FOLDER, 'term-web', 'bun dev')).toBe(false);
+
+            diskFull = false;
+            await failing.approve(FOLDER, 'term-web', 'bun dev');
+            const restarted = new CommandApprovals(home);
+            await restarted.load();
+
+            expect(restarted.has(FOLDER, 'term-web', 'bun dev')).toBe(true);
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    });
+
     test('two first starts at once write the ledger one after the other, so a spent approval never comes back', async () => {
         const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
         const written: string[] = [];

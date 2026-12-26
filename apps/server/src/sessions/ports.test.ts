@@ -171,6 +171,23 @@ describe('session listener ownership', () => {
         expect(setup.targets).toEqual([undefined, 5173, 5173]);
     });
 
+    test('verifying one port keeps the others listed, and a list that waits on it scans when it is stale', async () => {
+        const setup = harness();
+        const other = { ...listener, port: 3000 };
+        setup.setListeners([{ ...listener }, other]);
+        expect(await setup.ports.list('first')).toEqual({ status: 'ready', ports: [other, listener] });
+        await setup.ports.verify('first', listener);
+        expect(await setup.ports.list('first')).toEqual({ status: 'ready', ports: [other, listener] });
+        expect(setup.scans()).toBe(2);
+
+        setup.advance();
+        const opening = setup.ports.verify('first', listener);
+        const reading = setup.ports.list('first');
+        await opening;
+        expect(await reading).toEqual({ status: 'ready', ports: [other, listener] });
+        expect(setup.targets).toEqual([undefined, 5173, 5173, undefined]);
+    });
+
     test('root PID reuse cannot repin the session and child PID reuse invalidates the old chip', async () => {
         const setup = harness();
         await setup.ports.list('first');

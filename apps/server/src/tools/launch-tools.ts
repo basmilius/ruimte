@@ -114,7 +114,7 @@ function startedLines(word: string, output: StartedLaunch): string[] {
         return [
             `waiting\t${field(output.launchId)}\t${field(output.name)}`,
             ...waiting.held.map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`),
-            ...(waiting.previous === undefined ? [] : [`note\t${waiting.previous}`]),
+            ...(waiting.previous === undefined ? [] : [`note\t${field(waiting.previous)}`]),
             `note\tNothing started: ${WHERE_THE_CARD_STANDS[waiting.card]}. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A task you were given settles when your turn ends, so say in its result that this launch waits. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew`
         ];
     }
@@ -162,7 +162,7 @@ const launchRead = defineActionTool('launches', {
         const read = await runAction(call, 'launch.read', { launch: input.launch, tail: input.tail ?? null });
 
         if (read.text === null) {
-            return [`note\t${read.name} has not run since this machine started`];
+            return [`note\t${field(read.name)} has not run since this machine started`];
         }
 
         return read.text.split('\n');
@@ -222,7 +222,7 @@ const launchControl = defineTool('launches', {
                 const stopped = await runAction(call, 'launch.stop', { launch: input.launch });
 
                 if (stopped.stopping === 0) {
-                    return [`note\t${stopped.name} was not running`];
+                    return [`note\t${field(stopped.name)} was not running`];
                 }
 
                 return [`stopping\t${field(stopped.launchId)}\t${field(stopped.name)}\t${stopped.stopping}`];

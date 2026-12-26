@@ -290,8 +290,9 @@ describe('database tools', () => {
         );
     });
 
-    test('a statement that fails ends execute with its code and what ran before it', async () => {
+    test('a statement that fails ends execute with its code, what ran before it and whether a transaction took that back', async () => {
         await agents.setAccess('p1', 'local', 'write', 'client-1', true);
+        let inTransaction = false;
         script = (method) =>
             method === 'execute'
                 ? {
@@ -305,17 +306,25 @@ describe('database tools', () => {
                                   elapsedMs: 0
                               }
                           ],
-                          inTransaction: true
+                          inTransaction
                       }
                   }
                 : undefined;
-        expect(await run('database_execute', { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' })).toEqual([
+        const failed = [
             'refused\tquery-failed\tStatement 2 failed: no such table: nope',
             'statement\t1\tINSERT INTO t VALUES (1)',
             'done\t1\tlast-insert-id\t7',
             'elapsed\t1 ms',
             'statement\t2\tINSERT INTO nope VALUES (1)',
             'note\tThe statements before it ran; the ones after it did not'
+        ];
+        const input = { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' };
+        expect(await run('database_execute', input)).toEqual(failed);
+
+        inTransaction = true;
+        expect(await run('database_execute', input)).toEqual([
+            ...failed,
+            'note\tThe transaction left open was rolled back, so nothing since its BEGIN was saved'
         ]);
     });
 
@@ -442,6 +451,19 @@ describe('UI database access', () => {
         await agents.authorizeUiRead(place(), 'shop', grants);
         passwords.forget('p1');
         await expect(agents.authorizeUiRead(place(), 'shop', grants)).rejects.toThrow('password');
+    });
+    test('a server without a password feeds a UI read, and one whose password is gone does not', async () => {
+        connections[0] = shop();
+        const grants = await agents.captureUiAccess(place());
+        await agents.authorizeUiRead(place(), 'shop', grants);
+        script = (method) => (method === 'page' ? { result: PAGE } : undefined);
+        const answer = await agents.query(place(), 'chat-1', 'shop', 'SELECT 1', { schema: null, limit: 1, uiAccess: grants });
+        expect(answer.connection).toBe('Shop');
+
+        passwords.hand('p1', 'client-1', [{ connectionId: 'shop', target: connectionTarget(connections[0]!.config), password: 'secret' }]);
+        const held = await agents.captureUiAccess(place());
+        passwords.forget('p1');
+        await expect(agents.authorizeUiRead(place(), 'shop', held)).rejects.toThrow('password');
     });
     test('the read itself rechecks its captured target and current access', async () => {
         const grants = await agents.captureUiAccess(place());

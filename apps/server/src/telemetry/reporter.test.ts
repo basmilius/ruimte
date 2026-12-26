@@ -115,6 +115,11 @@ describe('fixedWords', () => {
         expect(fixedWords('Could not reach mysql.acme-corp.internal')).toBe('Could not reach <id>');
         expect(fixedWords('Could not put <path> back; it was left at <path>')).toBe('Could not put <path> back; it was left at <path>');
     });
+
+    test('keeps the word a sentence ends on', () => {
+        expect(fixedWords('The thing failed. Trying again...')).toBe('The thing failed. Trying again...');
+        expect(fixedWords('Lost mysql.acme-corp.internal. Another daemon holds v1.')).toBe('Lost <id>. Another daemon holds <id>.');
+    });
 });
 
 describe('keptMetricAttributes', () => {

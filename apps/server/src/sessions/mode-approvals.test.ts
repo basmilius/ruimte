@@ -74,6 +74,31 @@ describe('ModeApprovals', () => {
         expect(restarted.modeOf('/work/a', 't1')).toBe('auto');
         expect(restarted.modeOf('/work/b', 't1')).toBeNull();
     });
+
+    test('a mode that failed to write leaves the one before it, and saving it again writes it', async () => {
+        let diskFull = false;
+        const approvals = new ModeApprovals(home, {
+            writeRecord: async (path, text) => {
+                if (diskFull) {
+                    throw new Error('disk full');
+                }
+
+                await writeFile(path, text);
+            }
+        });
+        await approvals.approve('/work/a', 't1', 'supervised');
+        diskFull = true;
+
+        await expect(approvals.approve('/work/a', 't1', 'full-access')).rejects.toThrow('disk full');
+        expect(approvals.modeOf('/work/a', 't1')).toBe('supervised');
+
+        diskFull = false;
+        await approvals.approve('/work/a', 't1', 'full-access');
+        const restarted = new ModeApprovals(home);
+        await restarted.load();
+
+        expect(restarted.modeOf('/work/a', 't1')).toBe('full-access');
+    });
 });
 
 describe('a mode an agent writes into the private project file', () => {

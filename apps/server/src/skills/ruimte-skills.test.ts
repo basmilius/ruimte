@@ -92,4 +92,20 @@ describe('the skills Ruimte ships', () => {
 
         expect((await placed(disk)).placed()[0]!.path).toBe(at('ruimte-sketch', 'SKILL.md'));
     });
+
+    test('are placed beside one whose folder does not read, which is written again only when it is the daemon own', async () => {
+        const paint = builtInSkill('paint', { 'SKILL.md': '---\nname: ruimte-paint\ndescription: Paints.\n---\n\nPaint it.' });
+        const disk = new MemorySkillDisk();
+        disk.unreadable.add(at('ruimte-sketch'));
+
+        const shelf = await placed(disk, [SKETCH, paint]);
+
+        expect(shelf.placed().map((entry) => entry.path)).toEqual([null, at('ruimte-paint', 'SKILL.md')]);
+        expect(recordOf(disk)).toEqual({ folders: ['ruimte-paint'] });
+
+        disk.files.set(RECORD, JSON.stringify({ folders: ['ruimte-paint', 'ruimte-sketch'] }));
+
+        expect((await placed(disk, [SKETCH, paint])).placed()[0]!.path).toBe(at('ruimte-sketch', 'SKILL.md'));
+        expect(disk.folder(at('ruimte-sketch'))).toEqual(SKETCH.files);
+    });
 });

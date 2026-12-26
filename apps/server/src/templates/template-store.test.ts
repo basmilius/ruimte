@@ -234,6 +234,24 @@ describe('writing', () => {
         expect(after.personal.live.map((template) => template.id)).toEqual(['hand']);
     });
 
+    test('a file a merge left broken is never written over, by a person or an agent', async () => {
+        const { personal, project } = await store.list('c1', 'p1');
+        const broken = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n';
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(personalPath(), broken);
+        await writeFile(projectPath(), broken);
+
+        await expect(store.save('c1', { scope: 'personal', revision: personal.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'rev-conflict'
+        });
+        await expect(store.save('c1', { scope: 'project', projectId: 'p1', revision: project!.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'rev-conflict'
+        });
+        await expect(store.addByAgent({ kind: 'live', template: { ...log, key: 'mine' } }, 'chat-1', 'p1')).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect(await readFile(personalPath(), 'utf8')).toBe(broken);
+        expect(await readFile(projectPath(), 'utf8')).toBe(broken);
+    });
+
     test('a template that breaks a rule is refused', async () => {
         const { revision } = (await store.list('c1', undefined)).personal;
         const refused = (template: LiveTemplateInput) => store.save('c1', { scope: 'personal', revision, kind: 'live', template });
