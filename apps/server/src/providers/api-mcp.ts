@@ -70,7 +70,7 @@ function unsupportedType(raw: unknown): string | null {
 }
 
 function warnSkipped(name: string, type: string): void {
-    console.warn(`Skipped MCP server ${name} in api-mcp.json: type ${type} is not supported, use stdio or http.`);
+    console.warn(`Skipped MCP server ${name} in api-mcp.json: type ${type} is not supported, use http.`);
 }
 
 function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: string, type: string) => void): Record<string, ApiMcpServer> {
@@ -81,7 +81,7 @@ function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: s
     const parsed = ApiMcpConfigSchema.safeParse(JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')));
 
     if (!parsed.success) {
-        throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
+        throw new Error('Invalid api-mcp.json. Use mcpServers with named HTTP server configurations.');
     }
 
     const servers: Record<string, ApiMcpServer> = {};
@@ -101,7 +101,7 @@ function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: s
         const server = ApiMcpServerSchema.safeParse(raw);
 
         if (!server.success) {
-            throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
+            throw new Error('Invalid api-mcp.json. Use mcpServers with named HTTP server configurations.');
         }
 
         servers[name] = server.data;
@@ -137,9 +137,25 @@ export function readApiMcpConfigSync(home: string, onSkipped: (name: string, typ
  * keep. Ruimte's own server wins over one of the same name.
  */
 export function cliMcpServers(servers: Record<string, ApiMcpServer>): ChatMcpServer[] {
-    return Object.entries(servers).flatMap(([name, server]) =>
-        name === MCP_SERVER || !('url' in server) || server.allowedTools !== undefined ? [] : [{ name, url: server.url, headers: server.headers }]
-    );
+    return Object.entries(servers).flatMap(([name, server]) => {
+        if (name === MCP_SERVER) {
+            return [];
+        }
+
+        if (!('url' in server)) {
+            warnSkipped(name, 'stdio');
+
+            return [];
+        }
+
+        if (server.allowedTools !== undefined) {
+            console.warn(`Skipped MCP server ${name} in api-mcp.json: allowedTools is not supported.`);
+
+            return [];
+        }
+
+        return [{ name, url: server.url, headers: server.headers }];
+    });
 }
 
 export function expandMcpEnvironment(values: Record<string, string>, env: Record<string, string>): Record<string, string> {

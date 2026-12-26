@@ -57,10 +57,9 @@ function pieces(run: ProvenanceRun, keepLine: (line: number) => number): Provena
     }
     const groups = groupsOf(kept);
     const whole = groups.length === 1 && kept.length === lineCount(run);
-    return groups.map(([first, last]) => {
-        const { before, ...rest } = run;
-        return { ...rest, ...(whole && before !== undefined ? { before } : {}), start: first + 1, end: last + 1 };
-    });
+    const { before: _before, ...cut } = run;
+    // The keys stay in the order of the stored run, since a record is compared as JSON.
+    return groups.map(([first, last]) => ({ ...(whole ? run : cut), start: first + 1, end: last + 1 }));
 }
 
 /*

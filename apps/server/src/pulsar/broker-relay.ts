@@ -141,7 +141,7 @@ export class BrokerRelay implements Relay {
         try {
             socket = (this.options.createSocket ?? ((url) => new WebSocket(url)))(this.options.url);
         } catch (e) {
-            this.lost(`The broker URL does not open: ${errorText(e)}`);
+            this.retryLater(`The broker URL does not open: ${errorText(e)}`);
             return;
         }
         this.socket = socket;
@@ -257,6 +257,10 @@ export class BrokerRelay implements Relay {
         if (this.stopped) {
             return;
         }
+        this.retryLater(reason, slept);
+    }
+
+    private retryLater(reason: string, slept = false): void {
         if (!this.announcedFailure) {
             const line = `${reason}; reconnecting to ${this.options.url}`;
 

@@ -387,6 +387,30 @@ describe('BrokerRelay', () => {
         expect(sockets[2]!.closed).toBe(true);
     });
 
+    test('a URL that opens no socket is warned about once and tried again', async () => {
+        const machine = generateKeyPair();
+        const warnings: string[] = [];
+        let tries = 0;
+        const relay = new BrokerRelay({
+            url: BROKER_URL,
+            publicKey: machine.publicKey,
+            sign: (message) => signMessage(machine.privateKey, message),
+            gate: new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined }),
+            createSocket: () => {
+                tries++;
+                throw new SyntaxError('URL has fragment component');
+            },
+            backoffMinMs: 10,
+            backoffMaxMs: 20,
+            log: { log: () => undefined, warn: (line: string) => warnings.push(line) }
+        });
+        await relay.publish();
+        await waitUntil(() => tries === 3);
+        await relay.stop();
+
+        expect(warnings).toEqual([`The broker URL does not open: URL has fragment component; reconnecting to ${BROKER_URL}`]);
+    });
+
     test('an offer with a statement the gate takes pairs the key before it is answered, and one it refuses gets the reason', async () => {
         const verdicts = new Map<string, 'admitted' | 'refused'>();
         const asked: string[] = [];

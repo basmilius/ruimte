@@ -165,6 +165,8 @@ export class SecretRequests {
     private readonly cardMs: number;
     private readonly pending = new Map<string, Pending>();
     private readonly settled = new Map<string, SecretAnswer>();
+    /* The asks whose card is not up yet, so a chat that goes meanwhile gets none. */
+    private readonly raising = new Set<{ nodeId: string; forgotten: boolean }>();
 
     constructor(options: SecretRequestsOptions) {
         this.sink = options.sink;
@@ -188,6 +190,10 @@ export class SecretRequests {
         }
 
         const pending = await this.raise(key, ask);
+
+        if (pending === null) {
+            return { requestId: randomUUID(), outcome: 'cancelled', files: [] };
+        }
 
         return new Promise((resolve) => {
             const { requestId } = pending.request;
@@ -230,7 +236,21 @@ export class SecretRequests {
         }
 
         const kept = lifetime ?? DEFAULT_SECRET_LIFETIME;
-        const files = await this.sink.save(pending.request.projectId, pending.target, values, kept);
+        let files: SecretFile[];
+
+        // The card never times out under a Save, whose agent would then hear that nobody answered.
+        pending.cancelExpiry();
+
+        try {
+            files = await this.sink.save(pending.request.projectId, pending.target, values, kept);
+        } catch (e) {
+            if (this.pending.get(key) === pending) {
+                pending.cancelExpiry();
+                pending.cancelExpiry = this.expireLater(key, pending);
+            }
+
+            throw e;
+        }
 
         // Another client may have declined while the value was written; the save still landed.
         this.settle(key, pending, 'saved', files, pending.target.delivery === 'file' ? kept : undefined);
@@ -256,6 +276,10 @@ export class SecretRequests {
 
     /* The chat stopped or went: what it asked is no longer asked by anyone. */
     forget(nodeId: string): void {
+        for (const raising of this.raising) {
+            raising.forgotten ||= raising.nodeId === nodeId;
+        }
+
         const cancelled = [...this.pending.entries()].filter(([, pending]) => pending.request.nodeId === nodeId);
 
         for (const [key, pending] of cancelled) {
@@ -308,7 +332,8 @@ export class SecretRequests {
         this.publish();
     }
 
-    private async raise(key: string, ask: SecretAsk): Promise<Pending> {
+    /* The card of this ask, new or the one that stands; null when the chat went before it was up. */
+    private async raise(key: string, ask: SecretAsk): Promise<Pending | null> {
         const standing = this.pending.get(key);
 
         if (standing) {
@@ -320,7 +345,14 @@ export class SecretRequests {
             return standing;
         }
 
-        const replaces = await this.sink.has(ask.projectId, ask.target);
+        const raising = { nodeId: ask.nodeId, forgotten: false };
+        this.raising.add(raising);
+        const replaces = await this.sink.has(ask.projectId, ask.target).finally(() => this.raising.delete(raising));
+
+        if (raising.forgotten) {
+            return null;
+        }
+
         // An ask for the same card may have raised it while the store answered.
         const raced = this.pending.get(key);
 
@@ -363,7 +395,7 @@ export class SecretRequests {
     }
 
     private expireLater(key: string, pending: Pending): () => void {
-        return this.timers.set(() => this.settle(key, pending, 'timed-out', []), this.cardMs);
+        return this.timers.set(() => this.settle(key, pending, 'timed-out', []), Math.max(0, pending.request.expiresAt - this.now()));
     }
 
     private close(key: string, pending: Pending): void {

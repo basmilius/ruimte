@@ -65,6 +65,29 @@ describe('the reach check', () => {
         expect(state.probed.length).toBeGreaterThan(0);
     });
 
+    test('a broker that settles right after a check that missed it is checked again', async () => {
+        const { reach, state } = checker();
+        state.connected = false;
+        await reach.check();
+        state.connected = true;
+        reach.brokerSettled();
+        await reach.check();
+        expect(reach.latest).toMatchObject({ cause: 'ok' });
+    });
+
+    test('a broker that settles while a check runs without it is checked once that is done', async () => {
+        const tunnel = Promise.withResolvers<string | null>();
+        const { reach, state } = checker({ tunnel: () => tunnel.promise });
+        state.connected = false;
+        const first = reach.check();
+        state.connected = true;
+        reach.brokerSettled();
+        tunnel.resolve(null);
+        expect((await first).cause).toBe('broker-unreachable');
+        expect(state.probed).not.toEqual([]);
+        expect((await reach.check()).cause).toBe('ok');
+    });
+
     test('without the broker no server is asked', async () => {
         const { reach, state } = checker();
         state.connected = false;

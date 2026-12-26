@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAtomic } from '@adecore/utils/fs';
+import { removeFile, writeAtomic } from '@adecore/utils/fs';
 import type { SecretLifetime } from '@ruimte/contracts';
 import type { Reclaimed } from '../maintenance/maintenance.ts';
 import { sweepFolder } from '../maintenance/sweep-folder.ts';
@@ -69,6 +69,11 @@ export class SecretFiles {
         await writeAtomic(path, value, 0o600, { durable: true });
 
         return path;
+    }
+
+    /* Takes back a file `write` made. */
+    async remove(path: string): Promise<void> {
+        await removeFile(path);
     }
 }
 

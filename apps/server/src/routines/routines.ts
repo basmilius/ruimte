@@ -37,6 +37,10 @@ import { RoutineError, type RoutinesDocument, type RoutineStore, type StoredRout
 /* A run that comes this much after its time made up for a time the machine slept or was off through. */
 const CATCH_UP_AFTER_MS = 5 * 60_000;
 
+// How soon a due run whose files could not be read is tried again: each wait as long as the run is late, between these two.
+const REREAD_MIN_MS = 60_000;
+const REREAD_MAX_MS = 60 * 60_000;
+
 // How far back a list reads runs: the week a person looks at and the one before it.
 const LISTED_RUNS_MS = 15 * 24 * 60 * 60_000;
 
@@ -422,6 +426,10 @@ export class Routines {
             document = await this.deps.store.fresh(entry.projectId);
         } catch (e) {
             this.log(`Reading the routines of ${project.folder} failed: ${errorText(e)}`);
+            const now = this.deps.now();
+            const wait = Math.min(Math.max(now - due, REREAD_MIN_MS), REREAD_MAX_MS);
+            // Nothing else owes this routine a time: a file that reads as it did before counts as no change.
+            await this.deps.outbox.enqueue(entry.projectId, entry.target, { kind: 'routine-run', payload: entry.payload }, now + wait);
             return;
         }
         const stored = document.routines.find((candidate) => candidate.routine.id === routineId);
@@ -485,8 +493,9 @@ export class Routines {
             return;
         }
         const ended = now.state === 'done' || now.state === 'failed';
+        const { limitUntil: _limitUntil, ...kept } = run;
         await this.deps.runs.put({
-            ...run,
+            ...kept,
             state: now.state,
             ...(waited ? { waited } : {}),
             ...(now.limitUntil === undefined ? {} : { limitUntil: now.limitUntil }),
@@ -709,8 +718,9 @@ export class Routines {
 
     private async beginCommand(base: RoutineRun, title: string, outputKey: string, start: () => Promise<CommandResult>): Promise<RoutineRun> {
         const run: RoutineRun = { ...base, state: 'running' };
-        await this.deps.runs.put(run);
+        // Before the write, during which the run is already listed and would count as one a restart took down.
         this.live.add(run.runId);
+        await this.deps.runs.put(run);
         const ending = start()
             .then(async (result) => {
                 await this.deps.output
@@ -734,6 +744,7 @@ export class Routines {
             .catch(async (e: unknown) => {
                 await this.deps.runs.put({ ...run, state: 'failed', endedAt: this.deps.now(), error: errorText(e) });
             })
+            .catch((e: unknown) => this.log(`Writing down the end of a routine run failed: ${errorText(e)}`))
             .finally(() => {
                 this.live.delete(run.runId);
                 this.ending.delete(ending);

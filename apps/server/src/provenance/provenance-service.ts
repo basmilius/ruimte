@@ -16,9 +16,10 @@ import {
     type ProvenanceRun
 } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
+import { realOrSelf } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { SessionSink } from '../wire.ts';
-import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, repositoryOf } from './file-versions.ts';
+import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, pathInRepository, repositoryOf } from './file-versions.ts';
 import { hashLines, sameLines } from './line-hash.ts';
 import { ProvenanceStore } from './provenance-store.ts';
 import { boundedBefore, dropCommitted, lineCount, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type FileRecord, type WriteSignature } from './runs.ts';
@@ -301,12 +302,13 @@ export class ProvenanceService {
                 if (top === null) {
                     return;
                 }
-                const claimable = await this.unmoved(top, chat, turnId, files);
+                const [claimable, root, folder] = await Promise.all([this.unmoved(top, chat, turnId, files), realOrSelf(top), realOrSelf(place.folder)]);
                 for (const file of claimable) {
-                    const path = join(top, file);
-                    if (!isWithin(place.folder, path)) {
+                    const real = join(root, file);
+                    if (!isWithin(folder, real)) {
                         continue;
                     }
+                    const path = join(place.folder, relative(folder, real));
                     const job: Job = { projectId: place.projectId, path, chatId, turnId, chat, via: 'checkpoint', signature: { all: true, blocks: [] } };
                     await this.queue(place.projectId, path, async () => {
                         if (await this.record(job)) {
@@ -348,7 +350,7 @@ export class ProvenanceService {
         if (top === null || before === undefined || checkpoint === null) {
             return false;
         }
-        const base = await linesInTree(top, before, relative(top, path));
+        const base = await linesInTree(top, before, await pathInRepository(top, path));
         return base !== null && !sameLines(base, checkpoint);
     }
 
@@ -364,7 +366,7 @@ export class ProvenanceService {
         if (top === null) {
             return mapped;
         }
-        const head = await linesAtHead(top, relative(top, path));
+        const head = await linesAtHead(top, await pathInRepository(top, path));
         return dropCommitted(mapped, hashes, head === null ? null : hashLines(head));
     }
 
@@ -381,7 +383,7 @@ export class ProvenanceService {
         const top = await this.repositoryOf(dirname(path));
         const existing = stored === null ? [] : await this.refreshed(stored, hashes, path, top);
         const tree = chat.checkpointOf(job.turnId);
-        const previousLines = top !== null && tree !== undefined ? await linesInTree(top, tree, relative(top, path)) : null;
+        const previousLines = top !== null && tree !== undefined ? await linesInTree(top, tree, await pathInRepository(top, path)) : null;
         const previous = previousLines === null ? (job.via === 'tool' ? (stored?.lineHashes ?? null) : null) : hashLines(previousLines);
         const hunks =
             previous === null
@@ -426,7 +428,7 @@ export class ProvenanceService {
                 });
             }
         }
-        const headLines = created.length > 0 && top !== null ? await linesAtHead(top, relative(top, path)) : null;
+        const headLines = created.length > 0 && top !== null ? await linesAtHead(top, await pathInRepository(top, path)) : null;
         // Over a checkpoint that already differed from HEAD, the hunk and the HEAD diff can line a twin of a HEAD line up differently, so only the hunk decides.
         const unclaimed =
             headLines === null || (await this.startedDirty(top, chat, job.turnId, path, previousLines))

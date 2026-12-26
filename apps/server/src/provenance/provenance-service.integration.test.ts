@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentEvent } from '@adecore/agents/host';
@@ -57,13 +57,14 @@ interface Setup {
     write(name: string, text: string): Promise<void>;
 }
 
-async function setup(options: { project?: boolean; git?: boolean } = {}): Promise<Setup> {
-    const repo = options.git === false ? await mkdtemp(join(tmpdir(), 'provenance-plain-')) : await template.copy();
+async function setup(options: { project?: boolean; git?: boolean; open?: (repo: string, home: string) => Promise<string> } = {}): Promise<Setup> {
+    const folder = options.git === false ? await mkdtemp(join(tmpdir(), 'provenance-plain-')) : await template.copy();
     if (options.git === false) {
-        await writeFile(join(repo, 'score.ts'), SCORE);
+        await writeFile(join(folder, 'score.ts'), SCORE);
     }
     const home = await mkdtemp(join(tmpdir(), 'provenance-home-'));
-    cleanups.push(repo, home);
+    cleanups.push(folder, home);
+    const repo = options.open === undefined ? folder : await options.open(folder, home);
     const checkpoints = new Checkpoints(home, new MachineHome(home));
     const trees = new Map<string, string>();
     const prompts = new Map<string, string>();
@@ -328,6 +329,33 @@ describe('a folder without git', () => {
             [6, 6]
         ]);
         expect(runs[1]!.before).toEqual(['    return list;']);
+    });
+});
+
+describe('a project opened through a symlink', () => {
+    test.each(['', 'packages/app'])('gets the shell edits of its checkpoints and gives up what a commit holds (folder "%s")', async (inside) => {
+        const t = await setup({
+            open: async (repo, home) => {
+                await mkdir(join(repo, inside), { recursive: true });
+                await writeFile(join(repo, inside, 'score.ts'), SCORE);
+                await gitIn(repo, ['add', '.']);
+                await gitIn(repo, ['commit', '--quiet', '--allow-empty', '--message', 'app']);
+                await symlink(join(repo, inside), join(home, 'linked'));
+
+                return join(home, 'linked');
+            }
+        });
+        await t.startTurn('turn-1');
+        await t.write('score.ts', SCORE.replace('    return list;', '    return [...list];'));
+        await t.endTurn('turn-1');
+        await t.service.idle();
+        const path = join(t.repo, 'score.ts');
+        const { runs } = await t.service.read('p1', path);
+        expect(spans(runs)).toEqual([[6, 6]]);
+        expect(runs[0]).toMatchObject({ via: 'checkpoint', before: ['    return list;'] });
+
+        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'copy']);
+        expect((await t.service.read('p1', path)).runs).toEqual([]);
     });
 });
 

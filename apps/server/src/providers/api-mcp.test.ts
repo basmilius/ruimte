@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Server, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
-import { connectApiMcp, expandMcpEnvironment, readApiMcpConfigSync, RUIMTE_MCP_LIMITS, type ApiHttpMcpServer } from './api-mcp.ts';
+import { cliMcpServers, connectApiMcp, expandMcpEnvironment, readApiMcpConfigSync, RUIMTE_MCP_LIMITS, type ApiHttpMcpServer } from './api-mcp.ts';
 
 const SERVER: ApiHttpMcpServer = { type: 'http', url: 'http://127.0.0.1:4210/mcp', headers: {} };
 const PICTURE = Buffer.alloc(800 * 1024, 7).toString('base64');
@@ -147,5 +147,25 @@ describe('api-mcp.json', () => {
         test('a server of a supported type with a wrong shape still fails the file', async () => {
             await expect(read({ broken: { type: 'http' } })).rejects.toThrow('Invalid api-mcp.json');
         });
+    });
+
+    test('a server the CLI does not get is named in a warning', () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const servers = cliMcpServers({
+                docs: { url: 'https://example.com/mcp', headers: {} },
+                local: { command: 'server', args: [], env: {} },
+                narrow: { url: 'https://example.com/narrow', headers: {}, allowedTools: ['search'] }
+            });
+
+            expect(servers.map((server) => server.name)).toEqual(['docs']);
+            expect(warn.mock.calls.map(([line]) => line)).toEqual([
+                'Skipped MCP server local in api-mcp.json: type stdio is not supported, use http.',
+                'Skipped MCP server narrow in api-mcp.json: allowedTools is not supported.'
+            ]);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });

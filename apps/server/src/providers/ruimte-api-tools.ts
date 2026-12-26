@@ -37,12 +37,15 @@ export function ruimteApiTools(launch: BackendLaunch, host: BackendHost, connect
         (connected ??= (async () => {
             const signal = AbortSignal.timeout(RUIMTE_CONNECT_TIMEOUT_MS);
 
+            let connection: ApiMcpConnection | undefined;
+
             try {
-                const connection = await connectMcp(server, launch.env, signal, RUIMTE_MCP_LIMITS);
+                connection = await connectMcp(server, launch.env, signal, RUIMTE_MCP_LIMITS);
 
                 return { connection, tools: await connection.list(signal) };
             } catch (error) {
                 host.onEvent({ type: 'note', level: 'warning', text: `Ruimte's tools are unavailable in this chat: ${errorText(error)}` });
+                await bestEffort('ruimte.connection.close', connection?.close());
 
                 return null;
             }

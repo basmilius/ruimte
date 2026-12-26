@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { ProvenanceRun } from '@ruimte/contracts';
+import { ProvenanceRunSchema, type ProvenanceRun } from '@ruimte/contracts';
 import { hashLines } from './line-hash.ts';
 import { boundedBefore, dropCommitted, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type WriteSignature } from './runs.ts';
 
@@ -57,6 +57,11 @@ describe('dropCommitted', () => {
         const current = hashes('a b c d');
         const head = hashes('a b');
         expect(dropCommitted([run(1, 4)], current, head).map((entry) => [entry.start, entry.end])).toEqual([[3, 4]]);
+    });
+
+    test('a run the commit left alone reads the same as before, so its record is not written again', () => {
+        const stored = ProvenanceRunSchema.parse(run(3, 3, { before: ['c'] }));
+        expect(JSON.stringify(dropCommitted([stored], hashes('a b X d'), hashes('a b c d')))).toBe(JSON.stringify([stored]));
     });
 
     test('a file git does not hold keeps every run', () => {

@@ -1,4 +1,6 @@
+import { basename, dirname, join, relative } from 'node:path';
 import { splitLines } from '@adecore/merge';
+import { realOrSelf } from '../disk/real-path.ts';
 import { nativePath } from '../git/native-path.ts';
 import { git, runGit } from '../git/run.ts';
 
@@ -11,6 +13,13 @@ type VersionLines = string[] | null;
 export async function repositoryOf(directory: string): Promise<string | null> {
     const top = (await git(['rev-parse', '--show-toplevel'], directory))?.trim();
     return top ? nativePath(top) : null;
+}
+
+/* The path git has a file under. Git names its root with every symlink resolved, while `path` is spelled as the project was opened. */
+export async function pathInRepository(top: string, path: string): Promise<string> {
+    const [root, folder] = await Promise.all([realOrSelf(top), realOrSelf(dirname(path))]);
+
+    return relative(root, join(folder, basename(path)));
 }
 
 async function blobLines(top: string, sha: string): Promise<VersionLines> {

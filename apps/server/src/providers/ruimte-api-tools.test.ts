@@ -84,4 +84,19 @@ describe("Ruimte's tools in a chat on a plain API", () => {
         expect(await refused.tools!.definitions()).toEqual([]);
         expect(refused.events).toEqual([{ type: 'note', level: 'warning', text: "Ruimte's tools are unavailable in this chat: 401" }]);
     });
+
+    test('are none when listing them fails, and the connection is closed', async () => {
+        let closed = 0;
+
+        const { tools } = harness(ENV, async () => ({
+            list: () => Promise.reject(new Error('Timed out.')),
+            call: async () => ({ content: [] }),
+            close: async () => {
+                closed++;
+            }
+        }));
+
+        expect(await tools!.definitions()).toEqual([]);
+        expect(closed).toBe(1);
+    });
 });
