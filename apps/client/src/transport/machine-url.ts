@@ -106,7 +106,11 @@ export async function readMachineFile(
         const resource: ByteResource = file.entry === undefined ? { kind: 'file', path: file.path } : { kind: 'file', path: file.path, entry: file.entry };
         return readResourceBuffer((piece) => readPiece(transport, piece), resource, { maxBytes, signal });
     }
-    const url = httpUrlFor(endpointId, { kind: 'file', ...file });
+    return (await fetchBounded(httpUrlFor(endpointId, { kind: 'file', ...file }), maxBytes, signal)).body;
+}
+
+/* What an `httpUrlFor` URL answers, read up to `maxBytes`; null is a machine this client no longer knows. */
+async function fetchBounded(url: string | null, maxBytes: number, signal?: AbortSignal): Promise<{ body: ArrayBuffer; mime: string }> {
     if (url === null) {
         throw new Error(i18next.t('machines:connection.unknownMachine'));
     }
@@ -114,7 +118,7 @@ export async function readMachineFile(
     if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
     }
-    return boundedBody(response, maxBytes);
+    return { body: await boundedBody(response, maxBytes), mime: response.headers.get('content-type') ?? '' };
 }
 
 /* A body read up to `maxBytes`, as the pieces are, and canceled the moment it says or turns out to be larger. */
@@ -186,7 +190,7 @@ export function machineResourceKey(endpointId: string, resource: MachineResource
 
 /*
  * The one way something on screen turns bytes on a machine into a URL. Over a socket that is the HTTP
- * route, with images decoded into the shared blob cache. Across two networks a direct connection has
+ * route, with HEIC and HEIF images decoded into the shared blob cache. Across two networks a direct connection has
  * no HTTP to count on, so bytes come over the channel into the same cache and retry when it opens. Media streams
  * through the bytes worker instead, and falls back to a blob while the worker does not control the page.
  */
@@ -194,10 +198,10 @@ export function useMachineUrl(resource: MachineResource | null, endpointId?: str
     const activeId = useEndpoints((s) => s.activeId);
     const machineId = endpointId ?? activeId;
     const direct = useEndpoints((s) => s.endpoints.find((entry) => entry.id === machineId)?.direct === true);
-    // Archives and Output always come in pieces; images share decoded blobs over either link.
+    // Archives and Output always come in pieces; HEIC and HEIF images share decoded blobs over either link.
     const pieced = direct || resource?.kind === 'archive-entry' || resource?.kind === 'artifact';
-    const image = resource?.kind !== 'media' && /^image\/(?:heic|heif)(?:-sequence)?$/i.test(resource?.mime ?? '');
-    const cached = pieced || image;
+    const heic = resource?.kind !== 'media' && /^image\/(?:heic|heif)(?:-sequence)?$/i.test(resource?.mime ?? '');
+    const cached = pieced || heic;
     const open = useEndpointConnection(machineId).status === 'open';
     const key = resource === null ? null : machineResourceKey(machineId, resource);
     // What the request asks for, as a string, so the dependency is stable where `resource` is a new object on every render.
@@ -216,21 +220,9 @@ export function useMachineUrl(resource: MachineResource | null, endpointId?: str
         const maxBytes = previewByteLimit(payload);
         const load = async (signal: AbortSignal) => {
             if (!pieced) {
-                const url = http;
+                const { body, mime } = await fetchBounded(http, maxBytes, signal);
 
-                if (url === null) {
-                    throw new Error(i18next.t('machines:connection.unknownMachine'));
-                }
-
-                const response = await fetch(url, { signal });
-
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}`);
-                }
-
-                const body = await boundedBody(response, maxBytes);
-
-                return imageForDisplay(new Blob([body], { type: response.headers.get('content-type') ?? '' }));
+                return imageForDisplay(new Blob([body], { type: mime }));
             }
 
             const transport = transportFor(machineId);
@@ -263,8 +255,7 @@ export function useMachineUrl(resource: MachineResource | null, endpointId?: str
         return NOTHING;
     }
     if (!cached) {
-        const url = httpUrlFor(machineId, resource);
-        return url === null ? { url: null, failure: i18next.t('machines:connection.unknownMachine') } : { url, failure: null };
+        return http === null ? { url: null, failure: i18next.t('machines:connection.unknownMachine') } : { url: http, failure: null };
     }
     if (streamed && resource.kind === 'media') {
         return { url: bytesStreamUrl({ machine: machineId, path: resource.path, mtime: resource.mtime, size: resource.size }), failure: null };

@@ -99,7 +99,7 @@ export interface Link {
 export interface LinkEvents {
     /* `signaled` says which way a direct connection's signals went, when they went over a route rather than the machine's own socket. */
     open(signaled?: SignalRoute): void;
-    /* A text frame, or a binary one (a `bytes.read` or `fs.readBytes` reply that asked for it). */
+    /* A text frame, or a binary one: a piece reply that asked for it or a live frame. */
     message(data: string | Uint8Array): void;
     /* The path of an open link changed: through a TURN relay or not. Only a direct connection says. */
     route?(relayed: boolean): void;
@@ -197,7 +197,7 @@ export class LinkTransport implements PooledTransport {
     private addressTimer: ReturnType<typeof setTimeout> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private disposed = false;
-    private address: SocketAddress;
+    private readonly address: SocketAddress;
     private readonly random: () => number;
     private readonly now: () => number;
     // Bumped by anything that makes an attempt stale, so an address resolved slowly cannot open a link nobody wants.
@@ -224,23 +224,6 @@ export class LinkTransport implements PooledTransport {
 
     get connection(): ConnectionState {
         return this.currentConnection;
-    }
-
-    /*
-     * Says where the next connection goes without touching the one that is open. A socket that moved to
-     * another endpoint id needs exactly this, since the machine did not change, only what this client
-     * calls it, and closing would drop every session attached to it.
-     */
-    retarget(address: SocketAddress): void {
-        this.address = address;
-    }
-
-    switchTo(address: SocketAddress): void {
-        if (address === this.address) {
-            return;
-        }
-        this.address = address;
-        this.reconnect();
     }
 
     reconnect(): void {
@@ -280,15 +263,11 @@ export class LinkTransport implements PooledTransport {
     }
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
-        const { acceptEncoding: _ignored, ...rest } = payload;
-
-        return this.askPiece('bytes.read', rest, payload.length);
+        return this.askPiece('bytes.read', payload, payload.length);
     }
 
     readFileBytes(payload: FsReadBytesPayload): Promise<BytesPiece> {
-        const { acceptEncoding: _ignored, ...rest } = payload;
-
-        return this.askPiece('fs.readBytes', rest, payload.length);
+        return this.askPiece('fs.readBytes', payload, payload.length);
     }
 
     dispose(): void {
@@ -559,7 +538,7 @@ export class LinkTransport implements PooledTransport {
     private askPiece(type: RequestType, payload: object, length: number): Promise<BytesPiece> {
         const acceptEncoding = typeof DecompressionStream === 'function' ? ('deflate-raw' as const) : undefined;
 
-        return this.ask(type, { ...payload, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, length);
+        return this.ask(type, { ...payload, binary: true, acceptEncoding }, length);
     }
 
     private ask<R>(type: RequestType, payload: unknown, pieceBytes?: number): Promise<R> {

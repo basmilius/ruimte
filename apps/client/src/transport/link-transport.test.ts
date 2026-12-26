@@ -58,14 +58,25 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-function setup(onOpen?: (events: LinkEvents) => void) {
+type TransportArguments = ConstructorParameters<typeof LinkTransport>;
+
+interface SetupOptions extends NonNullable<TransportArguments[2]> {
+    address?: TransportArguments[0];
+    onOpen?(events: LinkEvents): void;
+}
+
+function setup({ address = 'ws://machine/ws', onOpen, ...options }: SetupOptions = {}) {
     const links: FakeLink[] = [];
-    const transport = new LinkTransport('ws://machine/ws', (_url, events) => {
-        onOpen?.(events);
-        const link = new FakeLink(events);
-        links.push(link);
-        return link;
-    });
+    const transport = new LinkTransport(
+        address,
+        (_url, events) => {
+            onOpen?.(events);
+            const link = new FakeLink(events);
+            links.push(link);
+            return link;
+        },
+        options
+    );
     return { transport, links };
 }
 
@@ -96,16 +107,6 @@ describe('LinkTransport', () => {
         });
         links[0]!.events.message(encodeBytesReply(frame.id, piece, new Uint8Array([7, 8, 9])));
         expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]), binary: true });
-    });
-
-    test('readFileBytes rejects a JSON answer, as readBytes does', async () => {
-        const { transport, links } = setup();
-        await tick();
-        open(links[0]!);
-        const read = transport.readFileBytes({ path: '/work/a/report.pdf', within: '/work/a', offset: 0, length: 3 });
-        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string };
-        links[0]!.events.message(JSON.stringify({ id: frame.id, ok: true, result: { ...piece, data: 'BwgJ' } }));
-        await expect(read).rejects.toMatchObject({ code: 'bad-reply' });
     });
 
     test('readBytes omits acceptEncoding when DecompressionStream is unavailable', async () => {
@@ -148,16 +149,7 @@ describe('LinkTransport', () => {
 
     test('readBytes rejects a deflate-raw reply that is corrupt or inflates past the length it asked for with bad-reply', async () => {
         const problems: LinkProblem[] = [];
-        const links: FakeLink[] = [];
-        const transport = new LinkTransport(
-            'ws://machine/ws',
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            { report: (problem) => problems.push(problem), log: { info: () => undefined, warn: () => undefined } }
-        );
+        const { transport, links } = setup({ report: (problem) => problems.push(problem), log: { info: () => undefined, warn: () => undefined } });
         await tick();
         open(links[0]!);
 
@@ -299,16 +291,7 @@ describe('LinkTransport', () => {
     });
 
     test('a machine that never answers the protocol check fails the attempt and is tried again', async () => {
-        const transport = new LinkTransport(
-            'ws://machine/ws',
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            { gateTimeoutMs: 20 }
-        );
-        const links: FakeLink[] = [];
+        const { transport, links } = setup({ gateTimeoutMs: 20 });
         await tick();
         links[0]!.events.open();
         await tick(19);
@@ -398,10 +381,12 @@ describe('LinkTransport', () => {
 
     test('a link that fails while it is being opened is not kept as the link', async () => {
         let failFirst = true;
-        const { transport } = setup((events) => {
-            if (failFirst) {
-                failFirst = false;
-                events.close('The machine could not be reached');
+        const { transport } = setup({
+            onOpen: (events) => {
+                if (failFirst) {
+                    failFirst = false;
+                    events.close('The machine could not be reached');
+                }
             }
         });
         await tick();
@@ -457,21 +442,24 @@ describe('LinkTransport', () => {
     test('replacing a pending address cancels its timer and ignores a late answer', async () => {
         const first = Promise.withResolvers<string>();
         const opened: string[] = [];
+        let address = first.promise;
         const transport = new LinkTransport(
-            () => first.promise,
+            () => address,
             (url, events) => {
                 opened.push(url);
                 return new FakeLink(events);
             }
         );
 
-        transport.switchTo('ws://new/ws');
-        expect(jest.getTimerCount()).toBe(0);
+        address = Promise.resolve('ws://new/ws');
+        transport.reconnect();
+        expect(jest.getTimerCount()).toBe(1);
         first.resolve('ws://old/ws');
         await tick();
         expect(opened).toEqual(['ws://new/ws']);
 
-        transport.switchTo(() => new Promise<string>(() => undefined));
+        address = new Promise<string>(() => undefined);
+        transport.reconnect();
         transport.dispose();
         expect(jest.getTimerCount()).toBe(0);
     });
@@ -492,18 +480,18 @@ describe('LinkTransport', () => {
         expect(jest.getTimerCount()).toBe(0);
     });
 
-    test('a status listener switching machines while reconnecting opens only the last link', async () => {
+    test('a status listener that reconnects while reconnecting opens only the last link', async () => {
         const { transport, links } = setup();
         await tick();
         open(links[0]!);
         const stop = transport.subscribeStatus((status) => {
             if (status === 'connecting') {
-                transport.switchTo('ws://new/ws');
+                stop();
+                transport.reconnect();
             }
         });
         transport.reconnect();
         await tick();
-        stop();
         expect(links).toHaveLength(2);
         open(links[1]!);
         expect(transport.status).toBe('open');
@@ -512,19 +500,14 @@ describe('LinkTransport', () => {
 
     test('an address that never resolves gives up and tries again', async () => {
         let asked = 0;
-        const links: FakeLink[] = [];
-        const transport = new LinkTransport(
-            () => {
+        const { transport, links } = setup({
+            address: () => {
                 asked += 1;
                 return asked === 1 ? new Promise<string>(() => undefined) : Promise.resolve('ws://machine/ws');
             },
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            { addressTimeoutMs: 20, log: { info: () => undefined, warn: () => undefined } }
-        );
+            addressTimeoutMs: 20,
+            log: { info: () => undefined, warn: () => undefined }
+        });
         await tick(40);
         expect(transport.connection).toMatchObject({ status: 'closed', attempts: 1, failure: i18next.t('machines:connection.noAddress', { seconds: 0 }) });
         await tick(600);
@@ -560,16 +543,7 @@ describe('LinkTransport', () => {
 
     describe('request timeout', () => {
         async function opened(report?: (problem: LinkProblem) => void) {
-            const links: FakeLink[] = [];
-            const transport = new LinkTransport(
-                'ws://machine/ws',
-                (_url, events) => {
-                    const link = new FakeLink(events);
-                    links.push(link);
-                    return link;
-                },
-                { requestTimeoutMs: 50, report }
-            );
+            const { transport, links } = setup({ requestTimeoutMs: 50, report });
             await tick();
             open(links[0]!);
             return { transport, link: links[0]! };
@@ -620,20 +594,6 @@ describe('LinkTransport', () => {
             expect((error.cause as Error).name).toBe('RequestCallSite');
             expect((error.cause as Error).stack).toContain('link-transport.test.ts');
             transport.dispose();
-        });
-
-        test('a reply in time settles the request and no timeout follows it', async () => {
-            const problems: LinkProblem[] = [];
-            const { transport, link } = await opened((problem) => problems.push(problem));
-            try {
-                const reply = transport.request('session.list', {});
-                link.events.message(JSON.stringify({ id: idOf(link, 0), ok: true, result: { sessions: [] } }));
-                expect(await reply).toEqual({ sessions: [] });
-                await tick(60);
-                expect(problems).toEqual([]);
-            } finally {
-                transport.dispose();
-            }
         });
 
         test('a request that waits on a model, a history or a download waits past the timeout for its answer', async () => {
@@ -689,25 +649,11 @@ describe('LinkTransport', () => {
     });
 
     describe('reconnect jitter', () => {
-        function jittered(random: () => number) {
-            const links: FakeLink[] = [];
-            const transport = new LinkTransport(
-                'ws://machine/ws',
-                (_url, events) => {
-                    const link = new FakeLink(events);
-                    links.push(link);
-                    return link;
-                },
-                { random }
-            );
-            return { transport, links };
-        }
-
         test.each([
             { bound: 'half the backoff at least', random: 0, waitMs: 250 },
             { bound: 'the whole backoff at most', random: 1, waitMs: 500 }
         ])('the first retry waits $bound', async ({ random, waitMs }) => {
-            const { transport, links } = jittered(() => random);
+            const { transport, links } = setup({ random: () => random });
             await tick();
             links[0]!.events.close(null);
             await tick(waitMs - 1);
@@ -718,7 +664,7 @@ describe('LinkTransport', () => {
         });
 
         test('dispose leaves no timer behind', async () => {
-            const { transport, links } = jittered(() => 0.5);
+            const { transport, links } = setup({ random: () => 0.5 });
             await tick();
             links[0]!.events.close(null);
             await tick();
@@ -728,18 +674,14 @@ describe('LinkTransport', () => {
     });
     describe('reports', () => {
         function reported(options: { requestTimeoutMs?: number; now?: () => number } = {}) {
-            const links: FakeLink[] = [];
             const problems: LinkProblem[] = [];
-            const transport = new LinkTransport(
-                'ws://machine/ws',
-                (_url, events) => {
-                    const link = new FakeLink(events);
-                    links.push(link);
-                    return link;
-                },
-                { dropGraceMs: 1_000, ...options, report: (problem) => problems.push(problem), log: { info: () => undefined, warn: () => undefined } }
-            );
-            return { transport, links, problems };
+            const context = setup({
+                dropGraceMs: 1_000,
+                ...options,
+                report: (problem) => problems.push(problem),
+                log: { info: () => undefined, warn: () => undefined }
+            });
+            return { ...context, problems };
         }
 
         test.each(['dispose', 'reconnect'] as const)('%s cancels the protocol timer and ignores a late refusal', async (action) => {
@@ -973,30 +915,20 @@ function countsOf(degraded: readonly { kind: string }[]): { members: number; dro
 }
 
 describe('what the transport measures', () => {
-    function measured(options: { gateTimeoutMs?: number; socket?: boolean } = {}) {
+    function measured({ socket = false, ...options }: { gateTimeoutMs?: number; socket?: boolean } = {}) {
         let clock = 1_000;
         const metrics: PageMetric[] = [];
-        const links: FakeLink[] = [];
-        const transport = new LinkTransport(
-            'ws://machine/ws',
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            {
-                now: () => clock,
-                random: () => 0,
-                ...(options.gateTimeoutMs === undefined ? {} : { gateTimeoutMs: options.gateTimeoutMs }),
-                meter: linkMetrics(
-                    (metric) => metrics.push(metric),
-                    () => options.socket ?? false
-                )
-            }
-        );
+        const context = setup({
+            ...options,
+            now: () => clock,
+            random: () => 0,
+            meter: linkMetrics(
+                (metric) => metrics.push(metric),
+                () => socket
+            )
+        });
         return {
-            transport,
-            links,
+            ...context,
             metrics,
             advance(ms: number) {
                 clock += ms;

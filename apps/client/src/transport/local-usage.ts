@@ -1,4 +1,4 @@
-import type { UsageCountPayload, UsageTimingPayload } from '@ruimte/contracts';
+import type { RequestMap, UsageCountPayload, UsageTimingPayload } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import { fireAndForget } from '@/transport-api/transport';
@@ -11,12 +11,12 @@ import { machineAnswers } from './features';
  * is open and answers the request, so nothing waits and nothing goes to another machine; one that cannot go is dropped.
  */
 export function localUsage(localLink: () => Transport | null) {
-    const send = <T extends 'usage.count' | 'usage.timing'>(type: T, payload: T extends 'usage.count' ? UsageCountPayload : UsageTimingPayload): void => {
+    const send = <T extends 'usage.count' | 'usage.timing'>(type: T, payload: RequestMap[T]['payload']): void => {
         const link = localLink();
         if (link === null || link.status !== 'open' || !machineAnswers(link.connection, type)) {
             return;
         }
-        void fireAndForget(type, (link.request as (type: T, payload: unknown) => Promise<unknown>)(type, payload));
+        void fireAndForget(type, link.request(type, payload));
     };
     return {
         count: (counter: UsageCountPayload['counter']) => send('usage.count', { counter }),

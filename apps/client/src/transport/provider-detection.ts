@@ -10,7 +10,7 @@ import { setMachineProviders } from './machine-providers';
 // The machine guards its own probes as well; this only keeps one client from asking on every menu it opens.
 const DETECT_INTERVAL_MS = 10_000;
 
-// Per link, so a machine that connected again, or a new machine in a test, is asked at once.
+// Per pooled link, so one the pool closed and opened again, or a new machine in a test, is asked at once.
 const askedAt = new WeakMap<Transport, number>();
 
 /* The agent CLIs of a machine after it looked for them again; one before `provider.detect` answers its list as it has it. */
@@ -43,8 +43,8 @@ export function useDetectProviders(): void {
 }
 
 /* A window that gets the focus back asks for the machine it shows; one listener per window. */
-export function startProviderDetection(target: Pick<Window, 'addEventListener' | 'removeEventListener'> = window): () => void {
+export function startProviderDetection(): () => void {
     const onFocus = (): void => detectProviders(currentEndpointId());
-    target.addEventListener('focus', onFocus);
-    return () => target.removeEventListener('focus', onFocus);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
 }

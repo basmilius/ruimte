@@ -1,4 +1,5 @@
 import { TOLERANT_WIRE_FEATURE, type EndpointInfoPayload } from '@ruimte/contracts';
+import { systemOf } from '@/endpoint/client-label';
 import { IS_STATION } from '@/station';
 
 interface IdentityEnvironment {
@@ -17,19 +18,9 @@ interface IdentityEnvironment {
 
 const DESKTOP_SYSTEMS: Record<string, string> = { darwin: 'macos', win32: 'windows', linux: 'linux' };
 
-const BROWSER_SYSTEMS: [RegExp, string][] = [
-    [/iphone|ipod/i, 'ios'],
-    [/ipad/i, 'ipados'],
-    [/android/i, 'android'],
-    [/mac/i, 'macos'],
-    [/\bwin/i, 'windows'],
-    [/cros|chrome ?os/i, 'chromeos'],
-    [/linux|x11/i, 'linux']
-];
-
 function browserSystem(env: IdentityEnvironment): string | undefined {
     for (const text of [env.uaPlatform ?? '', env.userAgent]) {
-        const found = BROWSER_SYSTEMS.find(([pattern]) => pattern.test(text))?.[1];
+        const found = systemOf(text)?.id;
 
         if (found === 'macos' && env.maxTouchPoints > 1) {
             return 'ipados';
@@ -83,14 +74,15 @@ function browserSystemVersion(os: string | undefined, userAgent: string): string
     return match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
 }
 
-/*
- * What this app tells a machine of itself in `endpoint.info`: `client` is the kind its anonymous usage
- * counts (`browser` counts nothing), the rest is for its list of connected clients. A best guess from the
- * user agent outside the desktop app, and only ever shown; what is unknown is left out.
- */
 // Every build reads replies and events with `readFromMachine` (`link-transport.ts`).
 const CLIENT_FEATURES = [TOLERANT_WIRE_FEATURE];
 
+/*
+ * What this app tells a machine of itself in `endpoint.info`: `client` is the kind its anonymous usage
+ * counts (`browser` counts nothing) and `clientFeatures` decides which newer wire values it gets. The
+ * version, system and device are only ever shown in its list of connected clients: a best guess from the
+ * user agent outside the desktop app, and what is unknown is left out.
+ */
 export function clientIdentityFrom(env: IdentityEnvironment): EndpointInfoPayload {
     const version = env.version === '' ? {} : { clientVersion: env.version };
 

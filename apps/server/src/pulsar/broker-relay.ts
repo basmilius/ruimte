@@ -19,14 +19,14 @@ const BACKOFF_MAX_MS = 30_000;
 
 // The broker pings every 25 seconds by default; three missed pings is a socket that only looks open.
 const SILENCE_MS = 90_000;
+const SILENCE_CHECK_MS = SILENCE_MS / 6;
 
 // A broker that could not hand out ICE servers is asked again after this, unless it said how long to wait.
 const ICE_RETRY_MS = 60_000;
 
 /*
- * werift 0.25 reads the first STUN URL and the first TURN URL of the whole list and nothing else,
- * so the daemon keeps every STUN server (the first still wins) and one TURN URL: UDP when the broker
- * offers it, since a relay over TCP is what a TURN client falls back to anyway.
+ * werift allocates a relay on every TURN URL it is given, so the daemon passes one: UDP when the broker
+ * offers it, since werift falls back to TCP on the same server by itself.
  */
 export function weriftIceServers(servers: IceServer[]): IceServer[] {
     const flat = servers.flatMap((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).map((url) => ({ ...server, urls: url })));
@@ -48,7 +48,6 @@ interface BrokerRelayOptions {
     createSocket?(url: string): WebSocket;
     backoffMinMs?: number;
     backoffMaxMs?: number;
-    silenceMs?: number;
     log?: Pick<Console, 'log' | 'warn'>;
     now?(): number;
     /* The broker took this machine and answered whether it has ICE servers for it: the moment to check how others reach it. */
@@ -76,7 +75,6 @@ export class BrokerRelay implements Relay {
     private stopped = false;
     // Said once per outage rather than on every retry.
     private announcedFailure = false;
-    private readonly readyListeners = new Set<() => void>();
     // The last credentials the broker handed out; they outlive the socket, since a broker that restarts does not revoke them.
     private grant: { servers: IceServer[]; expiresAt: number | null } | null = null;
     private iceRequestId: string | null = null;
@@ -119,20 +117,6 @@ export class BrokerRelay implements Relay {
         this.drop();
     }
 
-    /* Resolves once the broker took this machine's signature; for tests and the Docker bench. */
-    whenReady(): Promise<void> {
-        if (this.isReady) {
-            return Promise.resolve();
-        }
-        return new Promise((resolve) => {
-            const listener = (): void => {
-                this.readyListeners.delete(listener);
-                resolve();
-            };
-            this.readyListeners.add(listener);
-        });
-    }
-
     private connect(): void {
         if (this.stopped || this.socket) {
             return;
@@ -157,9 +141,6 @@ export class BrokerRelay implements Relay {
                     this.attempts = 0;
                     this.announcedFailure = false;
                     this.log.log(`Announced to the broker at ${this.options.url}`);
-                    for (const listener of [...this.readyListeners]) {
-                        listener();
-                    }
                     this.askIce();
                 },
                 // The daemon's guard exits on a stray rejection, and a full disk under a statement is enough for one.
@@ -186,10 +167,7 @@ export class BrokerRelay implements Relay {
             }
         };
         socket.onerror = () => undefined;
-        const silenceMs = this.options.silenceMs ?? SILENCE_MS;
-        const checkMs = Math.max(10, Math.floor(silenceMs / 6));
-
-        this.silenceTimer = setInterval(() => this.checkSilence(silenceMs, checkMs), checkMs);
+        this.silenceTimer = setInterval(() => this.checkSilence(), SILENCE_CHECK_MS);
     }
 
     private heard(): void {
@@ -198,9 +176,9 @@ export class BrokerRelay implements Relay {
         this.sleptMs = 0;
     }
 
-    private checkSilence(silenceMs: number, checkMs: number): void {
+    private checkSilence(): void {
         const now = Date.now();
-        const lateMs = now - this.checkedAt - checkMs;
+        const lateMs = now - this.checkedAt - SILENCE_CHECK_MS;
         this.checkedAt = now;
 
         // Added up, since after a short sleep it is a later check, on time itself, that finds the silence.
@@ -210,11 +188,11 @@ export class BrokerRelay implements Relay {
 
         const silentMs = now - this.lastHeardAt;
 
-        if (silentMs <= silenceMs) {
+        if (silentMs <= SILENCE_MS) {
             return;
         }
 
-        if (silentMs - this.sleptMs <= silenceMs) {
+        if (silentMs - this.sleptMs <= SILENCE_MS) {
             this.lost('This machine slept, so the broker connection is stale', true);
         } else {
             this.lost('The broker went silent');
@@ -225,12 +203,6 @@ export class BrokerRelay implements Relay {
         if (frame.id !== undefined && frame.id === this.iceRequestId) {
             this.iceRequestId = null;
             this.scheduleIce(frame.type === 'rate-limited' ? frame.retryAfterMs : ICE_RETRY_MS);
-            this.settled();
-            return;
-        }
-        if (frame.type === 'error' && frame.code === 'bad-frame' && frame.id === undefined && this.iceRequestId !== null) {
-            // A broker from before `ice` refuses the frame without its id and keeps the socket; it has no servers to give.
-            this.iceRequestId = null;
             this.settled();
             return;
         }
@@ -290,17 +262,10 @@ export class BrokerRelay implements Relay {
     }
 
     private askIce(): void {
-        if (this.iceTimer) {
-            clearTimeout(this.iceTimer);
-            this.iceTimer = null;
-        }
         this.iceRequestId = this.peer?.ice() ?? null;
     }
 
     private scheduleIce(delayMs: number): void {
-        if (this.iceTimer) {
-            clearTimeout(this.iceTimer);
-        }
         this.iceTimer = setTimeout(() => {
             this.iceTimer = null;
             this.askIce();
