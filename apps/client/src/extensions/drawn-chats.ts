@@ -11,7 +11,7 @@ export function chatDrawers(
     installed: readonly InstalledClientExtension[],
     listed: boolean,
     safeMode: boolean,
-    failures: Readonly<Record<string, string>> = {}
+    failures: Readonly<Record<string, string>>
 ): (extensionId: string) => boolean {
     if (safeMode) {
         return () => false;

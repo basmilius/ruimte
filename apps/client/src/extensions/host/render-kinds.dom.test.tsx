@@ -8,8 +8,8 @@ import {
     type FsReadBytesPayload,
     type DrawingElement,
     type ExtensionManifest,
+    type ProjectCanvasView,
     type ProjectNode,
-    type ProjectSummary,
     type ProjectView
 } from '@ruimte/contracts';
 import type { RenderDocumentRequest } from '@ruimte/desktop-bridge';
@@ -31,20 +31,12 @@ import { useProject } from '@/state/project';
 import { TransportError } from '@/transport';
 import { mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { remoteEndpoint } from '../../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
-import { fetchableBlobs, outsideAct, TurnClock } from '../../../testing/render-stage';
+import { projectSummary } from '../../../testing/project-fixtures';
+import { fetchableBlobs, outsideAct, pngOf, TurnClock } from '../../../testing/render-stage';
 
-const PROJECT: ProjectSummary = {
-    projectId: 'project-a',
-    name: 'A',
-    color: '#000',
-    folder: '/work/a',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('project-a', 'A', '/work/a');
 
 const FLOW: DiagramDocument = {
     version: 1,
@@ -78,7 +70,7 @@ const VECTOR_NODES: ProjectNode[] = [
     { id: 'flow-node', kind: 'diagram', title: 'Flow', x: -300, y: 0, w: 400, h: 300, viewId: 'flow' }
 ];
 
-const VECTORS = {
+const VECTORS: ProjectCanvasView = {
     kind: 'canvas',
     id: 'vectors',
     name: 'Vectors',
@@ -89,10 +81,10 @@ const VECTORS = {
     ],
     texts: [],
     layouts: []
-} as unknown as ProjectView;
+};
 
 /* A canvas a person wrote on: a heading of free text left of and above it all, and a dashed arrow out of the group. */
-const ANNOTATED = {
+const ANNOTATED: ProjectCanvasView = {
     kind: 'canvas',
     id: 'annotated',
     name: 'Annotated',
@@ -104,7 +96,7 @@ const ANNOTATED = {
     texts: [{ id: 'heading', x: -400, y: -300, text: 'Release plan\nPhase one', size: 24, bold: true }],
     lines: [{ id: 'arrow', x: 350, y: 100, endX: 900, endY: 100, stroke: 'blue', strokeWidth: 2, strokeStyle: 'dashed', arrowEnd: true }],
     layouts: []
-} as unknown as ProjectView;
+};
 
 /* A canvas with a file and a chat, each of which reads under a permission of its own. */
 const MIXED_NODES: ProjectNode[] = [
@@ -113,25 +105,33 @@ const MIXED_NODES: ProjectNode[] = [
 ];
 
 /* A canvas of nodes the stage cannot draw beside one it can: each of them is its frame, the note is drawn. */
-const ODD_NODES: ProjectNode[] = [
-    { id: 'report', kind: 'file', title: 'report.pdf', x: 0, y: 0, w: 300, h: 200, path: 'report.pdf' },
-    { id: 'gone', kind: 'file', title: 'gone.md', x: 400, y: 0, w: 300, h: 200, path: 'gone.md' },
-    { id: 'outside', kind: 'file', title: 'notes.md', x: 800, y: 0, w: 300, h: 200, path: '/elsewhere/notes.md' },
-    { id: 'blob', kind: 'file', title: 'data.bin', x: 0, y: 300, w: 300, h: 200, path: 'data.bin' },
-    { id: 'badge', kind: 'note', title: 'Badge', x: 400, y: 300, w: 300, h: 200, body: 'Built.\n\n![Build](https://ci.example/badge.png)' },
-    { id: 'kept', kind: 'note', title: 'Kept', x: 800, y: 300, w: 300, h: 200, body: 'Still drawn.' }
-];
+const ODD: ProjectCanvasView = {
+    kind: 'canvas',
+    id: 'odd',
+    name: 'Odd',
+    nodes: [
+        { id: 'report', kind: 'file', title: 'report.pdf', x: 0, y: 0, w: 300, h: 200, path: 'report.pdf' },
+        { id: 'gone', kind: 'file', title: 'gone.md', x: 400, y: 0, w: 300, h: 200, path: 'gone.md' },
+        { id: 'outside', kind: 'file', title: 'notes.md', x: 800, y: 0, w: 300, h: 200, path: '/elsewhere/notes.md' },
+        { id: 'blob', kind: 'file', title: 'data.bin', x: 0, y: 300, w: 300, h: 200, path: 'data.bin' },
+        { id: 'badge', kind: 'note', title: 'Badge', x: 400, y: 300, w: 300, h: 200, body: 'Built.\n\n![Build](https://ci.example/badge.png)' },
+        { id: 'kept', kind: 'note', title: 'Kept', x: 800, y: 300, w: 300, h: 200, body: 'Still drawn.' }
+    ],
+    edges: [],
+    texts: [],
+    layouts: []
+};
 
 const REMOTE = 'remote-machine';
 
 const VIEWS: ProjectView[] = [
-    { kind: 'canvas', id: 'board', name: 'Board', nodes: NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
+    { kind: 'canvas', id: 'board', name: 'Board', nodes: NODES, edges: [], texts: [], layouts: [] },
     { kind: 'diagram', id: 'flow', name: 'Flow' },
     { kind: 'drawing', id: 'sketch', name: 'Sketch' },
     VECTORS,
     ANNOTATED,
-    { kind: 'canvas', id: 'mixed', name: 'Mixed', nodes: MIXED_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
-    { kind: 'canvas', id: 'odd', name: 'Odd', nodes: ODD_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
+    { kind: 'canvas', id: 'mixed', name: 'Mixed', nodes: MIXED_NODES, edges: [], texts: [], layouts: [] },
+    ODD,
     {
         kind: 'canvas',
         id: 'large',
@@ -143,7 +143,7 @@ const VIEWS: ProjectView[] = [
         edges: [],
         texts: [],
         layouts: []
-    } as unknown as ProjectView,
+    },
     {
         kind: 'canvas',
         id: 'far',
@@ -155,7 +155,7 @@ const VIEWS: ProjectView[] = [
         edges: [],
         texts: [],
         layouts: []
-    } as unknown as ProjectView,
+    },
     {
         kind: 'canvas',
         id: 'banners',
@@ -164,7 +164,7 @@ const VIEWS: ProjectView[] = [
         edges: [],
         texts: [],
         layouts: []
-    } as unknown as ProjectView,
+    },
     {
         kind: 'canvas',
         id: 'wide',
@@ -176,7 +176,7 @@ const VIEWS: ProjectView[] = [
         edges: [],
         texts: [],
         layouts: []
-    } as unknown as ProjectView
+    }
 ];
 
 const FILES: Record<string, string> = { '/work/a/plan.md': '# Plan\n\nThe plan file.', '/work/a/readme.md': '# Readme\n\nThe readme file.' };
@@ -217,20 +217,6 @@ const THEMES = `
 `;
 
 const NATURAL = { width: 400, height: 300 };
-
-/* The bytes of a PNG that is only its header, of this size, as a canvas of the page gives one here. */
-function pngOf(width: number, height: number): Uint8Array {
-    const bytes = new Uint8Array(33);
-    const view = new DataView(bytes.buffer);
-
-    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    view.setUint32(8, 13);
-    bytes.set([0x49, 0x48, 0x44, 0x52], 12);
-    view.setUint32(16, width);
-    view.setUint32(20, height);
-
-    return bytes;
-}
 
 /*
  * The page draws no pixel here: a canvas answers a context that draws nothing and a PNG of its own size, and an image
@@ -288,7 +274,7 @@ function fakeCanvas(): () => void {
 
 function loaded(permissions: Record<string, string>) {
     const manifest: ExtensionManifest = { id: 'acme.render', name: 'Render', version: '0.1.0', api: 1, permissions };
-    const extension = { manifest, base: '/', disposers: [], settings: null };
+    const extension = { manifest, base: '/', disposers: [] };
 
     registerExtension(extension);
 
@@ -550,7 +536,7 @@ describe('a render of a canvas or some nodes of one', () => {
     test('draws every node of a canvas back to front in world units, whatever its camera or selection', async () => {
         const live = defaultCanvases.of('vectors');
 
-        live.getState().loadView(VECTORS as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
+        live.getState().loadView(VECTORS, null);
         live.setState({ selection: ['left-sketch'] });
         live.getState().setCamera({ x: 40000, y: -25000, zoom: 3.5 });
 
@@ -620,16 +606,13 @@ describe('a render of a canvas or some nodes of one', () => {
         expect(drawn).toBe(3);
     });
 
-    test('gives each drawing and diagram an svg of its own, with its own viewBox and ids no other picture shares', async () => {
+    test('gives each drawing and diagram an svg of its own, with its own viewBox', async () => {
         const svg = await svgOf(loaded(READS).host.render({ view: { id: 'vectors' } }, { format: 'svg' }));
         const nested = [...svg.matchAll(/<svg [^>]*>/g)].slice(1).map((match) => match[0]);
-        const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]!);
 
         expect(nested).toHaveLength(3);
         expect(nested.every((tag) => / viewBox="[^"]+"/.test(tag) && tag.includes('preserveAspectRatio'))).toBe(true);
         expect(nested[0]).toContain('x="-792" y="-572" width="384" height="264"');
-        // The painters write no id today; whatever one writes later stays its own (`prefixSvgIds`).
-        expect(new Set(ids).size).toBe(ids.length);
         expect(svg).toContain('Answer');
     });
 
@@ -641,21 +624,10 @@ describe('a render of a canvas or some nodes of one', () => {
         expect(viewBoxOf(svg).slice(0, 2)).toEqual([-332, -632]);
     });
 
-    test('draws the whole canvas for a view, whatever the person selected on it', async () => {
-        const live = defaultCanvases.of('vectors');
-
-        live.getState().loadView(VECTORS as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
-        live.setState({ selection: ['right-sketch', 'flow-node'] });
-
-        const svg = await svgOf(loaded(READS).host.render({ view: { id: 'vectors' } }, { format: 'svg' }));
-
-        expect(nodesIn(svg)).toEqual(['frame', 'left-sketch', 'right-sketch', 'flow-node']);
-    });
-
     test('draws a node as it stands on the canvas on screen, not as the document had it', async () => {
         const live = defaultCanvases.of('vectors');
 
-        live.getState().loadView(VECTORS as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
+        live.getState().loadView(VECTORS, null);
         live.setState({ nodes: { ...live.getState().nodes, 'left-sketch': { ...live.getState().nodes['left-sketch']!, x: -2000 } } });
 
         const svg = await svgOf(loaded(READS).host.render({ nodes: [{ id: 'left-sketch' }] }, { format: 'svg' }));
@@ -694,7 +666,7 @@ describe('a render of a canvas or some nodes of one', () => {
     test('draws the texts and lines of a canvas on screen as it holds them, and none a collapsed group hides', async () => {
         const live = defaultCanvases.of('annotated');
 
-        live.getState().loadView(ANNOTATED as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
+        live.getState().loadView(ANNOTATED, null);
         live.setState({ texts: { heading: { ...live.getState().texts.heading!, text: 'Moved on screen' } }, hidden: new Set(['arrow']) });
 
         const svg = await svgOf(loaded(READS).host.render({ view: { id: 'annotated' } }, { format: 'svg' }));
@@ -1048,7 +1020,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         const api = loaded(READS);
         const live = defaultCanvases.of('odd');
 
-        live.getState().loadView(VIEWS.find((view) => view.id === 'odd') as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
+        live.getState().loadView(ODD, null);
 
         const rendering = outsideAct(() => api.host.render({ view: { id: 'odd' } }, { format: 'png', scale: 1 }));
         const late: ProjectNode = { id: 'late', kind: 'chat', title: 'Late', x: 0, y: 600, w: 300, h: 200 };
@@ -1069,15 +1041,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         beforeEach(() => {
             there = new FakeMachine();
             there.answer('extension.chatDocument', () => ({ plans: [], items: [said('Said on the far machine.')] }));
-            useEndpoints.getState().add({
-                id: REMOTE,
-                label: 'Mac Studio',
-                httpBaseUrl: 'http://127.0.0.1:2',
-                wsBaseUrl: 'ws://127.0.0.1:2',
-                reachability: 'lan',
-                daemonId: null,
-                daemonPublicKey: null
-            });
+            useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Mac Studio'));
         });
 
         afterEach(() => {

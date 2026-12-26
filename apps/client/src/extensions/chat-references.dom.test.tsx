@@ -45,3 +45,25 @@ test('offers what one reference lists while another still lists, and adds the re
 
     expect(mounted.host.textContent).toBe('Ticket one,Note two');
 });
+
+test('tells an extension why its list failed, and still offers what another lists', async () => {
+    const failures: string[] = [];
+
+    stops.push(
+        contribute('references', {
+            id: 'acme.expired/tickets',
+            title: 'Tickets',
+            list: async () => {
+                throw new Error('The token expired');
+            },
+            read: async () => '',
+            onFailure: (text) => failures.push(text)
+        }),
+        contribute('references', { id: 'acme.fast/notes', title: 'Notes', list: async () => [{ id: 'two', name: 'Note two' }], read: async () => '' })
+    );
+    mounted = mount();
+    await mounted.render(<Names />);
+    await until(() => mounted?.host.textContent === 'Note two' && failures.length > 0);
+
+    expect(failures).toEqual(['The token expired']);
+});

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ThemeScope } from '@adecore/ui';
-import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest, type ProjectSummary } from '@ruimte/contracts';
+import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest } from '@ruimte/contracts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
-import { act, Component, createElement, type ComponentType, type ReactNode } from 'react';
+import { act, createElement, type ComponentType } from 'react';
 import { base64Of } from '@/base64';
 import { folderWatches } from '@/controllers/fs-watch';
+import { databaseConnections } from '@/database/connections';
 import type { OpenedFile } from '@/desktop/bridge';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
@@ -18,7 +19,7 @@ import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -26,53 +27,22 @@ import { useTextDrafts } from '@/state/text-drafts';
 import { useTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
-import { TransportError } from '@/transport';
+import { machineTransport, TransportError } from '@/transport';
 import type { ClipboardContent } from '../../../../../packages/extension/client';
+import { Caught } from '../../../testing/caught';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { fakeClipboard } from '../../../testing/fake-clipboard';
+import { remoteEndpoint } from '../../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
-import { loadsOf, outsideAct, TurnClock } from '../../../testing/render-stage';
+import { projectSummary } from '../../../testing/project-fixtures';
+import { fetchableBlobs, loadsOf, outsideAct, pngOf, TurnClock } from '../../../testing/render-stage';
 
-const PROJECT: ProjectSummary = {
-    projectId: 'project-a',
-    name: 'A',
-    color: '#000',
-    folder: '/work/a',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('project-a', 'A', '/work/a');
 
-const SECOND: Endpoint = {
-    id: 'second-machine',
-    label: 'Second',
-    httpBaseUrl: 'http://127.0.0.1:2',
-    wsBaseUrl: 'ws://127.0.0.1:2',
-    reachability: 'lan',
-    daemonId: null,
-    daemonPublicKey: null
-};
+const SECOND = remoteEndpoint('second-machine', 'Second');
 
 let mounted: Mounted | null = null;
-
-/* Keeps what a child threw, as the boundary of a surface would show it. */
-class Caught extends Component<{ caught: string[]; children?: ReactNode }, { failed: boolean }> {
-    override state = { failed: false };
-
-    static getDerivedStateFromError() {
-        return { failed: true };
-    }
-
-    override componentDidCatch(error: unknown) {
-        this.props.caught.push(error instanceof Error ? error.message : String(error));
-    }
-
-    override render() {
-        return this.state.failed ? null : this.props.children;
-    }
-}
 let disconnect: (() => void) | null = null;
 
 /* This machine in front with `first`, and a second row behind `second` for the window to move to. */
@@ -92,11 +62,30 @@ function twoMachines(first: FakeMachine, second: FakeMachine): () => void {
 
 function loaded(permissions: Record<string, string> = {}): { extension: LoadedExtension; api: ReturnType<typeof clientApiFor> } {
     const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [] };
 
-    registerExtension(extension);
+    return { extension, api: clientApiFor(extension, registerExtension(extension)) };
+}
 
-    return { extension, api: clientApiFor(extension) };
+/* Defines `Card` as the extension's sidebar card and draws it. */
+async function drawCard(api: ReturnType<typeof clientApiFor>, Card: ComponentType): Promise<Mounted> {
+    api.defineSidebarCard({ id: 'card', title: 'Card', component: async () => ({ default: Card }) });
+
+    const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/card');
+
+    mounted = mount();
+    await mounted.render(createElement(card?.component as ComponentType));
+
+    return mounted;
+}
+
+/* Draws `count <what is stored>`, and stores 2 on a click. */
+function drawCount(api: ReturnType<typeof clientApiFor>, scope: 'project' | 'machine' = 'machine'): Promise<Mounted> {
+    return drawCard(api, function Count() {
+        const [count, setCount] = api.useStorage('count', 0, scope);
+
+        return <button onClick={() => setCount(2)}>count {count}</button>;
+    });
 }
 
 afterEach(async () => {
@@ -227,13 +216,9 @@ describe('the client API', () => {
             );
         }
 
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
+        const { host } = await drawCard(api, Count);
 
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'unavailable 0');
+        await until(() => host.textContent === 'unavailable 0');
 
         expect(await api.launches.list()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(await api.agents.run({ prompt: 'Hi' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
@@ -267,6 +252,26 @@ describe('the client API', () => {
         expect(await api.chats.send('chat-1', 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
         expect(machine.requests('extension.log').map(({ text }) => text)).toEqual(['[client] error: chats.send: permission-denied: No']);
         await expect(api.chats.send('chat-1', '')).rejects.toThrow(TypeError);
+    });
+
+    test('tells a list of database connections that could not be read from a project that has none', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'database.read': 'Counts rows' });
+
+        machine.answer('database.connections', () => {
+            throw new TransportError('internal', 'The file is damaged');
+        });
+        disconnect = connectFakeMachine(machine);
+
+        expect(await api.database.connections()).toEqual({ ok: true, value: [] });
+
+        databaseConnections.attach({ endpointId: currentEndpointId(), projectId: PROJECT.projectId, transport: machineTransport(currentEndpointId()) });
+
+        try {
+            expect(await api.database.connections()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        } finally {
+            databaseConnections.attach(null);
+        }
     });
 
     test('stops the run behind a stream that a loop broke off, and only that once', async () => {
@@ -378,15 +383,7 @@ describe('the client API', () => {
 
     test('lets a callback of a load that was taken down read, change and stream nothing', async () => {
         const machine = new FakeMachine();
-        const manifest: ExtensionManifest = {
-            id: 'acme.probe',
-            name: 'Probe',
-            version: '0.1.0',
-            api: 1,
-            permissions: { 'files.read': 'Reads', 'agents.run': 'Answers' }
-        };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded({ 'files.read': 'Reads', 'agents.run': 'Answers' });
         let answerRead = (): void => undefined;
 
         machine.answer('fs.read', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Secret', mtime: 1 } as never))));
@@ -415,15 +412,7 @@ describe('the client API', () => {
 
     test('changes nothing after an await, and runs no handle, of a load that was taken down', async () => {
         const machine = new FakeMachine();
-        const manifest: ExtensionManifest = {
-            id: 'acme.probe',
-            name: 'Probe',
-            version: '0.1.0',
-            api: 1,
-            permissions: { 'files.read': 'Reads', 'files.write': 'Writes', 'canvas.write': 'Tidies up' }
-        };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded({ 'files.read': 'Reads', 'files.write': 'Writes', 'canvas.write': 'Tidies up' });
         const node = { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 200, h: 120 } as CanvasNode;
         let answerRead = (): void => undefined;
         let runs = 0;
@@ -723,24 +712,14 @@ describe('the client API', () => {
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'project');
+        const { host } = await drawCount(api, 'project');
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 5');
+        await until(() => host.textContent === 'count 5');
         await act(async () => useProject.setState({ current: { ...PROJECT, projectId: 'project-b' } }));
         await until(() => machine.requests('extension.storageGet').length === 2);
         await act(async () => undefined);
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
     });
 
     test("reads a machine's storage again once the connection opens, after a first read that failed", async () => {
@@ -751,23 +730,12 @@ describe('the client API', () => {
         disconnect = connectFakeMachine(machine);
         machine.drop();
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
 
         await act(async () => machine.reopen());
-        await until(() => mounted?.host.textContent === 'count 7');
+        await until(() => host.textContent === 'count 7');
     });
 
     test("shows what another client or server/ wrote to a machine's storage, and writes over it no older value", async () => {
@@ -777,30 +745,20 @@ describe('the client API', () => {
         machine.answer('extension.storageGet', () => ({ value: 1 }));
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 1');
+        await until(() => host.textContent === 'count 1');
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'count', value: 5 }));
 
-        expect(mounted.host.textContent).toBe('count 5');
+        expect(host.textContent).toBe('count 5');
 
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'count' }));
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
 
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.other', key: 'count', value: 9 }));
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
     });
 
     test("keeps what was typed while the machine tells of an earlier write, and shows another client's write once its own are answered", async () => {
@@ -820,21 +778,17 @@ describe('the client API', () => {
             return <button onClick={() => setText(`${text}x`)}>text {text}</button>;
         }
 
-        api.defineSidebarCard({ id: 'text', title: 'Text', component: async () => ({ default: Field }) });
+        const { host } = await drawCard(api, Field);
 
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/text');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'text ');
-        await clickOn(mounted.host.querySelector('button'));
-        await clickOn(mounted.host.querySelector('button'));
+        await until(() => host.textContent === 'text ');
+        await clickOn(host.querySelector('button'));
+        await clickOn(host.querySelector('button'));
         await tell('x');
 
-        expect(mounted.host.textContent).toBe('text xx');
+        expect(host.textContent).toBe('text xx');
 
         await reply();
-        await clickOn(mounted.host.querySelector('button'));
+        await clickOn(host.querySelector('button'));
 
         expect(machine.requests('extension.storageSet').map(({ value }) => value)).toEqual(['x', 'xx', 'xxx']);
 
@@ -843,11 +797,11 @@ describe('the client API', () => {
         await tell('xxx');
         await tell('from elsewhere');
 
-        expect(mounted.host.textContent).toBe('text xxx');
+        expect(host.textContent).toBe('text xxx');
 
         await reply();
 
-        expect(mounted.host.textContent).toBe('text from elsewhere');
+        expect(host.textContent).toBe('text from elsewhere');
     });
 
     test('goes back to what the machine holds when it refuses a write, and says so', async () => {
@@ -860,21 +814,11 @@ describe('the client API', () => {
         });
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count, setCount] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <button onClick={() => setCount(2)}>count {count}</button>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 1');
-        await clickOn(mounted.host.querySelector('button'));
-        await until(() => mounted?.host.textContent === 'count 1');
+        await until(() => host.textContent === 'count 1');
+        await clickOn(host.querySelector('button'));
+        await until(() => host.textContent === 'count 1');
 
         expect(useToasts.getState().toasts.map((toast) => [toast.title, toast.description])).toContainEqual([
             'Probe could not save its data',
@@ -891,18 +835,7 @@ describe('the client API', () => {
         });
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
-
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
+        await drawCount(api);
         await until(() => useToasts.getState().toasts.some((toast) => toast.description === 'storage count: The reply did not fit'));
     });
 
@@ -993,18 +926,6 @@ function fakeSaveStream(answer: string | null = '/Users/someone/Desktop/report.p
     };
 
     return stream;
-}
-
-function joined(pieces: readonly Uint8Array[]): Uint8Array {
-    const whole = new Uint8Array(pieces.reduce((size, piece) => size + piece.length, 0));
-    let offset = 0;
-
-    for (const piece of pieces) {
-        whole.set(piece, offset);
-        offset += piece.length;
-    }
-
-    return whole;
 }
 
 describe('the toast of busy work', () => {
@@ -1192,7 +1113,7 @@ describe('saving and picking a file on this computer', () => {
         expect(stream.begun).toEqual([{ name: 'report.pdf', mime: 'application/pdf' }]);
         expect(stream.pieces.map((piece) => piece.length)).toEqual([MIB, MIB, 5]);
         expect(stream.pieces.every((piece) => piece.byteOffset === 0 && piece.buffer.byteLength === piece.length)).toBe(true);
-        expect(joined(stream.pieces)).toEqual(bytes);
+        expect(new Uint8Array(Buffer.concat(stream.pieces))).toEqual(bytes);
         expect(stream.ended).toBe(true);
         expect(stream.aborted).toBe(false);
     });
@@ -1206,7 +1127,7 @@ describe('saving and picking a file on this computer', () => {
         installDesktop({ saveFileStream: stream.bridge });
 
         expect(await api.host.saveFile({ name: 'a.bin', bytes, mime: 'application/octet-stream' })).toMatchObject({ ok: true });
-        expect(joined(stream.pieces).every((byte) => byte === 7)).toBe(true);
+        expect(Buffer.concat(stream.pieces).every((byte) => byte === 7)).toBe(true);
     });
 
     test('saves an empty file as one that is there with nothing in it', async () => {
@@ -1248,9 +1169,7 @@ describe('saving and picking a file on this computer', () => {
 
     test('breaks off a save whose extension went meanwhile, and answers it nothing', async () => {
         const stream = fakeSaveStream();
-        const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions: {} };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded();
 
         stream.onWrite = () => forgetExtension('acme.probe');
         installDesktop({ saveFileStream: stream.bridge });
@@ -1354,9 +1273,7 @@ describe('saving and picking a file on this computer', () => {
     });
 
     test('answers nothing to an extension that went while the dialog was up', async () => {
-        const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions: {} };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded();
 
         installDesktop({
             openFile: async () => {
@@ -1582,9 +1499,7 @@ describe('bytes of a project file', () => {
 
     test('reads nothing more once the extension goes during a read', async () => {
         const machine = new FakeMachine();
-        const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions: { 'files.read': 'Reads exports' } };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded({ 'files.read': 'Reads exports' });
         let answer = (): void => undefined;
 
         machine.answer(
@@ -1900,30 +1815,10 @@ describe('a render to PDF', () => {
 
         removeDesktop();
 
-        // happy-dom fetches no `blob:` URL, which a browser does: the snapshot reads the stage's pictures back that way.
-        const blobs = new Map<string, Blob>();
-        const { createObjectURL } = URL;
-        const realFetch = globalThis.fetch;
-
-        URL.createObjectURL = (blob: Blob) => {
-            const url = createObjectURL(blob);
-
-            blobs.set(url, blob);
-
-            return url;
-        };
-        globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-            const blob = blobs.get(String(input));
-
-            return blob === undefined ? realFetch(input, init) : new Response(blob);
-        }) as typeof fetch;
-
+        const restore = fetchableBlobs();
         const { api } = loaded({ 'files.read': 'Reads notes' });
         const made = await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'html', theme: 'dark', page: { size: 'Letter' } })).finally(
-            () => {
-                URL.createObjectURL = createObjectURL;
-                globalThis.fetch = realFetch;
-            }
+            restore
         );
 
         expect(made).toMatchObject({ ok: true });
@@ -2013,13 +1908,7 @@ describe('a render to PDF', () => {
     test('answers unavailable on a desktop app from before it printed, and for an extension that went', async () => {
         await projectWith({});
 
-        const extension: LoadedExtension = {
-            manifest: { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions: {} },
-            base: '/',
-            disposers: [],
-            settings: null
-        };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded();
 
         installDesktop({});
 
@@ -2039,76 +1928,6 @@ describe('a render to PDF', () => {
         expect(printed).toEqual([]);
     });
 });
-
-/* The header of a PNG of this size, which is all `host.copy` reads before the clipboard decodes it. */
-function pngOf(width: number, height: number): Uint8Array {
-    const bytes = new Uint8Array(40);
-    const view = new DataView(bytes.buffer);
-
-    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    view.setUint32(8, 13);
-    bytes.set([0x49, 0x48, 0x44, 0x52], 12);
-    view.setUint32(16, width);
-    view.setUint32(20, height);
-
-    return bytes;
-}
-
-/*
- * The browser's async clipboard: what each write took, item by item, and what `writeText` took. `supports` stands for
- * `ClipboardItem.supports` (absent in an older engine) and `refuse` for the error a write rejects with.
- */
-function fakeClipboard(options: { supports?: (type: string) => boolean; refuse?: Error; noItem?: boolean } = {}) {
-    const writes: Record<string, Blob>[][] = [];
-    const texts: string[] = [];
-    const navigatorDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    const itemBefore = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
-
-    class FakeClipboardItem {
-        readonly entries: Record<string, Blob>;
-
-        constructor(entries: Record<string, Blob>) {
-            this.entries = entries;
-        }
-
-        get types(): string[] {
-            return Object.keys(this.entries);
-        }
-    }
-
-    if (options.supports !== undefined) {
-        Object.assign(FakeClipboardItem, { supports: options.supports });
-    }
-
-    Object.defineProperty(navigator, 'clipboard', {
-        configurable: true,
-        value: {
-            write: async (items: FakeClipboardItem[]) => {
-                if (options.refuse !== undefined) {
-                    throw options.refuse;
-                }
-                writes.push(items.map((item) => item.entries));
-            },
-            writeText: async (text: string) => {
-                texts.push(text);
-            }
-        }
-    });
-    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = options.noItem === true ? undefined : FakeClipboardItem;
-
-    return {
-        writes,
-        texts,
-        restore: () => {
-            if (navigatorDescriptor === undefined) {
-                delete (navigator as { clipboard?: unknown }).clipboard;
-            } else {
-                Object.defineProperty(navigator, 'clipboard', navigatorDescriptor);
-            }
-            (globalThis as { ClipboardItem?: unknown }).ClipboardItem = itemBefore;
-        }
-    };
-}
 
 describe('copying to the clipboard', () => {
     let clipboard: ReturnType<typeof fakeClipboard> | null = null;
@@ -2237,9 +2056,7 @@ describe('copying to the clipboard', () => {
 
     test('writes nothing once its extension was turned off', async () => {
         clipboard = fakeClipboard();
-        const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions: {} };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded();
 
         forgetExtension('acme.probe');
 
