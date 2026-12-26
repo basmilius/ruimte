@@ -39,7 +39,7 @@ import {
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceList, useDevices, useRecordingEnded, useRecordingSince, useResolvedDevice } from '@/clients/devices/state';
-import { controlDevice, restartDevice, runDeviceAction, toastDeviceFailure } from '@/devices/control';
+import { controlDevice, restartDevice, runDeviceAction } from '@/devices/control';
 import { stopRecording } from '@/devices/device-capture';
 import { dropAction } from '@/devices/device-files';
 import { DevicePowerPill } from '@/devices/DevicePowerPill';
@@ -47,6 +47,7 @@ import { DeviceStream } from '@/devices/DeviceStream';
 import { ANDROID_BUTTONS } from '@/devices/operated';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { toastFailure } from '@/state/toasts';
 import { draggedPaths, PATHS_DRAG_TYPE } from '@/surface/canvas/drop';
 import { useNodeHost } from '@/surface/nodes/node-host';
 import { failed } from '@/surface/surface-failure';
@@ -232,7 +233,7 @@ function DeviceRecordingBadge({ device }: { device: DeviceInfo }) {
     const stop = (): void => {
         setStopping(true);
         void stopRecording(endpointId, device)
-            .catch((error: unknown) => toastDeviceFailure(t('device.tools.capture.recordFailed'), error))
+            .catch((error: unknown) => toastFailure(t('device.tools.capture.recordFailed'), error))
             .finally(() => setStopping(false));
     };
     return (
@@ -336,7 +337,7 @@ function DeviceDropZone({ device, children }: { device: DeviceInfo; children: Re
         event.preventDefault();
         const action = dropAction(device, draggedFrom(event.dataTransfer, folder));
         if (action === null) {
-            toastDeviceFailure(t('device.tools.files.dropFailed'), new Error(t('device.tools.files.notTaken')));
+            toastFailure(t('device.tools.files.dropFailed'), new Error(t('device.tools.files.notTaken')));
             return;
         }
         runDeviceAction(endpointId, device, action, t('device.tools.files.dropFailed'));

@@ -9,7 +9,7 @@ import {
     type LaunchSuggestion
 } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { basenameOf } from '@/paths/file-path';
+import { basenameOf, dirnameOf } from '@/paths/file-path';
 
 export interface EnvRow {
     /* Holds a row in place while its key is typed and a row above it goes. */
@@ -222,11 +222,6 @@ export function withImported(drafts: readonly LaunchDraft[], suggestions: readon
     ];
 }
 
-function dirnameOf(path: string): string {
-    const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-    return at < 0 ? '.' : path.slice(0, at);
-}
-
 function placeOf(places: ReadonlySet<string>, many: 'folders' | 'files'): string {
     return places.size === 1 ? [...places][0]! : i18next.t(`launches:found.${many}`, { count: places.size });
 }
@@ -243,7 +238,7 @@ export function foundText(suggestions: readonly LaunchSuggestion[]): string | nu
     const scripts = usable.filter((suggestion) => !readsAsRunConfiguration(suggestion));
     const parts: string[] = [];
     if (runFiles.length > 0) {
-        const place = placeOf(new Set(runFiles.map((suggestion) => dirnameOf(suggestion.path))), 'folders');
+        const place = placeOf(new Set(runFiles.map((suggestion) => dirnameOf(suggestion.path) || '.')), 'folders');
         parts.push(i18next.t('launches:found.runFiles', { count: runFiles.length, place }));
     }
     if (scripts.length > 0) {
@@ -262,5 +257,5 @@ export function suggestionSource(suggestion: LaunchSuggestion): string {
     }
     const folder = dirnameOf(suggestion.path);
     const file = basenameOf(suggestion.path);
-    return folder === '.' ? file : `${folder} · ${file}`;
+    return folder === '' ? file : `${folder} · ${file}`;
 }

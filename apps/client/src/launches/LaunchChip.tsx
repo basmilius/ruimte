@@ -257,7 +257,7 @@ function LaunchRow({ view }: { view: LaunchView }) {
     return (
         <Menu.Row aria-label={launch.name}>
             <Menu.Item onClick={() => chooseLaunch(launch.id)}>
-                <LaunchStatusIcon view={view} size={14} />
+                <LaunchStatusIcon view={view} />
                 <span className="min-w-0 truncate">{launch.name}</span>
                 {hint !== null && <Menu.Hint className="max-w-48 truncate">{hint}</Menu.Hint>}
             </Menu.Item>

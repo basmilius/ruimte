@@ -13,7 +13,6 @@ import {
     type WheelEvent as ReactWheelEvent
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toastDeviceFailure } from '@/devices/control';
 import { routeDeviceKey } from '@/devices/device-keys';
 import {
     approachGestureTotal,
@@ -29,6 +28,7 @@ import { hidUsageOf } from '@/devices/hid-usages';
 import { videoFrameDecoder } from '@/devices/video-decoder';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpoints } from '@/state/endpoints';
+import { toastFailure } from '@/state/toasts';
 import { FramePainter } from '@/transport/live-stream';
 import { followLiveStream } from '@/transport/live-stream-fetch';
 import { deviceClientFor } from '@/workspace/connections';
@@ -227,7 +227,7 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
                 await deviceClientFor(endpointId)?.clipboard(target, text, true);
             }
         } catch (error) {
-            toastDeviceFailure(t('device.tools.clipboard.failed'), error);
+            toastFailure(t('device.tools.clipboard.failed'), error);
         }
     };
     const releaseTrackpadGesture = (flush = false): void => {

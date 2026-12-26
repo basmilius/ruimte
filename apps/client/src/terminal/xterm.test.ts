@@ -29,6 +29,28 @@ function findKey(): KeyboardEvent & { prevented: boolean } {
     return event as unknown as KeyboardEvent & { prevented: boolean };
 }
 
+function clearKey(): KeyboardEvent & { prevented: boolean } {
+    return Object.assign(findKey(), { key: isApplePlatform() ? 'k' : 'K', code: 'KeyK' });
+}
+
+describe('the clear key of a terminal', () => {
+    test('clears and is neither written nor passed on', () => {
+        let cleared = 0;
+        const event = clearKey();
+
+        expect(bind({ clear: () => cleared++ })(event)).toBe(false);
+        expect(cleared).toBe(1);
+        expect(event.prevented).toBe(true);
+    });
+
+    test('stays with the program in a terminal that has nothing to clear', () => {
+        const event = clearKey();
+
+        expect(bind({ clear: undefined })(event)).toBe(true);
+        expect(event.prevented).toBe(false);
+    });
+});
+
 describe('the find key of a terminal', () => {
     test('opens the bar and is neither written nor passed on', () => {
         let opened = 0;

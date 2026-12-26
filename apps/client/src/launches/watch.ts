@@ -2,7 +2,7 @@ import { formatDuration } from '@adecore/ui/format';
 import type { LaunchStatus } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { mayNotify, raiseNotification } from '@/attention/system-notification';
-import { projectOnScreen, showLaunchOutput, startLaunch } from '@/launches/actions';
+import { nameOfLaunch, projectOnScreen, showLaunchOutput, startLaunch } from '@/launches/actions';
 import { useLaunches } from '@/launches/state';
 import { endpointKey } from '@/state/keys';
 import { defaultProjectStore } from '@/state/project';
@@ -26,11 +26,6 @@ const FAILED_TOAST = 'launch-failed:';
 /* The failure notification of each launch, closed before the next failure of that launch raises its own. */
 const failureNotifications = new Map<string, Notification>();
 
-function launchName(endpointId: string, status: LaunchStatus): string {
-    const document = useLaunches.getState().documents[endpointKey(endpointId, status.projectId)];
-    return document?.launches.find((launch) => launch.id === status.launchId)?.name ?? status.launchId;
-}
-
 /* Only a launch that went down by itself says so; one a person or an agent stopped is expected to end. */
 function announceFailure(endpointId: string, previous: LaunchStatus | undefined, status: LaunchStatus): void {
     const failed = status.state === 'exited' && previous?.state !== 'exited' && !status.stopped && status.exitCode !== 0;
@@ -38,12 +33,12 @@ function announceFailure(endpointId: string, previous: LaunchStatus | undefined,
     if (!failed || open === null || open.endpointId !== endpointId || open.projectId !== status.projectId) {
         return;
     }
-    const title = i18next.t('launches:failed.title', { name: launchName(endpointId, status) });
+    const owner = { endpointId, projectId: status.projectId };
+    const title = i18next.t('launches:failed.title', { name: nameOfLaunch(owner, status.launchId) });
     const description = i18next.t('launches:failed.description', {
         code: status.exitCode ?? '?',
         duration: formatDuration((status.endedAt ?? Date.now()) - status.startedAt)
     });
-    const owner = { endpointId, projectId: status.projectId };
     const id = `${FAILED_TOAST}${endpointId}:${status.projectId}:${status.launchId}`;
     const show = (): void => showLaunchOutput(status.launchId, owner);
     const again = (): void => {

@@ -12,7 +12,8 @@ const findableTerminals = new WeakSet<Element>();
 
 interface TerminalKeys {
     write(data: string): void;
-    clear(): void;
+    /* Clears the screen. A terminal that cannot (a launch's) leaves the key to its program, and the menu keeps the palette on it. */
+    clear?: () => void;
     /* Opens the find bar. A terminal without one (a login dialog) leaves the key to its program. */
     find?: () => void;
     /* Whether the leave shortcut hands Escape back to the window, which a node on a canvas does and a terminal in a dialog does not. */
@@ -27,7 +28,9 @@ interface TerminalKeys {
  */
 export function bindTerminalKeys(term: Terminal, keys: TerminalKeys): void {
     if (term.element) {
-        keyedTerminals.add(term.element);
+        if (keys.clear !== undefined) {
+            keyedTerminals.add(term.element);
+        }
         if (keys.find !== undefined) {
             findableTerminals.add(term.element);
         }
@@ -51,7 +54,7 @@ export function bindTerminalKeys(term: Terminal, keys: TerminalKeys): void {
         if (e.type !== 'keydown') {
             return true;
         }
-        if (isClearShortcut(e, apple)) {
+        if (keys.clear !== undefined && isClearShortcut(e, apple)) {
             e.preventDefault();
             keys.clear();
             return false;

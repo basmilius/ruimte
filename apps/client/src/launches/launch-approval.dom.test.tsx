@@ -44,6 +44,15 @@ function startButton(): HTMLButtonElement | null {
     return page.host.querySelector<HTMLButtonElement>('button[aria-label="Launch Dev"]');
 }
 
+/* Answers a start the way a machine does for a launch nobody approved: the card first, then the held answer. */
+function holdStart(card: LaunchApproval = CARD): void {
+    machine.answer('launch.start', (): LaunchStartResult => {
+        machine.emit('launch.approvals', { approvals: [card] });
+
+        return { outcome: 'held', held: card.held, requestId: card.requestId };
+    });
+}
+
 /* A chat of the project, in front of the window in place of a canvas, so no prompt stack stands on screen. */
 const CHAT: ProjectView = { kind: 'chat', id: 'notes-chat', name: 'Notes', node: { provider: 'claude' } };
 
@@ -78,11 +87,7 @@ afterEach(async () => {
 
 describe('a held launch', () => {
     test("a person's start raises the card in the prompt stack, and its yes approves it over the wire", async () => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         machine.answer('launch.approve', () => {
             machine.emit('launch.approvals', { approvals: [] });
 
@@ -110,11 +115,7 @@ describe('a held launch', () => {
     });
 
     test.each(['the rail', 'the panel'])('a question a start from the menu of %s raises closes that menu', async (place) => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         await open('chat');
         const triggers = [...page.host.querySelectorAll<HTMLButtonElement>('button[aria-label="Launches"][aria-haspopup="menu"]')];
         const trigger = triggers.find((button) => (button.closest('nav') !== null) === (place === 'the rail')) ?? null;
@@ -158,11 +159,7 @@ describe('a held launch', () => {
     });
 
     test('with no canvas on screen the chip asks the card itself, and its yes goes to the card', async () => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         machine.answer('launch.approve', () => ({ accepted: true, start: { outcome: 'started' as const } }));
         await open('chat');
 
@@ -181,13 +178,7 @@ describe('a held launch', () => {
     });
 
     test('the dialog of a group names each launch it starts', async () => {
-        const held = [HELD, { ...HELD, launchId: 'api', name: 'API server', command: 'bun run api' }];
-
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [{ ...CARD, name: 'Stack', held }] });
-
-            return { outcome: 'held', held, requestId: CARD.requestId };
-        });
+        holdStart({ ...CARD, name: 'Stack', held: [HELD, { ...HELD, launchId: 'api', name: 'API server', command: 'bun run api' }] });
         await open('chat');
 
         await clickOn(startButton());
@@ -199,11 +190,7 @@ describe('a held launch', () => {
     test('the dialog never calls the card gone while the start after its own yes runs', async () => {
         const started = Promise.withResolvers<{ accepted: boolean }>();
 
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         machine.answer('launch.approve', () => {
             machine.emit('launch.approvals', { approvals: [] });
 
@@ -279,11 +266,7 @@ describe('a held launch', () => {
     });
 
     test('Not now in the chip declines the card', async () => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         machine.answer('launch.decline', () => ({ accepted: true }));
         await open('chat');
 
@@ -297,11 +280,7 @@ describe('a held launch', () => {
     });
 
     test('a card that changed since it asked says so in the chip, and approves nothing', async () => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [{ ...CARD, changed: true }] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart({ ...CARD, changed: true });
         await open('chat');
 
         await clickOn(startButton());
@@ -312,11 +291,7 @@ describe('a held launch', () => {
     });
 
     test('a yes the machine no longer takes says the card is gone, and starts nothing', async () => {
-        machine.answer('launch.start', (): LaunchStartResult => {
-            machine.emit('launch.approvals', { approvals: [CARD] });
-
-            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
-        });
+        holdStart();
         machine.answer('launch.approve', () => ({ accepted: false }));
         await open('chat');
 
