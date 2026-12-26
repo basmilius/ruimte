@@ -14,11 +14,6 @@ interface InsideRule {
 }
 
 /*
- * The folders a tool may hand to a node or read a file from: the project folder and the worktrees
- * of its repository. An agent must not reach outside the project the person opened it in. Compared
- * on real paths, so neither a symlink inside the folder nor `/tmp` against `/private/tmp` decides it.
- */
-/*
  * How a refusal names a path that lies outside: a link also by where it leads, since the link itself may
  * sit inside. Only a link at the end, so a system one above it (`/var` on macOS) adds no noise.
  */
@@ -31,6 +26,11 @@ export async function outsidePath(resolved: string, real: string): Promise<strin
     return link ? `${resolved} leads to ${real}, which is` : `${resolved} is`;
 }
 
+/*
+ * The folders a tool may hand to a node or read a file from: the project folder and the worktrees
+ * of its repository. An agent must not reach outside the project the person opened it in. Compared
+ * on real paths, so neither a symlink inside the folder nor `/tmp` against `/private/tmp` decides it.
+ */
 async function checkInsideProject(
     folder: string,
     rule: InsideRule,

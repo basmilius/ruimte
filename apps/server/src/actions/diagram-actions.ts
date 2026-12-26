@@ -1,12 +1,12 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers } from '@ruimte/actions';
-import { DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema, diagramProblemIn, isDiagramView } from '@ruimte/contracts';
+import { DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema, isDiagramView } from '@ruimte/contracts';
 import { z } from 'zod';
 import { orNote } from '../agent-calls/host.ts';
-import { DiagramError } from '../projects/diagram-store.ts';
+import { issuePathText } from '../issue-path.ts';
 import { viewLines } from '../views/views.ts';
 import type { ServerActionContext } from './context.ts';
-import { parseJson, pathOf, problemsRefusal } from './json-input.ts';
+import { parseJson, problemsRefusal } from './json-input.ts';
 
 /*
  * The document as an agent hands it in. Strict at every level, unlike the schema a save reads: a
@@ -69,7 +69,7 @@ function issueText(issue: z.core.$ZodIssue, json: unknown): string {
 
 function documentProblems(error: z.ZodError, json: unknown): ToolRefusal {
     const problems = error.issues.map((issue) => ({
-        path: pathOf(issue.path) || 'document',
+        path: issuePathText(issue.path) || 'document',
         text: `${issueText(issue, json)}${whoseLabel(json, issue.path)}`
     }));
 
@@ -97,13 +97,7 @@ export const diagramActions: ActionHandlers<ServerActionContext> = {
             throw documentProblems(parsed.error, json);
         }
         const { meta, nodes, groups, edges } = parsed.data;
-        const problem = diagramProblemIn({ nodes, groups, edges });
-        if (problem) {
-            throw new ToolRefusal('diagram-invalid', problem);
-        }
-        const rev = await host.diagrams.write(place.projectId, viewId, { meta, nodes, groups, edges }).catch((e: unknown) => {
-            throw e instanceof DiagramError ? new ToolRefusal(e.code, e.message) : e;
-        });
+        const rev = await host.diagrams.write(place.projectId, viewId, { meta, nodes, groups, edges });
 
         return { output: { viewId, view: view.name, rev, nodes: nodes.length, groups: groups.length, edges: edges.length } };
     }

@@ -1,5 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { ActionRefusal, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
+import type { ActionHandlers } from '@ruimte/actions';
 import {
     flagOf,
     isCanvasView,
@@ -8,15 +8,14 @@ import {
     isOpenableView,
     isUnknownView,
     sessionNodesOfView,
+    storedPathOf,
     viewImageOf,
     withMovedView,
     withRenamedView,
     withView,
     withViewIcon,
     withoutView,
-    viewIconOf,
-    type NodeTitleSource,
-    type ProjectView
+    viewIconOf
 } from '@ruimte/contracts';
 import { orNote } from '../agent-calls/host.ts';
 import { checkPath } from '../agent-calls/project-paths.ts';
@@ -30,7 +29,6 @@ import {
     iconChoice,
     madeView,
     refuseUndeletable,
-    storedFilePath,
     viewKindsFor,
     type TableParts,
     viewLines,
@@ -38,10 +36,6 @@ import {
 } from '../views/views.ts';
 import type { ServerActionContext } from './context.ts';
 import { databasesOf } from './database-actions.ts';
-
-function kindOf(view: ProjectView): ActionOutput<'view.focus'>['kind'] {
-    return isUnknownView(view) ? 'unknown' : view.kind;
-}
 
 export const viewActions: ActionHandlers<ServerActionContext> = {
     'view.list': async (_input, { actor, context }) => {
@@ -56,7 +50,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                         const { may, why } = deleteReason(view, { caller: actor.id, place: context.place, anyView });
                         return {
                             viewId: view.id,
-                            kind: kindOf(view),
+                            kind: view.kind,
                             name: view.name ?? '',
                             deletable: may,
                             why,
@@ -78,7 +72,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
         if (name === null) {
             throw new ToolRefusal('bad-arguments', 'view_new needs a name');
         }
-        // The registry keeps a device view to a person, and no person reaches the daemon's executor.
+        // The registry gives every caller here the fields of an agent, so neither kind below arrives; the checks narrow the type.
         if (kind === 'device') {
             throw new ToolRefusal('bad-arguments', 'view_new makes no device view; a person opens one from the devices panel');
         }
@@ -142,7 +136,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             const id = newId(ID_PREFIX[kind] ?? 'view', content);
             const view = madeView(kind, id, name, actor.id, {
                 url: checkedUrl,
-                path: checkedPath === undefined ? undefined : storedFilePath(folder, checkedPath),
+                path: checkedPath === undefined ? undefined : storedPathOf(folder, checkedPath),
                 table: shownTable
             });
             return {
@@ -155,30 +149,10 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
         const { host, place } = context;
         return host.projects.mutate(place.projectId, (content) => {
             const view = viewNamed(content, viewId, 'view rename');
-            const previousName = view.name ?? '';
-            const previousSource: NodeTitleSource | null = 'titleSource' in view ? (view.titleSource ?? null) : null;
             const views = withRenamedView(content.views, viewId, name);
-            const output = { viewId, kind: kindOf(view), previousName, name, changed: views !== null };
             return {
                 content: views === null ? null : { ...content, views },
-                result: {
-                    output,
-                    ...(views === null
-                        ? {}
-                        : {
-                              undo: async () => {
-                                  await host.projects.mutate(place.projectId, (current) => {
-                                      const currentView = current.views.find((candidate) => candidate.id === viewId);
-                                      const currentSource = currentView && 'titleSource' in currentView ? (currentView.titleSource ?? null) : null;
-                                      if (!currentView || currentView.name !== name || currentSource !== 'user') {
-                                          throw new ActionRefusal('stale-undo', `${name} is no longer the current name of this view`);
-                                      }
-                                      const restored = withRenamedView(current.views, viewId, previousName, previousSource);
-                                      return { content: restored === null ? null : { ...current, views: restored }, result: undefined };
-                                  });
-                              }
-                          })
-                }
+                result: { output: { viewId, kind: view.kind, previousName: view.name ?? '', name, changed: views !== null } }
             };
         });
     },
@@ -192,7 +166,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             const views = withViewIcon(content.views, viewId, icon);
             return {
                 content: views === null ? null : { ...content, views },
-                result: { output: { viewId, kind: kindOf(view), icon: icon === null ? null : { kind: 'lucide' as const, value: icon.value } } }
+                result: { output: { viewId, kind: view.kind, icon: icon === null ? null : { kind: 'lucide' as const, value: icon.value } } }
             };
         });
     },
@@ -217,7 +191,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             image,
             ...(expectedRevision === undefined ? {} : { rev: expectedRevision })
         });
-        return { output: { viewId, kind: kindOf(view), image: set.image } };
+        return { output: { viewId, kind: view.kind, image: set.image } };
     },
     'view.move': async ({ viewId, afterViewId }, { context }) =>
         context.host.projects.mutate(context.place.projectId, (content) => {
@@ -234,7 +208,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             const views = withMovedView(content.views, viewId, toIndex);
             return {
                 content: views === null ? null : { ...content, views },
-                result: { output: { viewId, kind: kindOf(view), index: (views ?? content.views).findIndex((candidate) => candidate.id === viewId) } }
+                result: { output: { viewId, kind: view.kind, index: (views ?? content.views).findIndex((candidate) => candidate.id === viewId) } }
             };
         }),
     'view.delete': async ({ viewId }, { actor, context }) => {
@@ -256,7 +230,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                     output: {
                         viewId,
                         view: view.name ?? '',
-                        kind: kindOf(view),
+                        kind: view.kind,
                         ended: sessions.map((node) => ({ nodeId: node.id, kind: node.kind })),
                         nodes: isCanvasView(view) ? view.nodes.map((node) => ({ nodeId: node.id, kind: node.kind, title: node.title })) : []
                     }
@@ -276,6 +250,6 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             throw new ToolRefusal('never-opens', `${viewId} is a ${view.kind} and has nothing to show`, openable());
         }
         const delivered = context.host.projects.showView(context.place.projectId, viewId, actor.id);
-        return { output: { viewId, view: view.name ?? viewId, kind: kindOf(view), changed: delivered, delivered } };
+        return { output: { viewId, view: view.name ?? viewId, kind: view.kind, changed: delivered, delivered } };
     }
 };

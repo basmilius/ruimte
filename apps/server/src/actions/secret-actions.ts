@@ -1,5 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import type { ActionHandlers } from '@ruimte/actions';
+import type { ActionHandlers, ActionInput } from '@ruimte/actions';
 import type { SecretField } from '@ruimte/contracts';
 import type { SecretTarget } from '../secrets/secret-requests.ts';
 import { hostService, requireChatCaller, type ServerActionContext } from './context.ts';
@@ -8,22 +8,15 @@ import { launchHostOf, launchLines, named } from './launch-actions.ts';
 // The daemon hands every session these itself; a secret under one would take over its wiring.
 const RESERVED_PREFIX = 'RUIMTE_';
 
-interface TargetInput {
-    delivery?: 'launch' | 'file' | null;
-    launch?: string | null;
-    variable?: string | null;
-    fields?: readonly { name: string; label: string; placeholder?: string | null; masked?: boolean | null }[] | null | undefined;
-}
+type TargetInput = Pick<ActionInput<'secret.request'>, 'launch' | 'variable' | 'fields'>;
 
 async function targetOf(input: TargetInput, context: ServerActionContext): Promise<SecretTarget> {
-    const delivery = input.delivery ?? (input.launch ? 'launch' : 'file');
-
-    if (delivery === 'file') {
-        if (input.launch || input.variable) {
+    if (!input.launch) {
+        if (input.variable) {
             throw new ToolRefusal('secret-file-launch', 'A secret in a file has no variable; give launch as well, or leave variable out');
         }
 
-        return input.fields ? { delivery, fields: input.fields.map(fieldOf) } : { delivery };
+        return { delivery: 'file', ...(input.fields ? { fields: input.fields.map(fieldOf) } : {}) };
     }
 
     if (input.fields) {
@@ -33,11 +26,8 @@ async function targetOf(input: TargetInput, context: ServerActionContext): Promi
         );
     }
 
-    if (!input.launch || !input.variable) {
-        throw new ToolRefusal(
-            'secret-launch-needs',
-            'A launch secret needs launch and variable; add variable, or leave launch out to get a file for your own commands'
-        );
+    if (!input.variable) {
+        throw new ToolRefusal('secret-launch-needs', 'A launch secret needs a variable; add variable, or leave launch out to get a file for your own commands');
     }
 
     if (input.variable.toUpperCase().startsWith(RESERVED_PREFIX)) {
@@ -55,7 +45,7 @@ async function targetOf(input: TargetInput, context: ServerActionContext): Promi
         );
     }
 
-    return { delivery, launchId: launch.launchId, launchName: launch.name, variable: input.variable };
+    return { delivery: 'launch', launchId: launch.launchId, launchName: launch.name, variable: input.variable };
 }
 
 function fieldOf(field: NonNullable<TargetInput['fields']>[number]): SecretField {

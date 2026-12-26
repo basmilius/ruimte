@@ -8,6 +8,7 @@ import { refuseOtherMachine } from '../canvas/remote-node.ts';
 import { newId } from '../projects/ids.ts';
 import { refuseMissingNodes } from '../views/own-view.ts';
 import { agentCallOf, type ServerActionCall, type ServerActionContext } from './context.ts';
+import { withCanvas } from './node-actions.ts';
 
 type DrawnEdge = ActionOutput<'link.create'>['edges'][number];
 
@@ -50,7 +51,7 @@ async function deleteEdges(call: ServerActionCall, viewId: string, edgeIds: read
         const gone = new Set(ids);
         const edges = canvas.edges.filter((candidate) => !gone.has(candidate.id));
         return {
-            content: { ...content, views: content.views.map((view) => (view.id === canvas.id ? { ...canvas, edges } : view)) },
+            content: withCanvas(content, { ...canvas, edges }),
             result: { viewId: canvas.id, edges: going.map(edgeRow) }
         };
     });
@@ -169,15 +170,8 @@ export const linkActions: ActionHandlers<ServerActionContext> = {
                 return { content: null, result: { output } };
             }
             const edges = [...canvas.edges.map((edge) => reroled.get(edge.id) ?? edge), ...made];
-            return {
-                content: { ...content, views: content.views.map((view) => (view.id === canvas.id ? { ...canvas, edges } : view)) },
-                result: { output }
-            };
+            return { content: withCanvas(content, { ...canvas, edges }), result: { output } };
         });
-    },
-    'link.delete': async ({ viewId, edgeId }, call) => {
-        const removed = await deleteEdges(call, viewId, [edgeId]);
-        return { output: { viewId: removed.viewId, ...removed.edges[0]! } };
     },
     'link.deleteMany': async ({ viewId, edgeIds }, call) => ({ output: await deleteEdges(call, viewId, edgeIds) })
 };

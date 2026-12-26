@@ -101,6 +101,15 @@ export const contextActions: ActionHandlers<ServerActionContext> = {
     'context.read': async ({ sourceId, tail, subagent, viewId, form }, { actor, context }) => {
         const store = contextOf(context);
         refuseOtherMachine(context.host, sourceId);
+
+        // A source of another project or of a client elsewhere, which stands in the project of the call and not of the caller.
+        const readUnlinked = async (source: ContextSource) => ({
+            output:
+                form == null
+                    ? await store.answerSource(actor.id, source, tail ?? null, subagent ?? null, context.place.projectId)
+                    : await readInForm(context, actor.id, source, form)
+        });
+
         if (context.origin !== undefined) {
             if (viewId != null) {
                 throw new ToolRefusal('bad-arguments', 'project reads every node of that project without view; leave view out');
@@ -113,27 +122,21 @@ export const contextActions: ActionHandlers<ServerActionContext> = {
             if (source === undefined) {
                 throw new ContextRefusal('unreadable', `${sourceId} is in ${context.place.projectId}, but it holds nothing to read`);
             }
-            if (form != null) {
-                return { output: await readInForm(context, actor.id, source, form) };
-            }
-            return { output: await store.answerSource(actor.id, source, tail ?? null, subagent ?? null, context.place.projectId) };
+            return readUnlinked(source);
         }
         const external = context.external !== undefined && viewId == null ? await externalSource(context, sourceId) : null;
         if (external !== null) {
-            if (form != null) {
-                return { output: await readInForm(context, actor.id, external, form) };
-            }
-            return { output: await store.answerSource(actor.id, external, tail ?? null, subagent ?? null, context.place.projectId) };
+            return readUnlinked(external);
         }
         const whole = store
-            .referenced?.(actor.id)
+            .referenced(actor.id)
             .find((reference) => reference.id === sourceId && (reference.kind === 'canvas' || reference.kind === 'database'));
         if (whole) {
             return { output: await readReference(context, actor.id, whole, form ?? null) };
         }
         const arranged = viewId == null ? null : await arrangedSource(context, actor.id, sourceId, viewId);
         if (form != null) {
-            const source = arranged ?? store.sourceFor?.(actor.id, sourceId) ?? null;
+            const source = arranged ?? store.sourceFor(actor.id, sourceId);
             if (source === null) {
                 // The read whole says why this id is not the caller's to read, which holds for every form of it.
                 await store.answer(actor.id, sourceId, null, null);

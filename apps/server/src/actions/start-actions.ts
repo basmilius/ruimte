@@ -8,6 +8,7 @@ import {
     isCanvasView,
     isDesignView,
     joinGroupUnder,
+    rectBeside,
     withMemberIds,
     withView,
     type AgentKind,
@@ -36,8 +37,8 @@ import { branchSlug, makeWorktrees, refuseSetFields, worktreeSource, type StartW
 import { bestEffort } from '../best-effort.ts';
 import { agentNode, groupLines, grownGroup, readsOf } from '../canvas/agent-nodes.ts';
 import { OPENING_OFF_CANVAS, canvasFor, canvasLines } from '../canvas/canvases.ts';
-import { MAX_CANVAS_NODES, NEW_NODE, canvasFull, newNode, nodeLines, nodesNamed } from '../canvas/nodes.ts';
-import { groupMembers, placeBeside, placeFree, placeInGroup, placeTeam } from '../canvas/placement.ts';
+import { MAX_CANVAS_NODES, NEW_NODE, canvasFull, newNode, nodeLines, nodesNamed, withoutNodes } from '../canvas/nodes.ts';
+import { groupMembers, placeFree, placeInGroup, placeTeam } from '../canvas/placement.ts';
 import { designTaskNote } from '../context/context-note.ts';
 import { errorText } from '../error-text.ts';
 import type { WorktreeWant } from '../git/worktree-host.ts';
@@ -195,24 +196,8 @@ function looseChatView(node: ProjectNode, createdBy: string): ProjectChatView {
  * view it opened. Their lineage and held prompts go with the nodes, as for any node deleted before it ran (`outbox/wiring.ts`).
  */
 function withoutStarted(content: ProjectContent, ids: ReadonlySet<string>): ProjectContent {
-    const views = content.views
-        .filter((view) => !ids.has(view.id))
-        .map((view) => {
-            if (!isCanvasView(view)) {
-                return view;
-            }
-            const nodes = view.nodes
-                .filter((node) => !ids.has(node.id))
-                .map((node) =>
-                    node.memberIds?.some((member) => ids.has(member))
-                        ? withMemberIds(
-                              node,
-                              node.memberIds.filter((member) => !ids.has(member))
-                          )
-                        : node
-                );
-            return { ...view, nodes, edges: view.edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to)) };
-        });
+    const views = content.views.filter((view) => !ids.has(view.id)).map((view) => (isCanvasView(view) ? withoutNodes(view, ids) : view));
+
     return { ...content, views };
 }
 
@@ -406,14 +391,12 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
     refuseUntrustedStart(host, caller.caller, undefined, [{ provider: kind, chat: true }]);
     const runtimeMode = input.mode ?? undefined;
     const account = await namedAccount(caller, kind, place.projectId, input.account, null);
-    context.stillAllowed?.();
     // What the project holds once the start runs, taken away again when a step of it fails.
     let written: DesignChat | null = null;
 
     return host.projects
         .mutate<Awaited<ReturnType<StartHandler>>>(place.projectId, async (content) => {
             depthForOpening(caller, 'agent_start', 1);
-            context.stillAllowed?.();
             if (input.task != null) {
                 requireChatParent(content, caller.caller, host.hiddenAgents?.get(caller.caller)?.node.kind);
             }
@@ -449,18 +432,14 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
             const output: ActionOutput<'agent.start'> = { nodeId: id, kind: 'chat', viewId, provider: kind, edge: null, reads: [], taskId: null };
             const start = async (): Promise<void> => {
                 written = chat;
-                context.stillAllowed?.();
                 await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: caller.caller, depth, agent: true, ceiling });
-                context.stillAllowed?.();
                 if (input.task != null && prompt !== null) {
                     const task = await host.tasks.open({ projectId: place.projectId, parentId: caller.caller, childId: id, title: input.task, prompt });
                     output.taskId = task.id;
-                    context.stillAllowed?.();
                 }
                 if (prompt !== null) {
                     const first: FirstPrompt = input.task == null ? { prompt } : taskFirstPrompt(prompt, true);
                     await host.starts.holdPrompt(place.projectId, id, first.prompt, first.brief);
-                    context.stillAllowed?.();
                 }
                 await host.starts.startAgent({
                     projectId: place.projectId,
@@ -505,7 +484,7 @@ const startAgentNow: StartHandler = async (input, call) => {
     const kind = input.provider;
     const boundedBy = boundedOpener(call.actor);
     const bounded = boundedBy !== null;
-    // Voice and an extension hear their own words for a CLI without a chat first, as they did when the kind was checked by the tool's input.
+    // Before `requireOfferedKind`, so Voice and an extension hear their own words for a CLI without a chat.
     if (boundedBy !== null) {
         refuseBoundedStart(host.starts, boundedBy, input);
     }
@@ -640,7 +619,7 @@ const startAgentNow: StartHandler = async (input, call) => {
             const size = host.machine.nodeSize(kindName);
             const self = canvas?.nodes.find((node) => node.id === caller.caller) ?? null;
             const inGroup = group && canvas ? placeInGroup(group, groupMembers(group, canvas.nodes), size) : null;
-            const rect = inGroup?.rect ?? (anchor ? placeBeside(anchor, size) : canvas ? placeFree(canvas.nodes, size, self) : { x: 0, y: 0, ...size });
+            const rect = inGroup?.rect ?? (anchor ? rectBeside(anchor, size, 'right') : canvas ? placeFree(canvas.nodes, size, self) : { x: 0, y: 0, ...size });
 
             if (dryRun) {
                 return {
@@ -721,7 +700,6 @@ const startAgentNow: StartHandler = async (input, call) => {
                         node: { ...node, kind: kindName },
                         ...(designFolder === undefined ? {} : { design: designFolder })
                     });
-                    context.stillAllowed?.();
                 }
                 await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: caller.caller, depth, agent: true, ceiling });
                 context.stillAllowed?.();
@@ -736,7 +714,6 @@ const startAgentNow: StartHandler = async (input, call) => {
                         machine: remote.machineId
                     });
                     output.taskId = task.id;
-                    context.stillAllowed?.();
                     await host.remote!.give(place.projectId, id, {
                         machineId: remote.machineId,
                         remoteProjectId: remote.remoteProjectId,
@@ -753,7 +730,6 @@ const startAgentNow: StartHandler = async (input, call) => {
                 }
                 if (made !== undefined) {
                     await made.claim(id);
-                    context.stillAllowed?.();
                 }
                 // Before the agent starts, so a child that is done at once finds its task open.
                 if (input.task != null && prompt !== null) {
@@ -765,7 +741,6 @@ const startAgentNow: StartHandler = async (input, call) => {
                         prompt
                     });
                     output.taskId = task.id;
-                    context.stillAllowed?.();
                 }
                 if (prompt !== null) {
                     const task: FirstPrompt = input.task == null ? { prompt } : taskFirstPrompt(prompt, chat);
@@ -846,23 +821,16 @@ export const startPreviews: readonly ActionName[] = ['agent.start', 'team.start'
  */
 export const startActions: ActionHandlers<ServerActionContext> = {
     'agent.start': async (input, call) => {
-        // Voice follows what it starts from before the start, so the first turn of the chat is never missed.
-        const ticket = call.dryRun === true ? undefined : call.context.voice?.follow?.expectStart();
-        let result: Awaited<ReturnType<StartHandler>>;
-        try {
-            result = await claimedStart(input, call);
-        } catch (e) {
-            ticket?.drop();
-            throw e;
-        }
-        if (ticket !== undefined && 'output' in result) {
+        const result = await claimedStart(input, call);
+        const follow = call.context.voice?.follow;
+        if (follow !== undefined && call.dryRun !== true && 'output' in result) {
             // The chat is made and its start owed: a name that cannot be read now must not turn that into a failure Voice would retry.
             const projectId = call.context.place.projectId;
             const name = await call.context.host.projects.read(projectId).then(
                 (project) => project.name ?? null,
                 () => null
             );
-            ticket.bind(result.output.nodeId, { chat: input.title ?? call.context.host.starts.provider(input.provider).name, project: name ?? projectId });
+            follow.started(result.output.nodeId, { chat: input.title ?? call.context.host.starts.provider(input.provider).name, project: name ?? projectId });
         }
         return result;
     },

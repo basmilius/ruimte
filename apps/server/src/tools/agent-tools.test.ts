@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import type { ActionOutput, ActionResult } from '@ruimte/actions';
 import { type ProjectCanvasView } from '@ruimte/contracts';
-import { serverActionCall, voiceActionCall, type VoiceCaller } from '../actions/context.ts';
+import { serverActionCall, voiceActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { AGENT_KINDS } from '../agent-calls/agents.ts';
-import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
+import { MAX_AGENT_DEPTH, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
 import { MAX_TITLE_LENGTH, type AgentHost } from '../agent-calls/host.ts';
-import { projectReach } from '../agent-calls/reach.ts';
 import { MAX_LINKS } from '../canvas/links.ts';
 import { NEW_NODE } from '../canvas/nodes.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { createAntigravityProvider } from '../providers/acp-providers.ts';
 import { createProviders } from '../providers/table.ts';
+import { voiceCaller } from '../voice/voice-fakes.ts';
 import { agentHostFixture, type CanvasFixture, content, madeId, TOKENS } from './agent-host-fixture-test-helpers.ts';
 import { MAX_ROLES, ROLES_SHAPE } from './agent-tools.ts';
 
@@ -412,12 +412,6 @@ describe('agent.start takes an absent field as null', () => {
 });
 
 describe('agent.start from Voice', () => {
-    const VOICE: VoiceCaller = {
-        sessionId: 'session-1',
-        owner: { clientId: 'client-1', sceneId: 'scene-1' },
-        projectId: '',
-        timeZone: 'Europe/Amsterdam'
-    };
     const voiceStart = {
         provider: 'claude',
         terminal: false,
@@ -437,7 +431,7 @@ describe('agent.start from Voice', () => {
             ...fx.host(),
             untrusted: { node: () => false, inFolder: (path) => untrusted && path === fx.folder, fromPeer: () => false }
         };
-        return voiceActionCall(withUntrusted, place, { ...VOICE, projectId: fx.projectId });
+        return voiceActionCall(withUntrusted, place, voiceCaller({ projectId: fx.projectId }));
     }
 
     test('opens a supervised chat at depth 1 on the canvas of the phone, with no line from anyone', async () => {
@@ -567,6 +561,17 @@ describe('the mode ceiling', () => {
 });
 
 describe('worktree', () => {
+    /* Puts the caller `term-1` in this folder. */
+    async function parentIn(cwd: string): Promise<void> {
+        const next = content();
+        const canvas = next.views[0] as ProjectCanvasView;
+
+        await fx.replaceContent({
+            ...next,
+            views: [{ ...canvas, nodes: canvas.nodes.map((node) => (node.id === 'term-1' ? { ...node, cwd } : node)) }, ...next.views.slice(1)]
+        });
+    }
+
     test('outside a repository is refused, and so is branch or base without worktree', async () => {
         expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true })).lines[0]).toStartWith('refused\tnot-a-repository\t');
         expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'src' })).lines[0]).toStartWith('refused\tnot-a-repository\t');
@@ -680,14 +685,6 @@ describe('worktree', () => {
             { root: other, main: other },
             { root: fx.folder, main: fx.folder }
         ];
-        const parentIn = async (cwd: string): Promise<void> => {
-            const next = content();
-            const canvas = next.views[0] as ProjectCanvasView;
-            await fx.replaceContent({
-                ...next,
-                views: [{ ...canvas, nodes: canvas.nodes.map((node) => (node.id === 'term-1' ? { ...node, cwd } : node)) }, ...next.views.slice(1)]
-            });
-        };
 
         await fx.invoke('agent_start', { cli: 'claude', worktree: true });
         await parentIn(own);
@@ -749,12 +746,7 @@ describe('worktree', () => {
             fx.knobs.sets = [
                 { path: parent, branch: 'parent', members: [{ main: join(fx.folder, 'api'), label: 'api', path: join(parent, 'api') }], skipped: [] }
             ];
-            const next = content();
-            const canvas = next.views[0] as ProjectCanvasView;
-            await fx.replaceContent({
-                ...next,
-                views: [{ ...canvas, nodes: canvas.nodes.map((node) => (node.id === 'term-1' ? { ...node, cwd: parent } : node)) }, ...next.views.slice(1)]
-            });
+            await parentIn(parent);
 
             await fx.invoke('agent_start', { cli: 'claude', worktree: true });
 
@@ -1108,47 +1100,17 @@ describe('dry_run', () => {
 describe('reaching another open project', () => {
     let other: string;
     let otherId: string;
-    let reachOn: boolean;
 
     beforeEach(async () => {
-        reachOn = true;
-        other = join(fx.root, 'other');
-        await mkdir(other);
-        const opened = await fx.store.openProject({ folder: other });
-        otherId = opened.summary.projectId;
-        await fx.store.save(otherId, opened.document.rev, {
-            name: 'other',
-            color: '#654321',
-            views: [
-                {
-                    kind: 'canvas',
-                    id: 'work',
-                    name: 'Work',
-                    nodes: [{ id: 'note-b', kind: 'note', title: 'Their plan', x: 0, y: 0, w: 320, h: 240, body: 'ship it' }],
-                    texts: [],
-                    edges: [],
-                    layouts: []
-                },
-                { kind: 'chat', id: 'chat-b', name: 'Their chat', node: {} }
-            ]
-        });
-        fx.store.hold('client-1', otherId);
-        fx.store.letGo('client-1', otherId);
+        ({ folder: other, projectId: otherId } = await fx.openOther());
     });
-
-    function reaching(): AgentHost {
-        return {
-            ...fx.host(),
-            reach: projectReach(fx.store, () => reachOn)
-        };
-    }
 
     test('agent opens on a canvas of the other project, in its folder, never wider than its caller', async () => {
         fx.knobs.modes = { 'term-1': 'supervised' };
-        expect((await fx.invoke('agent_start', { cli: 'claude', project: otherId }, 'term', reaching())).lines[0]).toStartWith('refused\tview-required\t');
-        const made = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', mode: 'full-access' }, 'term', reaching());
+        expect((await fx.invoke('agent_start', { cli: 'claude', project: otherId }, 'term', fx.reaching())).lines[0]).toStartWith('refused\tview-required\t');
+        const made = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', mode: 'full-access' }, 'term', fx.reaching());
         expect(made.lines[0]).toStartWith('refused\tmode-above-parent\t');
-        const id = await madeId(fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work' }, 'term', reaching()));
+        const id = await madeId(fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work' }, 'term', fx.reaching()));
         const placed = (await fx.store.read(otherId)).views.find((view): view is ProjectCanvasView => view.id === 'work')!;
         expect(placed.nodes.map((node) => node.id)).toContain(id);
         expect(placed.edges).toEqual([]);
@@ -1159,23 +1121,28 @@ describe('reaching another open project', () => {
     });
 
     test('cwd stays inside the other project and machine works only from the own one', async () => {
-        const outsideCwd = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', cwd: fx.folder }, 'term', reaching());
+        const outsideCwd = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', cwd: fx.folder }, 'term', fx.reaching());
         expect(outsideCwd.lines[0]).toStartWith('refused\tcwd-outside-project\t');
         const remote = await fx.invoke(
             'agent_start',
             { cli: 'claude', project: otherId, view: 'work', machine: 'm', task: 't', prompt: 'p' },
             'term',
-            reaching()
+            fx.reaching()
         );
         expect(remote.lines[0]).toStartWith('refused\tcross-project-refused\t');
     });
 
     test('a chat gives a task in the other project, judged a chat in its own', async () => {
-        const made = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', task: 'Look', prompt: 'look around' }, 'chat', reaching());
+        const made = await fx.invoke(
+            'agent_start',
+            { cli: 'claude', project: otherId, view: 'work', task: 'Look', prompt: 'look around' },
+            'chat',
+            fx.reaching()
+        );
         expect(made.status).toBe(200);
         const [id, , , , , taskId] = made.lines[0]!.split('\t');
         expect(fx.tasks.get(taskId!)).toMatchObject({ parentId: 'chat-1', childId: id, projectId: otherId });
-        const terminal = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', task: 'Look', prompt: 'p' }, 'term', reaching());
+        const terminal = await fx.invoke('agent_start', { cli: 'claude', project: otherId, view: 'work', task: 'Look', prompt: 'p' }, 'term', fx.reaching());
         expect(terminal.lines[0]).toStartWith('refused\tnot-a-chat-parent\t');
     });
 });

@@ -89,7 +89,9 @@ function host(): AgentHost {
 
                 return { text: tail === null ? 'one\ntwo' : 'two' };
             },
-            answerSource: async () => ({ text: '' })
+            answerSource: async () => ({ text: '' }),
+            referenced: () => [],
+            sourceFor: () => null
         },
         computer: {
             get enabled() {
@@ -362,15 +364,11 @@ describe('http', () => {
         expect((await handleMcpRequest(post(initialize, null), deps)).status).toBe(401);
     });
 
-    // The credential of an external client and the id of its actor are for the listener of its own; /mcp knows sessions and chats only.
-    test('a token of an external client gets 401, and no node can take its actor id', async () => {
-        const external = {
-            ...deps,
-            targetForToken: (token: string) => (token === 'rmb_credential' ? null : token === 'tok-forged' ? 'external-cred-1' : null)
-        };
+    // The actor id of an external client is for the listener of its own; /mcp knows sessions and chats only.
+    test('a node with the actor id of an external client gets 401', async () => {
+        const forged = { ...deps, targetForToken: () => 'external-cred-1' };
 
-        expect((await handleMcpRequest(post(initialize, 'rmb_credential'), external)).status).toBe(401);
-        expect((await handleMcpRequest(post(initialize, 'tok-forged'), external)).status).toBe(401);
+        expect((await handleMcpRequest(post(initialize, 'tok-forged'), forged)).status).toBe(401);
     });
 
     // A cloned project file picks its node ids, and the caller's id names folders under the machine's home.

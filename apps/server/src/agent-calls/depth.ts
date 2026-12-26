@@ -6,8 +6,6 @@ import { type AgentCall } from './host.ts';
 export const MAX_AGENT_DEPTH = 2;
 export const MAX_TEAM_DEPTH = 1;
 
-export { MAX_OPENED_PER_CALLER } from '@ruimte/actions';
-
 function depthLines(mine: number): string[] {
     return [
         `depth\tyou\t${mine}`,

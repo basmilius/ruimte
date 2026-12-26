@@ -5,9 +5,10 @@ import type { ActionHandlers, ActionName } from '@ruimte/actions';
 import { isCanvasView, isDrawingView, type ProjectContent, type ProjectDrawingView } from '@ruimte/contracts';
 import type { z } from 'zod';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
+import { issuePathText } from '../issue-path.ts';
 import { DrawingError } from '../projects/drawing-store.ts';
 import { hostService, type ServerActionContext } from './context.ts';
-import { MAX_PROBLEMS, parseJson, pathOf, problemsRefusal } from './json-input.ts';
+import { MAX_PROBLEMS, parseJson, problemsRefusal } from './json-input.ts';
 
 /* The ids the daemon gives new elements, in the shape a person's own elements have. */
 function systemMint(): DrawingEditMint {
@@ -32,7 +33,7 @@ function drawingOf(content: ProjectContent, id: string): ProjectDrawingView | nu
  * to, or one it made itself. A `#` to the canvas a drawing node stands on is not one.
  */
 function mayDraw(host: AgentHost, caller: string, view: ProjectDrawingView): boolean {
-    const pointed = (host.context?.referenced?.(caller) ?? []).some(
+    const pointed = (host.context?.referenced(caller) ?? []).some(
         (reference) => reference.kind === 'drawing' && reference.sources.some((source) => source.id === view.id)
     );
     const linked = (host.context?.list(caller) ?? []).some((source) => source.kind === 'drawing' && source.id === view.id);
@@ -52,7 +53,7 @@ function drawableLines(host: AgentHost, caller: string, content: ProjectContent)
 
 function editProblems(error: z.ZodError): ToolRefusal {
     const problems = error.issues.map((issue) => ({
-        path: pathOf(issue.path) || 'edit',
+        path: issuePathText(issue.path) || 'edit',
         text: issue.code === 'unrecognized_keys' ? `has no field ${issue.keys.join(', ')}` : issue.message
     }));
 
