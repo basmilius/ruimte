@@ -29,9 +29,10 @@ import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { callHandler, MissingHandler } from './server-api.ts';
-import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
+import { callHandler, errorMessage, MissingHandler } from './server-api.ts';
+import { NEW_NODE, wire, type Entry, type TestHost } from './test-host.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
+import { TestRefusal } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
 type NodeRef = PublicClient.NodeRef;
@@ -43,11 +44,7 @@ type Lazy = { component?: unknown; frame?: unknown };
 const ARRANGE_GAP = 40;
 
 function assertLazy(surface: Lazy, what: string): void {
-    const problem = lazyComponentProblem(surface, what);
-
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
+    assertShape(lazyComponentProblem(surface, what));
 }
 
 /* Gives the toast of a `host.busy` its end, unless it has one: only the first counts, as in Ruimte. */
@@ -97,13 +94,13 @@ function holdRender(host: TestHost, target: object, format: string, call: 'rende
     const unavailable = renderUnavailable(kind, format);
 
     if (unavailable !== null) {
-        throw new Refused('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+        throw new TestRefusal('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
     }
 
     const vectors = kind === 'canvas' && format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
 
     if (vectors !== null) {
-        throw new Refused('unavailable', vectors);
+        throw new TestRefusal('unavailable', vectors);
     }
 }
 
@@ -119,14 +116,14 @@ function renderedKind(host: TestHost, target: object): string | null {
             const node = host.nodes.get(id);
 
             if (node === undefined) {
-                throw new Refused('not-found', `There is no node ${id} in this project`);
+                throw new TestRefusal('not-found', `There is no node ${id} in this project`);
             }
 
             views.add(node.viewId);
         }
 
         if (views.size !== 1) {
-            throw new Refused('unavailable', 'The nodes are not all on one canvas');
+            throw new TestRefusal('unavailable', 'The nodes are not all on one canvas');
         }
 
         return 'canvas';
@@ -137,7 +134,7 @@ function renderedKind(host: TestHost, target: object): string | null {
         const node = host.nodes.get(id);
 
         if (node === undefined) {
-            throw new Refused('not-found', `There is no node ${id} in this project`);
+            throw new TestRefusal('not-found', `There is no node ${id} in this project`);
         }
 
         return node.kind;
@@ -148,7 +145,7 @@ function renderedKind(host: TestHost, target: object): string | null {
         const view = host.views.find((candidate) => candidate.id === id);
 
         if (view === undefined) {
-            throw new Refused('not-found', `There is no view ${id} in this project`);
+            throw new TestRefusal('not-found', `There is no view ${id} in this project`);
         }
 
         return view.kind;
@@ -220,7 +217,7 @@ async function serverCall(host: TestHost, method: string, args: unknown[]): Prom
             return wire(await callHandler((server ?? {}) as Record<string, unknown>, method, wire<unknown[]>(args))) ?? null;
         } catch (e) {
             if (e instanceof MissingHandler) {
-                throw new Refused('not-found', e.message);
+                throw new TestRefusal('not-found', e.message);
             }
 
             // Any throw of `server/` answers `failed` on the machine, a TypeError too.
@@ -288,7 +285,7 @@ function machineCalls<Name extends ExtensionActionName>(
                         ];
 
                         if (run === undefined) {
-                            throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
+                            throw new TestRefusal('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
                         return wire(await run(parsed.input, { id: project }));
@@ -299,6 +296,19 @@ function machineCalls<Name extends ExtensionActionName>(
 }
 
 /* What an agent reads of a node of this kind: its `text`, which a test seeds. Each kind takes its own permission, so another kind reads nothing. */
+/* The bytes a test scripted, held to what the machine would send, in a copy of their own. */
+function scriptedBytes(bytes: unknown, answer: string, subject: string): Uint8Array {
+    if (!isUint8Array(bytes)) {
+        throw new TestRefusal('failed', `${answer} under answers has to give a Uint8Array`);
+    }
+
+    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        throw new TestRefusal('limit', fileTooLargeMessage(subject));
+    }
+
+    return new Uint8Array(bytes);
+}
+
 function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string {
     host.projectId();
 
@@ -312,7 +322,7 @@ function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string
     const node = host.nodes.get(id);
 
     if (node?.kind !== kind) {
-        throw new Refused('not-found', `No ${kind} ${id} in this project`);
+        throw new TestRefusal('not-found', `No ${kind} ${id} in this project`);
     }
 
     return node.text;
@@ -690,7 +700,7 @@ export function clientApi(host: TestHost) {
 
                         return host.scripted<string>('files.readText', [path]);
                     })
-                    .then(settle, (e: unknown) => settle(e instanceof Error ? e.message : String(e)));
+                    .then(settle, (e: unknown) => settle(errorMessage(e)));
 
                 return () => {
                     live = false;
@@ -850,13 +860,13 @@ export function clientApi(host: TestHost) {
 
                 return host.settle('host.saveFile', [file], () => {
                     if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', fileTooLargeMessage(file.name));
+                        throw new TestRefusal('limit', fileTooLargeMessage(file.name));
                     }
 
                     const answer = host.answers.saveFile;
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', 'Saving a file needs the desktop app');
+                        throw new TestRefusal('unavailable', 'Saving a file needs the desktop app');
                     }
 
                     // What the extension changes in its array after the call is not what was saved, as on disk.
@@ -889,7 +899,7 @@ export function clientApi(host: TestHost) {
                     const answer = host.answers.pickFile;
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', 'Picking a file needs the desktop app');
+                        throw new TestRefusal('unavailable', 'Picking a file needs the desktop app');
                     }
 
                     const picked = typeof answer === 'function' ? answer({ extensions }) : answer;
@@ -901,7 +911,7 @@ export function clientApi(host: TestHost) {
                     }
 
                     if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', fileTooLargeMessage(picked.name));
+                        throw new TestRefusal('limit', fileTooLargeMessage(picked.name));
                     }
 
                     return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
@@ -918,25 +928,15 @@ export function clientApi(host: TestHost) {
                     if (answer === undefined) {
                         // Ruimte draws an HTML document in a browser too, but only Ruimte draws it; a test says what it is.
                         throw options.format === 'html'
-                            ? new Refused('unavailable', 'The test host draws no HTML document: answer render under answers')
-                            : new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+                            ? new TestRefusal('unavailable', 'The test host draws no HTML document: answer render under answers')
+                            : new TestRefusal('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
                     }
 
                     if ('file' in target) {
                         host.inProject(target.file);
                     }
 
-                    const bytes: unknown = await answer(target as PublicClient.RenderTarget<unknown>, options);
-
-                    if (!isUint8Array(bytes)) {
-                        throw new Refused('failed', 'render under answers has to give a Uint8Array');
-                    }
-
-                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', fileTooLargeMessage('The document'));
-                    }
-
-                    return new Uint8Array(bytes);
+                    return scriptedBytes(await answer(target as PublicClient.RenderTarget<unknown>, options), 'render', 'The document');
                 });
             },
             print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
@@ -948,7 +948,7 @@ export function clientApi(host: TestHost) {
                     const answer = host.answers.print;
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', 'Printing needs the desktop app');
+                        throw new TestRefusal('unavailable', 'Printing needs the desktop app');
                     }
 
                     if ('file' in target) {
@@ -989,7 +989,7 @@ export function clientApi(host: TestHost) {
                     const refusal = copyContentRefusal(given);
 
                     if (refusal !== null) {
-                        throw new Refused(refusal.code, refusal.message);
+                        throw new TestRefusal(refusal.code, refusal.message);
                     }
 
                     // As it was handed over: Ruimte cleans the html and adds its text, which this host leaves to the client.
@@ -1019,20 +1019,10 @@ export function clientApi(host: TestHost) {
                     const answer = host.answers['files.readBytes'];
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+                        throw new TestRefusal('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
                     }
 
-                    const bytes: unknown = await answer(path);
-
-                    if (!isUint8Array(bytes)) {
-                        throw new Refused('failed', 'files.readBytes under answers has to give a Uint8Array');
-                    }
-
-                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
-                    }
-
-                    return new Uint8Array(bytes);
+                    return scriptedBytes(await answer(path), 'files.readBytes', path);
                 }),
             writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
                 assertShape(writeBytesProblem(bytes, options));
@@ -1044,13 +1034,13 @@ export function clientApi(host: TestHost) {
                     host.inProject(path);
 
                     if (held === null) {
-                        throw new Refused('limit', fileTooLargeMessage(path));
+                        throw new TestRefusal('limit', fileTooLargeMessage(path));
                     }
 
                     const answer = host.answers['files.writeBytes'];
 
                     if (answer === undefined) {
-                        throw new Refused('unavailable', 'Nothing answers files.writeBytes in this test. Give it under answers');
+                        throw new TestRefusal('unavailable', 'Nothing answers files.writeBytes in this test. Give it under answers');
                     }
 
                     await answer(path, held.slice(), { replace });
@@ -1103,8 +1093,7 @@ export function clientApi(host: TestHost) {
             'device.launch'
         ]) as unknown as typeof PublicClient.devices,
         terminals: {
-            read: (terminal: NodeRef) =>
-                host.settle('terminals.read', [terminal], () => host.scripted('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal'))),
+            read: (terminal: NodeRef) => host.settle('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal')),
             open: (options: { title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
                 host.attempt('terminals.open', [options], () =>
                     host.addNode('terminal', host.beside(options.near), {
@@ -1124,7 +1113,7 @@ export function clientApi(host: TestHost) {
         },
         chats: {
             list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
-            read: (chatId: string) => host.settle('chats.read', [chatId], () => host.scripted('chats.read', [chatId], () => nodeText(host, chatId, 'chat'))),
+            read: (chatId: string) => host.settle('chats.read', [chatId], () => nodeText(host, chatId, 'chat')),
             send: (chatId: string, text: string) =>
                 host.settle('chats.send', [chatId, text], async () => {
                     await host.scripted<void>('chats.send', [chatId, text]);
@@ -1153,7 +1142,7 @@ export function clientApi(host: TestHost) {
                     const found = host.views.find((each) => each.id === view.id);
 
                     if (found === undefined) {
-                        throw new Refused('not-found', `No view ${view.id} in this project`);
+                        throw new TestRefusal('not-found', `No view ${view.id} in this project`);
                     }
 
                     found.name = name;
@@ -1297,7 +1286,7 @@ export function clientApi(host: TestHost) {
 
                         if (options.folder !== undefined) {
                             if (options.folder !== host.project?.folder) {
-                                throw new Refused('not-found', `No project in ${options.folder} on this machine`);
+                                throw new TestRefusal('not-found', `No project in ${options.folder} on this machine`);
                             }
 
                             return host.addChatView(title, provider, hidden);
@@ -1385,7 +1374,7 @@ export function clientApi(host: TestHost) {
                     const first = placed[0];
 
                     if (first === undefined) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                        throw new TestRefusal('not-found', 'None of these nodes is on the canvas in front');
                     }
 
                     const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
@@ -1410,14 +1399,14 @@ export function clientApi(host: TestHost) {
                     const ids = nodes.map((node) => node.id).filter((id) => host.nodes.get(id)?.viewId === viewId);
 
                     if (ids.length === 0) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                        throw new TestRefusal('not-found', 'None of these nodes is on the canvas in front');
                     }
 
                     const title = removeTitle(ids.length);
                     const body = removeBody(ids.length, host.name);
 
                     if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
-                        throw new Refused('refused', 'The person kept them');
+                        throw new TestRefusal('refused', 'The person kept them');
                     }
 
                     host.remove(ids);
@@ -1427,7 +1416,7 @@ export function clientApi(host: TestHost) {
                     const group = host.addGroup(nodes.map((node) => node.id));
 
                     if (group === null) {
-                        throw new Refused('refused', 'These nodes make no group on the canvas in front');
+                        throw new TestRefusal('refused', 'These nodes make no group on the canvas in front');
                     }
 
                     return group;
@@ -1437,11 +1426,11 @@ export function clientApi(host: TestHost) {
                     const { viewId } = host.nodeOnCanvas(from);
 
                     if (host.nodes.get(to.id)?.viewId !== viewId) {
-                        throw new Refused('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+                        throw new TestRefusal('not-found', `No node ${to.id} on the canvas of ${from.id}`);
                     }
 
                     if (from.id === to.id) {
-                        throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+                        throw new TestRefusal('refused', 'No line goes from a node to itself, or to or from a folded one');
                     }
 
                     host.addEdge(from.id, to.id);

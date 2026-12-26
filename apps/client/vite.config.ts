@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import babel from '@rolldown/plugin-babel';
-import { CLIENT_DEV_PORT, DEV_PORT } from '@ruimte/service/runtime';
+import { CLIENT_DEV_PORT, DEV_PORT, EXTENSION_FILES_DEV_PORT } from '@ruimte/service/runtime';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, type Plugin, type PluginOption } from 'vite';
@@ -285,7 +285,7 @@ export default defineConfig(({ command, mode }) => ({
         proxy: {
             '/ws': { target: daemon, ws: true },
             // The shell keeps these (`apps/desktop/src/main/dev-extension-files.ts`).
-            '/__extensions': { target: 'http://127.0.0.1:4213' },
+            '/__extensions': { target: `http://127.0.0.1:${EXTENSION_FILES_DEV_PORT}` },
             // Signing in, and bytes that stay off the JSON socket: project icons, files, attachments, live pixels.
             ...Object.fromEntries(
                 ['/auth', '/projects', '/fs', '/attachments', '/live-stream'].map((path) => [path, { target: daemon.replace(/^ws/, 'http') }])

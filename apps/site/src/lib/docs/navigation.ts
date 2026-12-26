@@ -143,7 +143,7 @@ export const SECTIONS: readonly NavigationSection[] = [
     }
 ];
 
-export function pagesOf(section: NavigationSection): NavigationPage[] {
+function pagesOf(section: NavigationSection): NavigationPage[] {
     return section.groups.flatMap((group) => group.pages);
 }
 

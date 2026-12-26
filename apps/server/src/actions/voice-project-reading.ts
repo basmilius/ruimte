@@ -1,15 +1,11 @@
-import type { ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isChatHostView,
     viewChats,
     isHiddenCanvasView,
     isOpenableView,
-    isUnknownNode,
-    isUnknownView,
     type ProjectCanvasView,
     type ProjectContent,
-    type ProjectNode,
     type ProjectSummary,
     type ProjectView,
     nodeChats
@@ -23,10 +19,6 @@ import type { VoiceOpenProject } from './context.ts';
  * are no part of it, so no name of the model ever reaches one.
  */
 
-export type VoiceTarget = ActionOutput<'target.resolve'>['found'][number];
-type ViewKind = ActionOutput<'workspace.inspect'>['views'][number]['kind'];
-type NodeKind = NonNullable<ActionOutput<'workspace.inspect'>['canvas']>['nodes'][number]['kind'];
-
 /* A chat or a terminal of the project, a node on a canvas or a view of its own. */
 export interface VoiceAgentPlace {
     id: string;
@@ -36,26 +28,8 @@ export interface VoiceAgentPlace {
     view: string;
 }
 
-const PLACED = { endpointId: null, machine: null };
-
-export function viewKindOf(view: ProjectView): ViewKind {
-    return isUnknownView(view) ? 'unknown' : view.kind;
-}
-
-export function nodeKindOf(node: ProjectNode): NodeKind {
-    return isUnknownNode(node) ? 'unknown' : node.kind;
-}
-
 export function openableViews(content: ProjectContent): ProjectView[] {
     return content.views.filter(isOpenableView);
-}
-
-export function viewTarget(view: ProjectView): VoiceTarget {
-    return { id: view.id, name: view.name ?? view.id, kind: viewKindOf(view), viewId: null, view: null, ...PLACED };
-}
-
-export function nodeTarget(node: ProjectNode, view: ProjectView): VoiceTarget {
-    return { id: node.id, name: node.title, kind: nodeKindOf(node), viewId: view.id, view: view.name ?? view.id, ...PLACED };
 }
 
 /* The canvas of this id when a person sees it; null for none, a hidden one or another kind of view. */

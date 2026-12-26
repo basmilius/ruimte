@@ -61,8 +61,6 @@ class FakeStream implements MachinePortStream {
         return !this.full;
     }
 
-    closeWrite(): void {}
-
     close(): void {
         this.closed = true;
     }

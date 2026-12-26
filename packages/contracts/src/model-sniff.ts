@@ -1,21 +1,9 @@
+import { latin1, startsWith, uint32 } from './byte-read.ts';
+
 /*
  * The 3D model formats told from their first bytes. The daemon sniffs every file with them and the client
  * tells the three apart in an attachment, so both read a binary glTF, a USDZ package and an STL alike.
  */
-
-const latin1Decoder = new TextDecoder('latin1');
-
-function latin1(bytes: Uint8Array): string {
-    return latin1Decoder.decode(bytes);
-}
-
-function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
-    return bytes.length >= signature.length && signature.every((byte, index) => bytes[index] === byte);
-}
-
-function uint32(bytes: Uint8Array, offset: number): number {
-    return new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0, true);
-}
 
 const GLTF_MAGIC = [0x67, 0x6c, 0x54, 0x46];
 const ZIP_LOCAL_HEADER = [0x50, 0x4b, 0x03, 0x04];
@@ -29,7 +17,7 @@ const STL_TRIANGLE_BYTES = 50;
 
 /* A binary glTF names its container version right after the magic; version 1 was a different format. */
 export function isBinaryGltf(bytes: Uint8Array): boolean {
-    return bytes.length >= 8 && startsWith(bytes, GLTF_MAGIC) && uint32(bytes, 4) === 2;
+    return bytes.length >= 8 && startsWith(bytes, GLTF_MAGIC) && uint32(bytes, 4, true) === 2;
 }
 
 /*
@@ -49,7 +37,7 @@ export function isBinaryStl(bytes: Uint8Array, size = bytes.length): boolean {
     if (bytes.length < STL_HEADER_BYTES) {
         return false;
     }
-    const triangles = uint32(bytes, 80);
+    const triangles = uint32(bytes, 80, true);
     return triangles > 0 && size === STL_HEADER_BYTES + STL_TRIANGLE_BYTES * triangles;
 }
 

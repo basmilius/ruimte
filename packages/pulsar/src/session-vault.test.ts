@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { AddressBookClient, AddressBookRequestError } from './address-book-client.ts';
 import { SESSION_REFRESH_MAX_SKEW_MS, type SessionResult } from './address-book.ts';
 import { SessionKeyUnavailableError, SessionVault, type SessionSigner, type SessionStore, type StoredSession } from './session-vault.ts';
 import { sessionKeyMessage, sessionRefreshMessage } from './signing.ts';
+import { verifySignature } from './verify-node.ts';
 
 function token(seed: string): string {
     return seed.repeat(43).slice(0, 43);
@@ -30,18 +31,6 @@ function newSigner(): SessionSigner {
         publicKey: pair.publicKey.export({ format: 'jwk' }).x ?? '',
         sign: async (message) => sign(null, Buffer.from(message), pair.privateKey).toString('base64url')
     };
-}
-
-function verifies(publicKey: string, message: string, signature: unknown): boolean {
-    return (
-        typeof signature === 'string' &&
-        verify(
-            null,
-            Buffer.from(message),
-            createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
-            Buffer.from(signature, 'base64url')
-        )
-    );
 }
 
 interface Recorded {
@@ -75,7 +64,9 @@ function fakeAddressBook(now: () => number = () => NOW) {
             await held.until;
         }
         if (url.pathname === '/v1/session' && init.method === 'POST') {
-            if (!verifies(String(body?.sessionKey), sessionKeyMessage(String(body?.code), String(body?.sessionKey)), body?.sessionKeySignature)) {
+            if (
+                !verifySignature(String(body?.sessionKey), sessionKeyMessage(String(body?.code), String(body?.sessionKey)), String(body?.sessionKeySignature))
+            ) {
                 return Response.json({ error: { code: 'bad-signature', message: 'The session key did not sign this login' } }, { status: 403 });
             }
             boundKey = String(body?.sessionKey);
@@ -85,7 +76,9 @@ function fakeAddressBook(now: () => number = () => NOW) {
             if (Math.abs(now() - Number(body?.issuedAt)) > SESSION_REFRESH_MAX_SKEW_MS) {
                 return Response.json({ error: { code: 'clock-skew', message: 'The clock of this device is 11 minutes behind.' } }, { status: 400 });
             }
-            const signed = boundKey !== null && verifies(boundKey, sessionRefreshMessage(String(body?.refreshToken), Number(body?.issuedAt)), body?.signature);
+            const signed =
+                boundKey !== null &&
+                verifySignature(boundKey, sessionRefreshMessage(String(body?.refreshToken), Number(body?.issuedAt)), String(body?.signature));
             if (body?.refreshToken !== liveRefresh || !signed) {
                 return Response.json({ error: { code: 'unauthorized', message: 'Sign in again' } }, { status: 401 });
             }

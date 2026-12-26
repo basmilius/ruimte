@@ -10,6 +10,7 @@ export * from './preferences.ts';
 export * from './prompts.ts';
 export * from './replies.ts';
 export * from './session-watch.ts';
+export * from './targets.ts';
 export * from './time-context.ts';
 export * from './tool-arguments.ts';
 export * from './tool-events.ts';

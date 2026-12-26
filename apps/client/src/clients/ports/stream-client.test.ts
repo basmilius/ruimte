@@ -127,20 +127,6 @@ describe('PortStreamClient', () => {
         ]);
     });
 
-    test('shuts the write side only after the writes before it were answered', async () => {
-        const stream = await opened();
-
-        stream.write(new Uint8Array(10));
-        stream.closeWrite();
-
-        expect(fake.of('port.close')).toEqual([]);
-
-        fake.first('port.write').resolve({ flushed: 10 });
-        await settle();
-
-        expect(fake.of('port.close')).toEqual([{ streamId: stream.id, half: 'write' }]);
-    });
-
     test('closing tells the machine once, and abortAll ends every stream without telling it', async () => {
         const first = await opened();
 

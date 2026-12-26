@@ -5,6 +5,7 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
+        "./byte-read": "./src/byte-read.ts",
         "./extension-actions": "./src/extension-actions.ts",
         "./extension-client": "./src/extension-client.ts",
         "./extension-context": "./src/extension-context.ts",
