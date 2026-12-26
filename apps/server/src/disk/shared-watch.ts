@@ -90,11 +90,8 @@ export class SharedWatch implements WatchSeams {
         return handle;
     }
 
-    onBurst(listener: (paths: readonly string[]) => void): () => void {
+    onBurst(listener: (paths: readonly string[]) => void): void {
         this.burstListeners.add(listener);
-        return () => {
-            this.burstListeners.delete(listener);
-        };
     }
 
     schedule(callback: () => unknown, ms: number): () => void {

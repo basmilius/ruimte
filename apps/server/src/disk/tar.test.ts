@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ChunkReader } from './streams.ts';
+import { ChunkReader } from './archive-streams.ts';
 import { isTarHeader, tarEntries, type TarHeader } from './tar.ts';
 import { buildTar, paxRecord, tarHeader } from './test-archives.ts';
 

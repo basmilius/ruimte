@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
-import type { InflateMeter } from './limits.ts';
-import { counted, inflated } from './streams.ts';
+import type { InflateMeter } from './archive-limits.ts';
+import { counted, inflated } from './archive-streams.ts';
 
 /* Format: RFC 1952, section 2.3. */
 

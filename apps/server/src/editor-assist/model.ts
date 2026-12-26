@@ -94,16 +94,13 @@ export class EditorAssistModel {
             const args = provider.leanOneShotArgs?.(run.args, model) ?? [...run.args, '--model', model];
 
             const env = { ...assistEnvironment(this.options.accounts, { provider, account }, this.options.env ?? process.env), ...run.env };
-            let exit!: (code: number | null) => void;
-            const exited = new Promise<number | null>((resolve) => {
-                exit = resolve;
-            });
+            const { promise: exited, resolve: exit } = Promise.withResolvers<number | null>();
             child = new ChatChild({
                 command: [cliExecutable(provider), ...args],
                 cwd,
                 env,
                 ...(this.options.spawn === undefined ? {} : { spawn: this.options.spawn }),
-                onExit: (code) => exit(code)
+                onExit: exit
             });
             this.options.accounts.launched(provider.kind, account);
             const activeChild = child;

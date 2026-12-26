@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { ARCHIVE_SCAN_MAX_BYTES, ArchiveError, InflateMeter } from './limits.ts';
-import type { RandomAccess } from './streams.ts';
+import { ARCHIVE_SCAN_MAX_BYTES, ArchiveError, InflateMeter } from './archive-limits.ts';
+import type { RandomAccess } from './archive-streams.ts';
 import { buildZip } from './test-archives.ts';
 import { readZipDirectory, zipEntryChunks, zipReadable, type ZipEntry } from './zip.ts';
 

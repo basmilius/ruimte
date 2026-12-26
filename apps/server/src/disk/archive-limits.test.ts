@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ARCHIVE_MAX_RATIO, ARCHIVE_RATIO_FLOOR_BYTES, ArchiveError, InflateMeter } from './limits.ts';
+import { ARCHIVE_MAX_RATIO, ARCHIVE_RATIO_FLOOR_BYTES, ArchiveError, InflateMeter } from './archive-limits.ts';
 
 function meter(max: number): InflateMeter {
     return new InflateMeter(max, () => new ArchiveError('too-large', 'over the ceiling'));
