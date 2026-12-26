@@ -397,7 +397,7 @@ export class ProjectClient {
         if (!current) {
             return;
         }
-        this.sink.setCurrent({ ...current, name, color: color ?? current.color }, this.sink.getState().rev);
+        this.sink.setSummary({ ...current, name, color: color ?? current.color });
         this.markEdited();
         this.scheduleSave();
     }

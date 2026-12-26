@@ -561,6 +561,25 @@ describe('ProjectClient', () => {
         dispose();
     });
 
+    test('a rename while a conflict is open leaves the conflict waiting for its answer', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        transport.rev = 4;
+        emitChanged(transport, { ...document(4), name: 'theirs' });
+        expect(state.conflict?.rev).toBe(4);
+
+        await client.rename('mine', '#fff');
+        await tick(10);
+        expect(state.conflict?.rev).toBe(4);
+        expect(transport.of('project.save')).toHaveLength(0);
+
+        await client.resolveConflict('mine');
+        expect(lastSave(transport)).toMatchObject({ baseRev: 4, content: { name: 'mine', color: '#fff' } });
+        expect(state).toMatchObject({ rev: 5, dirty: false, conflict: null });
+        dispose();
+    });
+
     test('a node the daemon added lands on a canvas with unsaved edits, and the next save carries the new rev', async () => {
         const { transport, state, dispose } = setup();
         await tick();
