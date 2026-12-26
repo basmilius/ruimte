@@ -1,5 +1,4 @@
 import type { CustomLanguageServer, CustomLanguageServerInput, LanguageCustomCheckResult } from '@ruimte/contracts';
-import { useSyncExternalStore } from 'react';
 import type { Transport } from '@/transport-api/transport';
 import { SnapshotTracker, upsert } from './snapshot-tracker';
 
@@ -19,10 +18,9 @@ export class CustomServersTracker extends SnapshotTracker<readonly CustomLanguag
     }
 
     /* Saving approves starting exactly this command on the machine. A refusal says why, and nothing changes. */
-    async save(server: CustomLanguageServerInput): Promise<CustomLanguageServer> {
+    async save(server: CustomLanguageServerInput): Promise<void> {
         const { server: saved } = await this.transport.request('language.custom.save', { server });
         this.replace(upsert(this.snapshot ?? [], saved, (candidate) => candidate.id === saved.id));
-        return saved;
     }
 
     async remove(id: string): Promise<void> {
@@ -33,9 +31,4 @@ export class CustomServersTracker extends SnapshotTracker<readonly CustomLanguag
     check(command: string): Promise<LanguageCustomCheckResult> {
         return this.transport.request('language.custom.check', { command });
     }
-}
-
-export function useCustomServers(tracker: CustomServersTracker): readonly CustomLanguageServer[] | null {
-    const subscribe = (listener: () => void) => tracker.subscribe(listener);
-    return useSyncExternalStore(subscribe, () => tracker.getSnapshot());
 }

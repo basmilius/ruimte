@@ -4,7 +4,6 @@ import {
     shikiLanguageOf,
     shikiLanguageOfPath,
     TemplateRegistry,
-    type ProjectFiles,
     type RenameSuggestionsRequest
 } from '@adecore/editor-react';
 import { fileUriToPath, pathToFileUri, type Diagnostic } from '@adecore/lsp';
@@ -47,7 +46,7 @@ export class RuimteProject {
         transport: Transport,
         projectId: string,
         folder: string,
-        files: ProjectFiles | DraftProjectFiles | null = null,
+        files: DraftProjectFiles,
         openFile: (folder: string, path: string, line: number) => void = (root, path, line) => void openFileLink(root, { path, line, directory: false })
     ) {
         const panelBodyHeight = readPanelHeight();
@@ -73,7 +72,7 @@ export class RuimteProject {
                 },
                 i18n: i18next,
                 folder,
-                ...(files === null ? {} : { files }),
+                files,
                 apple: isApplePlatform(),
                 // Read when an editor opens, so a key a person rebinds holds for the editors opened after it.
                 get keymap() {
@@ -123,7 +122,7 @@ export class RuimteProject {
         void fireAndForget('status.refresh', this.status.refresh());
         this.templateSync = new TemplatesTracker(transport, projectId, templates);
         void fireAndForget('templateSync.refresh', this.templateSync.refresh());
-        this.stopDrafts = files !== null && 'watchUnsaved' in files ? holdUnsavedTexts(this.language.service, this.status, folder, files) : () => undefined;
+        this.stopDrafts = holdUnsavedTexts(this.language.service, this.status, folder, files);
     }
 
     dispose(): void {
@@ -206,12 +205,7 @@ interface Entry {
 
 const entries = new WeakMap<Transport, Map<string, Entry>>();
 
-export function acquireProject(
-    transport: Transport,
-    projectId: string,
-    folder: string,
-    files: ProjectFiles | null = null
-): { project: RuimteProject; release(): void } {
+export function acquireProject(transport: Transport, projectId: string, folder: string, files: DraftProjectFiles): { project: RuimteProject; release(): void } {
     let projects = entries.get(transport);
     if (projects === undefined) {
         projects = new Map();

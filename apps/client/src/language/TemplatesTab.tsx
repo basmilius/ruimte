@@ -5,9 +5,10 @@ import type { LiveTemplate as StoredLiveTemplate, PostfixTemplate as StoredPostf
 import { Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSnapshot } from '@/language/snapshot-tracker';
 import { copyOf, draftOfLive, draftOfPostfix, emptyDraft, type TemplateDraft } from '@/language/template-draft';
 import { TemplateDialog } from '@/language/TemplateDialog';
-import { useTemplates, type TemplatesTracker } from '@/language/templates';
+import type { TemplatesSnapshot, TemplatesTracker } from '@/language/templates';
 import { useWindowProject } from '@/language/window-project';
 import { SettingsSearchField, SettingsSection } from '@/machines/SettingsSection';
 import { useToasts } from '@/state/toasts';
@@ -64,7 +65,7 @@ function ownEntry(kind: TemplateKind, template: StoredLiveTemplate | StoredPostf
 }
 
 /* Built-ins first, then the person's own, then the project's. */
-function entriesOf(kind: TemplateKind, snapshot: NonNullable<ReturnType<typeof useTemplates>>): Entry[] {
+function entriesOf(kind: TemplateKind, snapshot: TemplatesSnapshot): Entry[] {
     const builtIns = (kind === 'live' ? BUILT_IN_LIVE_TEMPLATES : BUILT_IN_POSTFIX_TEMPLATES).map((template): Entry => ({
         id: template.id,
         kind,
@@ -108,7 +109,7 @@ function Templates({ tracker }: { tracker: TemplatesTracker }) {
     const { t } = useTranslation('settings');
     const endpointId = useWindow((s) => workspaceOf(s.content)?.connection.endpointId ?? '');
     const connection = useEndpointConnection(endpointId);
-    const snapshot = useTemplates(tracker);
+    const snapshot = useSnapshot(tracker);
     const answers = machineAnswers(connection, 'template.list');
     const [query, setQuery] = useState('');
     const [dialog, setDialog] = useState<TemplateDraft | null>(null);
@@ -273,12 +274,11 @@ function Templates({ tracker }: { tracker: TemplatesTracker }) {
     );
 }
 
-function TemplateRow({ entry, searchId, control }: { entry: Entry; searchId?: string; control: ReactNode }) {
+function TemplateRow({ entry, control }: { entry: Entry; control: ReactNode }) {
     const { t } = useTranslation('settings');
 
     return (
         <SettingsRow
-            searchId={searchId}
             label={
                 <>
                     <span className="font-mono">{entry.kind === 'postfix' ? `.${entry.key}` : entry.key}</span>{' '}

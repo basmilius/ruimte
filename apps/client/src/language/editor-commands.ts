@@ -1,6 +1,5 @@
 import type { EditorRunCommand } from '@adecore/editor';
 import type { KeymapId } from '@adecore/editor/keymap';
-import type { Shortcut } from '@adecore/ui';
 import i18next from 'i18next';
 import {
     ArrowDownAZ,
@@ -50,6 +49,7 @@ import {
 } from 'lucide-react';
 import { editorForCommand } from '@/surface/panels/focused-editor';
 import { keyOf } from '@/surface/shortcut-overrides';
+import type { LanguageCommandRow } from './language-commands';
 
 /*
  * The editing commands of a file editor that have a place in the menu and the palette, with their words
@@ -148,15 +148,8 @@ export const EDITOR_COMMANDS: Record<EditorCommandId, EditorCommandSpec> = TABLE
 
 export const EDITOR_COMMAND_IDS = Object.keys(EDITOR_COMMANDS) as EditorCommandId[];
 
-interface EditorCommandRow {
-    id: string;
-    label: string;
-    shortcut?: Shortcut;
-    run(): void;
-}
-
 /* The palette's rows for the editing commands. They run after the palette has handed the focus back, which is what says which editor is meant. */
-export function editorCommandRows(): EditorCommandRow[] {
+export function editorCommandRows(): LanguageCommandRow[] {
     return EDITOR_COMMAND_IDS.map((id) => ({
         id,
         label: i18next.t(`shell:palette.commands.${EDITOR_COMMANDS[id].key}`),

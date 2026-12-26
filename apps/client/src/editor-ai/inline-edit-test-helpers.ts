@@ -1,12 +1,9 @@
 import type { ChatState } from '@adecore/agents-react/state';
 import type { ChatInfo, ChatItem, ProjectNewInlineChatPayload } from '@ruimte/contracts';
+import { at } from '@/language/fake-daemon';
 import type { DiskText } from '@/state/text-drafts';
 import type { InlineEditRecord } from './inline-edit-record';
 import type { InlineEditDeps } from './inline-edit-session';
-
-export function at(line: number, character: number): { line: number; character: number } {
-    return { line, character };
-}
 
 export const TEXT = ['function skillOverlap(have, need) {', '  if (need.length === 0) return 1;', '  return hits / need.length;', '}', ''].join('\n');
 export const SELECTED = '  if (need.length === 0) return 1;\n  return hits / need.length;';

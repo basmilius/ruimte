@@ -18,17 +18,7 @@ describe('the draft of a server of a person', () => {
     test('reads back what the server was saved with', () => {
         const draft = draftOf(server);
         expect(problemOf(draft)).toBeNull();
-        expect(inputOf(draft)).toEqual({
-            id: 'custom:a',
-            name: 'Zig',
-            command: 'zls',
-            args: ['--stdio', '--log level'],
-            env: { ZLS_LOG: '1', EMPTY: '' },
-            languages: ['zig'],
-            patterns: ['*.zon', 'src/*.{zig,zon}'],
-            initializationOptions: { snippets: true },
-            projects: ['/work/a']
-        });
+        expect(inputOf(draft)).toEqual(server);
     });
 
     test('leaves out what was not filled in, and the id of a server that is new', () => {

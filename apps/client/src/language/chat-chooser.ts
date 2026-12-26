@@ -1,5 +1,4 @@
 import {
-    isCanvasView,
     isChatHostView,
     isUnlistedView,
     viewChats,
@@ -60,31 +59,14 @@ export function chooserChats(views: readonly ProjectView[], nodesOf: NodesOfView
  */
 export function chatsOpenHere(
     views: readonly ProjectView[],
-    nodesOf: NodesOfView<Pick<ProjectNode, 'id' | 'kind' | 'chats'>>,
-    layout: SplitLayout | null
+    nodesOf: NodesOfView<ChooserNode>,
+    layout: SplitLayout | null,
+    draws?: (extensionId: string) => boolean
 ): Set<string> {
     const inCells = new Set(layout === null ? [] : viewIdsIn(layout));
-    const open = new Set<string>();
-    for (const view of views) {
-        if (!inCells.has(view.id)) {
-            continue;
-        }
-        if (isChatHostView(view)) {
-            for (const chat of viewChats(view)) {
-                open.add(chat.id);
-            }
-        } else if (isCanvasView(view)) {
-            for (const node of nodesOf(view)) {
-                if (node.kind === 'chat' || node.kind === 'design') {
-                    open.add(node.id);
-                }
-                for (const chat of designNodeChats(node)) {
-                    open.add(chat.id);
-                }
-            }
-        }
-    }
-    return open;
+    const shown = views.filter((view) => inCells.has(view.id));
+
+    return new Set(chooserChats(shown, nodesOf, draws).map((chat) => chat.id));
 }
 
 /* Linked chats first, in the order of their lines; the open ones next, then the rest, each in sidebar order. */
@@ -104,7 +86,7 @@ export function useChooserSections(linkedIds: readonly string[]): ChooserSection
     const source = useProjectSource();
     const layout = useDocument((s) => s.layout);
     const draws = useChatDrawers();
-    return chooserSections(chooserChats(source.views, source.nodesOf, draws), linkedIds, chatsOpenHere(source.views, source.nodesOf, layout));
+    return chooserSections(chooserChats(source.views, source.nodesOf, draws), linkedIds, chatsOpenHere(source.views, source.nodesOf, layout, draws));
 }
 
 interface ChatChooserState {

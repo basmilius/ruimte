@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EMPTY_DRAFT, readDraft, writeDraft } from '@adecore/agents-react/chat';
 import { keyOf as eventOf } from '@adecore/editor-react/testing';
 import { FakeEditorEngine } from '@adecore/editor/fake';
-import type { ProjectDocument } from '@ruimte/contracts';
 import { useChatChooser } from '@/language/chat-chooser';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
-import { FakeLanguageTransport } from './fake-daemon';
+import { scoreDocument } from '../../testing/score-document';
+import { at, FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -17,45 +17,8 @@ installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/score.ts';
 
-function at(line: number, character: number) {
-    return { line, character };
-}
-
-function node(id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) {
-    return {
-        id,
-        kind,
-        title: id,
-        x,
-        y: 0,
-        w: 300,
-        h: 200,
-        ...extra
-    };
-}
-
-function document(linked: boolean): ProjectDocument {
-    return {
-        version: 3,
-        rev: 1,
-        name: 'Atlas',
-        color: '#000',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Main',
-                nodes: [node('score', 'file', 0, { path: 'src/score.ts' }), node('talk', 'chat', 600)],
-                texts: [],
-                edges: linked ? [{ id: 'e1', from: 'score', to: 'talk' }] : [],
-                layouts: []
-            }
-        ]
-    } as ProjectDocument;
-}
-
 async function setup(text = 'let one = 1;\nlet two = 2;\nlet three = 3;\n') {
-    const project = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app');
+    const project = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app', readOnlyFiles());
     const editor = new FakeEditorEngine().mount({} as HTMLElement, { text, theme: 'light' });
     const language = createEditorLanguage(project, editor, uri, 'typescript');
     await language.document.ready;
@@ -75,7 +38,7 @@ afterEach(() => {
 
 describe('adding the selection to a chat from the editor', () => {
     test('puts the selected lines, named by their path from the project folder, in the one chat the file node is linked to', async () => {
-        useDocument.getState().load(document(true), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['talk'], [['score', 'talk']]), { activeViewId: 'main', views: {} });
         const { editor, language } = await setup();
         language.app.selectionChat.bindNode('score');
         editor.setSelection({ start: at(0, 0), end: at(1, 13) });
@@ -85,7 +48,7 @@ describe('adding the selection to a chat from the editor', () => {
     });
 
     test('takes the line under the caret when nothing is selected, and asks when no chat is linked', async () => {
-        useDocument.getState().load(document(false), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['talk'], []), { activeViewId: 'main', views: {} });
         const { editor, language } = await setup();
         language.app.selectionChat.bindNode('score');
         editor.moveCaret(at(1, 4));
@@ -98,7 +61,7 @@ describe('adding the selection to a chat from the editor', () => {
     });
 
     test('a selection that ends at the start of a line leaves that line out, and a file in a tab offers its path', async () => {
-        useDocument.getState().load(document(true), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['talk'], [['score', 'talk']]), { activeViewId: 'main', views: {} });
         const { editor, language } = await setup();
         editor.setSelection({ start: at(0, 0), end: at(2, 0) });
         language.app.selectionChat.choose();

@@ -5,7 +5,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isThisMachine } from '@/state/local-machine';
 import { useWindow, workspaceOf } from '@/workspace/window';
-import { report, useStatuses } from './server-status';
+import { report } from './server-status';
+import { useSnapshot } from './snapshot-tracker';
 import type { LanguageStatusTracker } from './status';
 import { actionsOf, kindOf, logLineText, nameOf, type ServerTone } from './status-view';
 
@@ -23,7 +24,7 @@ export function Dot({ tone }: { tone: ServerTone }) {
 export function LogDialog({ server, tracker, onClose }: { server: string | null; tracker: LanguageStatusTracker; onClose(): void }) {
     const { t } = useTranslation('panels');
     const [lines, setLines] = useState<LanguageLogLine[] | null>(null);
-    const statuses = useStatuses(tracker);
+    const statuses = useSnapshot(tracker);
 
     const [reads, setReads] = useState(0);
     const status = statuses.find((candidate) => candidate.server === server);
@@ -34,15 +35,15 @@ export function LogDialog({ server, tracker, onClose }: { server: string | null;
             return;
         }
         let alive = true;
-        void tracker
-            .log(server)
-            .catch(() => [])
-            .then((answer) => alive && setLines(answer));
+        void tracker.log(server).then(
+            (answer) => alive && setLines(answer),
+            (error: unknown) => alive && report(error, t)
+        );
         return () => {
             alive = false;
             setLines(null);
         };
-    }, [server, tracker, reads]);
+    }, [server, tracker, reads, t]);
 
     return (
         <Dialog.Root open={server !== null} onOpenChange={(next) => !next && onClose()}>

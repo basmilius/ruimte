@@ -8,7 +8,7 @@ import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
 import { innermostFunction, innermostSymbol } from './explain';
-import { FakeLanguageTransport } from './fake-daemon';
+import { at, FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage, type EditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -16,10 +16,6 @@ import { RuimteProject } from './ruimte-project';
 installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
-
-function at(line: number, character: number) {
-    return { line, character };
-}
 
 function range(line: number, start: number, end: number) {
     return { start: at(line, start), end: at(line, end) };
@@ -43,7 +39,7 @@ async function setup(options: { available?: boolean; symbols?: unknown } = {}) {
         server: 'typescript',
         version: 1
     }));
-    const project = new RuimteProject(transport, 'p1', '/work/app');
+    const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
     const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: TEXT, theme: 'light' });
     const language = createEditorLanguage(project, editor, uri, 'typescript');
     await language.document.ready;

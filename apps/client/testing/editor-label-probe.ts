@@ -9,16 +9,11 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { dictationRange, dictationRangeEffect, dictationPreview, dictationPreviewEffect } from '@/dictation/editor';
 import { FileEditor } from '@/files/FileEditor';
-import { initI18n } from '@/i18n';
 import dutchPanels from '@/i18n/locales/nl/panels.json' with { type: 'json' };
-import { FakeLanguageTransport } from '@/language/fake-daemon';
+import { FakeLanguageTransport, readOnlyFiles } from '@/language/fake-daemon';
 import { RuimteProject } from '@/language/ruimte-project';
 
 export async function probeEditorLabels() {
-    // The probe page boots no app, so nothing set the words up yet.
-    if (!i18next.isInitialized) {
-        await initI18n();
-    }
     const container = document.createElement('div');
     container.style.cssText = 'width: 600px; height: 300px';
     document.body.append(container);
@@ -56,7 +51,7 @@ export async function probeEditorLabels() {
             mounted = editor;
         }
     };
-    const project = new RuimteProject(new FakeLanguageTransport(), 'editor-label-probe', '/work/app');
+    const project = new RuimteProject(new FakeLanguageTransport(), 'editor-label-probe', '/work/app', readOnlyFiles());
     try {
         await i18next.changeLanguage('en');
         flushSync(() => root.render(createElement(FileEditor, props)));
