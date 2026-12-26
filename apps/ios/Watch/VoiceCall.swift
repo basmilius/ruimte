@@ -95,7 +95,10 @@
             guard running else { return }
             // The end of the call screen comes back as a hang-up, so the reason is kept before it.
             if let reason { problem = reason }
+            let attempt = attempt
             if let callID { try? await calls.request(CXTransaction(action: CXEndCallAction(call: callID))) }
+            // That hang-up ended this call already, and by now a next one may run.
+            guard attempt == self.attempt else { return }
             finish(reason)
         }
 
@@ -312,7 +315,10 @@
     }
 
     extension VoiceCall: @preconcurrency CXProviderDelegate {
-        func providerDidReset(_ provider: CXProvider) { finish(.lost) }
+        func providerDidReset(_ provider: CXProvider) {
+            guard provider === self.provider else { return }
+            finish(.lost)
+        }
 
         func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
             do {
@@ -325,6 +331,7 @@
 
         func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
             action.fulfill()
+            guard action.callUUID == callID else { return }
             finish()
         }
 
