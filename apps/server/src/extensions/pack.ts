@@ -35,19 +35,17 @@ const SERVER_HOSTED: Readonly<Record<string, string>> = { '@ruimte/extension/ser
 const MAX_ICON_BYTES = 64 * 1024;
 const COPIED_FOLDERS = ['locales', 'assets', 'views', 'themes'];
 
-class ExtensionBuildError extends Error {}
-
 export function readManifest(folder: string): ExtensionManifest {
     const path = join(folder, 'manifest.json');
 
     if (!existsSync(path)) {
-        throw new ExtensionBuildError(`No manifest.json in ${folder}`);
+        throw new Error(`No manifest.json in ${folder}`);
     }
 
     const parsed = ExtensionManifestSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
 
     if (!parsed.success) {
-        throw new ExtensionBuildError(`manifest.json: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`);
+        throw new Error(`manifest.json: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`);
     }
 
     const problem = extensionManifestProblem(parsed.data, {
@@ -56,7 +54,7 @@ export function readManifest(folder: string): ExtensionManifest {
     });
 
     if (problem !== null) {
-        throw new ExtensionBuildError(problem.message);
+        throw new Error(problem.message);
     }
 
     return parsed.data;
@@ -70,49 +68,39 @@ function checkIcon(root: string): void {
     }
 
     if (statSync(file).size > MAX_ICON_BYTES) {
-        throw new ExtensionBuildError(`${EXTENSION_ICON_PATH} is over ${MAX_ICON_BYTES / 1024} KB`);
+        throw new Error(`${EXTENSION_ICON_PATH} is over ${MAX_ICON_BYTES / 1024} KB`);
     }
 
     if (!/<svg[\s>]/.test(readFileSync(file, 'utf8'))) {
-        throw new ExtensionBuildError(`${EXTENSION_ICON_PATH} is not an svg`);
+        throw new Error(`${EXTENSION_ICON_PATH} is not an svg`);
     }
 }
 
+/* What `declaredFiles` leaves to check, once every file it names is copied. */
 function checkThemes(root: string, manifest: ExtensionManifest): void {
     for (const path of manifest.themes ?? []) {
-        const file = join(root, path);
-
-        if (!existsSync(file)) {
-            throw new ExtensionBuildError(`manifest.json names ${path}, which does not exist`);
-        }
-
-        const theme = ExtensionThemeSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-
-        if (!theme.success) {
-            throw new ExtensionBuildError(`${path}: ${theme.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join(', ')}`);
-        }
-
-        const thumbnail = join(root, theme.data.thumbnail);
+        const theme = ExtensionThemeSchema.parse(JSON.parse(readFileSync(join(root, path), 'utf8')));
+        const thumbnail = join(root, theme.thumbnail);
 
         if (!existsSync(thumbnail)) {
-            throw new ExtensionBuildError(`${path} names the thumbnail ${theme.data.thumbnail}, which does not exist`);
+            throw new Error(`${path} names the thumbnail ${theme.thumbnail}, which does not exist`);
         }
 
         if (statSync(thumbnail).size > MAX_THEME_THUMBNAIL_BYTES) {
-            throw new ExtensionBuildError(`${theme.data.thumbnail} is over ${MAX_THEME_THUMBNAIL_BYTES / 1024} KB`);
+            throw new Error(`${theme.thumbnail} is over ${MAX_THEME_THUMBNAIL_BYTES / 1024} KB`);
         }
 
-        if (theme.data.css !== undefined) {
-            const css = join(root, theme.data.css);
+        if (theme.css !== undefined) {
+            const css = join(root, theme.css);
 
             if (!existsSync(css)) {
-                throw new ExtensionBuildError(`${path} names the stylesheet ${theme.data.css}, which does not exist`);
+                throw new Error(`${path} names the stylesheet ${theme.css}, which does not exist`);
             }
 
             const problem = extensionThemeCssProblem(readFileSync(css, 'utf8'));
 
             if (problem !== null) {
-                throw new ExtensionBuildError(`${theme.data.css}: ${problem}`);
+                throw new Error(`${theme.css}: ${problem}`);
             }
         }
     }
@@ -186,11 +174,11 @@ async function bundle(
 
     // Collected, since a throw inside a resolve hook does not fail the build.
     if (violations.length > 0) {
-        throw new ExtensionBuildError(violations.join('\n'));
+        throw new Error(violations.join('\n'));
     }
 
     if (!result.success) {
-        throw new ExtensionBuildError(result.logs.map((log) => String(log)).join('\n'));
+        throw new Error(result.logs.map((log) => String(log)).join('\n'));
     }
 }
 
@@ -241,7 +229,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
     mkdirSync(outdir, { recursive: true });
 
     if (clientEntry === null && serverEntry === null && (manifest.themes ?? []).length === 0) {
-        throw new ExtensionBuildError('An extension needs client/index.ts, server/index.ts or a theme');
+        throw new Error('An extension needs client/index.ts, server/index.ts or a theme');
     }
 
     const violations: string[] = [];
@@ -290,20 +278,20 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
 function declaredFiles(root: string, manifest: ExtensionManifest): string[] {
     return (manifest.themes ?? []).flatMap((path) => {
         if (!isSafePackPath(path) || !existsSync(join(root, path))) {
-            throw new ExtensionBuildError(`manifest.json names ${path}, which does not exist`);
+            throw new Error(`manifest.json names ${path}, which does not exist`);
         }
 
         const theme = ExtensionThemeSchema.safeParse(JSON.parse(readFileSync(join(root, path), 'utf8')));
 
         if (!theme.success) {
-            throw new ExtensionBuildError(`${path}: ${theme.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join(', ')}`);
+            throw new Error(`${path}: ${theme.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join(', ')}`);
         }
 
         const files = [path, theme.data.thumbnail, ...(theme.data.css === undefined ? [] : [theme.data.css])];
         const outside = files.find((file) => !isSafePackPath(file));
 
         if (outside !== undefined) {
-            throw new ExtensionBuildError(`${path} names ${outside}, which is outside the project`);
+            throw new Error(`${path} names ${outside}, which is outside the project`);
         }
 
         return files.filter((file) => existsSync(join(root, file)));
@@ -319,7 +307,7 @@ function copyMaterialized(root: string, path: string, outdir: string, visiting: 
     const real = realpathSync(source);
 
     if (real !== root && !real.startsWith(`${root}${sep}`)) {
-        throw new ExtensionBuildError(`${path} links to ${real}, outside the project`);
+        throw new Error(`${path} links to ${real}, outside the project`);
     }
 
     const target = join(outdir, path);
@@ -332,7 +320,7 @@ function copyMaterialized(root: string, path: string, outdir: string, visiting: 
     }
 
     if ([...visiting].some((folder) => folder === real || folder.startsWith(`${real}${sep}`))) {
-        throw new ExtensionBuildError(`${path} links back into a folder it is in`);
+        throw new Error(`${path} links back into a folder it is in`);
     }
 
     mkdirSync(target, { recursive: true });
