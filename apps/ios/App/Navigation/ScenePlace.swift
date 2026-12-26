@@ -13,17 +13,6 @@ struct ScenePlace: Codable, Hashable {
     /// Whether the view stands without its project around it, as one opened from the Inbox does.
     var alone = false
 
-    init(machineID: String, projectID: String? = nil, viewID: String? = nil, alone: Bool = false) {
-        self.machineID = machineID
-        self.projectID = projectID
-        self.viewID = viewID
-        self.alone = alone
-    }
-
-    init(_ target: ProjectViewTarget) {
-        self.init(machineID: target.machineID, projectID: target.projectID, viewID: target.itemID, alone: true)
-    }
-
     /// What a scene stores. The Inbox is empty data, since a scene that never stored anything has none.
     static func stored(_ place: Self?) -> Data {
         place.flatMap { try? JSONEncoder().encode($0) } ?? Data()
@@ -31,6 +20,12 @@ struct ScenePlace: Codable, Hashable {
 
     static func read(_ data: Data) -> Self? {
         try? JSONDecoder().decode(Self.self, from: data)
+    }
+}
+
+extension ScenePlace {
+    init(_ target: ProjectViewTarget) {
+        self.init(machineID: target.machineID, projectID: target.projectID, viewID: target.itemID, alone: true)
     }
 }
 

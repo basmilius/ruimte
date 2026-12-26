@@ -23,7 +23,8 @@ enum PadInspector: Hashable {
 }
 
 /// Where the iPad stands. The sidebar lists the Inbox, the machines, the routines and the open projects with what moves
-/// in them; a view opened from anywhere stands beside it, and a project opened itself is pushed in it with its views.
+/// in them. A view opened from anywhere stands beside it and leaves the list as it is; only a project opened itself is
+/// pushed in it with its views.
 @MainActor @Observable
 final class PadRouter {
     private(set) var project: WorkspaceNavigation?
@@ -82,8 +83,9 @@ final class PadRouter {
     /// The view or node in the content, which its row in the sidebar marks.
     var shownID: String? { file == nil && subagent == nil ? project?.selectedViewID : nil }
 
-    /// Pushes a project in the sidebar, and with `view` opens that view once the project holds it. The project already
-    /// there keeps its state, so opening one of its views from Now or a notification does not open it again.
+    /// Pushes a project in the sidebar, or with `view` leaves the sidebar's list and opens that view once the project
+    /// holds it. The project already there keeps its state, so opening one of its views from Now or a notification does
+    /// not open it again.
     @discardableResult func openProject(_ workspace: MobileWorkspace, view: String? = nil) -> WorkspaceNavigation {
         let navigation: WorkspaceNavigation
         if let project, project.workspace.session === workspace.session,

@@ -49,7 +49,7 @@ final class CommandPaletteTests: XCTestCase {
         let mac = machine("mac")
         let one = PaletteCommands.all(
             projects: [row(mac, "app", name: "Recept Maker"), row(mac, "chats", name: "Chats", scratch: true)],
-            machines: [mac], appearance: "system")
+            machines: [mac], appearance: .system)
         let titles = one.map(\.title)
         XCTAssertTrue(titles.contains("New chat"))
         XCTAssertTrue(titles.contains("New terminal in Recept Maker"))
@@ -61,7 +61,7 @@ final class CommandPaletteTests: XCTestCase {
             PaletteCommands.featured(one).map(\.title), ["New chat", "Recent", "Add machine", "Settings"])
 
         let studio = machine("studio")
-        let several = PaletteCommands.all(projects: [], machines: [mac, studio], appearance: "dark").map(\.title)
+        let several = PaletteCommands.all(projects: [], machines: [mac, studio], appearance: .dark).map(\.title)
         XCTAssertTrue(several.contains("New chat on Studio"))
         XCTAssertTrue(several.contains("Usage of Mac"))
         XCTAssertTrue(several.contains("Open a folder on Studio…"))
@@ -70,21 +70,46 @@ final class CommandPaletteTests: XCTestCase {
     @MainActor
     func testFileSearchKeepsPartialResultsAndReportsTheProjectThatFailed() async {
         let files = PaletteFiles()
-        let success = PaletteMachine()
-        let failed = PaletteMachine()
-        failed.fail = true
+        let success = ScriptedMachine([
+            .fsSearch: { _ in .object(["files": .array([.string("src/pool.ts")]), "truncated": .bool(false)]) }
+        ])
+        let failed = ScriptedMachine()
+        failed.refusals[.fsSearch] = "offline"
         await files.search(
             "pool", projects: [row(machine("mac"), "app", name: "App"), row(machine("other"), "api", name: "API")]
         ) {
             $0.id == "mac" ? success : failed
         }
         XCTAssertEqual(files.results.map(\.path), ["src/pool.ts"])
-        XCTAssertEqual(files.failures.map(\.name), ["API"])
+        XCTAssertEqual(files.failures, ["API"])
         XCTAssertFalse(files.searching)
         files.invalidate("")
         XCTAssertTrue(files.results.isEmpty)
         XCTAssertTrue(files.failures.isEmpty)
         XCTAssertFalse(files.searching)
+    }
+
+    @MainActor
+    func testMessageSearchKeepsHitsAndNamesEveryProjectNotSearchedInFull() async {
+        let messages = SearchMessages()
+        let machines = ["mac": ChatSearchMachine(), "other": ChatSearchMachine(), "studio": ChatSearchMachine()]
+        machines["other"]?.fail = true
+        machines["studio"]?.unreadChats = true
+        messages.invalidate("pool")
+        await messages.search(
+            "pool",
+            projects: [
+                row(machine("mac"), "app", name: "App"), row(machine("other"), "api", name: "API"),
+                row(machine("studio"), "site", name: "Site"),
+            ]
+        ) {
+            machines[$0.id]!
+        }
+        XCTAssertEqual(messages.hits.map(\.target.projectID).sorted(), ["app", "site"])
+        XCTAssertEqual(messages.failures, ["API", "Site"])
+        XCTAssertFalse(messages.searching)
+        messages.invalidate("")
+        XCTAssertTrue(messages.failures.isEmpty)
     }
 
     func testAFileIsPlacedFromItsProjectFolderDown() {
@@ -100,12 +125,18 @@ final class CommandPaletteTests: XCTestCase {
     }
 }
 
-@MainActor private final class PaletteMachine: MachineRequesting {
+@MainActor private final class ChatSearchMachine: MachineRequesting, MachineFeatures {
     var fail = false
+    var unreadChats = false
+
+    func answers(_ type: WireRequest) -> Bool { true }
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         if fail { throw MachineClientError.server(code: "offline", message: "Offline") }
-        return .object(["files": .array([.string("src/pool.ts")]), "truncated": .bool(false)])
+        return .object([
+            "hits": .array([.object(["chatId": .string("chat"), "itemId": .string("message")])]),
+            "failed": .array(unreadChats ? [.object(["chatId": .string("unread")])] : []),
+        ])
     }
 
     func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }

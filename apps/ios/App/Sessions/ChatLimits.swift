@@ -77,7 +77,7 @@ extension ChatModel {
     var accountTint: Color? {
         let entry = accounts?.entries.first { $0.kind == provider && $0.id == accountID }
         if let color = RuimteColors.nodeAccent(entry?.color) { return color }
-        return accountChoice == nil ? nil : MachineUsagePage.color(provider)
+        return accountChoice == nil ? nil : ProviderMark.brand(provider)
     }
 
     /// Only before the chat spoke, as on the desktop: the next turn then starts a new CLI under the account picked.
@@ -137,19 +137,14 @@ extension ChatModel {
     }
 
     func setResumeAtReset(_ on: Bool) async {
-        do {
-            _ = try await client.request(.chatConfigure, payload: target(["resumeAtReset": .bool(on)]))
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
+        await perform(.chatConfigure, ["resumeAtReset": .bool(on)])
     }
 
     /// From the next turn on. On a machine without an order of accounts it is also the default for new agents of this
     /// CLI there, as a model pick is; one with an order starts where that order says.
     func chooseAccount(_ id: String) {
         let provider = provider
-        let ordered = (client as? MachineFeatures)?.answers(.accountsReorder) == true
+        let ordered = client.machineAnswers(.accountsReorder)
         Task {
             if await configure(["account": .string(id)]), !ordered {
                 ChatPreferences.shared.rememberAccount(id, provider: provider, machineID: machineID)
@@ -246,12 +241,13 @@ struct ChatLimitBanner: View {
         let name = target.name(provider: usageProviderName(model.provider))
         let window = ProviderAccountList.sessionWindow(model.limits, account: target.id)
         return HStack(spacing: 10) {
-            AccountDot(color: target.color, size: 8)
+            AccountDot(color: target.color)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline).lineLimit(1)
                 if let window {
                     Text(ChatLimits.sessionLine(window, now: now))
-                        .font(.caption).monospacedDigit().foregroundStyle(ChatRunSettings.tone(window.used))
+                        .font(.caption).monospacedDigit()
+                        .foregroundStyle(MobileMeter.color(window.used, below: MobileStyle.muted))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

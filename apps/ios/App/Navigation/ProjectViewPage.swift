@@ -58,8 +58,8 @@ struct ProjectViewPage: View {
 }
 
 /// A notification's chat or terminal, opened in its project once the machine says which one holds it. A node no
-/// open project holds opens on its own. With `open` the router takes the node it found, as the iPad's sidebar pushes
-/// its project; without, the page shows the node in place.
+/// open project holds opens on its own. With `open` the router takes the node it found, which the iPad opens
+/// beside its sidebar; without, the page shows the node in place.
 struct NotificationRoutePage: View {
     let runtime: AppRuntime
     let now: NowModel

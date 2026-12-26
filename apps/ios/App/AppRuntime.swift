@@ -56,8 +56,7 @@ final class AppRuntime {
 
     init(
         client: AddressBookClient = addressBook(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
-        connections: MachineConnections? = nil, pairings: StatementPairings? = nil, lanDoors: LanDoors? = nil,
-        deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
+        connections: MachineConnections? = nil, deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
         pushStore: @escaping @Sendable () throws -> SharedPushStore = { try SharedPushStore() }
     ) {
         self.client = client
@@ -67,8 +66,8 @@ final class AppRuntime {
         self.pushAPI = pushAPI ?? PushAPI(baseURL: client.baseURL)
         self.pushStore = pushStore
         self.connections = connections ?? MachineConnections()
-        self.pairings = pairings ?? StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
-        self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
+        self.pairings = StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
+        self.lanDoors = LanDoors(defaults: defaults)
     }
 
     private static func addressBook() -> AddressBookClient {
@@ -143,9 +142,9 @@ final class AppRuntime {
             let restored = try await restoreSession()
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
-            account = restored?.account
+            account = restored
             initialized = true
-            notifications.startBackgroundActivityDelivery()
+            notifications.startActivityObservers()
             async let availableProviders = client.providers()
             if account != nil { await refreshMachines() }
             do {
@@ -183,7 +182,7 @@ final class AppRuntime {
         }
     }
 
-    private func restoreSession() async throws -> RestoredSession? {
+    private func restoreSession() async throws -> Account? {
         if let restored = try await vault?.restore() { return restored }
         #if DEBUG && targetEnvironment(simulator)
             if PhoneRig.addressBook != nil, let vault {
@@ -251,6 +250,16 @@ final class AppRuntime {
         if signingIn {
             sessionRevision += 1
             signingIn = false
+        }
+    }
+
+    /// The account says nothing when a machine joins it, so a page that waits for one reads the list again while it
+    /// shows.
+    func lookForMachines() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await refreshMachines()
         }
     }
 

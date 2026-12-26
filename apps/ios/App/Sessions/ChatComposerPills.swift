@@ -8,7 +8,7 @@ import UIKit
     var photos = false
     var camera = false
     var files = false
-    /// The trigger of the context picker: `@`, `$` or `/`.
+    /// The trigger of the context picker: `@`, `#`, `$` or `/`.
     var picker: String?
     var settings = false
     var queue = false
@@ -120,7 +120,7 @@ struct ChatComposerPills: View {
                     if model.provider.isEmpty {
                         Image(lucide: "settings", size: 14)
                     } else {
-                        ChatProviderMark(provider: model.provider, size: 14, tint: model.accountTint)
+                        ProviderMark(provider: model.provider, size: 14, tint: model.accountTint)
                     }
                 }
                 .foregroundStyle(model.accountTint ?? MobileStyle.muted)
@@ -233,7 +233,7 @@ struct ChatComposerPills: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 6) {
-                AccountDot(color: model.accountChoice?.color, size: 8)
+                AccountDot(color: model.accountChoice?.color)
                 Text(name).lineLimit(1)
             }
             .modifier(ChatComposerPill())

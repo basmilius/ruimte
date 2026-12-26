@@ -5,7 +5,7 @@ import UIKit
 
 struct AppHome: View {
     @Bindable var runtime: AppRuntime
-    @State private var projects = UnifiedProjects()
+    @State private var projects: UnifiedProjects
     @State private var window: UIWindow?
     @State private var settings = false
     @State private var addingMachine = false
@@ -103,7 +103,7 @@ struct AppHome: View {
                 runtime.notifications.openActivityURL(url)
             }
         }
-        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        .preferredColorScheme(appearance.colorScheme)
         .onChange(of: runtime.account?.id) { _, _ in
             router = PhoneRouter()
             padRouter = PadRouter()
@@ -138,7 +138,7 @@ struct AppHome: View {
         .onDisappear {
             projects.stop()
             now.stop()
-            runtime.voice.sceneClosed(sceneID)
+            runtime.voice.stop(scene: sceneID)
             runtime.connections.setScene(sceneID, foreground: false)
         }
     }
@@ -277,16 +277,13 @@ private struct ProjectMachineGlyph: View {
 
 private struct ProjectHomeGlyph: View {
     let summary: ProjectSummary
-    private var initial: String {
-        if case .initial(let icon) = summary.icon { return icon.value }
-        return String(summary.name.prefix(1)).uppercased()
-    }
+
     var body: some View {
         Group {
             if case .lucide(let icon) = summary.icon {
                 LucideIcon(name: icon.value, size: 20).foregroundStyle(MobileStyle.accent)
             } else {
-                Text(initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
+                Text(summary.initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
             }
         }
         .frame(width: 32, height: 32)
@@ -294,7 +291,8 @@ private struct ProjectHomeGlyph: View {
     }
 }
 
-private struct PresentationWindow: UIViewRepresentable {
+/// Reports the window it stands in, which SwiftUI does not name.
+struct PresentationWindow: UIViewRepresentable {
     let found: (UIWindow?) -> Void
     func makeUIView(context: Context) -> Reader {
         let view = Reader()

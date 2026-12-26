@@ -68,6 +68,13 @@ struct SearchPage: View {
             }
             if searching {
                 MobileLoadingRow(String(localized: "Searching…")).pageListLoose()
+            } else if !failures.isEmpty {
+                PageNote(
+                    text: String(
+                        localized: "Could not search all of \(failures.formatted(.list(type: .and))).",
+                        comment: "One or more project names")
+                )
+                .foregroundStyle(MobileStyle.statusError)
             } else if groups.isEmpty && !typed.isEmpty {
                 ContentUnavailableView.search(for: typed).pageListLoose()
             }
@@ -103,10 +110,10 @@ struct SearchPage: View {
     private func suggestions(_ commands: [PaletteCommand]) -> [PaletteItemGroup] {
         let board = now.board
         let waiting = board.needsYou.prefix(3).map { entry in
-            PaletteItem.view(entry, detail: String(localized: "\(entry.place) · needs you"), tone: .waiting)
+            PaletteItem.view(entry, detail: String(localized: "\(entry.projectName) · needs you"), tone: .waiting)
         }
         let working = board.working.prefix(3).map { entry in
-            PaletteItem.view(entry, detail: String(localized: "\(entry.place) · working"), tone: .working)
+            PaletteItem.view(entry, detail: String(localized: "\(entry.projectName) · working"), tone: .working)
         }
         return [
             PaletteItemGroup(title: String(localized: "Suggestions"), items: waiting + working),
@@ -121,7 +128,7 @@ struct SearchPage: View {
         let views = PaletteRanking.rank(now.entries, query: typed, text: \.title, extra: \.projectName)
             .prefix(8).map { entry in
                 PaletteItem.view(
-                    entry, detail: "\(entry.place) · \(ProjectKinds.label(entry.kind))",
+                    entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))",
                     tone: palette ? ProjectOverview.tone(entry) : nil)
             }
         let found = PaletteRanking.rank(
@@ -148,6 +155,11 @@ struct SearchPage: View {
             && (files.query != typed || files.searching || messages.query != typed || messages.searching)
     }
 
+    /// The projects whose files or messages were not all searched, each named once.
+    private var failures: [String] {
+        files.failures + messages.failures.filter { !files.failures.contains($0) }
+    }
+
     /// Return in the palette: the marked row, or else the query kept for Recent.
     private func submit(_ item: PaletteItem?) {
         if let item { open(item) } else { recents = SearchRecents.add(.query(typed), to: recents) }
@@ -167,8 +179,7 @@ struct SearchPage: View {
         switch item {
         case .view(let entry, let detail, let tone):
             PageRow(title: entry.title, subtitle: detail, picked: picked) {
-                ViewGlyph(
-                    kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+                ViewGlyph(entry: entry)
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
                     if let tone { MobileStateMark(tone: tone) }
@@ -195,7 +206,7 @@ struct SearchPage: View {
                 PageGlyph(icon: command.icon)
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
-                    if palette, let keys = PadKeys.shortcut(for: command.action) {
+                    if palette, let keys = PadKey(command.action)?.label {
                         Text(verbatim: keys).monospacedDigit().accessibilityLabel("Shortcut \(keys)")
                     }
                     PaletteReturnMark(shown: picked)
@@ -223,7 +234,7 @@ struct SearchPage: View {
         switch item {
         case .view(let entry, _, _):
             recents = SearchRecents.add(
-                .view(entry.target, title: entry.title, detail: entry.place, icon: entry.iconName), to: recents)
+                .view(entry.target, title: entry.title, detail: entry.projectName), to: recents)
             navigator.show(view: entry.target)
         case .project(let project): openWorkspace(project.workspace(runtime))
         case .file(let file):
@@ -328,12 +339,15 @@ final class SearchMessages {
     static let perProject = 3
     private(set) var query = ""
     private(set) var hits: [Hit] = []
+    /// The names of the projects a machine could not search, or not every chat of.
+    private(set) var failures: [String] = []
     private(set) var searching = false
 
     func invalidate(_ query: String) {
         guard query != self.query else { return }
         self.query = query
         hits = []
+        failures = []
         searching = query.count >= Self.shortest
     }
 
@@ -344,16 +358,23 @@ final class SearchMessages {
         }
         let asked = projects.filter { $0.connected && !$0.summary.isChats }.prefix(8)
         var found: [Hit] = []
+        var failed: [String] = []
         for row in asked {
             let machine = client(row.machine)
-            guard (machine as? MachineFeatures)?.answers(.chatSearch) == true else { continue }
+            guard machine.machineAnswers(.chatSearch) else { continue }
             let payload: JSONValue = .object([
                 "projectId": .string(row.summary.projectId), "query": .string(query),
                 "searchId": .string(UUID().uuidString), "limit": .number(Double(Self.perProject)),
             ])
-            guard let result = try? await machine.request(.chatSearch, payload: payload), self.query == query else {
+            let result: JSONValue
+            do {
+                result = try await machine.request(.chatSearch, payload: payload)
+            } catch {
+                failed.append(row.summary.name)
                 continue
             }
+            guard self.query == query else { return }
+            if !result.list("failed").isEmpty { failed.append(row.summary.name) }
             let titles = Dictionary(
                 result.list("chats").compactMap { chat in
                     chat["chatId"]?.stringValue.map { ($0, chat.text("title")) }
@@ -371,6 +392,7 @@ final class SearchMessages {
         }
         guard self.query == query else { return }
         hits = Array(found.sorted { $0.createdAt > $1.createdAt }.prefix(8))
+        failures = failed
         searching = false
     }
 }
@@ -402,7 +424,7 @@ struct SearchRecent: Codable, Identifiable, Equatable {
 
     static func query(_ text: String) -> Self { Self(kind: .query, title: text) }
 
-    static func view(_ target: ProjectViewTarget, title: String, detail: String, icon: String) -> Self {
+    static func view(_ target: ProjectViewTarget, title: String, detail: String) -> Self {
         Self(
             kind: .view, title: title, detail: detail, machineID: target.machineID, projectID: target.projectID,
             viewID: target.viewID, itemID: target.itemID)

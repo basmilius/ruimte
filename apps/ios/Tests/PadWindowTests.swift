@@ -7,29 +7,10 @@ import UIKit
 
 @testable import Ruimte
 
-/// A runtime with one machine, which has no broker and no door, so it cannot be reached and never waits on a network.
-@MainActor private final class LoneMachine {
-    let connections = MachineConnections(monitorPaths: false)
-    let runtime: AppRuntime
-    let machine: Machine
-
-    init() {
-        machine = Machine(
-            id: "mac-\(UUID().uuidString)", name: "MacBook Pro", icon: nil, publicKey: DeviceKey().publicKey,
-            brokerUrl: nil, lastSeenAt: nil)
-        runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
-        runtime.machines = [machine]
-    }
-
-    func workspace(_ project: String = "app") -> MobileWorkspace {
-        MobileWorkspace(session: runtime.session(for: machine), projectID: project)
-    }
-}
-
 @MainActor @Suite struct PadColumnTests {
     @Test func openingAnythingBringsTheContentInAWindowWithOneColumn() {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
         router.showSidebar()
@@ -51,7 +32,7 @@ import UIKit
 
     @Test func leavingTheProjectGoesBackToTheSidebar() {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
         router.openProject(mac.workspace())
@@ -117,7 +98,7 @@ import UIKit
 
     @Test func aSheetOfTheProjectShowsOverItsListOfViews() {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
         _ = router.openForSheet(mac.workspace())
@@ -187,8 +168,16 @@ import UIKit
     }
 
     @Test func everyShortcutHasAModifierAndItsOwnKey() {
-        #expect(PadKeys.all.allSatisfy { !$0.modifiers.isEmpty })
-        #expect(Set(PadKeys.all).count == PadKeys.all.count)
+        let shortcuts = PadKey.allCases.map(\.shortcut)
+        #expect(shortcuts.allSatisfy { !$0.modifiers.isEmpty })
+        #expect(Set(shortcuts).count == shortcuts.count)
+    }
+
+    @Test func thePaletteWritesAShortcutAsTheMenusDo() {
+        #expect(PadKey(.newChat(machineID: "mac"))?.label == "⌥⌘N")
+        #expect(PadKey(.settings)?.label == "⌘,")
+        #expect(PadKey.needsYou.label == "⌥⇧⌘P")
+        #expect(PadKey(.addMachine) == nil)
     }
 
     @Test func withoutATerminalInFrontTheSearchKeyOpensThePalette() {
@@ -226,7 +215,7 @@ import UIKit
 
     @Test func theIPadComesBackAtItsProjectAndView() throws {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         #expect(router.place == nil)
         router.openProject(mac.workspace(), view: "chat")
@@ -242,7 +231,7 @@ import UIKit
 
     @Test func theIPadComesBackAtItsMachine() throws {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.machineID = mac.machine.id
         router.detail = .machines
@@ -255,7 +244,7 @@ import UIKit
 
     @Test func theIPhoneComesBackAtAProjectAViewOnItsOwnAndAMachine() throws {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let id = mac.machine.id
         let project = PhoneRouter()
         project.openProject(mac.workspace(), view: "chat")
@@ -275,7 +264,7 @@ import UIKit
 
     @Test func aMachineThatLeftTheAccountIsGone() async {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         #expect(
             await ScenePlaceCheck.of(ScenePlace(machineID: "sold", projectID: "app"), runtime: mac.runtime) == .gone)
         #expect(await ScenePlaceCheck.of(ScenePlace(machineID: mac.machine.id), runtime: mac.runtime) == .there)
@@ -308,7 +297,7 @@ import UIKit
 @MainActor @Suite struct InboxMachinesTests {
     @Test func aMachineThatCannotBeReachedIsNamedAndTriedAgain() async {
         let mac = LoneMachine()
-        defer { mac.connections.shutdown() }
+        defer { mac.connections.disconnectAll() }
         let now = NowModel()
         #expect(!now.unanswered, "Nothing was tried yet")
         now.reconcile(runtime: mac.runtime)

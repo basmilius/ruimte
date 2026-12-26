@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (its own icon, the title and where it
+/// A request an agent waits on, as a card of Now: who asks (its own icon, the title and where it
 /// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
 /// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
@@ -22,7 +22,7 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        MobileCard(filled: true) {
+        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
             if let open {
                 Button(action: open) { header(disclosure: true) }
                     .buttonStyle(.plain)
@@ -32,6 +32,7 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
             }
             content
         }
+        .mobileCard(filled: true)
         .overlay {
             if highlighted {
                 RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
@@ -75,17 +76,6 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     }
 }
 
-extension MobileRequestCard where Accessory == EmptyView {
-    init(
-        symbol: String? = nil, title: String, subtitle: String? = nil, account: MobileAccountTag? = nil,
-        time: String? = nil, openHint: String? = nil, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content
-    ) {
-        self.init(
-            symbol: symbol, title: title, subtitle: subtitle, account: account, time: time, openHint: openHint,
-            open: open, accessory: { EmptyView() }, content: content)
-    }
-}
-
 /// An account as a row names it: its provider's mark in its color and its name.
 struct MobileAccountTag: Hashable {
     let kind: String
@@ -101,6 +91,25 @@ struct MobileRequestHeadline: View {
     var body: some View {
         Text(verbatim: text).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(maxLines)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Why an answer did not go out, and that the machine cannot take one now.
+struct MobileRequestProblem: View {
+    let error: String?
+    let connected: Bool
+    /// The font of the error, which follows the text of the card it stands on.
+    let font: Font
+
+    var body: some View {
+        if let error {
+            Text(error).font(font).foregroundStyle(MobileStyle.statusError)
+                .accessibilityLabel("Could not send. \(error)")
+        }
+        if !connected {
+            Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
+                .foregroundStyle(MobileStyle.muted)
+        }
     }
 }
 

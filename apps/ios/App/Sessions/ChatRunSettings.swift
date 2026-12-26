@@ -103,9 +103,6 @@ struct ChatContextUsage: Equatable {
             return Segment(part: part, tokens: tokens, fraction: tokens / whole)
         }
     }
-
-    /// "950", "172K", "1M" or "1.2M".
-    static func tokens(_ value: Double) -> String { Format.tokens(value) }
 }
 
 /// Everything that decides how the next turn runs: the account the chat runs on, its context with the breakdown and
@@ -170,7 +167,7 @@ struct ChatRunSettings: View {
                             : "These permissions apply to the agent's next actions.")
                 }
             }
-            .disabled(!model.connected || model.loading || model.configuring || model.sending)
+            .disabled(!model.canConfigure)
             .navigationTitle("Run settings")
             .navigationSubtitle("This chat")
             .navigationBarTitleDisplayMode(.inline)
@@ -187,13 +184,13 @@ struct ChatRunSettings: View {
                     model.chooseAccount(account.id)
                 } label: {
                     HStack(spacing: 10) {
-                        AccountDot(color: account.color, size: 8)
+                        AccountDot(color: account.color)
                         Text(account.name(provider: usageProviderName(kind))).foregroundStyle(MobileStyle.text)
                         Spacer()
                         if let window = ProviderAccountList.sessionWindow(model.limits, account: account.id) {
                             Text(ChatLimits.sessionLine(window))
                                 .font(.caption).monospacedDigit()
-                                .foregroundStyle(ChatRunSettings.tone(window.used))
+                                .foregroundStyle(MobileMeter.color(window.used, below: MobileStyle.muted))
                         }
                         if account.id == current { Image(lucide: "check", size: 16) }
                     }
@@ -215,10 +212,10 @@ struct ChatRunSettings: View {
                     Text("Size known after the next reply").foregroundStyle(MobileStyle.muted)
                 } else {
                     HStack(spacing: 0) {
-                        Text(ChatContextUsage.tokens(usage.used)).fontWeight(.semibold)
+                        Text(Format.tokens(usage.used)).fontWeight(.semibold)
                         if let window = usage.window {
                             Text(
-                                " of \(ChatContextUsage.tokens(window))",
+                                " of \(Format.tokens(window))",
                                 comment: "Follows the tokens used: the size of the context window"
                             ).foregroundStyle(MobileStyle.muted)
                         }
@@ -293,11 +290,6 @@ struct ChatRunSettings: View {
             }
         }
     }
-
-    /// A session window warns as it fills, as the desktop's account rows do.
-    static func tone(_ used: Double) -> Color {
-        used >= 0.9 ? MobileStyle.statusError : used >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.muted
-    }
 }
 
 private enum ChatContextColors {
@@ -343,7 +335,7 @@ private struct ChatContextLegend: View {
             ForEach(segments, id: \.part) { segment in
                 HStack(spacing: 6) {
                     Circle().fill(ChatContextColors.of(segment.part)).frame(width: 7, height: 7)
-                    Text("\(segment.part.label) \(ChatContextUsage.tokens(segment.tokens))").monospacedDigit()
+                    Text("\(segment.part.label) \(Format.tokens(segment.tokens))").monospacedDigit()
                 }
                 .font(.caption).foregroundStyle(MobileStyle.muted)
             }

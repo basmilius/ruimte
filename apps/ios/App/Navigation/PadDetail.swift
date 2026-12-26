@@ -8,7 +8,7 @@ struct PadDetailColumn: View {
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
-    @Bindable var router: PadRouter
+    let router: PadRouter
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
@@ -36,8 +36,7 @@ struct PadDetailColumn: View {
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
                 ScheduledPage(
-                    runtime: runtime, now: now, model: scheduled, open: { scheduledPath.append($0) },
-                    addMachine: addMachine
+                    runtime: runtime, model: scheduled, open: { scheduledPath.append($0) }, addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
                 .navigationTitle(String(localized: "Routines"))
@@ -197,10 +196,10 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         }
         .id(shownKey)
         .environment(\.projectNavigator, router)
-        .opacity(machineLost ? 0.3 : 1)
-        .allowsHitTesting(!machineLost)
+        .opacity(workspace.session.lost ? 0.3 : 1)
+        .allowsHitTesting(!workspace.session.lost)
         .overlay {
-            if machineLost {
+            if workspace.session.lost {
                 MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
             }
         }
@@ -253,12 +252,6 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         WorkspaceOpeningStatus(
             workspace: workspace, failure: String(localized: "Could not open project"),
             opening: String(localized: "Opening project"))
-    }
-
-    private var machineLost: Bool {
-        MachineLost.isLost(
-            connected: workspace.session.connected, failedAttempts: workspace.session.failedAttempts,
-            problem: workspace.session.problem)
     }
 }
 
