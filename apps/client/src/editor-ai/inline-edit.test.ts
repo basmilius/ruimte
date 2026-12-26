@@ -14,7 +14,7 @@ import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
 import { InlineEditFeature, inlineAgentNow } from './inline-edit';
-import { forgetInlineEdit, saveInlineEdit } from './inline-edit-record';
+import { forgetInlineEdit, inlineEditFor, saveInlineEdit } from './inline-edit-record';
 import { forgetInlineSessions, inlineSessionOf } from './inline-edit-session';
 import { Harness, RANGE, SELECTED, TEXT, at } from './inline-edit-test-helpers';
 
@@ -380,6 +380,18 @@ describe('the mark in the gutter', () => {
 
         await session.discard();
         expect(markersOf(editor)).toBeUndefined();
+    });
+
+    test('is not there for an edit made from another project, whose record stays', async () => {
+        saveInlineEdit(currentEndpointId(), { ...record, projectId: 'p2' });
+        harness.views.clear();
+        const { editor, feature } = await openOwn();
+        expect(markersOf(editor)).toBeUndefined();
+
+        await feature.show();
+
+        expect(feature.store.getState().session).toBeNull();
+        expect(inlineEditFor(currentEndpointId(), path)?.projectId).toBe('p2');
     });
 
     test('goes when the record is forgotten', async () => {

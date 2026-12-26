@@ -48,6 +48,13 @@ describe('functionSourceAt', () => {
         expect(functionSourceAt(python, 0)).toBe('def parse(text):\n    value = int(text)\n    return value');
     });
 
+    test('follows indentation past the braces of a dict or an f-string', () => {
+        const dict = 'def build(x):\n    data = {}\n    data["a"] = x\n    return data';
+        expect(functionSourceAt(`${dict}\n\nbuild(1)`, 0)).toBe(dict);
+        const formatted = 'def greet(name):\n    return f"hi {name}"';
+        expect(functionSourceAt(`${formatted}\n\ndef other():\n    return 1`, 0)).toBe(formatted);
+    });
+
     test('takes an arrow function with no body to the end of its statement', () => {
         expect(functionSourceAt('const double = (value) =>\n    value * 2;\nconst next = 1;', 0)).toBe('const double = (value) =>\n    value * 2;');
     });

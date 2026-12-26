@@ -112,7 +112,7 @@ export function InlineProposalCard({ language, session }: { language: EditorLang
     const field = useRef<HTMLInputElement>(null);
     const name = providers.find((provider) => provider.kind === state.provider)?.name ?? state.provider;
     const running = state.phase === 'running';
-    const canApply = state.phase === 'proposal' && !state.stale && refused !== 'readonly';
+    const canApply = state.phase === 'proposal' && !state.stale;
     const canAsk = state.phase !== 'running';
 
     // A request for the card (it was just shown) takes the keyboard once, wherever it was.
@@ -140,6 +140,7 @@ export function InlineProposalCard({ language, session }: { language: EditorLang
     }
 
     function send(): void {
+        setRefused(null);
         void session.followUp(followUp);
         setFollowUp('');
     }

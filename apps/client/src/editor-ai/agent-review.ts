@@ -1,7 +1,7 @@
 import type { Editor, EditorFolds } from '@adecore/editor';
 import { highlightLayers, LineActionHost, ReviewGroup, RowHost, type HostedAction, type HostedRow, type ReviewMember } from '@adecore/editor-react';
 import { replaceAllLines, replacedWords, type LineReplacement } from '@adecore/editor-react/models';
-import { splitLines } from '@adecore/merge';
+import { lineMap, splitLines } from '@adecore/merge';
 import type { ProvenanceReviewState, ProvenanceRun } from '@ruimte/contracts';
 import { createStore, type StoreApi } from 'zustand';
 import { registerAgentReview } from '@/language/agent-review-registry';
@@ -165,11 +165,12 @@ export class AgentReview implements ReviewMember {
     /* The comment goes to the chat's draft with the file and the lines, and the chat comes into view to be sent from. */
     submitComment(): void {
         const commenting = this.store.getState().commenting;
-        const item = commenting === null ? undefined : this.itemOf(commenting.runId);
+        const drawn = commenting === null ? undefined : this.itemOf(commenting.runId);
         const text = commenting?.text.trim() ?? '';
-        if (item === undefined || text === '') {
+        if (drawn === undefined || text === '') {
             return;
         }
+        const item = this.placed([drawn])[0] ?? drawn;
         this.source.offer(item.run.chatId, `${selectionBlock(this.rangeLabel(item), this.linesOf(item).join('\n'), this.source.language())}\n${text}\n\n`);
         this.source.focusChat(item.run.chatId);
         this.closeComment();
@@ -182,13 +183,16 @@ export class AgentReview implements ReviewMember {
 
     /* Moves to the next change after the caret, or the previous one before it, wrapping round the file. */
     step(direction: 1 | -1): void {
-        const { items } = this.store.getState();
+        const { items, current } = this.store.getState();
         if (items.length === 0) {
             return;
         }
         const caret = this.editor.getCaret().line + 1;
-        const index = direction === 1 ? items.findIndex((item) => item.startLine > caret) : items.findLastIndex((item) => item.startLine < caret);
-        const target = index === -1 ? (direction === 1 ? 0 : items.length - 1) : index;
+        // Two changes can start on one line, and a removal at the end of the file starts past its last line, so the caret alone cannot tell which was visited.
+        const onCurrent = current !== null && caret === Math.min(items[current]!.startLine, this.editor.getText().split('\n').length);
+        const fromCaret = direction === 1 ? items.findIndex((item) => item.startLine > caret) : items.findLastIndex((item) => item.startLine < caret);
+        const index = onCurrent ? current + direction : fromCaret;
+        const target = items[index] === undefined ? (direction === 1 ? 0 : items.length - 1) : index;
         this.store.setState({ current: target });
         this.editor.revealLine(items[target]!.startLine);
     }
@@ -206,6 +210,23 @@ export class AgentReview implements ReviewMember {
 
     private itemOf(runId: string): ReviewItem | undefined {
         return this.store.getState().items.find((item) => item.run.id === runId);
+    }
+
+    /* The items on the lines they have in the text right now, without those an edit touched since they were drawn. */
+    private placed(items: readonly ReviewItem[]): ReviewItem[] {
+        const drawn = this.frame?.lines ?? [];
+        const text = splitLines(this.editor.getText());
+        const where = lineMap(drawn, text);
+        return items.flatMap((item) => {
+            if (item.endLine < item.startLine) {
+                const line = item.startLine > drawn.length ? text.length : where[item.startLine - 1]!;
+                return line < 0 ? [] : [{ ...item, startLine: line + 1, endLine: line }];
+            }
+            const lines = where.slice(item.startLine - 1, item.endLine);
+            const first = lines[0]!;
+            const intact = first >= 0 && lines.every((line, index) => line === first + index);
+            return intact ? [{ ...item, startLine: first + 1, endLine: first + lines.length }] : [];
+        });
     }
 
     /* The lines of the editor a run stands on, or the lines it removed when it stands on none. */
@@ -378,7 +399,7 @@ export class AgentReview implements ReviewMember {
 
     /* Puts every run's lines back in one edit, so one undo of the editor takes it all again. */
     private async undoItems(items: readonly ReviewItem[]): Promise<void> {
-        const reverted = items.filter((item) => item.undoable && item.run.before !== undefined);
+        const reverted = this.placed(items.filter((item) => item.undoable && item.run.before !== undefined));
         if (reverted.length === 0) {
             return;
         }

@@ -78,4 +78,22 @@ describe('pruning old inline edits', () => {
         expect(inlineEditFor('local', '/a.ts', storage)).toBeNull();
         expect(inlineEditFor('local', '/b.ts', storage)).toBeNull();
     });
+
+    test('keeps the record of a chat the machine failed to remove, and goes on with the next', async () => {
+        saveInlineEdit('local', record('/a.ts', 0), storage);
+        saveInlineEdit('local', record('/b.ts', 1), storage);
+
+        await pruneInlineEdits('local', {
+            now: () => 8 * DAY,
+            remove: async (_projectId, viewId) => {
+                if (viewId === 'chat-/a.ts') {
+                    throw new TransportError('timeout', 'No answer');
+                }
+            },
+            storage
+        });
+
+        expect(inlineEditFor('local', '/a.ts', storage)).not.toBeNull();
+        expect(inlineEditFor('local', '/b.ts', storage)).toBeNull();
+    });
 });

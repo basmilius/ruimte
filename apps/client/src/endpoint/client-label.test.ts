@@ -66,6 +66,11 @@ describe('the label a client pairs under', () => {
         expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel' })).toBe('Safari on macOS');
     });
 
+    test('Safari on an iPad, which says it is a Mac, is told apart by its touch points', () => {
+        expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel', maxTouchPoints: 5 })).toBe('Safari on iPadOS');
+        expect(clientLabelFrom({ userAgent: SAFARI, platform: 'MacIntel', maxTouchPoints: 0 })).toBe('Safari on macOS');
+    });
+
     test('an unknown browser is a browser, and an unknown system is left out', () => {
         expect(clientLabelFrom({ userAgent: 'a client nobody wrote a rule for', platform: 'MacIntel' })).toBe('Browser on macOS');
         // Nothing in the agent or the platform names a system, and a made-up one would be worse than none.

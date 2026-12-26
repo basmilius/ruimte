@@ -279,6 +279,22 @@ describe('the card on a bar', () => {
         timers.advance(200);
         expect(changes.getState().hover).toBeNull();
     });
+
+    test('a card that went from under the pointer does not keep the next one open', async () => {
+        const { editor, changes, timers, answer } = setup([run('r1', 2, 3), run('r2', 5, 5)]);
+        await flush();
+        editor.hoverAttribution('r1:0');
+        changes.holdCard(true);
+        answer.value = { mtime: 10, lines: 6, runs: [run('r2', 5, 5)] };
+        changes.refresh();
+        await flush();
+        expect(changes.getState().hover).toBeNull();
+
+        editor.hoverAttribution('r2:0');
+        editor.hoverAttribution(null);
+        timers.advance(200);
+        expect(changes.getState().hover).toBeNull();
+    });
 });
 
 describe('drawnRuns', () => {

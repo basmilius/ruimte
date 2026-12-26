@@ -45,6 +45,7 @@
         "noAnswer": "Deze wijziging heeft nog geen antwoord.",
         "failed": "De agent kon niet antwoorden.",
         "open": "Kon de chat niet openen.",
+        "apply": "Kon de wijziging niet toepassen.",
         "stop": "Kon de turn niet stoppen."
     },
     "marker": {

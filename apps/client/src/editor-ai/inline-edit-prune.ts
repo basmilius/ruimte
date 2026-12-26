@@ -1,5 +1,5 @@
 import type { LastProjectStorage } from '@/clients/project/last-project';
-import { isConnectionError } from '@/transport-api/transport';
+import { isConnectionError, TransportError } from '@/transport-api/transport';
 import { expiredInlineEdits, forgetInlineEdit } from './inline-edit-record';
 
 interface PruneDeps {
@@ -12,7 +12,8 @@ interface PruneDeps {
 /*
  * Takes away the inline edits nobody came back to for a week, each hidden chat with its record. A
  * machine that cannot be reached leaves the rest for the next try, and a chat the machine no longer
- * knows is as good as removed. False when it stopped early because the machine was out of reach.
+ * knows is as good as removed. Any other failure keeps the record, since nothing else here names the
+ * hidden chat. False when it stopped early because the machine was out of reach.
  */
 export async function pruneInlineEdits(endpointId: string, deps: PruneDeps): Promise<boolean> {
     for (const record of expiredInlineEdits(endpointId, deps.now(), deps.storage)) {
@@ -21,6 +22,9 @@ export async function pruneInlineEdits(endpointId: string, deps: PruneDeps): Pro
         } catch (e) {
             if (isConnectionError(e)) {
                 return false;
+            }
+            if (!(e instanceof TransportError && e.code === 'project-not-found')) {
+                continue;
             }
         }
         forgetInlineEdit(endpointId, record.path, record.chatId, deps.storage);

@@ -26,7 +26,7 @@ import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { inlineEditDeps } from './inline-edit-deps';
 import { sweepInlineEdits } from './inline-edit-prune';
-import { inlineEditFor, onInlineEditsChange } from './inline-edit-record';
+import { inlineEditFor, onInlineEditsChange, type InlineEditRecord } from './inline-edit-record';
 import { InlineEditSession, inlineSessionOf, type InlineEditDeps } from './inline-edit-session';
 
 const PLAIN_IDS = new Set(['plaintext', 'text']);
@@ -254,7 +254,7 @@ export class InlineEditFeature implements InlineEdit {
             live.show();
             return;
         }
-        const record = inlineEditFor(this.endpointId, this.path);
+        const record = this.savedEdit();
         const project = useProject.getState().current;
         if (record === null || project === null) {
             useToasts.getState().show({ kind: 'error', title: i18next.t('inline-edit:toast.none') });
@@ -269,6 +269,12 @@ export class InlineEditFeature implements InlineEdit {
         );
         this.adopt(session);
         await session.restore();
+    }
+
+    /* The edit this client kept for the file. Another project can hold the same file, and an edit made there belongs to the project its chat is in. */
+    private savedEdit(): InlineEditRecord | null {
+        const record = inlineEditFor(this.endpointId, this.path);
+        return record?.projectId === useProject.getState().current?.projectId ? record : null;
     }
 
     /* The row the proposal is drawn in, which the editor makes again whenever it scrolls back into view. */
@@ -314,7 +320,7 @@ export class InlineEditFeature implements InlineEdit {
             this.forgetRecordRange();
             return state.shown || state.closed ? null : (session.currentRange() ?? state.range).start.line;
         }
-        const record = inlineEditFor(this.endpointId, this.path);
+        const record = this.savedEdit();
         if (record === null || this.ended.has(record.chatId)) {
             this.forgetRecordRange();
             return null;

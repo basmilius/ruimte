@@ -78,6 +78,8 @@ export function InlineAgentPicker({
     // An inline edit is no chat of its own yet; the project in view gives the rule.
     // The editor model names the kinds it offers; an inline edit offers every chat agent.
     const resolved = kinds === undefined ? inlineEditAgentOn(providers, agent) : editorAgentOn(providers, agent, capability);
+    // While the agent the setting names is not installed, an account picked here belongs to the one shown in its place.
+    const shown = resolved.provider === agent.provider ? agent : { provider: resolved.provider, model: null };
     const owner = providers.find((provider) => provider.kind === resolved.provider);
     const choice = useAccountChoice(resolved.provider, resolved.account, '');
     const offered = availableAgents(providers, capability).filter((provider) => kinds === undefined || kinds.includes(provider.kind));
@@ -103,8 +105,8 @@ export function InlineAgentPicker({
             {choice !== null && (
                 <AccountChip
                     choice={choice}
-                    provider={agent.provider}
-                    onPick={(account) => onChange({ provider: agent.provider, model: agent.model, ...(account === undefined ? {} : { account }) })}
+                    provider={shown.provider}
+                    onPick={(account) => onChange({ provider: shown.provider, model: shown.model, ...(account === undefined ? {} : { account }) })}
                     {...(finalFocus === undefined ? {} : { finalFocus })}
                 />
             )}

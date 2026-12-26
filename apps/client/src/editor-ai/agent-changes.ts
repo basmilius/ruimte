@@ -35,6 +35,8 @@ export interface AgentChangesState {
 /* What was drawn last, for a review that puts its rows on the same runs. */
 export interface DrawFrame {
     mode: AgentChangesMode;
+    /* The lines of the editor the runs were placed on, which may have moved since. */
+    lines: readonly string[];
     live: LiveWriter | null;
     pieces: readonly DrawnRun[];
     removals: readonly RemovalRun[];
@@ -203,6 +205,10 @@ export class AgentChanges {
 
     private set(state: AgentChangesState): void {
         this.state = state;
+        // A card that is taken away under the pointer never reports that the pointer left it.
+        if (state.hover === null) {
+            this.inCard = false;
+        }
         for (const listener of [...this.listeners]) {
             listener();
         }
@@ -218,7 +224,7 @@ export class AgentChanges {
             this.drawn = new Map();
             this.editor.setAttributionMarks([]);
             this.editor.setRemoteCursors([]);
-            this.emit({ mode, live: this.state.live, pieces: [], removals: [] });
+            this.emit({ mode, lines: [], live: this.state.live, pieces: [], removals: [] });
             return;
         }
         if (this.state.live === null) {
@@ -234,7 +240,7 @@ export class AgentChanges {
         const where = lineMap(diskLines, textLines);
         const drawn = drawnRuns(this.result.runs, diskLines, textLines, where);
         this.drawn = new Map(drawn.map((piece) => [piece.markId, piece]));
-        this.emit({ mode, live: this.state.live, pieces: drawn, removals: removalRuns(this.result.runs, diskLines, textLines, where) });
+        this.emit({ mode, lines: textLines, live: this.state.live, pieces: drawn, removals: removalRuns(this.result.runs, diskLines, textLines, where) });
         this.editor.setAttributionMarks(
             attribution
                 ? drawn.map((piece) => ({ id: piece.markId, startLine: piece.startLine, endLine: piece.endLine, color: colorOfChat(piece.run.chatId) }))

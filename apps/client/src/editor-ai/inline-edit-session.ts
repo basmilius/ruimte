@@ -165,6 +165,12 @@ export class InlineEditSession {
     private createdAt: number;
     private starting: Promise<void> | null = null;
 
+    /* The instructions no message has carried to the agent yet; the first one it accepts brings them along with the selection. */
+    private unsent: string[] = [];
+
+    /* A restored edit whose thread has not arrived, since the machine was away when it was asked for. */
+    private awaitingThread = false;
+
     constructor(endpointId: string, deps: InlineEditDeps, init: InlineEditInit) {
         this.endpointId = endpointId;
         this.deps = deps;
@@ -208,6 +214,7 @@ export class InlineEditSession {
         session.chatId = record.chatId;
         session.viewId = record.viewId;
         session.createdAt = record.createdAt;
+        session.unsent = [record.instruction];
         session.store.setState({ instruction: record.instruction, startedAt: record.createdAt });
         sessions.set(sessionKey(endpointId, record.path), session);
         return session;
@@ -228,7 +235,7 @@ export class InlineEditSession {
         const { range, selectedText } = this.store.getState();
         const found = locateSelection(editor.getText(), range, selectedText);
         this.tracked = found === null ? null : editor.trackRange(found);
-        this.store.setState({ attached: true, ...(found === null ? { stale: true } : { range: found }) });
+        this.store.setState({ attached: true, stale: found === null, ...(found === null ? {} : { range: found }) });
     }
 
     /* The editor is going: the lines are kept as they last stood, and a range that was touched is a selection that changed. */
@@ -273,7 +280,7 @@ export class InlineEditSession {
         return holds;
     }
 
-    /* The first run: makes the chat and sends the instruction with the selection. */
+    /* The first run, or another try of one that never reached the agent: makes the chat if need be and sends the instruction with the selection. */
     start(text: string): Promise<void> {
         this.starting = this.begin(text);
         return this.starting;
@@ -302,28 +309,39 @@ export class InlineEditSession {
     private async begin(text: string): Promise<void> {
         const instruction = text.trim();
         const { provider, model } = this.store.getState();
+        this.unsent.push(instruction);
         this.beginTurn(instruction);
         sessions.set(sessionKey(this.endpointId, this.init.path), this);
         try {
-            const made = await this.deps.newChat({
-                projectId: this.init.projectId,
-                path: this.init.storedPath,
-                provider,
-                ...(model === null ? {} : { model }),
-                ...(this.init.account === undefined ? {} : { account: this.init.account })
-            });
-            this.chatId = made.chatId;
-            this.viewId = made.viewId;
+            if (this.chatId === null) {
+                const made = await this.deps.newChat({
+                    projectId: this.init.projectId,
+                    path: this.init.storedPath,
+                    provider,
+                    ...(model === null ? {} : { model }),
+                    ...(this.init.account === undefined ? {} : { account: this.init.account })
+                });
+                this.chatId = made.chatId;
+                this.viewId = made.viewId;
+            }
+            // A discard that came first waits for the chat to exist and then removes it.
+            if (this.store.getState().closed) {
+                return;
+            }
+            const { chatId } = this;
             const replaced = this.deps.saveRecord(this.record());
             if (replaced !== null) {
                 void fireAndForget('deps.removeChat', this.deps.removeChat(replaced.projectId, replaced.viewId));
             }
-            await this.deps.openChat(made.chatId, provider);
+            await this.deps.openChat(chatId, provider);
+            if (this.store.getState().closed) {
+                return;
+            }
             this.watch();
             this.turnId = await this.deps.send(
-                made.chatId,
+                chatId,
                 inlineMessage({
-                    instruction,
+                    instruction: this.unsent.join('\n\n'),
                     path: this.init.storedPath,
                     language: this.init.language,
                     span: this.init.span,
@@ -332,6 +350,7 @@ export class InlineEditSession {
                 }),
                 [this.init.storedPath]
             );
+            this.unsent = [];
             this.read();
         } catch (e) {
             this.fail(e);
@@ -340,9 +359,13 @@ export class InlineEditSession {
 
     /* Another turn in the same chat; the answer to it takes the place of the proposal. */
     async followUp(text: string): Promise<void> {
-        const chatId = this.chatId;
+        const { chatId } = this;
         const instruction = text.trim();
-        if (chatId === null || instruction === '' || this.store.getState().phase === 'running') {
+        if (instruction === '' || this.store.getState().phase === 'running') {
+            return;
+        }
+        if (chatId === null || this.unsent.length > 0) {
+            await this.start(instruction);
             return;
         }
         this.beginTurn(instruction);
@@ -368,13 +391,8 @@ export class InlineEditSession {
         }
         try {
             await this.deps.openChat(chatId, this.store.getState().provider);
+            this.awaitingThread = true;
             this.watch();
-            const chat = this.deps.readChat(chatId);
-            this.turnId = chat === undefined ? null : lastTurnId(chat);
-            if (this.turnId === null) {
-                this.store.setState({ phase: 'failed', error: i18next.t('inline-edit:error.noAnswer'), endedAt: this.deps.now() });
-                return;
-            }
             this.read();
         } catch (e) {
             this.fail(e);
@@ -403,8 +421,10 @@ export class InlineEditSession {
 
     /* Lists the chat as a chat of its own and goes to it; from here on it is the person's conversation. */
     async openAsChat(): Promise<void> {
+        // The instruction has to be on its way before the session ends, or the chat would open without it.
+        await this.starting;
         const { chatId, viewId } = this;
-        if (chatId === null || viewId === null) {
+        if (chatId === null || viewId === null || this.store.getState().closed) {
             return;
         }
         try {
@@ -502,7 +522,21 @@ export class InlineEditSession {
         }
     }
 
+    /* A restored edit goes on from the newest turn of its thread. */
+    private resume(chat: ChatState): void {
+        this.awaitingThread = false;
+        this.turnId = lastTurnId(chat);
+        if (this.turnId === null) {
+            this.store.setState({ phase: 'failed', error: i18next.t('inline-edit:error.noAnswer'), endedAt: this.deps.now() });
+            return;
+        }
+        this.unsent = [];
+    }
+
     private settle(chat: ChatState): void {
+        if (this.awaitingThread) {
+            this.resume(chat);
+        }
         const turnId = this.turnId;
         if (turnId === null || this.settledTurn === turnId || this.store.getState().closed) {
             return;
@@ -576,19 +610,30 @@ export class InlineEditSession {
     }
 
     private async applyFromToast(): Promise<void> {
-        const outcome = await this.apply();
-        if (outcome === 'stale') {
-            this.deps.notify({ kind: 'error', title: i18next.t('inline-edit:toast.stale'), description: i18next.t('inline-edit:toast.staleHint') });
+        try {
+            const outcome = await this.apply();
+            if (outcome === 'stale') {
+                this.deps.notify({ kind: 'error', title: i18next.t('inline-edit:toast.stale'), description: i18next.t('inline-edit:toast.staleHint') });
+            }
+        } catch (e) {
+            this.deps.notify({ kind: 'error', title: i18next.t('inline-edit:error.apply'), description: messageOf(e) });
         }
     }
 
     private fail(error: unknown): void {
+        if (this.store.getState().closed) {
+            return;
+        }
         this.store.setState({ phase: 'failed', error: messageOf(error), endedAt: this.deps.now() });
+        this.announce();
     }
 
     private async remove(): Promise<void> {
-        const { chatId, viewId } = this;
         this.finish();
+        if (this.chatId === null) {
+            await this.starting;
+        }
+        const { chatId, viewId } = this;
         if (chatId === null || viewId === null) {
             return;
         }

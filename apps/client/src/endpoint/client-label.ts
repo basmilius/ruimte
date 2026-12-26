@@ -13,6 +13,8 @@ interface ClientEnvironment {
     userAgent?: string | null;
     /* `navigator.platform`, the legacy one ("MacIntel", "Win32"). */
     platform?: string | null;
+    /* iPadOS Safari says Macintosh; only its touch points tell it from a Mac. */
+    maxTouchPoints?: number;
 }
 
 /* Node's platform names, which is what the desktop shell hands over. */
@@ -95,14 +97,16 @@ export function browserName(userAgent: string | null | undefined): string | null
     return null;
 }
 
+function browserSystem(env: ClientEnvironment): string | null {
+    const system = systemName(env.uaPlatform) ?? systemName(env.platform) ?? systemName(env.userAgent);
+    return system === 'macOS' && (env.maxTouchPoints ?? 0) > 1 ? 'iPadOS' : system;
+}
+
 /* The name in the daemon's list. A system nobody here can name is left out rather than guessed at. */
 export function clientLabelFrom(env: ClientEnvironment): string {
     const desktop = (env.desktopPlatform ?? '').trim();
     const app = desktop !== '' ? 'Ruimte' : (brandName(env.brands) ?? browserName(env.userAgent) ?? 'Browser');
-    const system =
-        desktop !== ''
-            ? (DESKTOP_SYSTEMS[desktop] ?? systemName(desktop))
-            : (systemName(env.uaPlatform) ?? systemName(env.platform) ?? systemName(env.userAgent));
+    const system = desktop !== '' ? (DESKTOP_SYSTEMS[desktop] ?? systemName(desktop)) : browserSystem(env);
     return system === null ? app : `${app} on ${system}`;
 }
 
@@ -121,6 +125,7 @@ export function currentClientLabel(): string {
         brands: data?.brands ?? null,
         uaPlatform: data?.platform ?? null,
         userAgent: navigator.userAgent,
-        platform: navigator.platform
+        platform: navigator.platform,
+        maxTouchPoints: navigator.maxTouchPoints
     });
 }
