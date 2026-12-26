@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { TunnelOrigin, TunnelProposal, TunnelProposalAction, TunnelRowKind } from '@ruimte/contracts';
-import { cardLimitReached, findCard, idleCardsOf, MAX_CARDS_PER_CHAT, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
+import {
+    cardLimitReached,
+    findCard,
+    idleCardsOf,
+    MAX_CARDS_PER_CHAT,
+    type ProposalCardsOptions,
+    type ProposalChats,
+    type ProposalWake
+} from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import { exitedChatOf, type SessionEvent } from '../wire.ts';
 import { TunnelConfigError } from './tunnel-config.ts';
@@ -50,15 +58,9 @@ interface ProposalTunnels {
     remove(id: string): Promise<unknown>;
 }
 
-interface TunnelProposalsOptions {
+interface TunnelProposalsOptions extends Omit<ProposalCardsOptions, 'now'> {
     tunnels: ProposalTunnels;
-    chats: ProposalChats;
     publish(proposals: TunnelProposal[]): void;
-    /* Owes the chat a turn with a person's confirm or decline (`deliver-answer`); absent in a test that only reads outcomes. */
-    answered?(chatId: string, wake: ProposalWake): void;
-    now?: () => number;
-    timers?: Timers;
-    cardMs?: number;
 }
 
 interface Pending {
@@ -135,9 +137,7 @@ export class TunnelProposals {
     private readonly chats: ProposalChats;
     private readonly publishList: (proposals: TunnelProposal[]) => void;
     private readonly answered: (chatId: string, wake: ProposalWake) => void;
-    private readonly now: () => number;
     private readonly timers: Timers;
-    private readonly cardMs: number;
     private readonly pending = new Map<string, Pending>();
     /* What became of the last card of a hostname, for the agent's next suggestion of the very same change. */
     private readonly unheard = new Map<string, { answer: TunnelProposalAnswer; change: string }>();
@@ -147,10 +147,8 @@ export class TunnelProposals {
         this.tunnels = options.tunnels;
         this.chats = options.chats;
         this.publishList = options.publish;
-        this.answered = options.answered ?? (() => undefined);
-        this.now = options.now ?? Date.now;
+        this.answered = options.answered;
         this.timers = options.timers ?? realTimers;
-        this.cardMs = options.cardMs ?? TUNNEL_PROPOSAL_CARD_MS;
     }
 
     /* Checks the change as the screen would, then raises the card, in place of one that stands for the hostname; throws a `TunnelConfigError` for a change the screen refuses. */
@@ -159,7 +157,7 @@ export class TunnelProposals {
         const told = this.unheard.get(key);
 
         // Only the same suggestion hears what became of the last one; another change of the hostname is a new card.
-        if (told !== undefined && !this.pending.has(key)) {
+        if (told !== undefined) {
             this.unheard.delete(key);
 
             if (told.change === JSON.stringify(ask.change)) {
@@ -321,7 +319,7 @@ export class TunnelProposals {
     }
 
     private raise(key: string, ask: TunnelProposalAsk): Pending {
-        const now = this.now();
+        const now = Date.now();
         const words = {
             chatId: ask.chatId,
             action: ask.change.action,
@@ -330,7 +328,7 @@ export class TunnelProposals {
             port: ask.port,
             ...(ask.origin === undefined ? {} : { origin: ask.origin }),
             ...(ask.reason === undefined ? {} : { reason: ask.reason }),
-            expiresAt: now + this.cardMs
+            expiresAt: now + TUNNEL_PROPOSAL_CARD_MS
         };
         const standing = this.pending.get(key);
 
@@ -341,8 +339,6 @@ export class TunnelProposals {
         if (cardLimitReached(this.pending, ask.chatId, standing)) {
             throw new TunnelConfigError('too-many-proposals', `At most ${MAX_CARDS_PER_CHAT} suggestions of a chat wait for a person at once`);
         }
-
-        this.unheard.delete(key);
 
         const pending: Pending = {
             proposal: { ...words, proposalId: randomUUID(), createdAt: now },
@@ -375,7 +371,7 @@ export class TunnelProposals {
             } else {
                 this.settle(pending, 'expired');
             }
-        }, this.cardMs);
+        }, TUNNEL_PROPOSAL_CARD_MS);
     }
 
     /* Takes down a card whose time or chat was over before its confirm failed. */
@@ -390,14 +386,9 @@ export class TunnelProposals {
 
     private close(pending: Pending): void {
         const { chatId, hostname, proposalId } = pending.proposal;
-        const key = keyOf(chatId, hostname);
-
-        if (this.pending.get(key) !== pending) {
-            return;
-        }
 
         pending.cancelExpiry();
-        this.pending.delete(key);
+        this.pending.delete(keyOf(chatId, hostname));
         this.chats.release(chatId, holdKeyOf(proposalId));
     }
 

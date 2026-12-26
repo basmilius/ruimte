@@ -11,11 +11,7 @@ export interface CloudflaredRunner {
     start(binary: string, args: readonly string[], onLine: (line: string) => void, env?: Readonly<Record<string, string>>): CloudflaredProcess;
 }
 
-async function readLines(stream: ReadableStream<Uint8Array> | null, onLine: (line: string) => void): Promise<void> {
-    if (stream === null) {
-        return;
-    }
-
+async function readLines(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<void> {
     const decoder = new TextDecoder();
     let pending = '';
 

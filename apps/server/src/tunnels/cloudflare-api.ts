@@ -2,7 +2,7 @@ import { CodedError } from '@adecore/agents';
 import { z } from 'zod';
 
 /* Deliberately not configurable: the token is sent to Cloudflare and nowhere else, and a redirect is an error. */
-export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
+const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 50;
@@ -248,12 +248,12 @@ export class CloudflareApi {
         return RecordSchema.parse(await this.call(method, path, `Writing the DNS record for ${input.name}`, body));
     }
 
+    /* `path` already carries a query, which the page is added to. */
     private async pages<T>(path: string, what: string, item: z.ZodType<T>): Promise<T[]> {
         const found: T[] = [];
-        const joiner = path.includes('?') ? '&' : '?';
 
         for (let page = 1; page <= MAX_PAGES; page += 1) {
-            const envelope = await this.envelope('GET', `${path}${joiner}per_page=${PAGE_SIZE}&page=${page}`, what);
+            const envelope = await this.envelope('GET', `${path}&per_page=${PAGE_SIZE}&page=${page}`, what);
 
             found.push(...z.array(item).parse(envelope.result ?? []));
 

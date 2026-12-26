@@ -29,8 +29,8 @@ interface PendingConsent {
 }
 
 type ConsentPoll =
-    | { status: 'pending' }
     | { status: 'gone' }
+    | { status: 'pending'; pending: PendingConsent }
     | { status: 'denied'; pending: PendingConsent }
     | { status: 'approved'; pending: PendingConsent; authorizationCode: string };
 
@@ -63,11 +63,7 @@ export class ConsentBook {
 
         for (const [id, entry] of this.pending) {
             const live =
-                entry.decision === null
-                    ? now - entry.createdAt < CONSENT_TIMEOUT_MS
-                    : entry.decision.approved
-                      ? now - entry.decision.approvedAt < AUTHORIZATION_CODE_MS
-                      : now - entry.createdAt < CONSENT_TIMEOUT_MS;
+                entry.decision?.approved === true ? now - entry.decision.approvedAt < AUTHORIZATION_CODE_MS : now - entry.createdAt < CONSENT_TIMEOUT_MS;
 
             if (!live) {
                 this.pending.delete(id);
@@ -95,7 +91,7 @@ export class ConsentBook {
         const waiting = [...this.pending.values()].filter((entry) => entry.decision === null);
 
         if (
-            this.pending.size >= MAX_PENDING ||
+            waiting.length >= MAX_PENDING ||
             waiting.filter((entry) => entry.source === input.source).length >= MAX_PENDING_PER_SOURCE ||
             waiting.filter((entry) => entry.clientId === input.clientId).length >= MAX_PENDING_PER_CLIENT
         ) {
@@ -159,7 +155,7 @@ export class ConsentBook {
         }
 
         if (entry.decision === null) {
-            return { status: 'pending' };
+            return { status: 'pending', pending: entry };
         }
 
         return entry.decision.approved

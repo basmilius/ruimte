@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Serializer } from '@adecore/utils/async';
@@ -6,6 +6,8 @@ import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { CredentialSchema, DEFAULT_EXTERNAL_CEILING, DEFAULT_EXTERNAL_TIER, type Credential, type CredentialKind, type ExternalGrant } from '@ruimte/contracts';
 import { z } from 'zod';
+import { sameSecret } from '../auth/local-secret.ts';
+import { jsonOrNull } from '../json-or-null.ts';
 import { clientHost } from './client-metadata.ts';
 import { tunnelsFolder } from './tunnel-store.ts';
 
@@ -27,14 +29,6 @@ const USE_NEWS_MS = 60_000;
 /* The hash of a token, which is all the daemon keeps of one. */
 function hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
-}
-
-/* Compares two hex digests without an early exit. */
-function sameHash(one: string, other: string): boolean {
-    const left = Buffer.from(one);
-    const right = Buffer.from(other);
-
-    return left.length === right.length && timingSafeEqual(left, right);
 }
 
 const StoredCredentialSchema = CredentialSchema.extend({
@@ -84,7 +78,7 @@ export function defaultGrant(): ExternalGrant {
 }
 
 export function mergedGrant(base: ExternalGrant, change: Partial<ExternalGrant> | undefined): ExternalGrant {
-    return { ...base, ...(change ?? {}) };
+    return { ...base, ...change };
 }
 
 function publicCredential(stored: StoredCredential): Credential {
@@ -137,7 +131,7 @@ export class CredentialStore {
             throw e;
         }
 
-        const parsed = FileSchema.safeParse(safeJson(text));
+        const parsed = FileSchema.safeParse(jsonOrNull(text));
 
         // Neither the text nor the parser's message, which quote the file: it holds hashes of live credentials.
         if (!parsed.success) {
@@ -164,19 +158,8 @@ export class CredentialStore {
         });
     }
 
-    /* Resolves once the writes started so far are on disk. */
-    settled(): Promise<void> {
-        return this.writes.run(async () => undefined);
-    }
-
     list(): Credential[] {
         return this.records.map(publicCredential);
-    }
-
-    get(id: string): Credential | null {
-        const stored = this.records.find((record) => record.id === id);
-
-        return stored === undefined ? null : publicCredential(stored);
     }
 
     recentlyUsed(): number {
@@ -284,12 +267,12 @@ export class CredentialStore {
                 continue;
             }
 
-            if (record.oauth.refreshHash !== null && sameHash(record.oauth.refreshHash, hash)) {
+            if (record.oauth.refreshHash !== null && sameSecret(record.oauth.refreshHash, hash)) {
                 current = record;
             }
 
             for (const retired of record.oauth.retired) {
-                if (sameHash(retired, hash)) {
+                if (sameSecret(retired, hash)) {
                     reused = record;
                 }
             }
@@ -328,7 +311,7 @@ export class CredentialStore {
         for (const record of this.records) {
             const expected = record.secretHash ?? record.oauth?.accessHash ?? null;
 
-            if (expected !== null && sameHash(expected, hash)) {
+            if (expected !== null && sameSecret(expected, hash)) {
                 found = record;
             }
         }
@@ -413,12 +396,4 @@ interface OAuthTokens {
     accessToken: string;
     refreshToken: string;
     expiresInS: number;
-}
-
-function safeJson(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CLOUDFLARE_API, CloudflareApi, CloudflareError, type CloudflareFetch } from './cloudflare-api.ts';
+import { CloudflareApi, CloudflareError, type CloudflareFetch } from './cloudflare-api.ts';
 
 const TOKEN = 'cf-api-token-0123456789-secret';
 
@@ -22,7 +22,7 @@ describe('a call', () => {
 
         await new CloudflareApi(TOKEN, send).verifyToken();
 
-        expect(seen[0]!.url).toBe(`${CLOUDFLARE_API}/user/tokens/verify`);
+        expect(seen[0]!.url).toBe('https://api.cloudflare.com/client/v4/user/tokens/verify');
         expect(new Headers(seen[0]!.init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
         expect(seen[0]!.init.redirect).toBe('error');
     });

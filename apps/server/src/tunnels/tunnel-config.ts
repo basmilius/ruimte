@@ -3,29 +3,19 @@ import { CodedError } from '@adecore/agents';
 import type { TunnelOrigin, TunnelRow } from '@ruimte/contracts';
 
 const LABEL = '[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
-const HOSTNAME = new RegExp(`^${LABEL}(\\.${LABEL})+$`);
+
+/* A hostname as Cloudflare takes it: lowercase labels, at least two, no wildcard and no port. */
+export const PUBLIC_HOSTNAME = new RegExp(`^${LABEL}(\\.${LABEL})+$`);
+
 const MACHINE_NAME_MAX = 40;
 const MACHINE_SUFFIX_LENGTH = 4;
 
 export class TunnelConfigError extends CodedError {}
 
-/* A hostname as Cloudflare takes it: lowercase labels, at least two, no wildcard and no port. Throws a `TunnelConfigError` otherwise. */
-function normalizedHostname(raw: string): string {
-    const hostname = raw.trim().toLowerCase().replace(/\.$/, '');
-
-    if (hostname.length > 253 || !HOSTNAME.test(hostname)) {
-        throw new TunnelConfigError(
-            'invalid-hostname',
-            `${raw.trim()} is not a hostname Cloudflare accepts. Use lowercase letters, digits and hyphens, with a domain after the first label.`
-        );
-    }
-
-    return hostname;
-}
-
 /*
  * The hostname a person's input names in a zone: a label goes in front of the zone, a hostname that already ends in the
  * zone is taken as it is. A hostname in another zone the token reaches is refused rather than nested under this one.
+ * Throws a `TunnelConfigError` for a name Cloudflare does not take.
  */
 export function hostnameInZone(raw: string, zone: string, otherZones: readonly string[]): string {
     const typed = raw.trim().toLowerCase().replace(/\.$/, '');
@@ -42,7 +32,16 @@ export function hostnameInZone(raw: string, zone: string, otherZones: readonly s
         }
     }
 
-    return normalizedHostname(typed.endsWith(`.${zone}`) ? typed : `${typed}.${zone}`);
+    const hostname = typed.endsWith(`.${zone}`) ? typed : `${typed}.${zone}`;
+
+    if (hostname.length > 253 || !PUBLIC_HOSTNAME.test(hostname)) {
+        throw new TunnelConfigError(
+            'invalid-hostname',
+            `${hostname} is not a hostname Cloudflare accepts. Use lowercase letters, digits and hyphens, with a domain after the first label.`
+        );
+    }
+
+    return hostname;
 }
 
 /*
@@ -243,7 +242,7 @@ export function servedBy(rule: Record<string, unknown>): { port?: number; origin
  * wildcard like `*.example.com` every name under it, and anything else only itself.
  */
 export function takesHost(rule: Record<string, unknown>, hostname: string): boolean {
-    const ruleHost = typeof rule.hostname === 'string' && rule.hostname !== '' ? rule.hostname : null;
+    const ruleHost = typeof rule.hostname === 'string' ? rule.hostname : null;
 
     if (ruleHost === null || ruleHost === '*' || ruleHost === hostname) {
         return true;
@@ -266,7 +265,7 @@ export function servedFor(ingress: readonly Record<string, unknown>[], hostname:
             continue;
         }
 
-        if (typeof rule.path !== 'string' || rule.path === '') {
+        if (typeof rule.path !== 'string') {
             return servedBy(rule) ?? byPath;
         }
 

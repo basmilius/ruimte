@@ -105,7 +105,7 @@ describe('a bearer', () => {
     test('keeps only a hash, in a file only its owner reads, and never the secret', async () => {
         const home = await homeOf();
         const { credentials } = store(home);
-        const { secret } = await credentials.createBearer({ label: 'Bot' });
+        const { credential, secret } = await credentials.createBearer({ label: 'Bot' });
         const path = join(home, 'tunnels', 'credentials.json');
         const text = await readFile(path, 'utf8');
 
@@ -123,7 +123,8 @@ describe('a bearer', () => {
 
         expect(again.authenticate(secret, 'loopback')).toMatchObject({ ok: true });
 
-        await again.settled();
+        // Writes go one after another, so the last use is on disk before the home of this test goes.
+        await again.revoke(credential.id);
     });
 
     test('counts as a client in use for a while after its last request', async () => {

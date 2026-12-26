@@ -1,8 +1,11 @@
+import { escapeHtml } from '../escape-html.ts';
 import { allowedRedirect, CLIENT_NOT_IDENTIFIED, clientHost, type ClientMetadata } from './client-metadata.ts';
 import type { ConsentBook } from './consent-book.ts';
 import type { CredentialStore } from './credential-store.ts';
-import { challenge as unauthorized, FailureLimiter } from './external-gate.ts';
+import { type FailureLimiter, sourceOf, tooManyFailures } from './external-gate.ts';
 
+/* The listener's one route beside the OAuth paths; the protected resource metadata names it to a client. */
+export const EXTERNAL_MCP_PATH = '/mcp';
 export const OAUTH_PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
 const OAUTH_SERVER_METADATA_PATH = '/.well-known/oauth-authorization-server';
 const OAUTH_AUTHORIZE_PATH = '/authorize';
@@ -13,7 +16,6 @@ interface OAuthDeps {
     consent: ConsentBook;
     limiter: FailureLimiter;
     fetchMetadata(clientId: string): Promise<ClientMetadata>;
-    now(): number;
     /* The address a client reaches the MCP route at, from the request it just made. */
     baseOf(request: Request): string;
 }
@@ -26,22 +28,19 @@ function oauthError(error: string, description: string, status = 400): Response 
     return json({ error, error_description: description }, status);
 }
 
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-function escaped(text: string): string {
-    return text.replace(/[&<>"']/g, (character) => ESCAPES[character]!);
-}
-
-/* The page a client's browser shows while a person approves in Ruimte. No script, no form, and nothing on it to guess or type. */
-function waitingPage(client: { host: string; name: string } | null, code: string, pendingUrl: string, timedOut = false): Response {
+/*
+ * The page a client's browser shows while a person approves in Ruimte, or once nobody did in time (null). No script, no form,
+ * and nothing on it to guess or type.
+ */
+function waitingPage(waiting: { host: string; name: string; code: string; url: string } | null): Response {
     // The host is where the client's document came from. The name is whatever that document says, so it comes second.
     const body =
-        timedOut || client === null
+        waiting === null
             ? '<p>Nobody approved this in Ruimte in time. Start the connection again from the client.</p>'
-            : `<p><strong>${escaped(client.host)}</strong> asks to use Ruimte on this person's machine. It calls itself "${escaped(client.name)}", which nobody has verified.</p><p>Check that Ruimte shows this code, then approve it there:</p><p class="code">${escaped(code)}</p><p>This page goes on by itself.</p>`;
+            : `<p><strong>${escapeHtml(waiting.host)}</strong> asks to use Ruimte on this person's machine. It calls itself "${escapeHtml(waiting.name)}", which nobody has verified.</p><p>Check that Ruimte shows this code, then approve it there:</p><p class="code">${escapeHtml(waiting.code)}</p><p>This page goes on by itself.</p>`;
 
     return new Response(
-        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Connect to Ruimte</title>${timedOut ? '' : `<meta http-equiv="refresh" content="2;url=${escaped(pendingUrl)}">`}<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem}.code{font:600 2rem ui-monospace,monospace;letter-spacing:.3rem}</style></head><body>${body}</body></html>`,
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Connect to Ruimte</title>${waiting === null ? '' : `<meta http-equiv="refresh" content="2;url=${escapeHtml(waiting.url)}">`}<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem}.code{font:600 2rem ui-monospace,monospace;letter-spacing:.3rem}</style></head><body>${body}</body></html>`,
         {
             headers: {
                 'content-type': 'text/html; charset=utf-8',
@@ -75,7 +74,7 @@ function metadataResponse(request: Request, path: string, deps: OAuthDeps): Resp
     const base = deps.baseOf(request);
 
     if (path === OAUTH_PROTECTED_RESOURCE_PATH) {
-        return json({ resource: `${base}/mcp`, authorization_servers: [base], bearer_methods_supported: ['header'] });
+        return json({ resource: `${base}${EXTERNAL_MCP_PATH}`, authorization_servers: [base], bearer_methods_supported: ['header'] });
     }
 
     return json({
@@ -100,18 +99,16 @@ async function authorize(request: Request, url: URL, deps: OAuthDeps): Promise<R
 
     if (pendingId !== null) {
         const poll = deps.consent.poll(pendingId);
-        const here = `${deps.baseOf(request)}${OAUTH_AUTHORIZE_PATH}?pending=${encodeURIComponent(pendingId)}`;
 
         if (poll.status === 'pending') {
-            const waiting = deps.consent.list().find((entry) => entry.id === pendingId);
+            const { clientId, clientName, code } = poll.pending;
+            const here = `${deps.baseOf(request)}${OAUTH_AUTHORIZE_PATH}?pending=${encodeURIComponent(pendingId)}`;
 
-            return waiting === undefined
-                ? waitingPage(null, '', here, true)
-                : waitingPage({ host: clientHost(waiting.clientUrl), name: waiting.clientName }, waiting.code, here);
+            return waitingPage({ host: clientHost(clientId), name: clientName, code, url: here });
         }
 
         if (poll.status === 'gone') {
-            return waitingPage(null, '', here, true);
+            return waitingPage(null);
         }
 
         if (poll.status === 'denied') {
@@ -147,8 +144,7 @@ async function authorize(request: Request, url: URL, deps: OAuthDeps): Promise<R
     }
 
     const state = url.searchParams.get('state');
-    const source = request.headers.get('cf-connecting-ip') ?? 'direct';
-    const pending = deps.consent.request({ clientId, clientName: metadata.clientName, redirectUri, state, challenge, source });
+    const pending = deps.consent.request({ clientId, clientName: metadata.clientName, redirectUri, state, challenge, source: sourceOf(request) });
 
     if (pending === null) {
         return oauthError('temporarily_unavailable', 'Too many clients wait for approval', 503);
@@ -167,10 +163,10 @@ async function token(request: Request, deps: OAuthDeps): Promise<Response> {
         return new Response('Method not allowed', { status: 405 });
     }
 
-    const source = request.headers.get('cf-connecting-ip') ?? 'direct';
+    const source = sourceOf(request);
 
     if (deps.limiter.blocked(source)) {
-        return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+        return tooManyFailures();
     }
 
     const form = new URLSearchParams(await request.text().catch(() => ''));
@@ -226,5 +222,3 @@ export async function handleOAuthRequest(request: Request, url: URL, deps: OAuth
             return null;
     }
 }
-
-export { unauthorized };

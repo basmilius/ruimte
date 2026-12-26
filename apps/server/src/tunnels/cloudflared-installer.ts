@@ -1,8 +1,7 @@
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { errorText } from '../error-text.ts';
 import { cloudflaredAsset, cloudflaredUrl } from './cloudflared-pins.ts';
-
-class CloudflaredInstallError extends Error {}
 
 export interface InstallerPorts {
     platform: string;
@@ -52,19 +51,21 @@ export class CloudflaredInstaller {
         const asset = cloudflaredAsset(this.ports.platform, this.ports.arch);
 
         if (asset === null) {
-            throw new CloudflaredInstallError(this.impossible() ?? 'No build for this platform');
+            throw new Error(this.impossible() ?? 'No build for this platform');
         }
 
         let bytes: Uint8Array;
 
         try {
             bytes = await this.ports.download(cloudflaredUrl(asset));
-        } catch {
-            throw new CloudflaredInstallError('Downloading cloudflared failed. Check the connection, or install cloudflared yourself and put it on your path.');
+        } catch (e) {
+            console.warn(`Tunnels: downloading cloudflared failed: ${errorText(e)}`);
+
+            throw new Error('Downloading cloudflared failed. Check the connection, or install cloudflared yourself and put it on your path.');
         }
 
         if (this.ports.sha256(bytes) !== asset.sha256) {
-            throw new CloudflaredInstallError('The cloudflared download is not the build this Ruimte release expects, so Ruimte did not install it.');
+            throw new Error('The cloudflared download is not the build this Ruimte release expects, so Ruimte did not install it.');
         }
 
         await mkdir(this.folder, { recursive: true, mode: 0o700 });
