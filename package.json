@@ -50,6 +50,7 @@
     "check:generated": "bun run --cwd packages/contracts check:swift && bun packages/contracts/scripts/generate-extension-vocabularies.ts --check && bun apps/server/scripts/generate-extension-runtimes.ts --check",
     "generate:extension-runtimes": "bun apps/server/scripts/generate-extension-runtimes.ts",
     "lint": "bun lint --no-script --max-warnings=0 && bun lint --no-script --type-aware --max-warnings=0 -c apps/server/oxlint.promises.json apps/server/src && bun scripts/check-client-conventions.ts && bun scripts/check-test-clock.ts && bun scripts/check-built-ins.ts && bun scripts/check-module-cycles.ts && bun scripts/adecore.ts check",
+    "ci:watch": "bun scripts/watch-ci.ts",
     "symbolicate:electron": "bun scripts/symbolicate-electron.ts",
     "test": "bun test --conditions=source --parallel=4 --no-isolate --only-failures --timings=test-timings.json",
     "test:windows": "bun test --conditions=source --parallel=8 --no-isolate --only-failures",
