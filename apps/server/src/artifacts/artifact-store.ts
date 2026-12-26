@@ -82,6 +82,10 @@ interface ArtifactFilter {
     chatId?: string;
 }
 
+function isVersionFolder(name: string): boolean {
+    return /^ver-[a-z0-9]{8,32}$/.test(name);
+}
+
 function randomId(): string {
     return randomBytes(10).toString('hex');
 }
@@ -154,8 +158,15 @@ export class ArtifactStore {
             }
             const entry = await this.readEntry(name);
             if (entry === null) {
-                // An artifact whose first version never landed: nothing of it was ever visible.
-                await this.fs.remove(join(this.root, name));
+                const folder = join(this.root, name);
+
+                if ((await this.fs.list(folder)).some(isVersionFolder)) {
+                    console.warn(`An artifact does not read, so Output leaves it out and its files stay in ${folder}`);
+                } else {
+                    // An artifact whose first version never landed: nothing of it was ever visible.
+                    await this.fs.remove(folder);
+                }
+
                 continue;
             }
             this.entries.set(name, entry);
@@ -605,7 +616,7 @@ export class ArtifactStore {
         return { ...entry.artifact, latest: publicVersion(entry.versions.at(-1)!), versionCount: entry.versions.length, totalBytes: totalOf(entry.versions) };
     }
 
-    /* An artifact as its folder holds it, its versions whole only; null for one without any. */
+    /* An artifact as its folder holds it, its versions whole only; null for one without any and for one that does not read. */
     private async readEntry(artifactId: string): Promise<Entry | null> {
         const folder = join(this.root, artifactId);
         const artifact = parsed(ArtifactSchema, await this.fs.readText(join(folder, ARTIFACT_FILE)));
@@ -614,7 +625,7 @@ export class ArtifactStore {
         }
         const versions: Manifest[] = [];
         for (const name of await this.fs.list(folder)) {
-            if (!/^ver-[a-z0-9]{8,32}$/.test(name)) {
+            if (!isVersionFolder(name)) {
                 continue;
             }
             const manifest = parsed(ManifestSchema, await this.fs.readText(join(folder, name, MANIFEST_FILE)));

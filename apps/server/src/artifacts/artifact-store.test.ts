@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { ArtifactProvenance } from '@ruimte/contracts';
 import { ArtifactStore, DISK_MARGIN_BYTES, type CommitInput } from './artifact-store.ts';
 import { diskFull, MemoryArtifactFs } from './memory-artifact-fs.ts';
@@ -123,6 +123,29 @@ describe('ArtifactStore', () => {
         fs.put(store.file(second.artifactId, second.versionId, 0)!.path, 'cut');
         const restarted = await loaded(fs);
         expect(restarted.get(result.artifactId)!.versions.map((version) => version.versionId)).toEqual([result.versionId]);
+    });
+
+    test.each([
+        ['its record', 'artifact.json'],
+        ['its only manifest', 'manifest.json']
+    ])('an artifact with a version stays on disk when %s does not read, and is listed again once it does', async (_what, file) => {
+        const fs = new MemoryArtifactFs();
+        const store = await loaded(fs);
+        const result = await store.commit(await staged(store, 'whole'), input());
+        const path = [...fs.files.keys()].find((candidate) => candidate.endsWith(file))!;
+        const written = fs.files.get(path)!;
+        fs.put(path, '{"cut');
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            expect((await loaded(fs)).list()).toEqual([]);
+            expect(warn).toHaveBeenCalledTimes(1);
+        } finally {
+            warn.mockRestore();
+        }
+
+        fs.put(path, written);
+        expect((await loaded(fs)).list().map((summary) => summary.artifactId)).toEqual([result.artifactId]);
     });
 
     test('a disk without room refuses before anything is written, and one that fills up keeps the versions there were', async () => {
