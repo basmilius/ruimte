@@ -120,7 +120,8 @@ import XCTest
         await fixture.settle { fixture.wire.kills.count == 2 }
         XCTAssertEqual(fixture.wire.kills, ["chat", "shell"])
         XCTAssertEqual(
-            fixture.wire.order.filter { $0 != .projectOpen }.prefix(3), [.projectSave, .chatKill, .sessionKill])
+            fixture.wire.requests.filter { [.projectSave, .chatKill, .sessionKill].contains($0) }.prefix(3),
+            [.projectSave, .chatKill, .sessionKill])
     }
 
     func testADeletionTheMachineVersionUndoesEndsNothing() async {
@@ -148,6 +149,8 @@ import XCTest
         fixture.wire.refused[.chatKill] = "busy"
         let outcome = await workspace.edit(ending: fixture.question) { $0.setting("views", .array([])) }
         XCTAssertEqual(outcome, .saved)
+        // The project also opens by itself, and that open may be the one asking the machine to end the sessions.
+        await fixture.settle { workspace.endingFailed }
         XCTAssertTrue(workspace.endingFailed)
         let waiting = await kept(fixture)
         XCTAssertEqual(waiting.first?.unsaved, false)
@@ -233,7 +236,7 @@ import XCTest
         do {
             try await workspace.addNow("new", add)
             XCTFail("A refused view is no view")
-        } catch { XCTAssertEqual(error.localizedDescription, "Refused") }
+        } catch { XCTAssertEqual(error.localizedDescription, "invalid") }
         XCTAssertNil(workspace.item("new"))
         XCTAssertNil(workspace.problem)
 
@@ -273,8 +276,8 @@ import XCTest
         fixture.wire.refused[.projectSave] = "invalid"
         let refused = await model.start(fixture.session)
         XCTAssertNil(refused)
-        XCTAssertEqual(model.problem, "Refused")
-        XCTAssertFalse(fixture.wire.order.contains(.chatCreate))
+        XCTAssertEqual(model.problem, "invalid")
+        XCTAssertFalse(fixture.wire.requests.contains(.chatCreate))
         let left = await onDisk(fixture.machine.id)
         XCTAssertEqual(left, 0)
 
@@ -338,7 +341,7 @@ import XCTest
         let workspace = await fixture.open()
         fixture.wire.holdsSave = true
         let edit = Task { await workspace.edit { $0.setting("name", .string("In flight")) } }
-        await fixture.settle { fixture.wire.order.contains(.projectSave) }
+        await fixture.settle { fixture.wire.requests.contains(.projectSave) }
         fixture.runtime.forgetMachine(fixture.machine.id)
         let outcome = await edit.value
         XCTAssertEqual(outcome, .pending)
@@ -372,7 +375,7 @@ import XCTest
     let machine = Machine(
         id: "unsaved-\(UUID().uuidString)", name: "Mac", icon: nil, publicKey: DeviceKey().publicKey, brokerUrl: nil,
         lastSeenAt: nil)
-    let wire = UnsavedWire()
+    let wire = KeptProjectWire()
     let question = SessionEnding.Question(chats: ["chat"], terminals: ["shell"])
     let session: SharedMachineSession
     private let store: UnsavedWork
@@ -389,7 +392,7 @@ import XCTest
     isolated deinit {
         for workspace in opened { workspace.stop() }
         wire.client.shutdown()
-        runtime.connections.shutdown()
+        runtime.connections.disconnectAll()
         if let key = opened.first?.storageKey { UserDefaults.standard.removeObject(forKey: key) }
     }
 
@@ -426,8 +429,9 @@ import XCTest
     }
 }
 
-/// A machine that keeps the project it is sent and records what it was asked to end.
-@MainActor private final class UnsavedWire {
+/// A machine that keeps one project. It takes a save only against the rev it holds, and records what it was sent.
+@MainActor final class KeptProjectWire {
+    static let digest = String(repeating: "f", count: 64)
     var remote: JSONValue = .object([
         "version": .number(3), "rev": .number(1), "name": .string("Ruimte"), "color": .string("#155dfc"),
         "views": .array([
@@ -435,64 +439,122 @@ import XCTest
             ProjectWire.view(.object(["id": .string("shell"), "kind": .string("terminal")])),
         ]),
     ])
+    var folder = "/work/project"
+    /// What it answers to a request that is not about the project; an empty object without one.
+    var answers: [WireRequest: JSONValue] = [:]
+    /// Request types it refuses, with the error code it refuses them with.
     var refused: [WireRequest: String] = [:]
+    /// The CLIs whose accounts it refuses to change.
+    var refusedAccounts: Set<String> = []
     var dropsLinkOnSave = false
     var holdsSave = false
-    private(set) var order: [WireRequest] = []
-    private(set) var kills: [String] = []
+    /// What happens on the phone while the machine reads the project.
+    var opening: () -> Void = {}
+    private(set) var sent: [(type: WireRequest, payload: JSONValue)] = []
     lazy var client = MachineClient(send: { [weak self] text in try self?.receive(text) }, connected: true)
+
+    var requests: [WireRequest] { sent.map(\.type) }
+
+    /// The chats and terminals it was asked to end.
+    var kills: [String] {
+        sent.compactMap {
+            switch $0.type {
+            case .chatKill: $0.payload.text("chatId")
+            case .sessionKill: $0.payload.text("sessionId")
+            default: nil
+            }
+        }
+    }
+
+    func payloads(of type: WireRequest) -> [JSONValue] { sent.filter { $0.type == type }.map(\.payload) }
+
+    /// Sets the project's accounts and tells the phone, as the machine does for a change of any client.
+    @discardableResult func choose(_ accounts: [String: JSONValue]) -> Task<Void, Never> {
+        advance { $0.setting("accounts", .object(accounts)) }
+        let event: JSONValue = .object([
+            "type": .string("event"), "event": .string("project.changed"),
+            "payload": .object(["projectId": .string("project"), "document": remote]),
+        ])
+        return client.receiveInOrder(String(decoding: try! event.encoded(), as: UTF8.self))
+    }
+
+    /// Adds a chat view as the next revision, without a word to the phone.
+    func add(view id: String) {
+        let view = ProjectWire.view(.object(["id": .string(id), "kind": .string("chat")]))
+        advance { $0.setting("views", .array($0.list("views") + [view])) }
+    }
+
+    private func advance(_ change: (JSONValue) -> JSONValue) {
+        remote = change(remote).setting("rev", .number(remote.number("rev") + 1))
+    }
 
     private func receive(_ text: String) throws {
         let frame = try JSONValue.decode(Data(text.utf8))
         guard let type = WireRequest(rawValue: frame.text("type")) else { return }
         let payload = frame["payload"] ?? .null
-        let id = frame["id"] ?? .null
-        if [.projectOpen, .projectSave, .chatKill, .sessionKill, .chatCreate].contains(type) { order.append(type) }
+        sent.append((type, payload))
         if type == .projectSave && holdsSave { return }
         if type == .projectSave && dropsLinkOnSave {
             client.disconnected()
             return
         }
-        if type == .chatKill { kills.append(payload.text("chatId")) }
-        if type == .sessionKill { kills.append(payload.text("sessionId")) }
-        if let code = refused[type] {
-            answer([
-                "id": id, "ok": .bool(false),
-                "error": .object(["code": .string(code), "message": .string("Refused")]),
-            ])
-            return
+        var reply: [String: JSONValue] = ["id": frame["id"] ?? .null]
+        do {
+            reply["result"] = try answer(type, payload)
+            reply["ok"] = .bool(true)
+        } catch let refusal as Refusal {
+            reply["error"] = .object(["code": .string(refusal.code), "message": .string(refusal.code)])
+            reply["ok"] = .bool(false)
         }
-        var result: JSONValue = .object([:])
-        if type == .projectOpen {
-            result = .object([
-                "summary": summary, "document": remote,
-                "local": .object(["activeViewId": .null, "views": .object([:])]),
+        client.receiveInOrder(String(decoding: try JSONValue.object(reply).encoded(), as: UTF8.self))
+    }
+
+    private struct Refusal: Error {
+        let code: String
+    }
+
+    private func answer(_ type: WireRequest, _ payload: JSONValue) throws -> JSONValue {
+        if let code = refused[type] { throw Refusal(code: code) }
+        switch type {
+        case .projectOpen:
+            opening()
+            return .object([
+                "summary": ProjectRowWire.summary(name: "Ruimte", opened: 1, color: "#155dfc", folder: folder),
+                "document": remote, "local": .object(["activeViewId": .null, "views": .object([:])]),
             ])
-        } else if type == .projectSave {
-            guard payload.number("baseRev") == remote.number("rev") else {
-                answer([
-                    "id": id, "ok": .bool(false),
-                    "error": .object(["code": .string("rev-conflict"), "message": .string("The project changed.")]),
-                ])
-                return
+        case .projectSave:
+            guard payload.number("baseRev") == remote.number("rev") else { throw Refusal(code: "rev-conflict") }
+            advance { (payload["content"] ?? $0).setting("version", .number(3)) }
+            return .object(["rev": .number(remote.number("rev"))])
+        case .projectSetViewImage:
+            let image: JSONValue? =
+                payload["image"] == .null
+                ? nil : .object(["light": .object(["digest": .string(Self.digest), "ext": .string("png")])])
+            advance { project in
+                let views = project.list("views").map { view in
+                    view.stableID == payload.text("viewId") ? view.setting("iconImage", image) : view
+                }
+                return project.setting("views", .array(views))
             }
-            let rev = remote.number("rev") + 1
-            remote = (payload["content"] ?? remote).setting("rev", .number(rev)).setting("version", .number(3))
-            result = .object(["rev": .number(rev)])
+            return .object(["rev": .number(remote.number("rev")), "image": image ?? .null])
+        case .projectSetAccounts:
+            let kind = payload.text("kind")
+            guard !refusedAccounts.contains(kind) else { throw Refusal(code: "rev-conflict") }
+            var choice: [String: JSONValue] = [:]
+            if payload["default"] != .null { choice["default"] = payload["default"] }
+            if !payload.list("off").isEmpty { choice["off"] = payload["off"] }
+            var accounts = remote["accounts"]?.objectValue ?? [:]
+            accounts[kind] = choice.isEmpty ? nil : .object(choice)
+            choose(accounts)
+            return .object(["accounts": .object(accounts)])
+        case .sessionCreate:
+            return .object([
+                "sessionId": .string(payload.text("sessionId")), "cwd": .string(payload.text("cwd")),
+                "pid": .number(1), "cols": .number(payload.number("cols")), "rows": .number(payload.number("rows")),
+                "createdAt": .number(0), "attached": .number(0), "exited": .bool(false),
+            ])
+        default:
+            return answers[type] ?? .object([:])
         }
-        answer(["id": id, "ok": .bool(true), "result": result])
-    }
-
-    private func answer(_ reply: [String: JSONValue]) {
-        guard let data = try? JSONValue.object(reply).encoded() else { return }
-        client.receive(String(decoding: data, as: UTF8.self))
-    }
-
-    private var summary: JSONValue {
-        .object([
-            "projectId": .string("project"), "name": .string("Ruimte"), "color": .string("#155dfc"),
-            "folder": .string("/work/project"), "lastOpenedAt": .number(1), "closedAt": .null, "available": .bool(true),
-            "icon": .object(["kind": .string("initial"), "value": .string("R")]), "nameSource": .string("chosen"),
-        ])
     }
 }

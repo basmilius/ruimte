@@ -82,28 +82,10 @@ import Testing
                 == .text(large, units: 4_097, deflated: false))
     }
 
-    @Test func resetDropsAllPartiallyAssembledLanes() async {
-        let decoder = DirectFrameDecoder()
-        #expect(await decoder.push(Data("+old".utf8), isBinary: false, policy: accepted) == .partial)
-        #expect(await decoder.push(Data([0x01, 1]), isBinary: true, policy: accepted) == .partial)
-        #expect(await decoder.push(Data([0x03, 99]), isBinary: true, policy: accepted) == .partial)
-        await decoder.reset()
-        #expect(
-            await decoder.push(Data("=new".utf8), isBinary: false, policy: accepted)
-                == .text("new", units: 3, deflated: false))
-        #expect(await decoder.push(Data([0x02, 2]), isBinary: true, policy: accepted) == .binary(Data([2])))
-        let text =
-            #"{"type":"event","event":"chat.status","payload":{"text":"\#(String(repeating: "héllo ", count: 20))"}}"#
-        #expect(
-            await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: accepted)
-                == .text(text, units: text.utf16.count, deflated: true))
-    }
-
     @Test func aClosedDecoderCannotAccumulateOrDeliverMorePieces() async {
         let decoder = DirectFrameDecoder()
         #expect(await decoder.push(Data("+old".utf8), isBinary: false, policy: accepted) == .partial)
         await decoder.close()
-        await decoder.reset()
         #expect(await decoder.push(Data("=new".utf8), isBinary: false, policy: accepted) == .partial)
         #expect(await decoder.push(Data([0x02, 1]), isBinary: true, policy: accepted) == .partial)
         #expect(await decoder.push(Data([0x04]) + compressed, isBinary: true, policy: accepted) == .partial)

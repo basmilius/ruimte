@@ -1,7 +1,6 @@
 import Foundation
 import RuimtePulsar
 import RuimteTransport
-import Synchronization
 import XCTest
 
 @testable import Ruimte
@@ -84,7 +83,7 @@ final class NotificationSyncTests: XCTestCase {
                 let request = await probe.firstRequest
                 XCTAssertEqual(request?.httpMethod, "DELETE")
                 XCTAssertEqual(request?.url?.path, "/v1/push/devices/retired")
-                XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer \(fixture.accessToken)")
+                XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), "Bearer \(testAccessToken)")
 
                 waiting.cancel()
                 await coordinator.synchronize()
@@ -102,7 +101,7 @@ final class NotificationSyncTests: XCTestCase {
     }
 
     @MainActor private func assertCancellationWhileConnecting() async throws {
-        let connections = MachineConnections(scheduler: NotificationSyncScheduler(), monitorPaths: false)
+        let connections = MachineConnections(scheduler: ManualScheduler(), monitorPaths: false)
         let fixture = try NotificationSyncFixture(connections: connections)
         defer { fixture.close() }
         let machine = Machine(
@@ -149,7 +148,7 @@ final class NotificationSyncTests: XCTestCase {
 
     @MainActor func testAChoiceMadeWhileAMachineAnswersStandsOverWhatThatMachineDoes() async throws {
         for chosenBefore in [true, false] {
-            let connections = MachineConnections(scheduler: NotificationSyncScheduler(), monitorPaths: false)
+            let connections = MachineConnections(scheduler: ManualScheduler(), monitorPaths: false)
             let fixture = try NotificationSyncFixture(enabled: false, connections: connections)
             defer { fixture.close() }
             let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.domain))
@@ -217,7 +216,6 @@ private final class NotificationSyncFixture {
     let domain = "app.ruimte.tests.notifications.\(UUID().uuidString)"
     let runtime: AppRuntime
     let store: SharedPushStore
-    let accessToken = String(repeating: "a", count: 43)
     private let defaults: UserDefaults
     private let connections: MachineConnections
 
@@ -229,18 +227,7 @@ private final class NotificationSyncFixture {
         try store.save(PushDeviceContext(handle: domain, machinePublicKeys: ["untouched": "key"]))
         let connections = connections ?? MachineConnections(monitorPaths: false)
         let key = DeviceKey()
-        let account = Account(id: "push-account", provider: .apple, login: nil)
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let session = SessionResult(
-            accessToken: accessToken, accessExpiresAt: now + 900_000,
-            refreshToken: String(repeating: "r", count: 43), expiresAt: now + 86_400_000, account: account)
-        let vault = probe.map { _ in
-            SessionVault(
-                client: RuntimeStartupSessionAPI(session: session),
-                store: RuntimeStartupStore(
-                    StoredSession(refreshToken: session.refreshToken, expiresAt: session.expiresAt, account: account)),
-                signer: { key })
-        }
+        let vault = probe.map { _ in signedInVault(accountID: "push-account", key: key) }
         self.defaults = defaults
         self.store = store
         self.connections = connections
@@ -253,13 +240,9 @@ private final class NotificationSyncFixture {
     }
 
     func close() {
-        connections.shutdown()
+        connections.disconnectAll()
         defaults.removePersistentDomain(forName: domain)
     }
-}
-
-@MainActor private struct NotificationSyncScheduler: TransportScheduling {
-    func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void { {} }
 }
 
 @MainActor private final class NotificationSyncLink: MachineLink {
@@ -290,7 +273,7 @@ private final class NotificationSyncFixture {
                 "projects": .array([]),
             ]),
         ])
-        client.receive(String(decoding: try reply.encoded(), as: UTF8.self))
+        client.receiveInOrder(String(decoding: try reply.encoded(), as: UTF8.self))
     }
 }
 
@@ -358,14 +341,7 @@ private final class RuntimeStartupFixture {
         let probe = RuntimeStartupProbe(providerFailure: providerFailure)
         let client = AddressBookClient(fetch: { try await probe.fetch($0) })
         let key = DeviceKey()
-        let account = Account(id: "startup-account", provider: .apple, login: nil)
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let session = SessionResult(
-            accessToken: String(repeating: "a", count: 43), accessExpiresAt: now + 900_000,
-            refreshToken: String(repeating: "r", count: 43), expiresAt: now + 86_400_000, account: account)
-        let store = RuntimeStartupStore(
-            StoredSession(refreshToken: session.refreshToken, expiresAt: session.expiresAt, account: account))
-        let vault = SessionVault(client: RuntimeStartupSessionAPI(session: session), store: store, signer: { key })
+        let vault = signedInVault(accountID: "startup-account", key: key)
         let pushStore = try SharedPushStore(accessGroup: domain, suiteName: domain)
         self.defaults = defaults
         self.connections = connections
@@ -376,7 +352,7 @@ private final class RuntimeStartupFixture {
     }
 
     func close() {
-        connections.shutdown()
+        connections.disconnectAll()
         defaults.removePersistentDomain(forName: domain)
     }
 }
@@ -388,11 +364,18 @@ private struct RuntimeStartupSessionAPI: SessionAPI {
     func endSession(accessToken: String) async throws {}
 }
 
-private final class RuntimeStartupStore: SessionStore {
-    private let session: Mutex<StoredSession?>
-    init(_ session: StoredSession) { self.session = Mutex(session) }
-    func read() throws -> StoredSession? { session.withLock { $0 } }
-    func write(_ session: StoredSession?) throws { self.session.withLock { $0 = session } }
+private let testAccessToken = String(repeating: "a", count: 43)
+
+/// A vault that holds the session of an account which signed in just now.
+private func signedInVault(accountID: String, key: DeviceKey) -> SessionVault {
+    let account = Account(id: accountID, provider: .apple, login: nil)
+    let now = Int64(Date().timeIntervalSince1970 * 1000)
+    let session = SessionResult(
+        accessToken: testAccessToken, accessExpiresAt: now + 900_000,
+        refreshToken: String(repeating: "r", count: 43), expiresAt: now + 86_400_000, account: account)
+    let store = MemorySessionStore(
+        StoredSession(refreshToken: session.refreshToken, expiresAt: session.expiresAt, account: account))
+    return SessionVault(client: RuntimeStartupSessionAPI(session: session), store: store, signer: { key })
 }
 
 private actor RuntimeStartupProbe {

@@ -8,7 +8,6 @@ public struct BrokerPeer {
         case relayed(JSONValue)
         case ice(JSONValue)
         case refused(JSONValue)
-        case delivered(String)
     }
     private enum State { case idle, announced, proving, ready }
     private var state = State.idle
@@ -58,7 +57,6 @@ public struct BrokerPeer {
         case "relayed": return isReady ? [.relayed(frame)] : []
         case "ice": return isReady ? [.ice(frame)] : []
         case "error", "rate-limited": return [.refused(frame)]
-        case "delivered": return [.delivered(try string(frame, "id"))]
         default: return []
         }
     }

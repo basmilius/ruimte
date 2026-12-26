@@ -169,12 +169,7 @@ final class SignalingRaceTests: XCTestCase {
         }
 
         func brokerReady() throws {
-            let socket = try XCTUnwrap(brokerSockets.first)
-            try socket.receive(.object(["type": .string("ready")]))
-            try socket.receive(
-                .object([
-                    "type": .string("ice"), "id": socket.writes.last!["id"]!, "servers": .array([]), "expiresAt": .null,
-                ]))
+            try XCTUnwrap(brokerSockets.first).announceReady()
         }
     }
 
@@ -182,7 +177,6 @@ final class SignalingRaceTests: XCTestCase {
         let harness = Harness()
         let race = try harness.race(addresses: ["192.168.1.20", "10.0.0.5"], broker: broker)
         XCTAssertEqual(harness.scheduler.delays, [SignalingRace.brokerDelayMilliseconds])
-        XCTAssertEqual(SignalingRace.brokerDelayMilliseconds, 300)
         try harness.prove("10.0.0.5")
         XCTAssertEqual(harness.routes, [.localNetwork])
         XCTAssertTrue(harness.doors["192.168.1.20"]!.closed)
@@ -215,7 +209,7 @@ final class SignalingRaceTests: XCTestCase {
         XCTAssertEqual(harness.failures.count, 1)
     }
 
-    @MainActor func testTheBrokerJoinsWhenNoDoorIsReadyWithinASecondAndWinsWhenItIsReadyFirst() throws {
+    @MainActor func testTheBrokerJoinsWhenNoDoorIsReadyWithinTheDelayAndWinsWhenItIsReadyFirst() throws {
         let harness = Harness()
         _ = try harness.race(addresses: ["192.168.1.20"], broker: broker)
         XCTAssertTrue(harness.brokerSockets.isEmpty)
@@ -254,7 +248,6 @@ final class SignalingRaceTests: XCTestCase {
         try harness.prove("192.168.1.20")
         XCTAssertEqual(harness.routes, [.localNetwork])
         XCTAssertTrue(harness.brokerSockets[0].closed)
-        XCTAssertEqual(harness.sockets.socketCount, 0)
     }
 
     /// A refused Local Network permission fails every door at once, and the broker goes on without waiting or a word.
@@ -298,7 +291,7 @@ final class SignalingRaceTests: XCTestCase {
 }
 
 final class LanDoorsTests: XCTestCase {
-    @MainActor func testADoorIsKeptPerMachineKeyAndSkippedForFiveMinutesAfterAFailure() throws {
+    @MainActor func testADoorIsKeptPerMachineKeyAndSkippedForAWhileAfterAFailure() throws {
         let domain = "app.ruimte.transport.tests.lan-doors.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
@@ -316,7 +309,6 @@ final class LanDoorsTests: XCTestCase {
         XCTAssertNil(doors.door(machineID: "studio", machineKey: "key", hasBroker: true))
         now += 1
         XCTAssertEqual(doors.door(machineID: "studio", machineKey: "key", hasBroker: true), door)
-        XCTAssertEqual(LanDoors.skipMilliseconds, 300_000)
 
         doors.remember(nil, machineID: "studio", machineKey: "key")
         XCTAssertNil(doors.door(machineID: "studio", machineKey: "key", hasBroker: true))

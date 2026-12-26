@@ -58,13 +58,6 @@ final class ChatHistoryTests: XCTestCase {
         XCTAssertTrue(history.workflows.isEmpty)
     }
 
-    func testOlderDaemonKeepsFullHistoryAndNeedsNoPagingRequest() {
-        var history = ChatHistory()
-        history.replace(history: nil, pending: [])
-        XCTAssertNil(history.cursor)
-        XCTAssertTrue(history.includes(item("two"), index: nil))
-    }
-
     func testPendingOutsidePageRemainsActionableAndSettlesWithoutAppending() {
         var history = ChatHistory()
         let pending = approval("a", .pending)

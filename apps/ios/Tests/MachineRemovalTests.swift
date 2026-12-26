@@ -11,12 +11,10 @@ final class MachineRemovalTests: XCTestCase {
         Machine(id: id, name: id, icon: nil, publicKey: key, brokerUrl: broker, lastSeenAt: nil)
     }
 
-    @MainActor func testAccountRemovalsForgetTheMachineItsPairingAndItsDoor() throws {
-        let domain = "app.ruimte.mobile.tests.machines.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
+    @MainActor func testAccountRemovalsForgetTheMachineItsPairingAndItsDoor() {
+        let defaults = temporaryDefaults()
         let pool = MachineConnections(monitorPaths: false)
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let runtime = AppRuntime(defaults: defaults, connections: pool)
         let removed = machine("removed")
         runtime.applyMachineList(MachineListResult(machines: [removed, machine("kept")]))
@@ -32,11 +30,9 @@ final class MachineRemovalTests: XCTestCase {
     }
 
     /// A machine without a broker is still reachable once this phone knows the door on its local network.
-    @MainActor func testAMachineIsReachableThroughItsBrokerOrItsDoor() throws {
-        let domain = "app.ruimte.mobile.tests.reach.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let runtime = AppRuntime(defaults: defaults, connections: MachineConnections(monitorPaths: false))
+    @MainActor func testAMachineIsReachableThroughItsBrokerOrItsDoor() {
+        let runtime = AppRuntime(
+            defaults: temporaryDefaults(), connections: MachineConnections(monitorPaths: false))
         let insecure = Machine(
             id: "studio", name: "Studio", icon: nil, publicKey: String(repeating: "A", count: 43),
             brokerUrl: "ws://broker.test", lastSeenAt: nil)
@@ -49,12 +45,10 @@ final class MachineRemovalTests: XCTestCase {
         XCTAssertTrue(runtime.reachable(insecure), "Without a broker the door is the only way, skipped or not")
     }
 
-    @MainActor func testKeyAndBrokerChangesReplaceSessionsAndStaleMachineArgumentsUseCurrentIdentity() throws {
-        let domain = "app.ruimte.mobile.tests.machine-identity.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
-        defer { defaults.removePersistentDomain(forName: domain) }
+    @MainActor func testKeyAndBrokerChangesReplaceSessionsAndStaleMachineArgumentsUseCurrentIdentity() {
+        let defaults = temporaryDefaults()
         let pool = MachineConnections(monitorPaths: false)
-        defer { pool.shutdown() }
+        defer { pool.disconnectAll() }
         let runtime = AppRuntime(defaults: defaults, connections: pool)
         let old = machine("machine", key: String(repeating: "B", count: 43))
         runtime.applyMachineList(MachineListResult(machines: [old]))

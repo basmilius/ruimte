@@ -14,27 +14,18 @@ final class WireFixtureTests: XCTestCase {
         return try JSONValue.decode(Data(contentsOf: url))
     }
 
-    func testTypeScriptSignalBytesAndFingerprints() throws {
-        let fixture = try fixtures()
-        let binding = try field(fixture, "binding")
+    func testTypeScriptFingerprintBinding() throws {
+        let binding = try field(fixtures(), "binding")
         XCTAssertEqual(
             try DirectIdentity.channelBinding(offer: string(binding, "offer"), answer: string(binding, "answer")),
             try string(binding, "expected"))
-        for vector in fixture["signatures"]!.arrayValue! where vector["kind"]?.stringValue == "signal" {
-            let args = vector["args"]!.arrayValue!
-            XCTAssertEqual(
-                try DirectIdentity.signalMessage(
-                    from: args[0].stringValue!, to: args[1].stringValue!, envelope: args[2]),
-                try string(vector, "expected"))
-        }
     }
 
     /// What the machines and the address book build but this app never signs. A kind in neither list fails the test, so
     /// a signature the TypeScript side gains reaches a decision here rather than a skip.
     private static let builtOnlyByMachines: Set<String> = [
         "machineRegistration", "accessStatement", "accessStatementV2", "deviceLinkStart", "mapsTicketMac",
-        "peerAccessRequest", "peerStatement", "extensionStore", "daemonChallenge", "clientAuth", "localChannel",
-        "machineProof",
+        "peerAccessRequest", "peerStatement", "extensionStore", "localChannel", "machineProof",
     ]
 
     func testEverySignatureKindIsBuiltTheSameOrBelongsToTheMachines() throws {

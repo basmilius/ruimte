@@ -6,16 +6,6 @@ import XCTest
 @testable import Ruimte
 
 final class PadRouterTests: XCTestCase {
-    @MainActor private func fixture() -> (AppRuntime, Machine, MachineConnections) {
-        let connections = MachineConnections(monitorPaths: false)
-        let runtime = AppRuntime(connections: connections)
-        let machine = Machine(
-            id: "pad-\(UUID().uuidString)", name: "MacBook Pro", icon: nil,
-            publicKey: DeviceKey().publicKey, brokerUrl: nil, lastSeenAt: nil)
-        runtime.machines = [machine]
-        return (runtime, machine, connections)
-    }
-
     @MainActor func testAColdStartOpensOnNowWithNoProjectInTheSidebar() {
         let router = PadRouter()
         XCTAssertEqual(router.detail, .now)
@@ -23,12 +13,11 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testOpeningAProjectPushesItAndGoingBackShowsNow() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.inspector = .git
-        let navigation = router.openProject(
-            MobileWorkspace(session: runtime.session(for: machine), projectID: "app"), view: "chat")
+        let navigation = router.openProject(mac.workspace(), view: "chat")
         XCTAssertEqual(router.detail, .project)
         XCTAssertTrue(router.project === navigation)
         XCTAssertEqual(navigation.pendingViewID, "chat")
@@ -40,70 +29,67 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testAProjectItsMachineDoesNotCloseStaysInViewAndSaysWhy() async {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let session = runtime.session(for: machine)
-        let navigation = router.openProject(MobileWorkspace(session: session, projectID: "app"))
+        let navigation = router.openProject(mac.workspace())
         let row = UnifiedProjectRow(
-            machine: machine, summary: ProjectRowWire.summary("app").projectSummary, connected: true)
+            machine: mac.machine, summary: ProjectRowWire.summary("app").projectSummary, connected: true)
 
-        await router.close(row, runtime: runtime)
+        await router.close(row, runtime: mac.runtime)
 
         XCTAssertNotNil(router.closeProblem)
         XCTAssertTrue(router.project === navigation)
     }
 
     @MainActor func testAViewOpensBesideTheSidebarsProjectsAndOnlyTheProjectItselfIsPushed() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let session = runtime.session(for: machine)
-        router.openProject(MobileWorkspace(session: session, projectID: "app"), view: "chat")
+        router.openProject(mac.workspace(), view: "chat")
         XCTAssertFalse(router.browsing, "A view from the sidebar, the Inbox or Search leaves the projects standing")
-        router.openProject(MobileWorkspace(session: session, projectID: "app"))
+        router.openProject(mac.workspace())
         XCTAssertTrue(router.browsing)
-        router.openProject(MobileWorkspace(session: session, projectID: "site"), view: "notes")
+        router.openProject(mac.workspace("site"), view: "notes")
         XCTAssertFalse(router.browsing, "Another project's view does not push that project")
-        router.openProject(MobileWorkspace(session: session, projectID: "site"))
+        router.openProject(mac.workspace("site"))
         router.closeProject()
         XCTAssertFalse(router.browsing)
     }
 
     @MainActor func testGoingBackFromAProjectLeavesAnotherPageWhereItIs() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        router.openProject(mac.workspace())
         router.detail = .machines
         router.closeProject()
         XCTAssertEqual(router.detail, .machines)
     }
 
     @MainActor func testTheProjectAlreadyInTheSidebarKeepsItsState() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let session = runtime.session(for: machine)
-        let first = router.openProject(MobileWorkspace(session: session, projectID: "app"))
+        let first = router.openProject(mac.workspace())
         router.inspector = .files
         router.detail = .now
-        let again = router.openProject(MobileWorkspace(session: session, projectID: "app"), view: "terminal")
+        let again = router.openProject(mac.workspace(), view: "terminal")
         XCTAssertTrue(first === again)
         XCTAssertEqual(router.inspector, .files)
         XCTAssertEqual(router.detail, .project)
         XCTAssertEqual(again.pendingViewID, "terminal")
 
-        let other = router.openProject(MobileWorkspace(session: session, projectID: "site"))
+        let other = router.openProject(mac.workspace("site"))
         XCTAssertFalse(first === other)
         XCTAssertNil(router.inspector)
     }
 
     @MainActor func testOneViewStandsInTheContentAndLeavesWhenTheProjectLostIt() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let navigation = router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        let navigation = router.openProject(mac.workspace())
         router.show(view: "chat")
         router.show(view: "terminal")
         XCTAssertEqual(navigation.selectedViewID, "terminal")
@@ -117,10 +103,10 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testAFileOrSubagentTakesTheContentUntilAViewOpens() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let navigation = router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        let navigation = router.openProject(mac.workspace())
         router.show(view: "chat")
         router.show(file: "/repo/pool.ts")
         XCTAssertEqual(router.file, "/repo/pool.ts")
@@ -134,10 +120,10 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testAFileFromTheFilesInspectorOpensInTheContentAtItsLineAndLeavesTheInspectorStanding() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        router.openProject(mac.workspace())
         router.toggle(.files)
         router.show(file: "/repo/pool.ts", line: 42)
         XCTAssertEqual(router.file, "/repo/pool.ts")
@@ -155,9 +141,9 @@ final class PadRouterTests: XCTestCase {
         let router = PadRouter()
         router.toggle(.files)
         XCTAssertNil(router.inspector, "Without a project there is no folder")
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
-        router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        router.openProject(mac.workspace())
         router.toggle(.files)
         XCTAssertEqual(router.inspector, .files)
         router.toggle(.git)
@@ -167,15 +153,15 @@ final class PadRouterTests: XCTestCase {
 
         router.openProject(
             MobileWorkspace(
-                session: runtime.session(for: machine), projectID: "chats",
+                session: mac.runtime.session(for: mac.machine), projectID: "chats",
                 summary: ProjectRowWire.summary("chats", scratch: true).projectSummary))
         router.toggle(.files)
         XCTAssertNil(router.inspector, "The Chats project has no folder of its own")
     }
 
     @MainActor func testAProjectRowOpensOnTheRouterOfTheAccountThatIsSignedInNow() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let before = PadRouter()
         let after = PadRouter()
         XCTAssertEqual(before.openAction(), before.openAction())
@@ -185,7 +171,7 @@ final class PadRouterTests: XCTestCase {
 
         var closed = false
         let open = after.openAction { closed = true }
-        open(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        open(mac.workspace())
         XCTAssertTrue(closed)
         XCTAssertEqual(after.project?.workspace.projectID, "app")
         XCTAssertEqual(after.detail, .project)
@@ -193,12 +179,12 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testTheInspectorOnlyStandsBesideAProjectsContent() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.inspector = .files
         XCTAssertFalse(router.showsInspector)
-        router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"))
+        router.openProject(mac.workspace())
         router.toggle(.files)
         XCTAssertTrue(router.showsInspector)
         router.detail = .now
@@ -206,10 +192,10 @@ final class PadRouterTests: XCTestCase {
     }
 
     @MainActor func testASubagentStaysInTheInspectorUntilItsChatLeavesTheContent() {
-        let (runtime, machine, connections) = fixture()
-        defer { connections.shutdown() }
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let session = runtime.session(for: machine)
+        let session = mac.runtime.session(for: mac.machine)
         router.openProject(
             MobileWorkspace(
                 session: session, projectID: "chats",
@@ -300,16 +286,11 @@ final class PadRouterTests: XCTestCase {
 
 /// A machine and a project on it whose document holds a canvas with a chat node, a chat view and a divider.
 @MainActor final class ProjectRouterFixture {
-    private let connections = MachineConnections(monitorPaths: false)
+    private let mac = LoneMachine()
     let workspace: MobileWorkspace
 
     init() {
-        let runtime = AppRuntime(connections: connections)
-        let machine = Machine(
-            id: "router-\(UUID().uuidString)", name: "MacBook Pro", icon: nil,
-            publicKey: DeviceKey().publicKey, brokerUrl: nil, lastSeenAt: nil)
-        runtime.machines = [machine]
-        workspace = MobileWorkspace(session: runtime.session(for: machine), projectID: "app")
+        workspace = mac.workspace()
         workspace.receive(
             .object([
                 "version": .number(3), "rev": .number(1), "name": .string("App"), "color": .string("#155dfc"),
@@ -327,7 +308,7 @@ final class PadRouterTests: XCTestCase {
     }
 
     func shutdown() {
-        connections.shutdown()
+        mac.connections.disconnectAll()
     }
 }
 

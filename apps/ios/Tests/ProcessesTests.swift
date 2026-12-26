@@ -47,14 +47,14 @@ final class ProcessesTests: XCTestCase {
     }
 
     @MainActor func testASampleOfTheScopeBeforeKeepsItsPointsButNotItsRows() async {
-        let machine = ProcessesMachine()
-        let model = ProcessesModel(client: machine, defaults: defaults())
-        machine.subscribeResult = ProcessWire.subscribed(
+        let subscribed = ProcessWire.subscribed(
             sample: ProcessWire.sample(scope: "ruimte", at: 1, groups: [ProcessWire.group("g1", node: "t1")]))
+        let machine = ScriptedMachine([.processesSubscribe: { _ in subscribed }])
+        let model = ProcessesModel(client: machine, defaults: temporaryDefaults())
         await model.subscribe()
         XCTAssertEqual(model.supported, true)
         XCTAssertEqual(model.sample?.groups.map(\.id), ["g1"])
-        XCTAssertEqual(machine.sent.first?.1, .object(["scope": .string("ruimte"), "sort": .string("cpu")]))
+        XCTAssertEqual(machine.sent.first?.payload, .object(["scope": .string("ruimte"), "sort": .string("cpu")]))
         model.apply(ProcessWire.sample(scope: "all", at: 2, groups: []).processSample)
         XCTAssertEqual(model.sample?.groups.map(\.id), ["g1"])
         XCTAssertEqual(model.fine.count, 1)
@@ -64,16 +64,16 @@ final class ProcessesTests: XCTestCase {
     }
 
     @MainActor func testARefusedSubscriptionShowsTheMachinesMessage() async {
-        let machine = ProcessesMachine()
-        machine.refusal = "forbidden"
-        let model = ProcessesModel(client: machine, defaults: defaults())
+        let machine = ScriptedMachine()
+        machine.refusals[.processesSubscribe] = "forbidden"
+        let model = ProcessesModel(client: machine, defaults: temporaryDefaults())
         await model.subscribe()
         XCTAssertEqual(model.problem, "forbidden")
     }
 
     @MainActor func testASignalNamesTheProcessByItsStartTimeAndAChatIsInterruptedThroughItsTurn() async {
-        let machine = ProcessesMachine()
-        let model = ProcessesModel(client: machine, defaults: defaults())
+        let machine = ScriptedMachine()
+        let model = ProcessesModel(client: machine, defaults: temporaryDefaults())
         model.receive(
             ProcessWire.subscribed(
                 sample: ProcessWire.sample(
@@ -81,14 +81,14 @@ final class ProcessesTests: XCTestCase {
                     groups: [ProcessWire.group("g1", kind: "chat", node: "c1", rows: [ProcessWire.row(10)])])
             ).processSubscribed)
         await model.signal(ProcessTarget(pid: 10, startTime: 100, name: "bun"), .kill)
-        XCTAssertEqual(machine.sent.last?.0, .processesSignal)
+        XCTAssertEqual(machine.sent.last?.type, .processesSignal)
         XCTAssertEqual(
-            machine.sent.last?.1,
+            machine.sent.last?.payload,
             .object(["pid": .number(10), "startTime": .number(100), "signal": .string("SIGKILL")]))
         await model.act(alert("silent", node: "c1", pid: 10), .interrupt)
-        XCTAssertEqual(machine.sent.last?.0, .chatCancel)
+        XCTAssertEqual(machine.sent.last?.type, .chatCancel)
         await model.act(alert("orphan", pid: 10), .terminate)
-        XCTAssertEqual(machine.sent.last?.1["signal"], .string("SIGTERM"))
+        XCTAssertEqual(machine.sent.last?.payload["signal"], .string("SIGTERM"))
         await model.act(alert("busy-after-turn", node: "c1", pid: 10), .show)
         XCTAssertTrue(model.opened.contains("g1"))
         XCTAssertEqual(model.picked, model.sample?.groups.first?.processes.first?.id)
@@ -119,11 +119,11 @@ final class ProcessesTests: XCTestCase {
                 let reply: JSONValue = .object([
                     "id": try XCTUnwrap(frame["id"]), "ok": .bool(true), "result": result,
                 ])
-                client.receive(String(decoding: try reply.encoded(), as: UTF8.self))
+                client.receiveInOrder(String(decoding: try reply.encoded(), as: UTF8.self))
                 if type == .processesUnsubscribe { ended.fulfill() }
             }, connected: true)
-        let first = ProcessesModel(client: client, defaults: defaults())
-        let second = ProcessesModel(client: client, defaults: defaults())
+        let first = ProcessesModel(client: client, defaults: temporaryDefaults())
+        let second = ProcessesModel(client: client, defaults: temporaryDefaults())
         first.start()
         second.start()
         first.stop()
@@ -132,27 +132,4 @@ final class ProcessesTests: XCTestCase {
         second.stop()
         await fulfillment(of: [ended])
     }
-
-    private func defaults() -> UserDefaults {
-        let name = "processes-tests-\(UUID().uuidString)"
-        return UserDefaults(suiteName: name) ?? .standard
-    }
-}
-
-@MainActor private final class ProcessesMachine: MachineRequesting {
-    var sent: [(WireRequest, JSONValue)] = []
-    var refusal: String?
-    var subscribeResult: JSONValue = ProcessWire.subscribed(supported: false)
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        if let refusal { throw MachineClientError.server(code: refusal, message: refusal) }
-        switch type {
-        case .processesSubscribe: return subscribeResult
-        case .processesListAlerts: return .object(["alerts": .array([])])
-        default: return .object([:])
-        }
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

@@ -8,12 +8,13 @@ import XCTest
 final class PlanOutlineTests: XCTestCase {
     private func step(
         _ id: String, state: String? = nil, checks: String? = nil, unlocked: Bool = false, by: String? = nil,
-        steps: [JSONValue] = []
+        note: String? = nil, steps: [JSONValue] = []
     ) -> JSONValue {
         var value: [String: JSONValue] = ["type": .string("step"), "id": .string(id), "title": .string("Step \(id)")]
         if let state { value["state"] = .string(state) }
         if let checks { value["checks"] = .string(checks) }
         if let by { value["by"] = .string(by) }
+        if let note { value["note"] = .string(note) }
         if unlocked { value["unlocked"] = .bool(true) }
         if !steps.isEmpty { value["steps"] = .array(steps) }
         return .object(value)
@@ -168,12 +169,24 @@ final class PlanOutlineTests: XCTestCase {
         XCTAssertEqual(document.word(for: .open), "Not run")
     }
 
+    func testRevealUnfoldsAncestorsAndDropsOnlyWhatStillHides() throws {
+        let document = try document(
+            plan(items: [
+                .object([
+                    "type": .string("section"), "id": .string("s"), "title": .string("Section"),
+                    "items": .array([step("p", steps: [step("c", state: "done")])]),
+                ])
+            ]))
+        XCTAssertEqual(
+            document.reveal("c", filter: .all, collapseDone: false, collapsed: ["s", "p", "other"]),
+            PlanReveal(filter: .all, collapseDone: false, collapsed: ["other"]))
+        XCTAssertEqual(
+            document.reveal("c", filter: .open, collapseDone: true, collapsed: []),
+            PlanReveal(filter: .all, collapseDone: false, collapsed: []))
+        XCTAssertNil(document.reveal("missing", filter: .all, collapseDone: false, collapsed: []))
+    }
+
     func testCopyAsMarkdownWritesThePlanAsATaskList() throws {
-        var failed = step("b", state: "failed")
-        if case .object(var fields) = failed {
-            fields["note"] = .string("Broke")
-            failed = .object(fields)
-        }
         let document = try document(
             plan(items: [
                 step("a", state: "done"),
@@ -184,7 +197,7 @@ final class PlanOutlineTests: XCTestCase {
                             "type": .string("text"), "id": .string("t"), "title": .string("Before"),
                             "description": .string("Read this"),
                         ]),
-                        step("p", steps: [failed, step("c", state: "warning")]),
+                        step("p", steps: [step("b", state: "failed", note: "Broke"), step("c", state: "warning")]),
                     ]),
                 ]),
                 step("d"),
@@ -214,11 +227,7 @@ final class PlanOutlineTests: XCTestCase {
 
     func testCopyWritesAStepAsMarkdown() throws {
         let document = try document(plan(kind: "test", items: []))
-        var value = step("a", state: "failed")
-        if case .object(var fields) = value {
-            fields["note"] = .string("Broke\ntwice")
-            value = .object(fields)
-        }
+        let value = step("a", state: "failed", note: "Broke\ntwice")
         XCTAssertEqual(
             document.markdown(for: try planStep(value)), "- [ ] Step a (failed)\n    > Broke\n    > twice")
     }
@@ -253,7 +262,7 @@ final class PlanOutlineTests: XCTestCase {
     }
 
     @MainActor func testStoreKeepsTheLatestRevAndMarksCreatedPlans() async throws {
-        let machine = PlanMachine()
+        let machine = ScriptedMachine.listingPlans()
         let store = PlanStore(client: machine)
         store.start()
         machine.emit(.planChanged, .object(["chatId": .string("chat"), "plan": plan("p", rev: 3, items: [])]))
@@ -276,8 +285,9 @@ final class PlanOutlineTests: XCTestCase {
     }
 
     @MainActor func testStoreListsPlansOnConnect() async throws {
-        let machine = PlanMachine()
-        machine.listed = [.object(["chatId": .string("chat"), "plan": plan("p", rev: 6, items: [step("a")])])]
+        let machine = ScriptedMachine.listingPlans([
+            .object(["chatId": .string("chat"), "plan": plan("p", rev: 6, items: [step("a")])])
+        ])
         let store = PlanStore(client: machine)
         let listed = expectation(description: "The listed plan reaches the store")
         withObservationTracking {
@@ -288,7 +298,7 @@ final class PlanOutlineTests: XCTestCase {
         store.start()
         defer { store.stop() }
         await fulfillment(of: [listed], timeout: 1)
-        XCTAssertEqual(machine.sent.filter { $0.0 == .planList }.map(\.1), [.object([:])])
+        XCTAssertEqual(machine.sent.filter { $0.type == .planList }.map(\.payload), [.object([:])])
         XCTAssertEqual(store.plans(for: "chat").map(\.rev), [6])
     }
 
@@ -296,12 +306,8 @@ final class PlanOutlineTests: XCTestCase {
     /// declared it, so the session has to reach the screen through its initializer.
     @MainActor func testChatScreenKeepsTheMachineSessionOfItsProjectOrCaller() {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
-        defer { runtime.connections.shutdown() }
-        let session = SharedMachineSession(
-            machine: Machine(
-                id: "machine", name: "Machine", icon: nil, publicKey: String(repeating: "A", count: 43),
-                brokerUrl: "wss://broker.test", lastSeenAt: nil),
-            runtime: runtime)
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
         let workspace = MobileWorkspace(session: session, projectID: "project")
         let opened = ChatScreen(client: session.rpc, chatID: "chat", title: "Chat", session: session)
         let inProject = ChatScreen(client: session.rpc, chatID: "chat", title: "Chat", workspace: workspace)
@@ -310,14 +316,15 @@ final class PlanOutlineTests: XCTestCase {
     }
 
     @MainActor func testStoreSendsOperationsAndTakesTheAnsweredPlan() async throws {
-        let machine = PlanMachine()
-        machine.answer = .object(["plan": plan("p", rev: 5, items: [step("a", state: "done", by: "person")])])
+        let answer: JSONValue = .object([
+            "plan": plan("p", rev: 5, items: [step("a", state: "done", by: "person")])
+        ])
+        let machine = ScriptedMachine([.planApply: { _ in answer }])
         let store = PlanStore(client: machine)
         try await store.apply(chatID: "chat", planID: "p", ops: [PlanOps.set(["a"], .done)])
-        XCTAssertEqual(machine.sent.last?.0, .planApply)
-        XCTAssertEqual(machine.sent.last?.1["planId"], .string("p"))
+        XCTAssertEqual(machine.sent.last?.type, .planApply)
         XCTAssertEqual(
-            machine.sent.last?.1,
+            machine.sent.last?.payload,
             .object([
                 "chatId": .string("chat"), "planId": .string("p"),
                 "ops": .array([
@@ -329,22 +336,9 @@ final class PlanOutlineTests: XCTestCase {
     }
 }
 
-@MainActor private final class PlanMachine: MachineRequesting {
-    var handlers: [WireEvent: @MainActor @Sendable (JSONValue) -> Void] = [:]
-    var sent: [(WireRequest, JSONValue)] = []
-    var answer: JSONValue = .object(["plans": .array([])])
-    var listed: [JSONValue] = []
-
-    func emit(_ event: WireEvent, _ payload: JSONValue) { handlers[event]?(payload) }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        return type == .planList ? .object(["plans": .array(listed)]) : answer
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        handlers[event] = handler
-        return {}
+extension ScriptedMachine {
+    fileprivate static func listingPlans(_ plans: [JSONValue] = []) -> ScriptedMachine {
+        ScriptedMachine([.planList: { _ in .object(["plans": .array(plans)]) }])
     }
 }
 
@@ -431,36 +425,5 @@ final class PlanActivityHoldTests: XCTestCase {
         XCTAssertEqual(hold.shown, .init(steps: [first, second], working: false))
         hold.update(active: [first, second], working: true)
         XCTAssertEqual(hold.shown?.working, true)
-    }
-
-    func testRevealUnfoldsAncestorsAndDropsOnlyWhatStillHides() throws {
-        let value: JSONValue = .object([
-            "id": .string("plan"), "rev": .number(1), "createdAt": .string("2026-09-16T10:00:00Z"),
-            "meta": .object(["title": .string("Plan"), "kind": .string("steps"), "checks": .string("anyone")]),
-            "items": .array([
-                .object([
-                    "type": .string("section"), "id": .string("s"), "title": .string("Section"),
-                    "items": .array([
-                        .object([
-                            "type": .string("step"), "id": .string("p"), "title": .string("Parent"),
-                            "steps": .array([
-                                .object([
-                                    "type": .string("step"), "id": .string("c"), "title": .string("Child"),
-                                    "state": .string("done"),
-                                ])
-                            ]),
-                        ])
-                    ]),
-                ])
-            ]),
-        ])
-        let plan = PlanDocument(try value.decoded(as: StoredPlan.self))
-        XCTAssertEqual(
-            plan.reveal("c", filter: .all, collapseDone: false, collapsed: ["s", "p", "other"]),
-            PlanReveal(filter: .all, collapseDone: false, collapsed: ["other"]))
-        XCTAssertEqual(
-            plan.reveal("c", filter: .open, collapseDone: true, collapsed: []),
-            PlanReveal(filter: .all, collapseDone: false, collapsed: []))
-        XCTAssertNil(plan.reveal("missing", filter: .all, collapseDone: false, collapsed: []))
     }
 }

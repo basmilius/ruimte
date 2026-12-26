@@ -56,7 +56,8 @@ public enum LinkRoute: Equatable, Sendable {
 
 @MainActor public struct TaskTransportScheduler: TransportScheduling {
     nonisolated public init() {}
-    public func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void {
+    @discardableResult public func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void
+    {
         let task = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(milliseconds)) } catch { return }
             if !Task.isCancelled { action() }
@@ -124,9 +125,8 @@ public enum LinkRoute: Equatable, Sendable {
     private let scheduler: any TransportScheduling
     private let now: @MainActor () -> Double
     private var monitor: NWPathMonitor?
-    private var pathFingerprint: String?
     private var lastPath: NWPath?
-    private var pathRevision = 0
+    private var hasSeenPath = false
 
     /// `now` is in milliseconds since the device started, which a clock change never moves, and only measures how
     /// long an attempt takes.
@@ -143,8 +143,7 @@ public enum LinkRoute: Equatable, Sendable {
                 Task { @MainActor [weak self] in
                     guard let self, self.lastPath != path else { return }
                     self.lastPath = path
-                    self.pathRevision += 1
-                    self.pathChanged(fingerprint: String(self.pathRevision), reachable: path.status == .satisfied)
+                    self.pathChanged(reachable: path.status == .satisfied)
                 }
             }
             monitor.start(queue: DispatchQueue(label: "app.ruimte.mobile.network-path"))
@@ -165,10 +164,10 @@ public enum LinkRoute: Equatable, Sendable {
         for (id, entry) in Array(machines) { restart(id, entry: entry, reopen: isForeground, measured: false) }
     }
 
-    public func pathChanged(fingerprint: String, reachable: Bool) {
-        defer { pathFingerprint = fingerprint }
-        guard pathFingerprint != fingerprint else { return }
-        if pathFingerprint == nil { return }
+    /// The first path is the one the phone started on, so it changes nothing.
+    public func pathChanged(reachable: Bool) {
+        defer { hasSeenPath = true }
+        guard hasSeenPath else { return }
         // The default route can change while ICE still has a working path to the machine, so an open link is left to
         // its channel's liveness checks.
         for (id, entry) in Array(machines) where !entry.connected {
@@ -233,12 +232,6 @@ public enum LinkRoute: Equatable, Sendable {
     public func disconnectAll() {
         for entry in machines.values { suspend(entry) }
         machines.removeAll()
-    }
-
-    public func shutdown() {
-        monitor?.cancel()
-        monitor = nil
-        disconnectAll()
     }
 
     /// Drops the entry's link, then the entry once nobody holds it, or opens a new link when `reopen`. A scene that
