@@ -50,8 +50,9 @@ const MAX_LATE_CANDIDATES = 4;
 
 /*
  * The routes this side finds after its offer left. `next` hands out each route once, at most
- * `MAX_LATE_CANDIDATES` per attempt and never one the offer carried. Reflexive and relay routes take turns
- * and host routes come last, since those only help on the network both sides are on.
+ * `MAX_LATE_CANDIDATES` per attempt and never one the offer carried. The first relay goes before
+ * anything else, then reflexive and relay routes take turns. Host routes come last, since those only help on
+ * the network both sides are on.
  */
 export class LateCandidates {
     private readonly known = new Set<string>();
@@ -82,8 +83,13 @@ export class LateCandidates {
 
         const rank = (route: string): number => {
             const type = typeOf(route);
+            const sent = this.sentTypes.filter((other) => other === type).length;
 
-            return type === 'host' ? MAX_LATE_CANDIDATES : this.sentTypes.filter((sent) => sent === type).length;
+            if (type === 'relay' && sent === 0) {
+                return -1;
+            }
+
+            return type === 'host' ? MAX_LATE_CANDIDATES : sent;
         };
         const [first] = [...this.waiting].sort(([left], [right]) => rank(left) - rank(right));
 

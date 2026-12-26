@@ -29,6 +29,7 @@ class FakeChannel {
     readonly sent: Array<string | Uint8Array> = [];
     readyState = 'open';
     closed = false;
+    onopen: (() => void) | null = null;
     onmessage: ((message: { data: string | ArrayBuffer }) => void) | null = null;
     onclose: (() => void) | null = null;
 
@@ -639,7 +640,7 @@ describe('webRtcLink and routes that take their time', () => {
         }
     );
 
-    test('an attempt sends four later routes at most, reflexive and relay in turns and host last', async () => {
+    test('an attempt sends four later routes at most, a relay first, then reflexive and relay in turns and host last', async () => {
         const { peer, candidates, answer } = await gathering();
         const other = (candidate: string) => candidate.replace(/^candidate:/, 'candidate:1');
         peer.find(HOST);
@@ -650,7 +651,7 @@ describe('webRtcLink and routes that take their time', () => {
         peer.find(RELAY);
         await answer();
         await sleep(1_000);
-        expect(candidates()).toEqual([REFLEXIVE, RELAY, other(REFLEXIVE), other(HOST)]);
+        expect(candidates()).toEqual([RELAY, REFLEXIVE, other(REFLEXIVE), other(HOST)]);
 
         peer.find(other(RELAY));
         await sleep(1_000);
@@ -680,6 +681,30 @@ describe('webRtcLink and routes that take their time', () => {
         expect(without.candidates()).toEqual(reflexive);
     });
 
+    test.each([false, true])(
+        'after three host routes the last turn goes to a relay and not to a reflexive route found before it, gathering over: %p',
+        async (over) => {
+            const { peer, candidates, answer } = await gathering();
+            const hosts = [1, 2, 3].map((n) => HOST.replace(/^candidate:/, `candidate:1${n}`));
+            peer.find(HOST);
+            await sleep(250);
+            hosts.forEach((candidate) => peer.find(candidate));
+            await answer();
+            await sleep(549);
+            expect(candidates()).toEqual(hosts);
+
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+
+            if (over) {
+                peer.finishGathering();
+            }
+
+            await sleep(1_000);
+            expect(candidates()).toEqual([...hosts, RELAY]);
+        }
+    );
+
     test('after an attempt the machine answered but that never opened, the next offers wait for every route until one opens', async () => {
         const memory = { full: false };
         const attempt = async () => {
@@ -708,13 +733,39 @@ describe('webRtcLink and routes that take their time', () => {
         opened.peer.finishGathering();
         await tick();
         await opened.answer();
-        opened.peer.channel.deliver(CHALLENGE);
-        await tick();
-        opened.peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
-        await tick();
-        expect(opened.log.opened).toBe(1);
-
+        opened.peer.channel.onopen?.();
+        opened.link.close();
         expect((await attempt()).kinds()).toEqual(['offer']);
+    });
+
+    test('a refused handshake, or a failure after an offer with every route, leaves the next offer fast', async () => {
+        const memory = { full: false };
+        const attempt = async (complete: boolean) => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+
+            if (complete) {
+                context.peer.finishGathering();
+            }
+
+            await sleep(250);
+            expect(context.kinds()).toEqual(['offer']);
+            await context.answer();
+
+            return context;
+        };
+
+        const refused = await attempt(false);
+        refused.peer.channel.onopen?.();
+        refused.peer.channel.deliver({ type: 'direct.refused', reason: 'revoked' });
+        await tick();
+        expect(refused.log.closes).toHaveLength(1);
+
+        const complete = await attempt(true);
+        complete.peer.fail();
+        expect(complete.log.closes).toHaveLength(1);
+
+        await attempt(false);
     });
 
     test('links share one line for later routes without being given one', async () => {

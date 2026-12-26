@@ -77,7 +77,8 @@ export interface WebRtcLinkOptions {
     createSocket?(url: string): WebSocket;
     /*
      * Whether the offer waits for every route, kept by whoever opens one attempt after another. True from an
-     * attempt the machine answered but that never opened, since a late route may have got lost, until one opens.
+     * attempt that was answered on an offer without every route and got no channel, since a late route may have
+     * got lost, until a channel opens.
      */
     gathering?: { full: boolean };
     /* The line late candidates wait in; the one of this window unless a test brings its own. */
@@ -281,6 +282,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         let sendBacklog = 0;
         let sent: Promise<void> = Promise.resolve();
         let offerSdp: string | null = null;
+        let offerPartial = false;
+        let channelOpened = false;
         let binding: string | null = null;
         let peer: RTCPeerConnection | null = null;
         const closing = new AbortController();
@@ -325,7 +328,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             ended = true;
-            if (failure !== null && binding !== null && !authenticated) {
+            if (failure !== null && binding !== null && offerPartial && !channelOpened) {
                 gathering.full = true;
             }
             closing.abort();
@@ -521,7 +524,6 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             authenticated = true;
-            gathering.full = false;
             clearTimeout(timer);
             let received: number | null = null;
             let relayed: boolean | null = null;
@@ -671,6 +673,10 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             peer = created;
             channel = created.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
             channel.binaryType = 'arraybuffer';
+            channel.onopen = () => {
+                channelOpened = true;
+                gathering.full = false;
+            };
             channel.onmessage = (message) => onPiece(message.data);
             channel.onclose = () => end(i18next.t(authenticated ? 'machines:direct.channelClosed' : 'machines:direct.channelClosedEarly'));
             created.onconnectionstatechange = () => {
@@ -706,6 +712,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             if (offerSdp === null) {
                 throw new Error(i18next.t('machines:direct.noOffer'));
             }
+            offerPartial = created.iceGatheringState !== 'complete';
             lateCandidates.offered(offerSdp);
             signaling?.send({ kind: 'offer', sdp: offerSdp });
         };
