@@ -12,16 +12,6 @@ export function forgetTicket(endpointId: string): void {
     tickets.delete(endpointId);
 }
 
-/* The row moved onto the id its daemon answers with; the ticket is for that same daemon. */
-export function rekeyTicket(oldId: string, newId: string): void {
-    const ticket = tickets.get(oldId);
-    if (ticket === undefined || oldId === newId) {
-        return;
-    }
-    tickets.delete(oldId);
-    tickets.set(newId, ticket);
-}
-
 /*
  * The local secret the desktop shell read from the daemon's home, for the row of the daemon that
  * served this page. It lives in memory only, like a ticket, and is asked for again on every connection.

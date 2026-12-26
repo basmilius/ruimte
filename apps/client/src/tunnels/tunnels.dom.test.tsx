@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import type { Credential, ProjectSummary, TunnelState } from '@ruimte/contracts';
 import { act } from 'react';
 import { usePickedMachineState } from '@/machines/picked-machine';
@@ -8,9 +8,11 @@ import { useProjectList } from '@/state/project-list';
 import { useUi } from '@/state/ui';
 import { ConsentDialog } from '@/tunnels/ConsentDialog';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, everything, installDesktop, menuItem, removeDesktop, typeInto } from '../../testing/dom-helpers';
+import { buttonWithText, dialog, everything, installDesktop, menuItem, menuLabels, removeDesktop, typeInto } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
+import { closedAfterTest } from '../../testing/test-scope';
 import { McpPane } from './McpPane';
 import { TunnelsPane } from './TunnelsPane';
 
@@ -71,10 +73,6 @@ function tokenField(): HTMLInputElement | null {
     return document.querySelector<HTMLInputElement>('input[aria-label="API token"]');
 }
 
-function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
-}
-
 function inputNamed(name: string): HTMLInputElement {
     return document.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
 }
@@ -93,6 +91,37 @@ async function pick(select: string, option: string): Promise<void> {
 async function open(): Promise<void> {
     await page.render(<TunnelsPane />);
     await until(() => everything().includes('Cloudflare'));
+}
+
+async function openAddDialog(): Promise<void> {
+    await open();
+    await until(() => buttonWithText('Add hostname') !== null);
+    await clickOn(buttonWithText('Add hostname'));
+    await until(() => dialog() !== null);
+}
+
+async function typeOtherPort(port: string): Promise<void> {
+    await pick('Port', 'Other port');
+    await until(() => document.querySelector('input[aria-label="Port"]') !== null);
+    await typeInto(inputNamed('Port'), port);
+}
+
+/* What Enter in a field does in a browser, which happy-dom does not. */
+async function submitDialog(): Promise<void> {
+    await act(async () => dialog()!.querySelector('form')!.requestSubmit());
+}
+
+/* Another machine of the account, picked in the settings and let go after the test. */
+function pickOtherMachine(other: FakeMachine): void {
+    useEndpoints.getState().add(remoteEndpoint('tunnels-other', 'Build Mac'));
+
+    const stop = connectFakeMachine(other, 'tunnels-other');
+
+    closedAfterTest(() => {
+        stop();
+        usePickedMachineState.setState({ id: null });
+    });
+    usePickedMachineState.getState().pick('tunnels-other');
 }
 
 async function openMcp(): Promise<void> {
@@ -296,27 +325,14 @@ describe('the Cloudflare card', () => {
         const other = new FakeMachine();
 
         other.answer('tunnel.state', () => bareState({ stage: 'not-installed', clients: 2 }));
-        useEndpoints.getState().add({
-            id: 'tunnels-other',
-            label: 'Build Mac',
-            httpBaseUrl: 'http://127.0.0.1:2',
-            wsBaseUrl: 'ws://127.0.0.1:2',
-            reachability: 'lan',
-            daemonId: null,
-            daemonPublicKey: null
-        });
-
-        const stop = connectFakeMachine(other, 'tunnels-other');
-
-        usePickedMachineState.getState().pick('tunnels-other');
+        pickOtherMachine(other);
         await open();
         await until(() => everything().includes('Set up tunnels in the app on that machine.'));
         await until(() => everything().includes('cloudflared not installed'));
         expect(everything()).toContain('2 clients active lately');
         expect(buttonWithText('Install')).toBeNull();
-        await page.unmount();
-        stop();
-        usePickedMachineState.setState({ id: null });
+        // The machine lists credentials to the window that manages it alone.
+        expect(other.requests('credential.list')).toEqual([]);
     });
 });
 
@@ -361,10 +377,7 @@ describe('the hostnames', () => {
 
     test('adds a dev server in the dialog: a port from the list first, then another port on the other domain', async () => {
         machine.answer('tunnel.add', () => state);
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         // Nothing guards a dev server, so the dialog says so before Add.
         expect(everything()).toContain('Anyone with the address reaches this dev server.');
 
@@ -378,9 +391,7 @@ describe('the hostnames', () => {
 
         await clickOn(buttonWithText('Add hostname'));
         await until(() => dialog() !== null);
-        await pick('Port', 'Other port');
-        await until(() => document.querySelector('input[aria-label="Port"]') !== null);
-        await typeInto(inputNamed('Port'), '3001');
+        await typeOtherPort('3001');
         await typeInto(inputNamed('Label'), 'api-tunnel.passly.dev');
         await pick('Domain', '.passly.dev');
         await clickOn(buttonWithText('Add', dialog()!));
@@ -390,10 +401,7 @@ describe('the hostnames', () => {
 
     test('asks for a port on the computer that runs the tunnel when that is another one, without offering the ports here', async () => {
         state = stateOf({ tunnel: { name: 'office', created: false, runner: 'other', others: [] } });
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         expect(document.querySelector('input[aria-label="Port"]')).not.toBeNull();
 
         await typeInto(inputNamed('Port'), '8080');
@@ -403,10 +411,7 @@ describe('the hostnames', () => {
 
     test('proposes a long random label for the MCP and adds it on the first domain, without a port', async () => {
         machine.answer('tunnel.add', () => state);
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         await clickOn([...document.querySelectorAll('[role="radio"]')].find((radio) => radio.textContent === 'Ruimte MCP') ?? null);
         await until(() => inputNamed('Label').value === 'mcp-0123456789abcdef');
         expect(document.querySelector('[aria-label="Port"]')).toBeNull();
@@ -419,15 +424,10 @@ describe('the hostnames', () => {
 
     test('adds a dev server with a host header and https under Advanced', async () => {
         machine.answer('tunnel.add', () => state);
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         expect(document.querySelector('input[aria-label="Host header"]')).toBeNull();
 
-        await pick('Port', 'Other port');
-        await until(() => document.querySelector('input[aria-label="Port"]') !== null);
-        await typeInto(inputNamed('Port'), '443');
+        await typeOtherPort('443');
         await typeInto(inputNamed('Label'), 'passly');
         await clickOn(buttonWithText('Advanced', dialog()!));
         await until(() => document.querySelector('input[aria-label="Host header"]') !== null);
@@ -490,10 +490,7 @@ describe('the hostnames', () => {
     });
 
     test('opens the dialog empty again after a cancel', async () => {
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         await typeInto(inputNamed('Label'), 'shop');
         await clickOn(buttonWithText('Cancel', dialog()!));
         await until(() => dialog() === null);
@@ -507,10 +504,7 @@ describe('the hostnames', () => {
         machine.answer('tunnel.add', () => {
             throw new Error('app.bmnw.nl already has a A record pointing at 203.0.113.9 that Ruimte did not make, so Ruimte leaves it alone.');
         });
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         await pick('Port', '3000 · Vite');
         await clickOn(buttonWithText('Add', dialog()!));
         await until(() => dialog()?.textContent?.includes('app.bmnw.nl already has a A record') === true);
@@ -518,13 +512,8 @@ describe('the hostnames', () => {
     });
 
     test('proposes a label that follows every digit of the port until the person types one of their own', async () => {
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
-        await pick('Port', 'Other port');
-        await until(() => document.querySelector('input[aria-label="Port"]') !== null);
-        await typeInto(inputNamed('Port'), '4');
+        await openAddDialog();
+        await typeOtherPort('4');
         expect(inputNamed('Label').value).toBe('dev-4');
 
         await typeInto(inputNamed('Port'), '4299');
@@ -535,18 +524,13 @@ describe('the hostnames', () => {
         expect(inputNamed('Label').value).toBe('shop');
     });
 
-    test('adds with Enter in a field, and saves an edit with Enter', async () => {
+    test('adds by submitting the form from a field, and saves an edit the same way', async () => {
         state = stateOf({ rows: [{ id: 'b', kind: 'dev', hostname: 'passly.bmnw.nl', port: 80, enabled: true, comeBack: false }] });
         machine.answer('tunnel.add', () => state);
         machine.answer('tunnel.update', () => state);
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
-        await pick('Port', 'Other port');
-        await until(() => document.querySelector('input[aria-label="Port"]') !== null);
-        await typeInto(inputNamed('Port'), '5173');
-        await pressKey(inputNamed('Label'), 'Enter');
+        await openAddDialog();
+        await typeOtherPort('5173');
+        await submitDialog();
         await until(() => machine.requests('tunnel.add').length === 1);
         expect(machine.requests('tunnel.add')[0]).toEqual({ kind: 'dev', zone: 'zone-bmnw', label: 'dev-5173', port: 5173 });
         await until(() => dialog() === null);
@@ -556,7 +540,7 @@ describe('the hostnames', () => {
         await clickOn(menuItem('Edit'));
         await until(() => dialog()?.textContent?.includes('Edit hostname') === true);
         await typeInto(inputNamed('Port'), '8080');
-        await pressKey(inputNamed('Port'), 'Enter');
+        await submitDialog();
         await until(() => machine.requests('tunnel.update').length === 1);
         expect(machine.requests('tunnel.update')[0]).toEqual({ id: 'b', port: 8080, origin: {} });
     });
@@ -565,10 +549,7 @@ describe('the hostnames', () => {
         let answer: (next: TunnelState) => void = () => undefined;
 
         machine.answer('tunnel.add', () => new Promise<TunnelState>((resolve) => (answer = resolve)));
-        await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
+        await openAddDialog();
         await pick('Port', '3000 · Vite');
         await clickOn(buttonWithText('Add', dialog()!));
         await until(() => machine.requests('tunnel.add').length === 1);
@@ -577,7 +558,7 @@ describe('the hostnames', () => {
         expect(inputNamed('Label').disabled).toBe(true);
 
         // A second Enter while the first add is on its way sends nothing.
-        await pressKey(inputNamed('Label'), 'Enter');
+        await submitDialog();
         expect(machine.requests('tunnel.add')).toHaveLength(1);
 
         await act(async () => answer(state));
@@ -615,13 +596,7 @@ describe('the hostnames', () => {
             cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
         });
         await until(() => menuItem('Turn on') !== null);
-        expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual([
-            'Open',
-            'Copy address',
-            'Edit',
-            'Turn on',
-            'Remove'
-        ]);
+        expect(menuLabels()).toEqual(['Open', 'Copy address', 'Edit', 'Turn on', 'Remove']);
 
         await clickOn(menuItem('Turn on'));
         await until(() => machine.requests('tunnel.update').length === 1);
@@ -726,7 +701,7 @@ describe('the external MCP', () => {
         await until(() => everything().includes('Through https://mcp-x7.bmnw.nl/mcp, on your tunnel.'));
     });
 
-    // Council rounds 16 and 17: no Cloudflare row offered Try again here, and the machine's Try again would install cloudflared.
+    // The machine's own Try again would install cloudflared first, so this one only turns the listener on.
     test.each([
         ['before cloudflared is installed', () => bareState({ stage: 'not-installed' })],
         [
@@ -751,19 +726,21 @@ describe('the external MCP', () => {
 });
 
 describe('a bearer', () => {
+    const MADE: Credential = {
+        id: 'cred-1',
+        label: 'Hosted bot',
+        kind: 'bearer',
+        grant: { tier: 'work', projects: null, ceiling: 'supervised', approvals: false },
+        bearerOnHostname: false,
+        expiresAt: null,
+        createdAt: 1,
+        lastUsedAt: null
+    };
+
     test('shows its secret once, and never again', async () => {
         state = stateOf({ mcp: { enabled: true, port: 4230 } });
         machine.answer('credential.create', (payload) => {
-            const made: Credential = {
-                id: 'cred-1',
-                label: payload.label,
-                kind: 'bearer',
-                grant: { tier: 'work', projects: null, ceiling: 'supervised', approvals: false },
-                bearerOnHostname: false,
-                expiresAt: null,
-                createdAt: 1,
-                lastUsedAt: null
-            };
+            const made: Credential = { ...MADE, label: payload.label };
 
             credentials = [made];
 
@@ -771,7 +748,7 @@ describe('a bearer', () => {
         });
         await openMcp();
         await until(() => buttonWithText('New bearer') !== null);
-        expect(everything()).toContain('No clients yet');
+        await until(() => everything().includes('No clients yet'));
         await clickOn(buttonWithText('New bearer'));
         await until(() => document.querySelector('input[maxlength="120"]') !== null);
         await typeInto(document.querySelector<HTMLInputElement>('input[maxlength="120"]')!, 'Hosted bot');
@@ -794,6 +771,31 @@ describe('a bearer', () => {
         expect(everything()).not.toContain('rmb_only-shown-once');
     });
 
+    test('says when its secret could not be copied', async () => {
+        const copied: string[] = [];
+        const writeText = spyOn(navigator.clipboard, 'writeText').mockImplementation(async (text) => {
+            copied.push(text);
+            throw new Error('denied');
+        });
+
+        try {
+            state = stateOf({ mcp: { enabled: true, port: 4230 } });
+            machine.answer('credential.create', () => ({ credential: MADE, secret: 'rmb_only-shown-once' }));
+            await openMcp();
+            await until(() => buttonWithText('New bearer') !== null);
+            await clickOn(buttonWithText('New bearer'));
+            await until(() => document.querySelector('input[maxlength="120"]') !== null);
+            await typeInto(document.querySelector<HTMLInputElement>('input[maxlength="120"]')!, 'Hosted bot');
+            await clickOn(buttonWithText('Create'));
+            await until(() => everything().includes('Use it at http://127.0.0.1:4230/mcp.'));
+            await clickOn(buttonWithText('Copy', dialog()!));
+            await until(() => everything().includes('Could not copy the bearer.'));
+            expect(copied).toEqual(['rmb_only-shown-once']);
+        } finally {
+            writeText.mockRestore();
+        }
+    });
+
     test('stays open until the machine answered, so its secret is always seen', async () => {
         const made = Promise.withResolvers<{ credential: Credential; secret: string }>();
 
@@ -809,18 +811,7 @@ describe('a bearer', () => {
         expect(buttonWithText('Cancel', dialog()!)?.disabled).toBe(true);
         await pressKey(document.querySelector<HTMLInputElement>('input[maxlength="120"]')!, 'Escape');
 
-        const credential: Credential = {
-            id: 'cred-1',
-            label: 'Hosted bot',
-            kind: 'bearer',
-            grant: { tier: 'work', projects: null, ceiling: 'supervised', approvals: false },
-            bearerOnHostname: false,
-            expiresAt: null,
-            createdAt: 1,
-            lastUsedAt: null
-        };
-
-        await act(async () => made.resolve({ credential, secret: 'rmb_only-shown-once' }));
+        await act(async () => made.resolve({ credential: MADE, secret: 'rmb_only-shown-once' }));
         await until(() => dialog()?.textContent?.includes('rmb_only-shown-once') === true);
     });
 
@@ -915,6 +906,21 @@ describe('the use of a credential', () => {
         await until(() => !cells().includes('Never'));
     });
 
+    test('says why the clients could not be listed, instead of that there are none', async () => {
+        machine.answer('credential.list', () => {
+            throw new Error('The credentials could not be read.');
+        });
+        await openMcp();
+        await until(() => everything().includes('The credentials could not be read.'));
+        expect(everything()).not.toContain('No clients yet');
+
+        credentials = [bearer(null)];
+        machine.answer('credential.list', () => ({ credentials }));
+        await act(async () => machine.emit('tunnel.changed', {}));
+        await until(() => cells().some((cell) => cell.includes('Hosted bot')));
+        expect(everything()).not.toContain('The credentials could not be read.');
+    });
+
     test('revokes a client from its menu, after a confirmation', async () => {
         state = stateOf({ mcp: { enabled: true, port: 4230 } });
         credentials = [bearer(null)];
@@ -941,28 +947,13 @@ describe('the use of a credential', () => {
         let clients = 0;
 
         other.answer('tunnel.state', () => stateOf({ clients }));
-        useEndpoints.getState().add({
-            id: 'tunnels-other',
-            label: 'Build Mac',
-            httpBaseUrl: 'http://127.0.0.1:2',
-            wsBaseUrl: 'ws://127.0.0.1:2',
-            reachability: 'lan',
-            daemonId: null,
-            daemonPublicKey: null
-        });
-
-        const stop = connectFakeMachine(other, 'tunnels-other');
-
-        usePickedMachineState.getState().pick('tunnels-other');
+        pickOtherMachine(other);
         await open();
         await until(() => everything().includes('0 clients active lately'));
 
         clients = 1;
         await act(async () => other.emit('tunnel.changed', {}));
         await until(() => everything().includes('1 client active lately'));
-        await page.unmount();
-        stop();
-        usePickedMachineState.setState({ id: null });
     });
 });
 

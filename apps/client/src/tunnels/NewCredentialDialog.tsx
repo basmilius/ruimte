@@ -1,4 +1,4 @@
-import { Button, Checkbox, Dialog, Field, FormError, Input, messageOf, ScrollArea } from '@adecore/ui';
+import { Button, Checkbox, copyText, Dialog, Field, FormError, Input, messageOf, ScrollArea } from '@adecore/ui';
 import { DEFAULT_EXTERNAL_CEILING, DEFAULT_EXTERNAL_TIER } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,13 +16,14 @@ const FRESH: GrantDraft = { tier: DEFAULT_EXTERNAL_TIER, ceiling: DEFAULT_EXTERN
 export function NewCredentialDialog({
     open,
     endpointId,
-    port,
+    address,
     onOpenChange,
     onCreated
 }: {
     open: boolean;
     endpointId: string;
-    port: number | null;
+    /* Where the external MCP listens on this machine; null while it is off. */
+    address: string | null;
     onOpenChange: (open: boolean) => void;
     onCreated: () => void;
 }) {
@@ -50,6 +51,7 @@ export function NewCredentialDialog({
 
     const create = async (): Promise<void> => {
         setBusy(true);
+        setFailure(null);
 
         try {
             const made = await transportFor(endpointId)?.request('credential.create', {
@@ -68,6 +70,10 @@ export function NewCredentialDialog({
         } finally {
             setBusy(false);
         }
+    };
+
+    const copy = async (text: string): Promise<void> => {
+        setFailure((await copyText(text)) ? null : t('tunnels.bearer.copyFailed'));
     };
 
     return (
@@ -107,12 +113,11 @@ export function NewCredentialDialog({
                             <code aria-label={t('tunnels.bearer.secret')} className="rounded-md bg-surface-hover p-2 text-xs break-all select-all">
                                 {secret}
                             </code>
-                            {port !== null && (
-                                <p className="text-xs text-text-muted">{t('tunnels.bearer.where', { address: `http://127.0.0.1:${port}/mcp` })}</p>
-                            )}
+                            {address !== null && <p className="text-xs text-text-muted">{t('tunnels.bearer.where', { address })}</p>}
+                            {failure !== null && <FormError>{failure}</FormError>}
                         </div>
                         <Dialog.Footer>
-                            <Button onClick={() => void navigator.clipboard.writeText(secret)}>{t('common:action.copy')}</Button>
+                            <Button onClick={() => void copy(secret)}>{t('common:action.copy')}</Button>
                             <Button variant="primary" onClick={close}>
                                 {t('common:action.close')}
                             </Button>

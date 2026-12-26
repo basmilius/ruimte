@@ -12,16 +12,18 @@ export type TunnelChange = (type: TunnelChangeType, payload?: object) => Promise
 
 /*
  * The tunnels of one machine and the credentials of the clients elsewhere, read again whenever the machine says they
- * moved. Each change is a request that answers with the state it left, so the screen never waits for the event.
+ * moved. Only a window that manages the machine asks for the credentials, since the machine refuses them to any other.
+ * Each change is a request that answers with the state it left, so the screen never waits for the event.
  */
-export function useTunnels(endpointId: string) {
+export function useTunnels(endpointId: string, manages: boolean) {
     const { t } = useTranslation('settings');
     const status = useEndpointConnection(endpointId).status;
-    // The newest request of the section, so a machine with an older shape of the state offers no Tunnels.
+    // Machines before 0.31.0 have no Tunnels.
     const answers = useMachineAnswers(endpointId, 'tunnel.link');
     const [state, setState] = useState<TunnelState | null>(null);
     const [credentials, setCredentials] = useState<FromMachine<Credential>[] | null>(null);
     const [loadFailure, setLoadFailure] = useState<string | null>(null);
+    const [credentialsFailure, setCredentialsFailure] = useState<string | null>(null);
     // Apart from the load: the machine also says the state moved for a change it refuses, and the read that follows would clear the reason.
     const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -39,11 +41,18 @@ export function useTunnels(endpointId: string) {
                 setLoadFailure(null);
             })
             .catch((e: unknown) => setLoadFailure(messageOf(e, t('tunnels.loadFailed'))));
-        // Only the local secret lists credentials; another client reads the state alone.
+
+        if (!manages) {
+            return;
+        }
+
         transport
             .request('credential.list', {})
-            .then((next) => setCredentials(next.credentials))
-            .catch(() => setCredentials(null));
+            .then((next) => {
+                setCredentials(next.credentials);
+                setCredentialsFailure(null);
+            })
+            .catch((e: unknown) => setCredentialsFailure(messageOf(e, t('tunnels.clients.loadFailed'))));
     };
 
     useEffect(() => {
@@ -81,5 +90,5 @@ export function useTunnels(endpointId: string) {
         setRefusal(await attempt(type, payload));
     };
 
-    return { answers, open: status === 'open', state, credentials, failure: refusal ?? loadFailure, load, attempt, change };
+    return { answers, open: status === 'open', state, credentials, credentialsFailure, failure: refusal ?? loadFailure, load, attempt, change };
 }
