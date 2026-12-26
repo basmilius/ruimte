@@ -88,7 +88,11 @@ describe.skipIf(process.platform === 'win32')('what Claude Code is started with'
         const models = new ShortTextModels({
             choice: () => ({ provider: 'claude', model: 'claude-haiku-5-5' }),
             registry,
-            accounts: { snapshot: () => ({ accounts: { claude: { kind: 'claude' } }, statuses: [] }) as never, envFor: (_kind, _account, env) => ({ ...env }) },
+            accounts: {
+                snapshot: () => ({ accounts: { claude: { kind: 'claude' } }, statuses: [] }) as never,
+                envFor: (_kind, _account, env) => ({ ...env }),
+                launched: () => undefined
+            },
             cwdFor: async (folder) => folder
         });
 

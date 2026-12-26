@@ -20,7 +20,7 @@ const StateSchema = z.object({
 });
 type State = z.infer<typeof StateSchema>;
 
-/* Machine state: no client's file request reaches it (`fs/machine-home.ts`), and nothing sends it anywhere. */
+/* Machine state: no client's file request reaches it (`disk/machine-home.ts`), and nothing sends it anywhere. */
 export function uiDiagnosticsPath(home: string): string {
     return join(home, 'usage', 'ui-diagnostics.json');
 }
@@ -60,10 +60,6 @@ export class UiDiagnosticTally {
         } catch (e) {
             console.warn('The tally of UI diagnostics would not read; it starts over:', errorText(e));
         }
-    }
-
-    snapshot(): Readonly<State> {
-        return this.state;
     }
 
     observe(event: SessionEvent): void {

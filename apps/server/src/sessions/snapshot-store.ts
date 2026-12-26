@@ -64,7 +64,7 @@ export interface SnapshotSchedule {
  * keeps changing only every so many passes (`Session.changedScreen`). One pass runs at a time: a flush
  * that finds a timer pass in flight runs after it, since that pass may have left a busy screen out.
  */
-export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, intervalMs: number = SNAPSHOT_INTERVAL_MS): SnapshotSchedule {
+export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore): SnapshotSchedule {
     let inFlight: { final: boolean; done: Promise<void> } | null = null;
 
     const pass = async (final: boolean): Promise<void> => {
@@ -108,7 +108,7 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, 
 
     const timer = setInterval(() => {
         run(false).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
-    }, intervalMs);
+    }, SNAPSHOT_INTERVAL_MS);
 
     return {
         flush: () => run(true),

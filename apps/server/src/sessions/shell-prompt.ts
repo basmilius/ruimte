@@ -8,8 +8,6 @@ interface EmptyShellPrompt {
     cwd: string;
 }
 
-type ShellWorkingDirectory = { state: 'known'; cwd: string; revision: number } | { state: 'unknown' };
-
 export type ShellPrepareOutcome = 'inserted' | 'refused' | 'unconfirmed';
 
 export interface ShellEditorConnection {
@@ -69,6 +67,7 @@ export class ShellPrompt {
         return this.empty;
     }
 
+    /* A live observation, never the launch cwd or a cached OSC value; null for a busy or unsupported shell. */
     async inspect(): Promise<(ShellEditorState & { revision: number }) | null> {
         const editor = this.editor;
         const revision = this.revision;
@@ -82,12 +81,6 @@ export class ShellPrompt {
         }
         this.empty = state.empty ? { cwd: state.cwd, revision } : null;
         return { ...state, revision };
-    }
-
-    /* A live observation, never the launch cwd or a cached OSC value; busy/unsupported shells are unknown. */
-    async workingDirectory(): Promise<ShellWorkingDirectory> {
-        const state = await this.inspect();
-        return state ? { state: 'known', cwd: state.cwd, revision: state.revision } : { state: 'unknown' };
     }
 
     async prepare(prompt: EmptyShellPrompt, command: string, validate: () => void): Promise<ShellPrepareOutcome> {

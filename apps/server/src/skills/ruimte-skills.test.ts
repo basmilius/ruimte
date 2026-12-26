@@ -68,6 +68,22 @@ describe('the skills Ruimte ships', () => {
         expect(recordOf(disk)).toEqual({ folders: [] });
     });
 
+    test('that left Ruimte and would not go stay in the record, so the next start removes them', async () => {
+        const disk = new MemorySkillDisk();
+        await placed(disk);
+        disk.failing.add('remove');
+
+        await placed(disk, []);
+
+        expect(recordOf(disk)).toEqual({ folders: ['ruimte-sketch'] });
+
+        disk.failing.delete('remove');
+        await placed(disk, []);
+
+        expect(disk.folder(at('ruimte-sketch'))).toEqual({});
+        expect(recordOf(disk)).toEqual({ folders: [] });
+    });
+
     test('never take over a folder of their name the daemon did not write, and hand their text instead', async () => {
         const disk = new MemorySkillDisk();
         disk.files.set(at('ruimte-sketch', 'SKILL.md'), 'written by a person');

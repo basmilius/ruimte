@@ -25,7 +25,13 @@ function rig(initial: string | null = null) {
         }
     });
 
-    return { tally, file: () => file, due: () => run };
+    const written = async (): Promise<{ version: number; blocks: number; flawed: number; counts: Record<string, number> }> => {
+        await tally.persist();
+
+        return JSON.parse(file!);
+    };
+
+    return { tally, file: () => file, written, due: () => run };
 }
 
 function reply(id: string, source: string, streaming = false): SessionEvent {
@@ -37,12 +43,12 @@ function reply(id: string, source: string, streaming = false): SessionEvent {
     } as SessionEvent;
 }
 
-test('counts each block once, under the code, the component and the prop of every diagnostic', () => {
-    const { tally } = rig();
+test('counts each block once, under the code, the component and the prop of every diagnostic', async () => {
+    const { tally, written } = rig();
     tally.observe(reply('a', '<Stats><Stat label="Tests" value="42" tone="loud"/></Stats>'));
     tally.observe(reply('b', '<Dial/>'));
     tally.observe(reply('c', '<Summary>Fine</Summary>'));
-    expect(tally.snapshot()).toEqual({
+    expect(await written()).toEqual({
         version: 1,
         blocks: 3,
         flawed: 2,
@@ -50,15 +56,14 @@ test('counts each block once, under the code, the component and the prop of ever
     });
 });
 
-test('a reply sent again, a reply still streaming and another kind of event count nothing', () => {
-    const { tally } = rig();
+test('a reply sent again, a reply still streaming and another kind of event count nothing', async () => {
+    const { tally, written } = rig();
     const flawed = reply('a', '<Dial/>');
     tally.observe(flawed);
     tally.observe(flawed);
     tally.observe(reply('b', '<Dial/>', true));
     tally.observe({ event: 'chat.status', payload: {} } as unknown as SessionEvent);
-    expect(tally.snapshot().blocks).toBe(1);
-    expect(tally.snapshot().counts).toEqual({ 'unknown_component Dial': 1 });
+    expect(await written()).toEqual({ version: 1, blocks: 1, flawed: 1, counts: { 'unknown_component Dial': 1 } });
 });
 
 test('holds names only, never a value or a word of the block', async () => {
@@ -80,11 +85,11 @@ test('writes once a minute after a change, and reads back what it wrote', async 
     await Promise.resolve();
     const second = rig(first.file());
     await second.tally.load();
-    expect(second.tally.snapshot().counts).toEqual({ 'unknown_component Dial': 2 });
+    expect((await second.written()).counts).toEqual({ 'unknown_component Dial': 2 });
 });
 
 test('a file that will not read starts the tally over', async () => {
-    const { tally } = rig('{"version":7}');
+    const { tally, written } = rig('{"version":7}');
     await tally.load();
-    expect(tally.snapshot().blocks).toBe(0);
+    expect(await written()).toEqual({ version: 1, blocks: 0, flawed: 0, counts: {} });
 });

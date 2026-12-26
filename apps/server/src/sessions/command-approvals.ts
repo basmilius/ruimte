@@ -7,6 +7,7 @@ import { isNotFound } from '@adecore/utils/errors';
 import { isCanvasView, type ProjectView, type StandaloneNode } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
+import { errorText } from '../error-text.ts';
 import { writeJsonDocument } from '../projects/project-files.ts';
 
 const ApprovalSchema = z.object({
@@ -70,6 +71,8 @@ export class CommandApprovals {
             this.unbound = new Set(UnboundSchema.parse(JSON.parse(await readFile(this.unboundPath, 'utf8'))).hashes);
         } catch (error) {
             if (!isNotFound(error)) {
+                console.error('Reading the approvals from before the cwd was bound failed:', errorText(error));
+
                 return;
             }
 
@@ -105,7 +108,8 @@ export class CommandApprovals {
 
             try {
                 await this.saveUnbound();
-            } catch {
+            } catch (e) {
+                console.error(`Moving the approval of ${nodeId} to its cwd failed:`, errorText(e));
                 this.unbound.add(unbound);
 
                 return false;
@@ -119,7 +123,9 @@ export class CommandApprovals {
                 await this.approvals.remove(unbound);
 
                 return await this.write(hash);
-            } catch {
+            } catch (e) {
+                console.error(`Moving the approval of ${nodeId} to its cwd failed:`, errorText(e));
+
                 return false;
             }
         });
