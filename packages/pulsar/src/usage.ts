@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /*
  * Anonymous usage statistics: a machine counts per UTC day and sends each finished day once. Nothing in a
- * day names a person, a machine or a project: no ids, no keys, no names, no paths, only the counts below.
+ * day names a person, a machine or a project: no ids, no keys, no names, no paths, only counts from a fixed list.
  */
 
 // A machine sends at most the last seven finished days it missed; one day more absorbs a slow clock.
@@ -11,119 +11,6 @@ export const USAGE_MAX_DAYS_PER_BATCH = 7;
 // Well above a heavy day of one machine, so only a broken or forged counter meets it. A machine clamps before it sends.
 export const USAGE_MAX_COUNT = 100_000;
 export const USAGE_MAX_STARTUP_MS = 600_000;
-
-// The fields of the address book's batch, frozen: daemons before 0.22 send exactly these, and the batch is read strictly.
-export const USAGE_POINTS = {
-    day: [
-        'active',
-        'firstThisWeek',
-        'firstThisMonth',
-        'startupMs',
-        'projectsOpened',
-        'terminalsStarted',
-        'agentsDelegated',
-        'teamsDelegated',
-        'launchesRun',
-        'worktreeMerges',
-        'clientsDesktop',
-        'clientsIos',
-        'clientsStation',
-        'clientsPeer',
-        'browserActions',
-        'deviceActions',
-        'databaseActions',
-        'computerActions'
-    ],
-    work: [
-        'viewsCanvas',
-        'viewsChat',
-        'viewsTerminal',
-        'viewsBrowser',
-        'viewsDevice',
-        'viewsDrawing',
-        'viewsDiagram',
-        'viewsFile',
-        'viewsDatabase',
-        'chatsClaude',
-        'chatsCodex',
-        'chatsGemini',
-        'chatsCopilot',
-        'chatsApple',
-        'turnsClaude',
-        'turnsCodex',
-        'turnsGemini',
-        'turnsCopilot',
-        'turnsApple'
-    ],
-    verbs: [
-        'verbsRead',
-        'verbsTask',
-        'verbsMessage',
-        'verbsAgent',
-        'verbsCanvas',
-        'verbsBrowser',
-        'verbsDevice',
-        'verbsDatabase',
-        'verbsComputer',
-        'verbsWorktree',
-        'verbsLaunches',
-        'verbsSecret',
-        'verbsLanguage'
-    ]
-} as const;
-
-export type UsagePointKind = keyof typeof USAGE_POINTS;
-export const USAGE_POINT_KINDS = Object.keys(USAGE_POINTS) as UsagePointKind[];
-
-export type UsageField = (typeof USAGE_POINTS)[UsagePointKind][number];
-
-// The fields of `day` that describe the day rather than count something in it.
-const USAGE_DAY_MEASURES = ['active', 'firstThisWeek', 'firstThisMonth', 'startupMs'] as const;
-type UsageDayMeasure = (typeof USAGE_DAY_MEASURES)[number];
-
-export type UsageCounter = Exclude<UsageField, UsageDayMeasure>;
-
-const MEASURES: ReadonlySet<string> = new Set(USAGE_DAY_MEASURES);
-
-const USAGE_COUNTERS = USAGE_POINT_KINDS.flatMap((kind) => USAGE_POINTS[kind].filter((key) => !MEASURES.has(key))) as UsageCounter[];
-
-// Every agent verb in one group, since the batch has fewer counters than there are verbs.
-export const USAGE_VERB_COUNTERS = {
-    help: 'verbsRead',
-    list: 'verbsRead',
-    read: 'verbsRead',
-    provider: 'verbsRead',
-    done: 'verbsTask',
-    task: 'verbsTask',
-    plan: 'verbsTask',
-    answer: 'verbsTask',
-    notify: 'verbsMessage',
-    alert: 'verbsMessage',
-    flag: 'verbsMessage',
-    chat: 'verbsMessage',
-    agent: 'verbsAgent',
-    team: 'verbsAgent',
-    fork: 'verbsAgent',
-    node: 'verbsCanvas',
-    link: 'verbsCanvas',
-    view: 'verbsCanvas',
-    ui: 'verbsCanvas',
-    project: 'verbsCanvas',
-    visual: 'verbsCanvas',
-    artifact: 'verbsCanvas',
-    browser: 'verbsBrowser',
-    device: 'verbsDevice',
-    database: 'verbsDatabase',
-    computer: 'verbsComputer',
-    worktree: 'verbsWorktree',
-    launches: 'verbsLaunches',
-    operation: 'verbsLaunches',
-    tool: 'verbsLaunches',
-    routine: 'verbsLaunches',
-    secret: 'verbsSecret',
-    language: 'verbsLanguage',
-    template: 'verbsRead'
-} as const satisfies Record<string, UsageCounter>;
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const WEEK_PATTERN = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
@@ -148,13 +35,7 @@ export function isoWeekOf(date: string): string {
     return `${year}-W${String(week).padStart(2, '0')}`;
 }
 
-const CountSchema = z.number().int().min(0).max(USAGE_MAX_COUNT);
-
-export const UsageCountsSchema = z.strictObject(
-    Object.fromEntries(USAGE_COUNTERS.map((counter) => [counter, CountSchema.optional()])) as Record<UsageCounter, z.ZodOptional<typeof CountSchema>>
-);
-
-/* What describes a day and the machine it is of, in the address book's batch and in the report alike (`usage-report.ts`). */
+/* What describes a day and the machine it is of, in the report of a daemon and of the desktop app alike. */
 export const USAGE_DAY_DESCRIPTION = {
     // The UTC day the counts are of, finished before it is sent.
     date: z.string().refine(isCalendarDate, 'Expected a UTC day as YYYY-MM-DD'),
@@ -174,18 +55,3 @@ export const USAGE_DAY_DESCRIPTION = {
 export function usageCohortProblem(day: { date: string; cohortWeek: string }): boolean {
     return isCalendarDate(day.date) && WEEK_PATTERN.test(day.cohortWeek) && day.cohortWeek > isoWeekOf(day.date);
 }
-
-export const UsageDaySchema = z
-    .strictObject({
-        ...USAGE_DAY_DESCRIPTION,
-        // The median of the day's desktop starts until the first connection, in milliseconds; absent when the desktop did not start.
-        startupMs: z.number().int().min(1).max(USAGE_MAX_STARTUP_MS).optional(),
-        counts: UsageCountsSchema
-    })
-    .refine((day) => !usageCohortProblem(day), { message: 'The cohort week is after the day', path: ['cohortWeek'] });
-export type UsageDay = z.infer<typeof UsageDaySchema>;
-
-export const UsageBatchSchema = z
-    .strictObject({ days: z.array(UsageDaySchema).min(1).max(USAGE_MAX_DAYS_PER_BATCH) })
-    .refine((batch) => new Set(batch.days.map((day) => day.date)).size === batch.days.length, { message: 'A day appears twice', path: ['days'] });
-export type UsageBatch = z.infer<typeof UsageBatchSchema>;

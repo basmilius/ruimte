@@ -12,9 +12,7 @@ export const TELEMETRY_DSN = {
     maps: 'https://6519c142a98b418cbaa7fb0a02f18c07@ingest.bmnw.nl/9'
 };
 
-export type TelemetrySurface = keyof typeof TELEMETRY_DSN;
-
-/* Observatory's usage ingest of the daemon's app, which takes the anonymous `UsageBatch` as it is. */
+/* Observatory's usage ingest of the daemon's app, which takes the anonymous `UsageReportBatch` as it is. */
 export function usageIngestUrl(dsn: string = TELEMETRY_DSN.daemon): string {
     const url = new URL(dsn);
     return `${url.origin}/api${url.pathname}/usage/?sentry_key=${url.username}`;

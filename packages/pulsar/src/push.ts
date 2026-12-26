@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MachineIdSchema } from './keys.ts';
+import { MachineIdSchema, SignatureSchema } from './keys.ts';
 
 const token = z.string().regex(/^[a-fA-F0-9]{32,512}$/);
 const key = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -81,17 +81,9 @@ export type PushRouting = z.infer<typeof PushRoutingSchema>;
 /* What the ciphertext of one push may be in base64url characters; the worker and the device both read it whole. */
 export const PUSH_CIPHERTEXT_MAX_CHARS = 3200;
 
-// AES-GCM appends its tag to the ciphertext.
-const PUSH_TAG_BYTES = 16;
-
-export function pushCiphertextChars(plaintextBytes: number): number {
-    return Math.ceil(((plaintextBytes + PUSH_TAG_BYTES) * 4) / 3);
-}
-
 /* The most plaintext an alert is given: APNs counts UTF-8 bytes, and the ciphertext of this has to stay within `PUSH_CIPHERTEXT_MAX_CHARS`. */
 export const PUSH_PLAINTEXT_MAX_BYTES = 2200;
 
-const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/);
 const encrypted = {
     ephemeralKey: key,
     nonce: z.string().regex(/^[A-Za-z0-9_-]{16}$/),
@@ -101,7 +93,7 @@ const encrypted = {
         .regex(/^[A-Za-z0-9_-]+$/)
         .min(22)
         .max(PUSH_CIPHERTEXT_MAX_CHARS),
-    signature
+    signature: SignatureSchema
 };
 
 export const PushEnvelopeSchema = z.discriminatedUnion('pushType', [
@@ -112,7 +104,7 @@ export const PushEnvelopeSchema = z.discriminatedUnion('pushType', [
         activity: PushActivityContentSchema,
         // Reaches an activity that is there and never starts one, which would bring back one the person swiped away.
         updateOnly: z.boolean().optional(),
-        signature
+        signature: SignatureSchema
     })
 ]);
 export type PushEnvelope = z.infer<typeof PushEnvelopeSchema>;

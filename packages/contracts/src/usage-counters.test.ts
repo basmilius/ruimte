@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { USAGE_VERB_COUNTERS, USAGE_VIEW_KINDS } from '@ruimte/pulsar';
+import { USAGE_VERBS, USAGE_VIEW_KINDS } from '@ruimte/pulsar';
 import { CONTEXT_VERBS } from './context.ts';
 import { PROJECT_VIEW_KINDS } from './project.ts';
 
@@ -14,6 +14,6 @@ test('every view kind a person opens has a usage counter', () => {
     expect(opened.sort()).toEqual([...USAGE_VIEW_KINDS].sort());
 });
 
-test('every agent verb counts in a usage group', () => {
-    expect(Object.keys(USAGE_VERB_COUNTERS).sort()).toEqual([...CONTEXT_VERBS].sort());
+test('every agent verb has a usage counter', () => {
+    expect([...USAGE_VERBS].sort()).toEqual([...CONTEXT_VERBS].sort());
 });
