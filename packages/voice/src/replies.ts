@@ -63,7 +63,7 @@ function counted(count: number, noun: string): string {
 }
 
 /* The sentence the model gets after an action, and the timeline entry a person sees for one that changed something. */
-export const REPLIES: Replies = {
+const REPLIES: Replies = {
     'agents.inspect': () => ({ message: 'Read agent statuses. Idle does not imply successful completion.' }),
     'agent.activity': (output) => ({
         message: output.supported
