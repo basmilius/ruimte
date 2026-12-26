@@ -23,7 +23,7 @@ export interface ProjectChatSearchDeps {
     chatsOf(projectId: string): SearchableChat[];
     /* The thread of a chat the daemon runs now; null when no session of it is loaded. */
     loadedItems(chatId: string): readonly ChatItem[] | null;
-    /* The thread as it is on disk, the log played over the snapshot; null when it cannot be read. */
+    /* The thread as it is on disk, the log played over the snapshot: empty for a chat with nothing there, null when it cannot be read. */
     readStored(chatId: string): Promise<readonly ChatItem[] | null>;
 }
 

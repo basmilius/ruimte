@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AttachmentStore, ChatStore, claudeProjectSlug, type ForkKept } from '@adecore/agents/chat';
@@ -8,6 +8,7 @@ import { AgentLineageStore } from '@adecore/agents/coordination';
 import { ManualClock, inProcess, fakeCodex, fakeCodexForks } from '@adecore/agents/testing';
 import {
     NODE_SIZE,
+    chatActivity,
     designNodeChats,
     type ChatInfo,
     type ChatItem,
@@ -108,7 +109,10 @@ describe('forking a Claude chat', () => {
         });
         expect(record.preambles).toEqual([expect.stringContaining('forked from node chat-lead ("Lexer") after turn 2 of 4')]);
 
-        const transcript = await readFile(join(daemon.chats.claudeProjectsDir, claudeProjectSlug(folder), `${info.agentSessionId}.jsonl`), 'utf8');
+        const transcript = await readFile(
+            join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(folder)), `${info.agentSessionId}.jsonl`),
+            'utf8'
+        );
         const lines = transcript
             .trim()
             .split('\n')
@@ -198,12 +202,53 @@ describe('forking a Claude chat', () => {
         expect(daemon.claude.started.at(-1)!.argv).toContain(`--resume=${daemon.chats.get(nodeId)!.info.agentSessionId!}`);
     });
 
+    test('a fork of a chat with work in the background opens idle, without a note or a turn about that work', async () => {
+        const { turns } = await fourTurns();
+        const { thread } = daemon.chats.get('chat-lead')!;
+        thread.upsert({
+            id: 'sub-1',
+            kind: 'subagent',
+            createdAt: 1,
+            turnId: turns[3]!.id,
+            toolUseId: 'toolu-1',
+            description: 'look around',
+            subagentType: null,
+            prompt: null,
+            background: true,
+            status: 'running',
+            startedAt: 1,
+            finishedAt: null,
+            summary: null,
+            result: null,
+            usage: null,
+            lastTool: null,
+            itemsTruncated: false
+        });
+        thread.patchInfo({
+            background: [{ id: 'b1', kind: 'shell', description: 'dev server', command: 'bun dev', startedAt: 1 }],
+            delegating: true,
+            goal: { objective: 'ship it', status: 'active' }
+        });
+
+        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[3]!.id });
+        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        await daemon.chats.create({ chatId: nodeId });
+
+        const fork = daemon.chats.get(nodeId)!;
+        expect(chatActivity(fork.info)).toBe('settled');
+        expect(fork.info.goal).toBeUndefined();
+        expect(fork.thread.list().filter((item) => item.kind === 'note')).toHaveLength(1);
+        expect(fork.thread.find('subagent', () => true)).toMatchObject({ id: 'sub-1', status: 'failed' });
+        expect(daemon.enqueued.filter((entry) => entry.kind === 'deliver-lost-work')).toEqual([]);
+        expect(daemon.chats.get('chat-lead')!.info.background).toHaveLength(1);
+    });
+
     test('a fork deleted unused takes its record and transcript copy along, loaded or not, and one written in keeps its record', async () => {
         const { turns } = await fourTurns();
         const forkAt = async (turnId: string): Promise<{ nodeId: string; copy: string }> => {
             const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId });
             const { nodeId, info } = (answer as { result: { nodeId: string; info: ChatInfo } }).result;
-            return { nodeId, copy: join(daemon.chats.claudeProjectsDir, claudeProjectSlug(folder), `${info.agentSessionId}.jsonl`) };
+            return { nodeId, copy: join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(folder)), `${info.agentSessionId}.jsonl`) };
         };
         const unopened = await forkAt(turns[1]!.id);
         const loaded = await forkAt(turns[2]!.id);

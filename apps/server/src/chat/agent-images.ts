@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import type { AttachmentStore, ChatSidecar } from '@adecore/agents/chat';
 import type { ChatAttachment } from '@ruimte/contracts';
-import { withoutControlCharacters } from '../bytes/byte-route.ts';
+import { withoutControlCharacters, withoutLoneSurrogates } from '../bytes/byte-route.ts';
 import { AGENT_ATTACHMENT_TYPES } from './attachment-type.ts';
 
 const ID = /^agent-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -16,7 +16,7 @@ const MIME_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entr
 
 /* The longest name that still fits a file name once encoded, cut at a whole character. */
 function fittingName(name: string): string {
-    let fitting = Array.from(withoutControlCharacters(name).trim());
+    let fitting = Array.from(withoutLoneSurrogates(withoutControlCharacters(name).trim()));
     while (fitting.length > 0 && encodeURIComponent(fitting.join('')).length > NAME_ENCODED_MAX) {
         fitting = fitting.slice(0, -1);
     }

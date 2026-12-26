@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import type { ComputerAppGrants } from '@ruimte/contracts';
@@ -41,6 +42,7 @@ async function readJson<Schema extends z.ZodType>(path: string, schema: Schema, 
 export class ComputerUseStore {
     private readonly directory: string;
     private readonly now: () => number;
+    private readonly writes = new Serializer();
     private settings: Settings = { enabled: false };
     private grants: Grants = { always: [], terminals: [] };
 
@@ -129,8 +131,9 @@ export class ComputerUseStore {
         return join(this.directory, 'grants.json');
     }
 
-    private async write(path: string, value: unknown): Promise<void> {
-        await writeHelperFile(path, `${JSON.stringify(value, null, 2)}\n`);
+    /* One at a time, or an older snapshot could land last. */
+    private write(path: string, value: unknown): Promise<void> {
+        return this.writes.run(() => writeHelperFile(path, `${JSON.stringify(value, null, 2)}\n`));
     }
 }
 

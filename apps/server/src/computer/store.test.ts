@@ -8,6 +8,17 @@ async function grantsFile(home: string): Promise<unknown> {
     return JSON.parse(await readFile(join(home, 'computer-use', 'grants.json'), 'utf8'));
 }
 
+describe('grants given at the same moment', () => {
+    test('are all in the file, whatever order the disk would finish them in', async () => {
+        const home = await tempHome();
+        const store = new ComputerUseStore(home, () => 5);
+        const ids = Array.from({ length: 20 }, (_, i) => `com.example.shells-${i}`);
+        await Promise.all(ids.map((id) => store.rememberTerminal(id, 'Shells')));
+
+        expect(await grantsFile(home)).toEqual({ always: [], terminals: ids.map((bundleId) => ({ bundleId, name: 'Shells', at: 5 })) });
+    });
+});
+
 describe('taking a grant back', () => {
     test('"always" goes from the file, and only for that app', async () => {
         const home = await tempHome();

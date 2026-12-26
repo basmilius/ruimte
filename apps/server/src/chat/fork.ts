@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { ChatError as AgentChatError, type ForkKept } from '@adecore/agents/chat';
+import { ChatError as AgentChatError, runningInBackground, type ForkKept } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { narrowerMode, AccountError, storedAccount, codexServiceTier, codexThreadOptions, type ChatProvider } from '@adecore/agents/providers';
 import {
@@ -145,6 +145,20 @@ export function itemsThrough(items: readonly ChatItem[], turnId: string): ChatIt
         }
     }
     return items.filter((item, index) => (item.turnId === null ? index <= end : kept.has(item.turnId)));
+}
+
+/*
+ * The items with every subagent and workflow that still runs settled. They report to the original's CLI, and
+ * a fork that loads a running row takes it for work a restart of the machine ended.
+ */
+function withoutRunningWork(items: ChatItem[], now: number): ChatItem[] {
+    const settled = new Map<string, ChatItem>(
+        runningInBackground(items).map((work) => [
+            work.id,
+            work.kind === 'subagent' ? { ...work, status: 'failed', finishedAt: now } : { ...work, state: 'error' }
+        ])
+    );
+    return items.map((item) => settled.get(item.id) ?? item);
 }
 
 /*
@@ -442,7 +456,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
 
     const now = deps.now();
     const original = { id: payload.chatId, title: originalTitle, where: standingWord(place) };
-    const copied = itemsThrough(source.items, turn.id);
+    const copied = withoutRunningWork(itemsThrough(source.items, turn.id), now);
     const start = forkStart(deps, info, provider, switching, payload.selection, opener?.ceiling);
     let notes = forkNotes(cut, original, files);
     if (handoff) {
@@ -569,8 +583,19 @@ function forkInfoOf(
         now: number;
     }
 ): ChatInfo {
+    // What the original's CLI process holds stays with it. Copied, the fork would open as a chat whose work a restart ended.
     const {
         queue: _queue,
+        queuePaused: _queuePaused,
+        queueHeld: _queueHeld,
+        background: _background,
+        delegating: _delegating,
+        subagents: _subagents,
+        goal: _goal,
+        thinking: _thinking,
+        workdir: _workdir,
+        effectiveRuntimeMode: _effectiveRuntimeMode,
+        permissionMode: _permissionMode,
         suggestedTitle: _suggestedTitle,
         skills: _skills,
         resumeAt: _resumeAt,

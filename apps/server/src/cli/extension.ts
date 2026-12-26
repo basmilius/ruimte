@@ -51,35 +51,53 @@ function unwrap<Value>(value: Value): Exclude<Value, symbol> {
     return value as Exclude<Value, symbol>;
 }
 
-async function askAnswers(): Promise<ScaffoldAnswers> {
+interface CreateFlags {
+    name?: string;
+    id?: string;
+    description?: string;
+    parts?: ScaffoldAnswers['parts'];
+    surface?: ScaffoldAnswers['surface'];
+    yes?: boolean;
+    git?: boolean;
+}
+
+/* Asks what the flags did not say. */
+async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
     prompts.intro('New Ruimte extension');
 
-    const name = unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
+    const name =
+        given.name ??
+        unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
     const slug = name
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '');
-    const id = unwrap(
-        await prompts.text({
-            message: 'Id',
-            initialValue: `acme.${slug}`,
-            validate: (value) => (/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(value ?? '') ? undefined : 'publisher.name, in lowercase')
-        })
-    );
-    const description = unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
-    const parts = unwrap(
-        await prompts.select({
-            message: 'Parts',
-            options: [
-                { value: 'both', label: 'Client and server' },
-                { value: 'client', label: 'Client' },
-                { value: 'server', label: 'Server' }
-            ]
-        })
-    ) as ScaffoldAnswers['parts'];
+    const id =
+        given.id ??
+        unwrap(
+            await prompts.text({
+                message: 'Id',
+                initialValue: `acme.${slug}`,
+                validate: (value) => (/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(value ?? '') ? undefined : 'publisher.name, in lowercase')
+            })
+        );
+    const description = given.description ?? unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
+    const parts =
+        given.parts ??
+        (unwrap(
+            await prompts.select({
+                message: 'Parts',
+                options: [
+                    { value: 'both', label: 'Client and server' },
+                    { value: 'client', label: 'Client' },
+                    { value: 'server', label: 'Server' }
+                ]
+            })
+        ) as ScaffoldAnswers['parts']);
     const surface =
-        parts === 'server'
+        given.surface ??
+        (parts === 'server'
             ? 'none'
             : (unwrap(
                   await prompts.select({
@@ -91,21 +109,14 @@ async function askAnswers(): Promise<ScaffoldAnswers> {
                           { value: 'card', label: 'Sidebar card' }
                       ]
                   })
-              ) as ScaffoldAnswers['surface']);
-    const git = unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
+              ) as ScaffoldAnswers['surface']));
+    // Commander hands over true when the flag is absent, so only false is an answer.
+    const git = given.git === false ? false : unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
 
     return { name: name.trim(), id, description, parts, surface, git };
 }
 
-async function create(values: {
-    name?: string;
-    id?: string;
-    description?: string;
-    parts?: ScaffoldAnswers['parts'];
-    surface?: ScaffoldAnswers['surface'];
-    yes?: boolean;
-    git?: boolean;
-}): Promise<void> {
+async function create(values: CreateFlags): Promise<void> {
     const answers: ScaffoldAnswers = values.yes
         ? {
               name: values.name ?? 'My extension',
@@ -115,7 +126,7 @@ async function create(values: {
               surface: values.surface ?? 'panel',
               git: values.git !== false
           }
-        : await askAnswers();
+        : await askAnswers(values);
     const problem = scaffoldProblem(answers);
 
     if (problem !== null) {
@@ -225,11 +236,30 @@ async function dev(options: LocalDaemonOptions): Promise<void> {
     const manifest = readManifest(folder);
     const owner = randomUUID();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let ending = false;
+
+    // Also when its terminal closes or something ends it, or the link outlives the run and hides what is installed.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+        process.on(signal, () => {
+            ending = true;
+            // With this run's own token, so a later `extension dev` of the same extension keeps its link.
+            void bestEffort('askDaemon', askDaemon(options, EXTENSION_UNLINK_PATH, { id: manifest.id, owner })).finally(() => process.exit(0));
+        });
+    }
+
+    // What `server/` wrote and what the client said, together, from before the first build starts it.
+    const readLog = logTail(join(options.home, 'extensions', manifest.id, 'server.log'));
+
+    setInterval(() => process.stdout.write(readLog()), LOG_POLL_MS);
 
     // A build is linked only once it finished, and the next one starts only after that.
     const rebuild = oneAtATime(async () => {
         try {
             const { outdir } = await buildExtension(folder);
+
+            if (ending) {
+                return;
+            }
 
             await askDaemon(options, EXTENSION_LINK_PATH, { folder: outdir, owner });
             console.log(`${new Date().toLocaleTimeString()} ${manifest.name} is loaded`);
@@ -250,17 +280,6 @@ async function dev(options: LocalDaemonOptions): Promise<void> {
             timer = setTimeout(run, WATCH_DEBOUNCE_MS);
         }
     });
-    // Also when its terminal closes or something ends it, or the link outlives the run and hides what is installed.
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-        process.on(signal, () => {
-            // With this run's own token, so a later `extension dev` of the same extension keeps its link.
-            void bestEffort('askDaemon', askDaemon(options, EXTENSION_UNLINK_PATH, { id: manifest.id, owner })).finally(() => process.exit(0));
-        });
-    }
-    // What `server/` wrote and what the client said, together.
-    const readLog = logTail(join(options.home, 'extensions', manifest.id, 'server.log'));
-
-    setInterval(() => process.stdout.write(readLog()), LOG_POLL_MS);
     console.log('Watching for changes. Ctrl-C takes it out of Ruimte again.');
     await new Promise(() => undefined);
 }
@@ -320,7 +339,7 @@ async function publish(): Promise<void> {
     const fork = spawnSync('gh', ['repo', 'fork', STORE_REPOSITORY, '--clone=false', '--default-branch-only'], { encoding: 'utf8' });
 
     if (fork.status !== 0 && !/already exists/.test(`${fork.stdout}${fork.stderr}`)) {
-        throw new Error(`The GitHub CLI could not fork ${STORE_REPOSITORY}: ${fork.stderr.trim()}. Is \`gh\` installed and signed in?`);
+        throw new Error(`The GitHub CLI could not fork ${STORE_REPOSITORY}: ${fork.error?.message ?? fork.stderr.trim()}. Is \`gh\` installed and signed in?`);
     }
 
     const login = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' }).stdout.trim();
@@ -330,42 +349,44 @@ async function publish(): Promise<void> {
         const result = spawnSync('git', args, { cwd: checkout, encoding: 'utf8' });
 
         if (result.status !== 0) {
-            throw new Error(`git ${args[0]}: ${result.stderr.trim()}`);
+            throw new Error(`git ${args[0]}: ${result.error?.message ?? result.stderr.trim()}`);
         }
     };
 
-    git('clone', '--depth=1', `https://github.com/${login}/extensions.git`, '.');
-    git('checkout', '-b', branch);
-    await mkdir(join(checkout, 'extensions', manifest.id), { recursive: true });
-    await cp(packed.path, join(checkout, 'extensions', manifest.id, `${manifest.version}.rex`));
-    git('add', '.');
-    git('commit', '-m', `${manifest.id} ${manifest.version}`);
-    git('push', 'origin', branch);
+    try {
+        git('clone', '--depth=1', `https://github.com/${login}/extensions.git`, '.');
+        git('checkout', '-b', branch);
+        await mkdir(join(checkout, 'extensions', manifest.id), { recursive: true });
+        await cp(packed.path, join(checkout, 'extensions', manifest.id, `${manifest.version}.rex`));
+        git('add', '.');
+        git('commit', '-m', `${manifest.id} ${manifest.version}`);
+        git('push', 'origin', branch);
 
-    const pr = spawnSync(
-        'gh',
-        [
-            'pr',
-            'create',
-            '--repo',
-            STORE_REPOSITORY,
-            '--head',
-            `${login}:${branch}`,
-            '--title',
-            `${manifest.name} ${manifest.version}`,
-            '--body',
-            `sha256 ${packed.sha256}`
-        ],
-        { cwd: checkout, encoding: 'utf8' }
-    );
+        const pr = spawnSync(
+            'gh',
+            [
+                'pr',
+                'create',
+                '--repo',
+                STORE_REPOSITORY,
+                '--head',
+                `${login}:${branch}`,
+                '--title',
+                `${manifest.name} ${manifest.version}`,
+                '--body',
+                `sha256 ${packed.sha256}`
+            ],
+            { cwd: checkout, encoding: 'utf8' }
+        );
 
-    await rm(checkout, { recursive: true, force: true });
+        if (pr.status !== 0) {
+            throw new Error(`The pull request failed: ${pr.stderr.trim()}`);
+        }
 
-    if (pr.status !== 0) {
-        throw new Error(`The pull request failed: ${pr.stderr.trim()}`);
+        console.log(`Opened ${pr.stdout.trim()}`);
+    } finally {
+        await rm(checkout, { recursive: true, force: true });
     }
-
-    console.log(`Opened ${pr.stdout.trim()}`);
 }
 
 /* `ruimte extension`: everything an author needs comes with the binary, and only `dev` needs a Ruimte running. */

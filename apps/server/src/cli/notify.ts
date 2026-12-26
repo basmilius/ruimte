@@ -26,7 +26,7 @@ export async function runNotify(options: NotifyOptions): Promise<number> {
     }
     const secret = await homeSecret(options);
     if (secret === null) {
-        err(`No local secret in ${options.home}. Only a process of the person whose machine has that home may notify.${startFirst(options.port)}`);
+        err(`No local secret in ${options.home}. Only a process of the person whose machine has that home may notify. ${startFirst(options.port)}`);
         return 1;
     }
     const response = await askLocalDaemon(options, secret, MACHINE_NOTIFY_PATH, { method: 'POST', body: { nodeId, text } });

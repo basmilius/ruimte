@@ -54,7 +54,9 @@ describe('ruimte notify', () => {
         });
         expect(await run()).toBe(1);
         expect(asked).toEqual([]);
-        expect(err[0]).toContain('No local secret in /home/ruimte/.ruimte');
+        expect(err[0]).toStartWith(
+            'No local secret in /home/ruimte/.ruimte. Only a process of the person whose machine has that home may notify. Start it with `ruimte service install`'
+        );
     });
 
     test('refuses without a node or a text, before it reads the secret', async () => {

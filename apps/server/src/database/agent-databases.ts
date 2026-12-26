@@ -32,6 +32,8 @@ interface UiDatabaseGrant {
     id: string;
     target: string;
     access: DatabaseAgentAccess;
+    /* Whether this machine held a password for it at that moment; absent in access kept before this was noted. */
+    password?: boolean;
 }
 
 /* A connection as an agent sees it: never with a password. */
@@ -245,7 +247,8 @@ export class AgentDatabases {
             (await this.connectionsOf(place)).map(async (connection) => ({
                 id: connection.id,
                 target: this.uiTarget(connection),
-                access: await this.levelOf(place.projectId, connection)
+                access: await this.levelOf(place.projectId, connection),
+                password: this.options.passwords.passwordOf(place.projectId, connection.id, connectionTarget(connection.config)) !== null
             }))
         );
     }
@@ -419,7 +422,10 @@ export class AgentDatabases {
             .digest('hex');
     }
 
-    /* A UI read holds only while the connection is still the one captured and still readable, with its password in memory. */
+    /*
+     * A UI read holds only while the connection is still the one captured and still readable. One known to
+     * have a password needs it in memory; any other opens without one, and the server decides.
+     */
     private async checkUiGrant(place: DatabasePlace, connection: DatabaseConnection, grants: readonly UiDatabaseGrant[]): Promise<void> {
         const original = grants.find((grant) => grant.id === connection.id);
         if (
@@ -431,7 +437,7 @@ export class AgentDatabases {
             refuse('database-access-off', 'This database was not readable for the agent that wrote this, or is no longer readable.');
         }
         const { password } = await this.configFor(place, connection, 'read');
-        if (connection.config.engine === 'mysql' && !password) {
+        if (connection.config.engine === 'mysql' && !password && (original.password || connection.config.password)) {
             refuse('database-locked', 'This machine no longer holds the password for this database.');
         }
     }

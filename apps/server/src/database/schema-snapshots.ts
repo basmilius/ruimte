@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import type { CheckInfo, ColumnInfo, SchemaInfo, ServerInfo, StatementResult, TableInfo, TableStructure, TriggerInfo } from '@adecore/database/protocol';
+import { Serializer } from '@adecore/utils/async';
 import type { DatabaseConnection } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { SnapshotFacts } from '../language/sql-file-context.ts';
@@ -38,6 +39,10 @@ class SnapshotError extends Error {}
 
 /* A read that was stopped at its limit, which a second read right after it would run into as well. */
 class SnapshotLimitError extends SnapshotError {}
+
+function forgotten(connection: DatabaseConnection): SnapshotError {
+    return new SnapshotError(`${connection.name} was removed while its schema was being read`);
+}
 
 /* A name as one segment of a path that a glob reads as itself: what `encodeURIComponent` leaves of a glob's own characters is encoded as well. */
 function segmentOf(name: string): string {
@@ -181,12 +186,15 @@ function factsOf(path: string, connectionId: string, database: string | null, te
  * read only with the password a client handed over, and holds names, types, keys and comments, never a
  * credential and never a row. A file is written whole through a rename and only when what it says changed,
  * so a server that watches it reads it again only then. Takes of one target never run side by side: one
- * asked for while another runs follows it once, unless that one is stopped at its limit.
+ * asked for while another runs follows it once, unless that one is stopped at its limit. A take whose target
+ * is forgotten meanwhile fails and writes nothing.
  */
 export class SchemaSnapshots {
     private readonly options: SchemaSnapshotsOptions;
     private readonly running = new Map<string, Promise<SnapshotFacts>>();
     private readonly queued = new Map<string, Promise<SnapshotFacts>>();
+    // Writing and removing take turns, so a removal never runs through the middle of a write.
+    private readonly files = new Serializer();
 
     constructor(options: SchemaSnapshotsOptions) {
         this.options = options;
@@ -218,14 +226,20 @@ export class SchemaSnapshots {
         return found.sort((a, b) => a.path.localeCompare(b.path));
     }
 
+    /* The connections of a project being read right now; `list` does not have one whose first snapshot is still under way. */
+    taking(projectId: string): string[] {
+        const folder = join(this.options.root, segmentOf(projectId)) + sep;
+        return [...this.running.keys()].filter((path) => path.startsWith(folder)).map((path) => decodeURIComponent(basename(dirname(path))));
+    }
+
     /* A connection that left the project takes its snapshots along. */
-    async forget(projectId: string, connectionId: string): Promise<void> {
-        await rm(this.connectionFolder(projectId, connectionId), { recursive: true, force: true });
+    forget(projectId: string, connectionId: string): Promise<void> {
+        return this.forgetFolder(this.connectionFolder(projectId, connectionId));
     }
 
     /* A project deleted for good takes the snapshots of every connection along; closing one keeps them. */
-    async forgetProject(projectId: string): Promise<void> {
-        await rm(join(this.options.root, segmentOf(projectId)), { recursive: true, force: true });
+    forgetProject(projectId: string): Promise<void> {
+        return this.forgetFolder(join(this.options.root, segmentOf(projectId)));
     }
 
     /*
@@ -242,6 +256,9 @@ export class SchemaSnapshots {
             let queued = this.queued.get(key);
             if (queued === undefined) {
                 const follow = (error?: unknown): Promise<SnapshotFacts> => {
+                    if (this.queued.get(key) !== queued) {
+                        throw forgotten(connection);
+                    }
                     this.queued.delete(key);
                     if (error instanceof SnapshotLimitError) {
                         throw error;
@@ -253,8 +270,11 @@ export class SchemaSnapshots {
             }
             return queued;
         }
-        const work = this.write(projectId, connection, database).finally(() => {
-            this.running.delete(key);
+        const wanted = (): boolean => this.running.get(key) === work;
+        const work = this.write(projectId, connection, database, wanted).finally(() => {
+            if (wanted()) {
+                this.running.delete(key);
+            }
         });
         this.running.set(key, work);
         return work;
@@ -264,9 +284,29 @@ export class SchemaSnapshots {
         return join(this.options.root, segmentOf(projectId), segmentOf(connectionId));
     }
 
-    private async write(projectId: string, connection: DatabaseConnection, database: string | null): Promise<SnapshotFacts> {
+    /* A take that no longer finds itself in `running` or `queued` knows that its target was forgotten. */
+    private forgetFolder(folder: string): Promise<void> {
+        for (const takes of [this.running, this.queued]) {
+            for (const path of takes.keys()) {
+                if (path.startsWith(folder + sep)) {
+                    takes.delete(path);
+                }
+            }
+        }
+        return this.files.run(() => rm(folder, { recursive: true, force: true }));
+    }
+
+    private async write(projectId: string, connection: DatabaseConnection, database: string | null, wanted: () => boolean): Promise<SnapshotFacts> {
         const snapshot = await this.read(projectId, connection, database);
-        const path = this.pathOf(projectId, { connectionId: connection.id, database });
+        return this.files.run(async () => {
+            if (!wanted()) {
+                throw forgotten(connection);
+            }
+            return this.store(this.pathOf(projectId, { connectionId: connection.id, database }), connection, database, snapshot);
+        });
+    }
+
+    private async store(path: string, connection: DatabaseConnection, database: string | null, snapshot: Record<string, unknown>): Promise<SnapshotFacts> {
         const text = `${JSON.stringify(snapshot, null, 2)}\n`;
         const before = await readFile(path, 'utf8').catch(() => null);
         const unchanged = before !== null && comparable(before) === comparable(text);

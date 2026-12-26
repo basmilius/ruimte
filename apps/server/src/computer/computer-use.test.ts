@@ -492,6 +492,17 @@ describe('naming an app', () => {
         expect(await codeOf(computer.operate('chat-1', 'open', 'Missing', {}))).toBe('unknown-app');
     });
 
+    test('takes a name with a dot for a bundle id only when no app is called that', async () => {
+        const { computer } = await computerSetup({
+            overrides: { findApp: async (name) => (name === 'zoom.us' ? { name: 'zoom.us', bundleId: 'us.zoom.xos' } : null) }
+        });
+        const waiting = ['zoom.us', 'com.example.notes'].map((query) => codeOf(computer.operate('chat-1', 'open', query, {})));
+        await until(() => computer.pendingApprovals().length === 2);
+        expect(computer.pendingApprovals().map(({ app }) => app.bundleId)).toEqual(['us.zoom.xos', 'com.example.notes']);
+        await computer.setEnabled(false, 'en');
+        await Promise.all(waiting);
+    });
+
     test('puts the helper words for its own command line in words for an agent', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
@@ -504,6 +515,9 @@ describe('naming an app', () => {
         helper.error = 'stopped by the person (the stop button). Run `cu state <app>` to continue.';
         expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 3 }))).toBe('stopped');
         expect(agentWords('Run `cu state` again')).toBe('Run `computer_state` again');
+        expect(agentWords('Accessibility is not granted to Ruimte Computer Use. Run `cu doctor` and follow its steps.')).toBe(
+            'Accessibility is not granted to Ruimte Computer Use. A person grants it to Ruimte Computer Use in System Settings.'
+        );
     });
 
     test('passes on a call only the front can do as needs-front, and never goes to the front itself', async () => {

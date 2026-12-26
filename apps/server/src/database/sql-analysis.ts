@@ -254,7 +254,8 @@ export class SqlAnalysis {
     /* The connections of a project changed: the snapshots of one that left go, and the settings follow what is left. */
     async connectionsChanged(projectId: string, connections: readonly DatabaseConnection[]): Promise<void> {
         const ids = new Set(connections.map((connection) => connection.id));
-        const gone = new Set((await this.options.snapshots.list(projectId)).map((snapshot) => snapshot.connectionId).filter((id) => !ids.has(id)));
+        const listed = (await this.options.snapshots.list(projectId)).map((snapshot) => snapshot.connectionId);
+        const gone = new Set([...listed, ...this.options.snapshots.taking(projectId)].filter((id) => !ids.has(id)));
         for (const connectionId of gone) {
             await this.options.snapshots.forget(projectId, connectionId);
         }

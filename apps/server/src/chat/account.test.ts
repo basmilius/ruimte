@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
 import type { ProviderAccountsService } from '@adecore/agents/providers';
@@ -192,13 +192,13 @@ describe('a fork under an account', () => {
         const [turn] = turnsIn('chat-lead');
         const projects = join(personal, 'projects');
         await writeLeadTranscript(daemon, folder, [turn!], { projectsDir: projects });
-        const dir = join(projects, claudeProjectSlug(folder));
+        const slug = claudeProjectSlug(await realpath(folder));
 
         const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn!.id });
         const { info } = (answer as { result: { info: ChatInfo } }).result;
         expect(info.account).toBe('claude_personal');
-        expect(existsSync(join(dir, `${info.agentSessionId}.jsonl`))).toBe(true);
-        expect(existsSync(join(home, '.claude', 'projects', claudeProjectSlug(folder), `${info.agentSessionId}.jsonl`))).toBe(false);
+        expect(existsSync(join(projects, slug, `${info.agentSessionId}.jsonl`))).toBe(true);
+        expect(existsSync(join(home, '.claude', 'projects', slug, `${info.agentSessionId}.jsonl`))).toBe(false);
     });
 });
 
@@ -478,6 +478,23 @@ describe("a project's accounts", () => {
             .thread.list()
             .filter((item) => item.kind === 'note');
         expect(notes.map((item) => (item as { text: string }).text)).toContain('Started on Claude Code: Gone is turned off on this machine.');
+    });
+
+    test('say nothing of a default a refused start passed over once the chat starts on an account it names', async () => {
+        await setProjectAccounts(store, { projectId, kind: 'claude', default: 'claude_gone', off: [] });
+        const every = accounts.snapshot().accounts;
+        const turnedOff = Object.entries(every).map(([id, account]) => [id, { ...account, enabled: account.kind !== 'claude' }]);
+        await accounts.save(Object.fromEntries(turnedOff));
+        await expect(daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder })).rejects.toThrow('turned off');
+
+        await accounts.save(every);
+        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude_personal' });
+        expect(
+            daemon.chats
+                .get('chat-lead')!
+                .thread.list()
+                .filter((item) => item.kind === 'note')
+        ).toEqual([]);
     });
 
     test('refuse a switch, a fork and going on after a limit onto an account they turned off', async () => {

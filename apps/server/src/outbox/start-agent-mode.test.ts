@@ -134,6 +134,22 @@ describe('a chat that left memory', () => {
         expect(daemon.bundles.agents.targetForToken(token)).toBe('chat-lead');
     });
 
+    test('gets a new token when it loads again, and none is left once its record is deleted', async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'full-access');
+        const first = tokenOf(daemon, 'chat-lead');
+
+        await unload(daemon, 'chat-lead');
+        await daemon.chats.create({ chatId: 'chat-lead' });
+        await sayAndSettle(daemon, 'chat-lead', 'bravo');
+        const second = tokenOf(daemon, 'chat-lead');
+        expect(second).not.toBe(first);
+        expect(daemon.chatManager.chatIdForToken(first)).toBeNull();
+
+        await unload(daemon, 'chat-lead');
+        expect(await daemon.chatManager.dropStored('chat-lead')).toBe(true);
+        expect(daemon.chatManager.chatIdForToken(second)).toBeNull();
+    });
+
     test('while loaded, a full-access chat starts a child in full access (the baseline the unloaded chat must match)', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
 
@@ -308,7 +324,7 @@ describe('a chat that left memory', () => {
         expect(daemon.host.starts.accountOf!('chat-lead')).toBeNull();
     });
 
-    test('whose record was deleted keeps a valid token but no info, and falls back to supervised', async () => {
+    test('whose record was deleted keeps no token and no info, and falls back to supervised', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         const token = tokenOf(daemon, 'chat-lead');
         await unload(daemon, 'chat-lead');
@@ -316,7 +332,7 @@ describe('a chat that left memory', () => {
         expect(await daemon.chats.deleteRecord('chat-lead')).toBe(true);
 
         expect(daemon.chats.list().find((info) => info.chatId === 'chat-lead')).toBeUndefined();
-        expect(daemon.chatManager.chatIdForToken(token)).toBe('chat-lead');
+        expect(daemon.chatManager.chatIdForToken(token)).toBeNull();
         expect(daemon.host.starts.modeOf('chat-lead')).toBe('supervised');
         expect((await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', mode: 'full-access' }))[0]).toStartWith('refused\tmode-above-parent\t');
     });

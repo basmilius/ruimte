@@ -118,6 +118,10 @@ describe('the attachment route', () => {
         expect((await handleAttachmentRequest(new Request(bare), bare, '127.0.0.1', OPTIONS, lookup)).status).toBe(401);
     });
 
+    test('answers 404 for an id with a malformed percent escape', async () => {
+        expect((await ask('node-1', '%')).status).toBe(404);
+    });
+
     test('answers 404 for a path that names no attachment', async () => {
         const short = new URL(`http://127.0.0.1:4210${ATTACHMENTS_PATH}/node-1`);
         expect((await handleAttachmentRequest(new Request(short, asLocal()), short, '127.0.0.1', OPTIONS, lookup)).status).toBe(404);

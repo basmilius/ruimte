@@ -218,6 +218,12 @@ describe('finding an agent image', () => {
         }
     });
 
+    test('keeps an image whose name holds half of an emoji', async () => {
+        const daemon = await bootWithChat();
+        const [, id] = (await attach(daemon, 'chat-lead', PNG, 'shot \ud83d.png'))[0]!.split('\t');
+        expect((await daemon.chatManager.findAttachment('chat-lead', id!))!.name).toBe('shot \ufffd.png');
+    });
+
     test('a fork gets the same images under the same ids, and the original keeps its own', async () => {
         const daemon = await bootWithChat();
         const [, id] = (await attach(daemon, 'chat-lead', PNG))[0]!.split('\t');

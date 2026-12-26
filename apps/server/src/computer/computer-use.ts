@@ -240,12 +240,15 @@ function computerTool(command: string): string {
 }
 
 /*
- * The helper words its errors for `cu`, its own command line; an agent calls the tools instead, and a
+ * The helper words its errors and notes for `cu`, its own command line; an agent calls the tools instead, and a
  * missing grant is a person's to give.
  */
 export function agentWords(message: string): string {
     return message
-        .replace(/run `cu doctor`/g, 'a person grants it to Ruimte Computer Use in System Settings')
+        .replace(
+            /(r)un `cu doctor`(?: and follow its steps)?/gi,
+            (_, first: string) => `${first === 'R' ? 'A' : 'a'} person grants it to Ruimte Computer Use in System Settings`
+        )
         .replace(/`cu ([a-z-]+)/g, (_, action: string) => `\`${computerTool(action)}`);
 }
 
@@ -1051,8 +1054,9 @@ export class ComputerUse {
                 'see\tcomputer_open <app>\tstarts an app by the file name of its bundle or its bundle id'
             ]);
         }
-        const installed =
-            /^[\w-]+(\.[\w-]+)+$/.test(query) && !query.toLowerCase().endsWith('.app') ? { name: query, bundleId: query } : await this.findApp(query);
+        // An app may be called `zoom.us`, so the text is a bundle id only once no app has that name.
+        const named = /^[\w-]+(\.[\w-]+)+$/.test(query) && !query.toLowerCase().endsWith('.app') ? { name: query, bundleId: query } : null;
+        const installed = (await this.findApp(query)) ?? named;
         if (installed === null) {
             throw new ComputerRefusal(
                 'unknown-app',
@@ -1187,7 +1191,7 @@ export class ComputerUse {
         const request: HelperRequest = {
             command: 'presence',
             state: show.state,
-            ...(show.label === undefined ? {} : { label: show.label }),
+            ...(show.label === undefined ? {} : { step: show.label }),
             ...(show.ends ? { ends: true } : {})
         };
         const settles = show.state === 'done' || show.state === 'end' || show.ends === true;

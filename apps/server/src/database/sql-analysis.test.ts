@@ -88,9 +88,14 @@ class FakeSnapshots {
     listed: SnapshotFacts[] = [];
     failing = new Set<string>();
     held: Promise<void> | null = null;
+    underway: string[] = [];
 
     async list(): Promise<SnapshotFacts[]> {
         return this.listed;
+    }
+
+    taking(): string[] {
+        return this.underway;
     }
 
     async forget(_projectId: string, connectionId: string): Promise<void> {
@@ -235,8 +240,9 @@ describe('the SQL of a project', () => {
     test('a connection that left the project takes its snapshots along, and the servers hear of it', async () => {
         const rig = analysisRig();
         rig.snapshots.listed = [facts('shop', 'shop'), facts('gone', 'old')];
+        rig.snapshots.underway = ['shop', 'still read'];
         await rig.analysis.connectionsChanged('p1', [SHOP]);
-        expect(rig.snapshots.forgotten).toEqual(['gone']);
+        expect(rig.snapshots.forgotten).toEqual(['gone', 'still read']);
         expect(rig.told).toEqual(['p1']);
     });
 

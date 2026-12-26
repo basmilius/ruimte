@@ -219,11 +219,11 @@ export class FakeHelper implements HelperTransport {
         return this.requests.filter((request) => !['doctor', 'apps', 'quit', 'presence', 'pause', 'resume', 'stop', 'clear-stop'].includes(request.command));
     }
 
-    /* What the daemon showed at the cursor, as `state` or `state: label`. */
+    /* What the daemon had the helper show, as `state` or `state: step`. */
     get presences(): string[] {
         return this.requests
             .filter((request) => request.command === 'presence')
-            .map((request) => (request.label === undefined ? `${request.state}` : `${request.state}: ${request.label}`));
+            .map((request) => (request.step === undefined ? `${request.state}` : `${request.state}: ${request.step}`));
     }
 
     /* The person's own hand: pausing, taking over or stopping from the bar, the menu or a key. */
