@@ -16,7 +16,6 @@ async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: 
     }
 }
 
-/* What the machine reports of a seeded agent, as the test host takes it. */
 /* The desktop app's print as the test host answers it: the bytes of the PDF, or the failure it gives. */
 function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefined): (target: unknown, options: { format: string }) => Uint8Array {
     return (_target, options) => {
@@ -72,7 +71,7 @@ function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
 clientContract(async (permissions, seed = {}) => {
     const nodes: TestNode[] = (seed.nodes ?? []).map((node) =>
         node.kind === 'extension'
-            ? { id: node.id, extension: { type: node.type, data: node.data, ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }) } }
+            ? { id: node.id, extension: { type: node.type, data: node.data } }
             : {
                   id: node.id,
                   kind: node.kind,
@@ -98,7 +97,6 @@ clientContract(async (permissions, seed = {}) => {
         project: { ...SEED.project, views, nodes: [SEED.node, ...nodes] },
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
-        ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),

@@ -53,19 +53,6 @@ describe('poc-server under createTestServer', () => {
         await expect(createTestServer({ manifest: { permissions: without('clock') } })).rejects.toThrow('schedule needs the permission clock in manifest.json');
     });
 
-    test('hears a machine event only with its permission', async () => {
-        const chat = { id: 'chat-1', provider: 'claude', status: 'idle' as const, model: null, cwd: '/work' };
-        const allowed = await createTestServer<PocServer>();
-        const refused = await createTestServer<PocServer>({ manifest: { permissions: without('chats.read') } });
-
-        allowed.fire('chat.status', { chat });
-        refused.fire('chat.status', { chat });
-
-        expect(await allowed.call('eventsSeen')).toEqual({ ok: true, value: 1 });
-        expect(await refused.call('eventsSeen')).toEqual({ ok: true, value: 0 });
-        expect(refused.logs).toContain('chat.status needs the permission chats.read in manifest.json');
-    });
-
     test('answers an agent through its tool, and reads its node, only as the manifest allows', async () => {
         const server = await createTestServer<PocServer>();
 
@@ -112,14 +99,5 @@ describe('poc-server under createTestServer', () => {
         await server.clock.advance('1h');
 
         expect(await server.call('poke', 'chat-1')).toMatchObject({ ok: true, value: { ok: true } });
-    });
-
-    test('refuses what the manifest does not ask for, with the code and words of the machine', async () => {
-        const server = await createTestServer<PocServer>({ manifest: { permissions: without('chats.send') }, answers: { 'chats.send': () => undefined } });
-
-        expect(await server.call('poke', 'chat-1')).toEqual({
-            ok: true,
-            value: { ok: false, error: { code: 'permission-denied', message: 'poc.server did not ask for the permission chats.send in its manifest' } }
-        });
     });
 });

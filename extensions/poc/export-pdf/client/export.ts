@@ -77,7 +77,7 @@ export function exportPdf(path: string, choice: ExportChoice, to: 'dialog' | 'be
     });
 }
 
-/* The kinds of node Ruimte renders to PNG, which "Copy as image" shows for. */
+/* The kinds of node "Copy as image" shows for. A chat renders to PNG too, but asks `chats.read`, which this manifest leaves out. */
 const IMAGE_KINDS = ['file', 'note', 'drawing', 'diagram'];
 
 export function copiesAsImage(kind: string): boolean {
