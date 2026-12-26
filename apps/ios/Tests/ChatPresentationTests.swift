@@ -591,6 +591,48 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.expandedGroups, [])
     }
 
+    func testAPageOfTheSameThreadKeepsOpenWhatIsStillThere() {
+        let presentation = ChatPresentation()
+        let agent = { (id: String, turn: String) in
+            self.item(id, "subagent", turn: turn).setting("toolUseId", .string("use-\(id)"))
+        }
+        let first = [
+            settled, item("u1", "user"), tool("r1"), agent("s1", "t1"), reply("a1"),
+        ]
+        let second = [
+            settled.setting("id", .string("t2")).setting("turnId", .string("t2")), item("u2", "user", turn: "t2"),
+            tool("r2", turn: "t2"), agent("s2", "t2"), reply("a2", turn: "t2"),
+        ]
+        let open = {
+            presentation.expandedTurns.count + presentation.expandedGroups.count + presentation.expandedSubagents.count
+        }
+        presentation.replace((first + second).map(\.chatItem), info: nil)
+        for id in ["1", "2"] {
+            presentation.toggleTurn("t\(id)")
+            presentation.toggleGroup("tools-r\(id)")
+            presentation.toggleSubagent("s\(id)")
+        }
+        let rows = presentation.entries.map(\.id)
+        XCTAssertEqual(open(), 6)
+
+        presentation.replace((first + second).map(\.chatItem), info: nil)
+        XCTAssertEqual(open(), 6)
+        XCTAssertEqual(presentation.entries.map(\.id), rows)
+
+        // The page starts inside the second turn, whose own item is on the page before it.
+        presentation.replace(second.dropFirst().map(\.chatItem), info: nil)
+        XCTAssertEqual(presentation.expandedTurns, ["t2"])
+        XCTAssertEqual(presentation.expandedGroups, ["tools-r2"])
+        XCTAssertEqual(presentation.expandedSubagents, ["s2"])
+        presentation.prepend((first + second.prefix(1)).map(\.chatItem))
+        XCTAssertEqual(
+            presentation.entries.map(\.id), ["u1", "fold-t1", "s1", "a1", "u2", "fold-t2", "tools-r2", "s2", "a2"])
+
+        let other = [item("u9", "user", turn: "t9"), tool("r9", turn: "t9"), agent("s9", "t9")]
+        presentation.replace(other.map(\.chatItem), info: nil)
+        XCTAssertEqual(open(), 0)
+    }
+
     func testHiddenToolCallsLeaveTheTurnItsFoldAndImagesAndOpenOnlyWhatShows() {
         let presentation = ChatPresentation()
         presentation.setHidesToolCalls(true)
@@ -606,7 +648,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "image", "a1"])
         let thought = item("k1", "thinking").setting("text", .string("Which file first?"))
         _ = ids([settled, item("u1", "user"), thought, tool("r1"), reply("a1")], nil)
-        presentation.toggleTurn("t1")
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "a1"])
         presentation.setHidesToolCalls(false)
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "tools-r1", "a1"])
