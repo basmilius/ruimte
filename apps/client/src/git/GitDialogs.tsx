@@ -1,16 +1,17 @@
 import { Button, FormError, Icon, Input, Menu, Dialog, ScrollArea } from '@adecore/ui';
 import type { GitWorkingAgent } from '@ruimte/contracts';
-import clsx from 'clsx';
 import { Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+
+/* The filter shows above the list once there are more rows than a person scans at a glance. */
+const FILTER_FROM = 10;
 
 export interface Choice {
     value: string;
     label: string;
     /* What the row says on its right: where a branch lives, when a stash was made. */
     hint?: string;
-    disabled?: boolean;
 }
 
 interface ChoiceProps {
@@ -18,8 +19,6 @@ interface ChoiceProps {
     title: string;
     description?: ReactNode;
     choices: readonly Choice[];
-    /* Shown above the list once there are more rows than a person scans at a glance. */
-    filterFrom?: number;
     empty: string;
     loading?: boolean;
     error?: string | null;
@@ -28,7 +27,7 @@ interface ChoiceProps {
     onClose(): void;
 }
 
-export function GitChoice({ open, title, description, choices, filterFrom = 10, empty, loading = false, error, onRetry, onPick, onClose }: ChoiceProps) {
+export function GitChoice({ open, title, description, choices, empty, loading = false, error, onRetry, onPick, onClose }: ChoiceProps) {
     const { t } = useTranslation('panels');
     /* The filter belongs to one opening of the dialog; closing it is what empties the field. */
     const [filter, setFilter] = useState({ open, query: '' });
@@ -46,7 +45,7 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
             <Dialog.Popup size="sm">
                 <Dialog.Title>{title}</Dialog.Title>
                 {description !== undefined && <Dialog.Text className="mt-1">{description}</Dialog.Text>}
-                {choices.length > filterFrom && (
+                {choices.length > FILTER_FROM && (
                     <span className="relative mt-4 block">
                         <Icon icon={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-faint" aria-hidden />
                         <Input
@@ -74,8 +73,7 @@ export function GitChoice({ open, title, description, choices, filterFrom = 10, 
                         <button
                             key={choice.value}
                             /* A dialog is no menu, so these rows draw their own hover and focus ring. */
-                            className={clsx('menu-item w-full text-left hover:bg-surface-hover', choice.disabled && 'opacity-50 hover:bg-transparent')}
-                            disabled={choice.disabled}
+                            className="menu-item w-full text-left hover:bg-surface-hover"
                             onClick={() => onPick(choice.value)}
                         >
                             <span className="truncate font-mono text-sm">{choice.label}</span>

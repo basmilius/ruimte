@@ -8,7 +8,9 @@ import {
     isLiveVoice,
     isSpeechEagerness,
     isVoiceLanguage,
+    KeepAwakeModeSchema,
     WorktreeMergeStrategySchema,
+    type KeepAwakeMode,
     type LiveVoice,
     type SpeechEagerness,
     type VoiceLanguage,
@@ -37,7 +39,7 @@ import {
 } from '@/state/ai-settings';
 import { type CodeFolding, codeFoldingFrom, DEFAULT_CODE_FOLDING } from '@/state/code-folding';
 import { useExtensionTheme } from '@/state/extension-theme';
-import { LANGUAGE_SYSTEM, languageFrom } from '@/state/languages';
+import { LANGUAGE_SYSTEM, languageFrom, type LanguageChoice } from '@/state/languages';
 import { applyPalette, isHexColor, type PaletteSide, type PaletteSideInput } from '@/state/palette';
 import { palettePresetFrom, presetTokens, type PalettePreset } from '@/state/palette-presets';
 import {
@@ -77,11 +79,13 @@ const DEFAULT_SMART_KEYS: EditorSmartKeys = {
     camelHumps: false
 };
 
+export const PANEL_LAYOUTS = ['standard', 'roomy'] as const;
+
 export const FOLD_OUTLINES: readonly EditorFoldOutline[] = ['off', 'hover', 'always'];
 
 export const TRAILING_WHITESPACE_MODES = ['off', 'modified', 'all'] as const;
 
-export type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
+type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
 
 /* The frame rates a recording of Ruimte offers, and its scales: `screen` the device pixels, `standard` one per CSS pixel. */
 export const CAPTURE_FPS_CHOICES = [24, 30, 60] as const;
@@ -90,7 +94,7 @@ export const CAPTURE_SCALES = ['screen', 'standard'] as const;
 export type CaptureScaleChoice = (typeof CAPTURE_SCALES)[number];
 /* What the picker for a screenshot or a recording opens on. */
 export const CAPTURE_OPENS_ON = ['last', 'video', 'screenshot'] as const;
-export type CaptureOpensOn = (typeof CAPTURE_OPENS_ON)[number];
+type CaptureOpensOn = (typeof CAPTURE_OPENS_ON)[number];
 
 export const MONO_FONTS = [
     { id: 'system', label: 'System', stack: 'ui-monospace, "SF Mono", Menlo, monospace' },
@@ -128,9 +132,9 @@ const WORKTREE_MERGE_STRATEGIES: readonly WorktreeMergeStrategy[] = WorktreeMerg
  * How a reply appears while it is written: a word at a time, a block at a time once each block is
  * closed, or whole once it is done.
  */
-type ChatStreamingMode = 'words' | 'blocks' | 'whole';
+export const CHAT_STREAMING_MODES = ['words', 'blocks', 'whole'] as const;
 
-const CHAT_STREAMING_MODES: readonly ChatStreamingMode[] = ['words', 'blocks', 'whole'];
+type ChatStreamingMode = (typeof CHAT_STREAMING_MODES)[number];
 
 /* A stored mode, or the switch it used to be: on was a word at a time, off was whole. */
 function chatStreamingFrom(stored: unknown): ChatStreamingMode {
@@ -140,13 +144,9 @@ function chatStreamingFrom(stored: unknown): ChatStreamingMode {
     return CHAT_STREAMING_MODES.find((mode) => mode === stored) ?? 'words';
 }
 
-export type KeepAwakeMode = 'off' | 'working' | 'always';
-
-const KEEP_AWAKE_MODES: readonly KeepAwakeMode[] = ['off', 'working', 'always'];
-
 /* A stored mode, or the switch before it under `agentsKeepAwake`, whose on was while an agent works. */
 function keepAwakeFrom(stored: unknown, legacy: unknown): KeepAwakeMode {
-    const mode = KEEP_AWAKE_MODES.find((entry) => entry === stored);
+    const mode = KeepAwakeModeSchema.options.find((entry) => entry === stored);
     if (mode) {
         return mode;
     }
@@ -186,7 +186,7 @@ export function codeLineHeight(size: number, ratio: number): number {
 
 export interface Settings {
     sidebarScope: 'current' | 'all-open';
-    panelLayout: 'standard' | 'roomy';
+    panelLayout: (typeof PANEL_LAYOUTS)[number];
     projectNavigation: 'switcher' | 'tabs';
     /* "Needs you" lists what waits in every open project, not only the one on screen. The combined sidebar always does. */
     needsYouAllProjects: boolean;
@@ -335,7 +335,7 @@ export interface Settings {
     directStunServers: string;
     /* Which language the interface is written in. `system` is whatever the operating system asks
        for, and one of `APP_LANGUAGES` overrules it. */
-    language: string;
+    language: LanguageChoice;
     /* Which region writes the numbers, dates and times: `language`, `system` or a tag from
        `FORMAT_REGIONS`. Apart from `language`, since a person can read one language in another
        country's notation. */
@@ -364,8 +364,6 @@ export function iceServersFrom(value: string): RTCIceServer[] {
 }
 
 interface SettingsStore extends Settings {
-    /* Bumped on every change, so a terminal knows to read the tokens again. */
-    version: number;
     update(patch: Partial<Settings>): void;
     /* Reads what another window wrote, which that window already applied to itself. */
     reload(): void;
@@ -480,7 +478,7 @@ function measuresFrom(
     values: Partial<Settings>
 ): Pick<Settings, 'panelLayout' | 'fontSize' | 'interfaceFontSize' | 'codeFontSize' | 'codeLineHeight' | 'terminalLineHeight' | 'filesTabLimit'> {
     return {
-        panelLayout: values.panelLayout === 'roomy' ? 'roomy' : 'standard',
+        panelLayout: PANEL_LAYOUTS.find((layout) => layout === values.panelLayout) ?? DEFAULT_SETTINGS.panelLayout,
         fontSize: clampSize(values.fontSize, FONT_SIZE_RANGE, DEFAULT_SETTINGS.fontSize),
         interfaceFontSize: clampSize(values.interfaceFontSize, INTERFACE_FONT_SIZE_RANGE, DEFAULT_SETTINGS.interfaceFontSize),
         codeFontSize: clampSize(values.codeFontSize, FONT_SIZE_RANGE, DEFAULT_SETTINGS.codeFontSize),
@@ -553,7 +551,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         chatStreaming: chatStreamingFrom(stored.chatStreaming),
         chatSteerByDefault: stored.chatSteerByDefault === true,
         chatHideToolCalls: stored.chatHideToolCalls === true,
-        voiceLanguage: isVoiceLanguage(stored.voiceLanguage) ? stored.voiceLanguage : 'nl',
+        voiceLanguage: isVoiceLanguage(stored.voiceLanguage) ? stored.voiceLanguage : DEFAULT_SETTINGS.voiceLanguage,
         liveVoice: isLiveVoice(stored.liveVoice)
             ? stored.liveVoice
             : (stored as Partial<Settings> & { voiceGender?: unknown }).voiceGender === 'male'
@@ -605,20 +603,16 @@ const storedSettings = storedJson<Partial<Settings>, Settings>(
 );
 
 function read(): Settings {
-    try {
-        const stored = storedSettings.read() ?? {};
-        const settings = settingsFrom(stored);
+    const stored = storedSettings.read() ?? {};
+    const settings = settingsFrom(stored);
 
-        // Written back once, so from then on the blob holds its own answer and no later rule decides it again. Keys this
-        // store no longer knows stay, since a key that moved elsewhere may still be read from here once.
-        if (needsCodeHelpMigration(stored)) {
-            storedSettings.write({ ...stored, ...settingsOf(settings) });
-        }
-
-        return settings;
-    } catch {
-        return DEFAULT_SETTINGS;
+    // Written back once, so from then on the blob holds its own answer and no later rule decides it again. Keys this
+    // store no longer knows stay, since a key that moved elsewhere may still be read from here once.
+    if (needsCodeHelpMigration(stored)) {
+        storedSettings.write({ ...stored, ...settingsOf(settings) });
     }
+
+    return settings;
 }
 
 /* The color of the project this window shows, kept in memory: windows share the settings but each shows its own project. */
@@ -701,8 +695,6 @@ export function setProjectAccent(color: string | null): void {
     }
 }
 
-/* The few tokens a person may change are set over the theme's own values: the type on the root, the
-   colors in the palette's stylesheet, which knows the two sides apart. */
 /* Counts the stacks that went on the root once their face arrived, for an editor that measures its face itself. */
 export const useLoadedFaces = create<{ count: number }>(() => ({ count: 0 }));
 
@@ -739,6 +731,8 @@ function setFontStack(property: string, stack: string | null): void {
         });
 }
 
+/* The few tokens a person may change are set over the theme's own values: the type on the root, the
+   colors in the palette's stylesheet, which knows the two sides apart. */
 function apply(settings: Settings): void {
     // The tokens are written on the document, and a test that reads this module for its defaults has none.
     if (typeof document === 'undefined') {
@@ -770,7 +764,6 @@ export const useSettings = create<SettingsStore>((set, get) => {
     apply(initial);
     return {
         ...initial,
-        version: 0,
         update(patch) {
             const next: Settings = { ...settingsOf(get()), ...patch };
             Object.assign(next, measuresFrom(next));
@@ -778,12 +771,12 @@ export const useSettings = create<SettingsStore>((set, get) => {
             // built-in does on its first run. Storage that refuses still leaves the setting on for this session.
             storedSettings.write({ ...storedSettings.read(), ...next });
             apply(next);
-            set({ ...next, version: get().version + 1 });
+            set(next);
         },
         reload() {
             const next = read();
             apply(next);
-            set({ ...next, version: get().version + 1 });
+            set(next);
         }
     };
 });
