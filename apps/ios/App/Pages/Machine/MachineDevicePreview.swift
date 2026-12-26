@@ -12,7 +12,7 @@ final class MachineDevicePreview {
     private(set) var image: UIImage?
     private(set) var unavailable: String?
     @ObservationIgnored private let client: any MachineRequesting
-    @ObservationIgnored private let device: MachineDevice
+    @ObservationIgnored private let device: DeviceInfo
     // The machine lets go of the stream when the link drops, so every link opens it again.
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
@@ -32,7 +32,7 @@ final class MachineDevicePreview {
     private static let frameGap: TimeInterval = 0.25
 
     init(
-        client: any MachineRequesting, device: MachineDevice,
+        client: any MachineRequesting, device: DeviceInfo,
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         decode: @escaping DeviceFrameDecoder.Decode = DeviceFrameDecoder.image
     ) {
@@ -49,13 +49,13 @@ final class MachineDevicePreview {
     }
 
     private func open() async {
+        var payload = DeviceView.target(device)
+        payload["stream"] = .string("events")
+        payload["formats"] = .array([.string("jpeg")])
         do {
             // The machine opens the stream even when the page leaves first, so its answer is awaited to detach it.
             _ = try await withTaskCancellationShield {
-                try await client.request(
-                    .deviceOpen,
-                    payload: device.target.setting("stream", .string("events")).setting(
-                        "formats", .array([.string("jpeg")])))
+                try await client.request(.deviceOpen, payload: .object(payload))
             }
             guard live.isStarted else { return detach() }
             opened = true
@@ -80,12 +80,12 @@ final class MachineDevicePreview {
 
     private func detach() {
         let client = client
-        let target = device.target
-        Task { _ = try? await client.request(.deviceDetach, payload: target) }
+        let target = DeviceView.target(device)
+        Task { _ = try? await client.request(.deviceDetach, payload: .object(target)) }
     }
 
     private func draw(_ frame: DeviceFrameEvent) {
-        guard frame.deviceId == device.deviceID, frame.backendId == device.backendID, (frame.format ?? .jpeg) == .jpeg
+        guard frame.deviceId == device.deviceId, frame.backendId == device.backendId, (frame.format ?? .jpeg) == .jpeg
         else { return }
         let instant = now()
         guard lastAccepted.map({ instant - $0 >= Self.frameGap }) ?? true else { return }

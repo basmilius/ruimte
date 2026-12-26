@@ -34,6 +34,17 @@ extension ArtifactVersion: Identifiable {
     }
 }
 
+@MainActor extension MachineRequesting {
+    /// One file of a saved version, whole.
+    func readArtifact(_ artifactID: String, version: ArtifactVersion, file: Int) async throws -> Data {
+        let resource: JSONValue = .object([
+            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(version.id),
+            "file": .number(Double(file)),
+        ])
+        return try await readResource(resource, maxBytes: max(Int(version.files[file].size), 1)).data
+    }
+}
+
 typealias OutputItem = ArtifactSummary
 
 extension ArtifactSummary: Identifiable {
@@ -128,7 +139,7 @@ struct OutputGroup: Equatable, Identifiable {
 enum OutputMachine {
     /// Output is newer than the oldest machine the app talks to, so every entry asks first and hides otherwise.
     @MainActor static func answers(_ client: any MachineRequesting) -> Bool {
-        (client as? MachineFeatures)?.answers(.artifactList) == true
+        client.machineAnswers(.artifactList)
     }
 
     static func unreachable(_ error: any Error) -> Bool {
@@ -182,8 +193,6 @@ enum OutputMachine {
         self.client = client
         self.projectID = projectID
     }
-
-    func groups(now: Date) -> [OutputGroup] { OutputGroup.groups(items ?? [], now: now) }
 
     func start() {
         watch.start(
@@ -296,22 +305,13 @@ enum OutputMachine {
     }
 
     func read(_ version: OutputVersion, file index: Int) async throws -> Data {
-        let file = version.files[index]
-        let resource: JSONValue = .object([
-            "kind": .string("artifact"), "artifactId": .string(artifactID), "versionId": .string(version.id),
-            "file": .number(Double(index)),
-        ])
-        return try await client.readResource(resource, maxBytes: max(Int(file.size), 1)).data
+        try await client.readArtifact(artifactID, version: version, file: index)
     }
 
     /// "You", "Routine", or the model an agent ran, named as its CLI names it; a version saved before the machine
     /// noted either says Agent.
     func maker(_ provenance: OutputProvenance) -> String {
-        switch provenance.maker {
-        case .person: return String(localized: "You")
-        case .routine: return String(localized: "Routine")
-        case .agent: break
-        }
+        guard provenance.maker == .agent else { return OutputKind.makerLabel(provenance.maker) }
         let catalog = providers.first { $0.kind == provenance.agent }
         if let model = provenance.model, !model.isEmpty {
             return ModelName.of(model, in: catalog?.models ?? [])

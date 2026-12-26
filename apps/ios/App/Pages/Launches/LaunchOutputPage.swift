@@ -70,24 +70,7 @@ struct LaunchOutputPage: View {
             deviceFinder.stop()
             store.disappear()
         }
-        .alert(
-            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
-            isPresented: $deleting.isPresent(),
-            presenting: deleting
-        ) { launch in
-            Button("Delete launch", role: .destructive) {
-                Task {
-                    await store.delete(launch.id)
-                    if store.problem == nil { dismiss() }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { launch in
-            Text(
-                launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
-                    : "It goes from the launches only you have on this machine.")
-        }
+        .modifier(LaunchDeleteModifier(deleting: $deleting, store: store) { dismiss() })
     }
 
     @ViewBuilder private func content(_ view: LaunchView, output: LaunchView?) -> some View {

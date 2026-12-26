@@ -182,13 +182,13 @@ struct ProcessesPage: View {
         .pickerStyle(.segmented)
     }
 
-    private var series: (points: [ProcessPoint], window: Double, fine: Bool) {
+    private var series: (points: [ProcessPoint], window: Double) {
         ProcessesText.series(
             fine: model.fine, coarse: model.coarse, fineInterval: model.fineInterval,
             coarseInterval: model.coarseInterval)
     }
 
-    private func chartPair(_ sample: ProcessSample, series: (points: [ProcessPoint], window: Double, fine: Bool))
+    private func chartPair(_ sample: ProcessSample, series: (points: [ProcessPoint], window: Double))
         -> some View
     {
         let machine = sample.machine

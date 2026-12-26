@@ -200,10 +200,10 @@ enum ProcessesText {
     /// The fine series once it has a line to draw, the coarse day until then. The window is what the x axis spans,
     /// so a fine series that only just started fills from the right.
     static func series(fine: [ProcessPoint], coarse: [ProcessPoint], fineInterval: Double, coarseInterval: Double)
-        -> (points: [ProcessPoint], window: Double, fine: Bool)
+        -> (points: [ProcessPoint], window: Double)
     {
         fine.count >= 2
-            ? (fine, Double(finePoints) * fineInterval, true) : (coarse, Double(coarsePoints) * coarseInterval, false)
+            ? (fine, Double(finePoints) * fineInterval) : (coarse, Double(coarsePoints) * coarseInterval)
     }
 
     /// How many points a subscriber holds, agreed with the daemon: ten minutes at two seconds, a day at five minutes.

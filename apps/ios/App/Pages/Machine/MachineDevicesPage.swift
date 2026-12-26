@@ -3,18 +3,21 @@ import RuimteTransport
 import SwiftUI
 
 enum DeviceViews {
-    static func existing(in views: [StoredView], device: MachineDevice) -> String? {
+    static func existing(in views: [StoredView], device: DeviceInfo) -> String? {
         views.first { view in
             guard case .device(let shown) = view else { return false }
-            return shown.device.platform == device.platform && shown.device.kind == device.kind
-                && shown.device.name == device.name && shown.device.runtime == device.runtime
+            return DeviceView.matches(device, shown.device)
         }?.id
     }
 
-    static func view(for device: MachineDevice, id: String = "device-\(UUID().uuidString)") -> JSONValue {
+    /// A project file names the device the way a person does, since its id is the machine's own.
+    static func view(for device: DeviceInfo, id: String = "device-\(UUID().uuidString)") -> JSONValue {
         .object([
             "id": .string(id), "kind": .string("device"), "name": .string(device.name),
-            "device": device.reference,
+            "device": .object([
+                "platform": .string(device.platform.rawValue), "kind": .string(device.kind.rawValue),
+                "name": .string(device.name), "runtime": .string(device.runtime),
+            ]),
         ])
     }
 }
@@ -28,7 +31,7 @@ struct MachineDevicesPage: View {
     @State private var opening: String?
     @State private var problem: String?
     @State private var previewing: String?
-    @State private var erasing: MachineDevice?
+    @State private var erasing: DeviceInfo?
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -67,7 +70,7 @@ struct MachineDevicesPage: View {
         .onAppear { projects.follow() }
         .onDisappear { projects.unfollow() }
         .refreshable { await devices.load() }
-        .mobileSheet(isPresented: Binding(get: { previewing != nil }, set: { if !$0 { previewing = nil } })) {
+        .mobileSheet(isPresented: $previewing.isPresent()) {
             preview
         }
         .alert(Text("Erase \(erasing?.name ?? "")?"), isPresented: $erasing.isPresent(), presenting: erasing) {
@@ -137,8 +140,8 @@ struct MachineDevicesPage: View {
         }
     }
 
-    @ViewBuilder private func cell(_ device: MachineDevice) -> some View {
-        if device.booted && device.canStream {
+    @ViewBuilder private func cell(_ device: DeviceInfo) -> some View {
+        if device.booted && device.capabilities.stream {
             RunningDeviceCard(
                 client: session.rpc, device: device, busy: devices.changing[device.id] != nil,
                 opening: opening == device.id, projects: projects.listed,
@@ -151,9 +154,9 @@ struct MachineDevicesPage: View {
 
     /// A device in one line: its kind's glyph, its name, its system and state, then what it is doing or the one thing
     /// to do. A running one that streams opens its preview, where it opens as a view.
-    private func row(_ device: MachineDevice) -> some View {
+    private func row(_ device: DeviceInfo) -> some View {
         let changing = devices.changing[device.id] != nil || device.state == .transitioning
-        let previews = device.booted && device.canStream
+        let previews = device.booted && device.capabilities.stream
         return PageRow(
             title: device.name,
             subtitle: device.runtime.isEmpty ? device.stateText : "\(device.runtime) · \(device.stateText)"
@@ -162,7 +165,7 @@ struct MachineDevicesPage: View {
         } trailing: {
             if changing {
                 MobileStateMark(tone: .working)
-            } else if device.state == .shutdown && device.canBoot {
+            } else if device.state == .shutdown && device.capabilities.boot {
                 Button("Start") { Task { await devices.boot(device) } }
                     .buttonStyle(.mobileCapsuleSmall)
             } else if device.waitsOnPerson {
@@ -182,8 +185,8 @@ struct MachineDevicesPage: View {
         .contextMenu { menu(device) }
     }
 
-    @ViewBuilder private func menu(_ device: MachineDevice) -> some View {
-        if device.booted && device.canStream {
+    @ViewBuilder private func menu(_ device: DeviceInfo) -> some View {
+        if device.booted && device.capabilities.stream {
             Button(String(localized: "Preview"), lucideIcon: "eye") { previewing = device.id }
         }
         Menu {
@@ -196,13 +199,13 @@ struct MachineDevicesPage: View {
             Label(String(localized: "Open as view"), lucideIcon: "square-plus")
         }
         .disabled(projects.listed.isEmpty)
-        if device.state == .shutdown && device.canBoot {
+        if device.state == .shutdown && device.capabilities.boot {
             Button(String(localized: "Start"), lucideIcon: "power") { Task { await devices.boot(device) } }
         }
-        if device.booted && device.canShutdown {
+        if device.booted && device.capabilities.shutdown {
             Button(String(localized: "Shut down"), lucideIcon: "power") { Task { await devices.shutdown(device) } }
         }
-        if device.canErase {
+        if DeviceTools.canErase(device) {
             Button(String(localized: "Erase…"), lucideIcon: "eraser", role: .destructive) { erasing = device }
         }
     }
@@ -231,7 +234,7 @@ struct MachineDevicesPage: View {
         }
     }
 
-    private func open(_ device: MachineDevice, in project: ProjectSummary) async {
+    private func open(_ device: DeviceInfo, in project: ProjectSummary) async {
         opening = device.id
         defer { opening = nil }
         let workspace = MobileWorkspace(
@@ -261,7 +264,7 @@ struct MachineDevicesPage: View {
 }
 
 private struct RunningDeviceCard: View {
-    let device: MachineDevice
+    let device: DeviceInfo
     let busy: Bool
     let opening: Bool
     let projects: [ProjectSummary]
@@ -270,7 +273,7 @@ private struct RunningDeviceCard: View {
     @State private var preview: MachineDevicePreview
 
     init(
-        client: any MachineRequesting, device: MachineDevice, busy: Bool, opening: Bool, projects: [ProjectSummary],
+        client: any MachineRequesting, device: DeviceInfo, busy: Bool, opening: Bool, projects: [ProjectSummary],
         open: @escaping (ProjectSummary) -> Void, shutdown: @escaping () -> Void
     ) {
         self.device = device
@@ -310,7 +313,7 @@ private struct RunningDeviceCard: View {
                     }
                     .buttonStyle(.mobileCapsuleSmallProminent)
                     .disabled(projects.isEmpty || opening)
-                    if device.canShutdown {
+                    if device.capabilities.shutdown {
                         Button(action: shutdown) {
                             if busy {
                                 ProgressView()

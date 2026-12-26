@@ -80,19 +80,7 @@ struct LaunchesPage: View {
             }
         }
         .modifier(LaunchAskModifier(store: store))
-        .alert(
-            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
-            isPresented: $deleting.isPresent(),
-            presenting: deleting
-        ) { launch in
-            Button("Delete launch", role: .destructive) { Task { await store.delete(launch.id) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { launch in
-            Text(
-                launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
-                    : "It goes from the launches only you have on this machine.")
-        }
+        .modifier(LaunchDeleteModifier(deleting: $deleting, store: store))
     }
 
     /// A card no row leads to otherwise: a launch that runs and waits to restart shows as running.
@@ -404,6 +392,34 @@ struct LaunchAskModifier: ViewModifier {
     }
 }
 
+/// Asks before a launch goes; `deleted` runs only once the machine took it.
+struct LaunchDeleteModifier: ViewModifier {
+    @Binding var deleting: LaunchEntry?
+    let store: ProjectLaunches
+    var deleted: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
+            isPresented: $deleting.isPresent(),
+            presenting: deleting
+        ) { launch in
+            Button("Delete launch", role: .destructive) {
+                Task {
+                    await store.delete(launch.id)
+                    if store.problem == nil { deleted() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { launch in
+            Text(
+                launch.shared
+                    ? "It goes from the project file, for everyone who shares the project."
+                    : "It goes from the launches only you have on this machine.")
+        }
+    }
+}
+
 /// The card of a held start. Closing it without an answer leaves the card, under Needs you on the Launches page.
 struct LaunchCardSheet: View {
     let store: ProjectLaunches
@@ -524,31 +540,11 @@ struct LaunchApprovalSheet: View {
     let onCancel: () -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
-                    Text("Someone changed this launch in the shared project file. It runs only after you approve it.")
-                        .font(.subheadline)
-                        .foregroundStyle(MobileStyle.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    LaunchHeldCommands(held: held)
-                    VStack(spacing: MobileSpacing.small) {
-                        Button("Launch", action: onApprove)
-                            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
-                        Button("Cancel", action: onCancel)
-                            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-                    }
-                    .padding(.top, MobileSpacing.xSmall)
-                }
-                .padding(.horizontal, MobileSpacing.large)
-                .padding(.bottom, MobileSpacing.large)
-            }
-            .navigationTitle("Run a command from the project file?")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CloseButton(action: onCancel) }
-            }
+        ProjectCommandApprovalSheet(
+            intro: "Someone changed this launch in the shared project file. It runs only after you approve it.",
+            confirm: "Launch", cancel: onCancel, approve: onApprove
+        ) {
+            LaunchHeldCommands(held: held)
         }
-        .presentationDetents([.medium, .large])
     }
 }

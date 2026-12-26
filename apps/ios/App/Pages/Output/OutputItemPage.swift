@@ -23,7 +23,10 @@ struct OutputItemPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.reachable, !model.gone, model.version != nil { topRow }
+            if model.reachable, !model.gone, model.version != nil {
+                if let problem = model.problem { MachineProblemRow(problem: problem) }
+                topRow
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -131,10 +134,7 @@ struct OutputItemPage: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(verbatim: model.version?.label ?? "")
-                LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
-            }
+            MenuPillLabel { Text(verbatim: model.version?.label ?? "") }
         }
         .buttonStyle(MobileCapsuleButtonStyle())
         .disabled(model.versions.count < 2)
@@ -376,8 +376,8 @@ private struct OutputOriginPage: View {
             MobileSection("Origin") {
                 LabeledContent(String(localized: "Made by")) {
                     HStack(spacing: 6) {
-                        if version.provenance.maker == .agent && version.provenance.agent != nil {
-                            OutputMakerIcon(provenance: version.provenance)
+                        if version.provenance.maker == .agent, let agent = version.provenance.agent {
+                            ProviderMark(provider: agent, size: 14).accessibilityHidden(true)
                         }
                         Text(verbatim: model.maker(version.provenance)).lineLimit(1)
                     }

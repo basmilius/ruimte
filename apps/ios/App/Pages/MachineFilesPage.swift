@@ -223,21 +223,19 @@ struct MachineFilesPage: View {
             }
             .buttonStyle(.plain)
         }
-        if project != nil {
-            Button {
-                finding = true
-            } label: {
-                Label(String(localized: "Find in files"), lucideIcon: "search")
-            }
-            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-            .padding(.horizontal, MobileSpacing.large)
-            .padding(.top, MobileSpacing.medium)
-            .pageListLoose()
-            PageNote(
-                text: root == project?.folder
-                    ? String(localized: "The machine searches the names of every file in the project.")
-                    : String(localized: "The machine searches the names of every file in \(title)."))
+        Button {
+            finding = true
+        } label: {
+            Label(String(localized: "Find in files"), lucideIcon: "search")
         }
+        .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.top, MobileSpacing.medium)
+        .pageListLoose()
+        PageNote(
+            text: root == project?.folder
+                ? String(localized: "The machine searches the names of every file in the project.")
+                : String(localized: "The machine searches the names of every file in \(title)."))
     }
 
     @ViewBuilder private func folderRows(_ fileMarks: GitFileMarks) -> some View {

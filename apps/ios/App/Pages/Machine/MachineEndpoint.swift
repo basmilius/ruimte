@@ -130,6 +130,8 @@ final class MachineEndpoint {
     private(set) var savingKeepAwake = false
     private(set) var savingLanDoor = false
     var problem: String?
+    /// Why the machine could not be read, until a read works again.
+    private(set) var readProblem: String?
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private let machineID: String
     @ObservationIgnored private let defaults: UserDefaults
@@ -186,7 +188,7 @@ final class MachineEndpoint {
         return folder.isEmpty ? nil : folder
     }
     /// A machine from before the start folder has no request to set it, and the row stays away.
-    var canSetStartFolder: Bool { (client as? MachineFeatures)?.answers(.endpointSetStartFolder) == true }
+    var canSetStartFolder: Bool { client.machineAnswers(.endpointSetStartFolder) }
 
     func start() { live.start() }
 
@@ -199,10 +201,15 @@ final class MachineEndpoint {
     func refresh() async {
         generation += 1
         let operation = generation
-        guard let value = try? await client.request(.endpointInfo), operation == generation,
-            let next = try? value.decoded(as: EndpointInfo.self)
-        else { return }
-        apply(next)
+        do {
+            let next = try await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            guard operation == generation else { return }
+            apply(next)
+            readProblem = nil
+        } catch {
+            guard operation == generation, !(error is CancellationError) else { return }
+            readProblem = error.localizedDescription
+        }
     }
 
     private func connectionChanged(_ connected: Bool) {
@@ -269,10 +276,10 @@ final class MachineEndpoint {
         return MachineClosedLid(ruleInstalled: info.keepAwakeLidRule == true)
     }
 
-    func followLatency(every interval: Duration = .seconds(10)) async {
+    func followLatency() async {
         while !Task.isCancelled {
             await measureLatency()
-            try? await Task.sleep(for: interval)
+            try? await Task.sleep(for: .seconds(10))
         }
     }
 
@@ -447,7 +454,6 @@ struct MachineLimitLine: Identifiable, Equatable {
     let kind: String
     let accountID: String
     let name: String
-    let named: Bool
     let color: String?
     let content: Content
     /// The plan the limits name; nil until this connection read them.
@@ -467,11 +473,10 @@ struct MachineLimitLine: Identifiable, Equatable {
     }
 }
 
-/// The rows of a machine's card, and whether the machine could not say which accounts it has, in which case the
-/// numbers stand without the state of their accounts.
+/// The accounts of a machine with their limits. When the machine could not say which accounts it has, the numbers
+/// stand without the state of their accounts.
 struct MachineLimits: Equatable {
     var lines: [MachineLimitLine] = []
-    var accountsUnavailable = false
 
     /// States in which an account's numbers no longer say anything, so the state stands in their place.
     private static let quiet: Set<String> = ["signed-out", "failed", "folder-missing", "unavailable"]
@@ -523,7 +528,7 @@ struct MachineLimits: Equatable {
         let lines = kinds.flatMap { kind in
             lines(kind: kind, readings: readings.filter { $0.provider.kind == kind }, list: list, now: now)
         }
-        return MachineLimits(lines: lines, accountsUnavailable: accounts == .failed && !lines.isEmpty)
+        return MachineLimits(lines: lines)
     }
 
     @MainActor private static func lines(
@@ -560,7 +565,7 @@ struct MachineLimits: Equatable {
             let twin = names.filter { $0 == row.name }.count > 1
             return MachineLimitLine(
                 kind: kind, accountID: row.id, name: twin ? "\(row.name) (\(row.id))" : row.name,
-                named: rows.count > 1, color: row.color, content: row.content, plan: row.plan, state: row.state)
+                color: row.color, content: row.content, plan: row.plan, state: row.state)
         }
     }
 

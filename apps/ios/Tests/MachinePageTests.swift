@@ -7,13 +7,6 @@ import XCTest
 @testable import Ruimte
 
 final class MachinePageTests: XCTestCase {
-    private func defaults() -> UserDefaults {
-        let domain = "machine-page-tests-\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: domain)!
-        addTeardownBlock { UserDefaults(suiteName: domain)?.removePersistentDomain(forName: domain) }
-        return store
-    }
-
     private func info(_ extra: [String: JSONValue] = [:]) -> JSONValue {
         .object(
             [
@@ -27,9 +20,9 @@ final class MachinePageTests: XCTestCase {
             ].merging(extra) { _, new in new })
     }
 
-    @MainActor private func started(_ machine: FakeMachine) async -> MachineEndpoint {
+    @MainActor private func started(_ machine: ScriptedMachine) async -> MachineEndpoint {
         let endpoint = MachineEndpoint(
-            client: machine, machineID: "studio", defaults: defaults(),
+            client: machine, machineID: "studio", defaults: temporaryDefaults(),
             clock: { Date(timeIntervalSince1970: 1_800_000_000) })
         let read = NativeTaskDrain { endpoint.start() }
         await read.finish()
@@ -37,7 +30,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheMachineIsReadOnConnectAndFollowedThroughItsEvents() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         let endpoint = await started(machine)
         XCTAssertEqual(endpoint.version, "0.42.1")
@@ -76,6 +69,19 @@ final class MachinePageTests: XCTestCase {
         endpoint.stop()
     }
 
+    @MainActor func testARefusedReadSaysWhyUntilAReadWorksAgain() async {
+        let machine = ScriptedMachine()
+        machine.refusals[.endpointInfo] = "internal"
+        let endpoint = await started(machine)
+        XCTAssertEqual(endpoint.readProblem, "internal")
+        machine.refusals = [:]
+        machine.answers[.endpointInfo] = { _ in self.info() }
+        await endpoint.refresh()
+        XCTAssertNil(endpoint.readProblem)
+        XCTAssertEqual(endpoint.version, "0.42.1")
+        endpoint.stop()
+    }
+
     @MainActor func testAnUpdateWithoutTheAppIsToldButCannotBeStartedFromThePhone() {
         let update = EndpointUpdate(status: "available", version: "0.43.0", app: false)
         XCTAssertTrue(update.installable)
@@ -88,7 +94,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testKeepAwakeIsHiddenWhereTheMachineCannotHoldIt() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info(["keepAwakeAvailable": .bool(false)]) }
         let endpoint = await started(machine)
         XCTAssertNil(endpoint.keepAwake)
@@ -99,7 +105,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testKeepAwakeIsWrittenWithTheNameOnlyWhenAPersonChoseIt() async throws {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointSetIdentity] = { payload in
             self.info([
@@ -126,7 +132,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheClosedLidIsUsableOnlyOnceTheRuleIsOnTheMacAndFollowsItsEvents() async throws {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in
             self.info([
                 "keepAwakeLidAvailable": .bool(true), "keepAwakeLidRule": .bool(false),
@@ -154,7 +160,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAMachineWithoutTheClosedLidIsNeverToldAboutIt() async throws {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointSetIdentity] = { _ in self.info(["keepAwake": .string("always")]) }
         let endpoint = await started(machine)
@@ -166,12 +172,12 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheDoorOnTheLocalNetworkIsLearnedFromEveryAnswerAndForgottenOnceClosed() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         let lan: JSONValue = .object(["port": .number(4220), "addresses": .array([.string("192.168.1.20")])])
         machine.answers[.endpointInfo] = { _ in self.info(["lan": lan, "lanDoor": .bool(true)]) }
         var learned: [LanDoorAddress?] = []
         let endpoint = MachineEndpoint(
-            client: machine, machineID: "studio", defaults: defaults(),
+            client: machine, machineID: "studio", defaults: temporaryDefaults(),
             clock: { Date(timeIntervalSince1970: 1_800_000_000) }, learnedLan: { learned.append($0) })
         let read = NativeTaskDrain { endpoint.start() }
         await read.finish()
@@ -187,7 +193,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAnAnswerWithoutTheDoorSwitchReadsItOpen() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         let endpoint = await started(machine)
         XCTAssertEqual(endpoint.lanDoor, true)
@@ -195,7 +201,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheDoorSwitchGoesThroughSetIdentityAndStandsBackWhenRefused() async throws {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info(["lanDoor": .bool(true), "lanDoorFixed": .bool(false)]) }
         machine.answers[.endpointSetIdentity] = { payload in
             self.info(["lanDoor": payload["lanDoor"] ?? .null, "lan": .null])
@@ -214,13 +220,13 @@ final class MachinePageTests: XCTestCase {
         XCTAssertEqual(endpoint.lanDoor, false, "A refused write puts the switch back")
         XCTAssertNotNil(endpoint.problem)
         XCTAssertNil(
-            MachineEndpoint(client: machine, machineID: "studio", defaults: defaults()).lanDoor,
+            MachineEndpoint(client: machine, machineID: "studio", defaults: temporaryDefaults()).lanDoor,
             "Nothing read, nothing to show")
         endpoint.stop()
     }
 
     @MainActor func testRenamingSendsTheNameAndIconTogetherAndAnEmptyNameAsNull() async throws {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointSetIdentity] = { payload in
             self.info([
@@ -238,7 +244,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAnInstallFirstSaysWhatEndsAndOnlyASecondAskInstalls() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointInstallUpdate] = { payload in
             .object([
@@ -271,7 +277,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAnInstallWhoseDownloadFailsIsOver() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointInstallUpdate] = { _ in
             .object(["started": .bool(true), "ending": .object(["terminals": .number(0), "agents": .number(0)])])
@@ -291,8 +297,8 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAMachineThatIsDownKeepsTheTimeItWasLastConnected() async {
-        let store = defaults()
-        let machine = FakeMachine()
+        let store = temporaryDefaults()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.setConnected(false)
         var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -314,7 +320,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testACancelledOrRefusedInstallGoesBackToIdleAndSaysWhy() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.endpointInstallUpdate] = { _ in
             .object(["started": .bool(false), "ending": .object(["terminals": .number(0), "agents": .number(0)])])
@@ -339,8 +345,8 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheLastConnectionIsRememberedAndTheReachSaysHowAndHowFast() async {
-        let store = defaults()
-        let machine = FakeMachine()
+        let store = temporaryDefaults()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         let moment = Date(timeIntervalSince1970: 1_800_000_000)
         let endpoint = MachineEndpoint(client: machine, machineID: "studio", defaults: store, clock: { moment })
@@ -380,7 +386,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAPingIsTimedOnlyWhileConnected() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
         machine.answers[.serverPing] = { _ in .object(["time": .number(0)]) }
         let endpoint = await started(machine)
@@ -462,7 +468,6 @@ final class MachinePageTests: XCTestCase {
                 ])))
         XCTAssertEqual(card.lines.map(\.id), ["claude:claude", "claude:personal", "claude:work", "codex:codex"])
         XCTAssertEqual(card.lines.map(\.name), ["Claude", "Personal", "Work", "Codex"])
-        XCTAssertEqual(card.lines.map(\.named), [true, true, true, false])
         XCTAssertEqual(
             card.lines.map(\.content),
             [
@@ -471,12 +476,11 @@ final class MachinePageTests: XCTestCase {
                 .bars(session: .init(label: "Session", used: 0.88), week: nil),
                 .bars(session: nil, week: .init(label: "Weekly", used: 0.17)),
             ])
-        XCTAssertFalse(card.accountsUnavailable)
     }
 
     @MainActor func testThePlansOfOneCLIOnTwoMachinesAreTwoCards() throws {
         let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let runtime = AppRuntime(connections: connections)
         let line = try XCTUnwrap(
             MachineLimits.of(
@@ -499,7 +503,6 @@ final class MachinePageTests: XCTestCase {
             ]),
             accounts: .unknown)
         XCTAssertEqual(card.lines.map(\.name), ["Personal", "Codex"])
-        XCTAssertEqual(card.lines.map(\.named), [false, false])
     }
 
     @MainActor func testEveryAccountGetsARowHoweverManyThereAre() {
@@ -564,12 +567,10 @@ final class MachinePageTests: XCTestCase {
         XCTAssertEqual(card.lines.last?.content, .status("Not read yet"))
     }
 
-    @MainActor func testAnAccountListThatFailedKeepsTheNumbersAndSaysSo() {
+    @MainActor func testAnAccountListThatFailedKeepsTheNumbers() {
         let reading = limits([reading("claude", windows: [window("session", "Session", 0.3)])])
         let failed = MachineLimits.of(limits: reading, accounts: .failed)
         XCTAssertEqual(failed.lines.map(\.id), ["claude:claude"])
-        XCTAssertTrue(failed.accountsUnavailable)
-        XCTAssertFalse(MachineLimits.of(limits: reading, accounts: loaded(accountList([]))).accountsUnavailable)
     }
 
     @MainActor func testTwoAccountsOfOneNameAreToldApartByTheirID() {
@@ -607,9 +608,10 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testTheRecorderListsTheAccountsOncePerConnectionAndFollowsThem() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.usageLimits] = { _ in self.wire(self.limits([])) }
-        machine.answers[.accountsList] = { _ in self.wire(self.accountList([("claude", "claude", nil, true, "ready")])) }
+        machine.answers[.accountsList] = { _ in self.wire(self.accountList([("claude", "claude", nil, true, "ready")]))
+        }
         let recorder = UsageWidgetRecorder(machineID: "recorder-\(UUID().uuidString)", client: machine)
         let initial = NativeTaskDrain { recorder.start() }
         await initial.finish()
@@ -634,7 +636,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testAnAccountListTheMachineCouldNotGiveIsNotAnEmptyOne() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.refusals[.accountsList] = "failed"
         let recorder = UsageWidgetRecorder(machineID: "recorder-\(UUID().uuidString)", client: machine)
         let initial = NativeTaskDrain { recorder.start() }
@@ -644,7 +646,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testLimitsThatChangeWhileALoadWaitsAreNotLostOrOverwritten() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         let old = limitsWire([reading("claude", windows: [window("session", "Session", 0.1)])])
         let newer = limitsWire([reading("claude", windows: [window("session", "Session", 0.7)])])
         machine.answers[.usageLimits] = { _ in old }
@@ -662,7 +664,8 @@ final class MachinePageTests: XCTestCase {
         machine.release(.usageLimits)
         await initial.finish()
         withExtendedLifetime(observation) {
-            XCTAssertFalse(applied.contains(old.usageLimits), "A stale answer must never replace the event, even briefly")
+            XCTAssertFalse(
+                applied.contains(old.usageLimits), "A stale answer must never replace the event, even briefly")
         }
         XCTAssertEqual(recorder.limits, newer.usageLimits)
         XCTAssertEqual(recorder.providers.first?.windows.first?.used, 0.7)
@@ -679,7 +682,7 @@ final class MachinePageTests: XCTestCase {
             "runtime": .string(platform == "ios" ? "iOS 26.1" : "Android 16"), "state": .string(state),
             "capabilities": .object([
                 "boot": .bool(kind == "simulator"), "shutdown": .bool(kind == "simulator"), "stream": .bool(true),
-                "input": .bool(true), "screenshot": .bool(true),
+                "input": .bool(true), "screenshot": .bool(true), "tools": .array([.string("erase")]),
             ]),
         ]
         if let reason { value["reason"] = .string(reason) }
@@ -687,7 +690,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testDevicesAreGroupedAsTheDesktopGroupsThemWithWhatRunsFirst() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.deviceList] = { _ in
             .object([
                 "devices": .array([
@@ -705,11 +708,11 @@ final class MachinePageTests: XCTestCase {
             devices.groups.map(\.title),
             ["Running iOS simulators", "iOS simulators", "Android emulators", "Android devices"])
         XCTAssertEqual(devices.runningCount, 2)
-        let phone = devices.devices.first { $0.deviceID == "phone" }
+        let phone = devices.devices.first { $0.deviceId == "phone" }
         XCTAssertEqual(phone?.stateText, "Allow USB debugging on the device")
         XCTAssertEqual(phone?.waitsOnPerson, true)
-        XCTAssertEqual(devices.devices.first { $0.deviceID == "iphone" }?.displayRuntime, "26.1")
-        XCTAssertEqual(devices.devices.first { $0.deviceID == "iphone" }?.stateText, "Running")
+        XCTAssertEqual(devices.devices.first { $0.deviceId == "iphone" }?.displayRuntime, "26.1")
+        XCTAssertEqual(devices.devices.first { $0.deviceId == "iphone" }?.stateText, "Running")
     }
 
     @MainActor func testTheListFollowsDeviceChangedOnAMachineThatTakesTheWatchAndLetsItGoAfter() async {
@@ -736,7 +739,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testStreamingTurnedOffClosesTheListAndSaysSo() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.refusals[.deviceList] = "streaming-disabled"
         let devices = MachineDevices(client: machine)
         await devices.load()
@@ -746,7 +749,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     @MainActor func testStartingADeviceSendsItsTargetAndTakesTheAnswer() async {
-        let machine = FakeMachine()
+        let machine = ScriptedMachine()
         machine.answers[.deviceList] = { _ in .object(["devices": .array([self.device("ipad")])]) }
         machine.answers[.deviceBoot] = { _ in self.device("ipad", state: "booted") }
         let devices = MachineDevices(client: machine)
@@ -754,13 +757,33 @@ final class MachinePageTests: XCTestCase {
         let ipad = devices.devices[0]
         await devices.boot(ipad)
         XCTAssertEqual(machine.sent.last?.0, .deviceBoot)
-        XCTAssertEqual(machine.sent.last?.1, ipad.target)
+        XCTAssertEqual(machine.sent.last?.1, .object(DeviceView.target(ipad)))
         XCTAssertEqual(devices.devices[0].state, .booted)
         XCTAssertTrue(devices.changing.isEmpty)
 
         machine.refusals[.deviceShutdown] = "device-busy"
         await devices.shutdown(devices.devices[0])
         XCTAssertEqual(devices.problem?.hasPrefix("Could not shut down ipad."), true)
+    }
+
+    @MainActor func testErasingAStoppedSimulatorOnlyErasesItAndARunningOneRestarts() async {
+        let machine = ScriptedMachine()
+        machine.answers[.deviceList] = { _ in
+            .object(["devices": .array([self.device("ipad"), self.device("iphone", state: "booted")])])
+        }
+        let devices = MachineDevices(client: machine)
+        await devices.load()
+        await devices.erase(devices.devices[0])
+        XCTAssertEqual(machine.requests, [.deviceList, .deviceAction, .deviceList])
+        await devices.erase(devices.devices[1])
+        XCTAssertEqual(
+            machine.requests.suffix(4), [.deviceShutdown, .deviceAction, .deviceBoot, .deviceList])
+        XCTAssertNil(devices.problem)
+
+        machine.refusals[.deviceAction] = "device-busy"
+        await devices.erase(devices.devices[0])
+        XCTAssertEqual(devices.problem?.hasPrefix("Could not erase ipad."), true)
+        XCTAssertTrue(devices.changing.isEmpty)
     }
 
     @MainActor func testTheNotesSayWhatTheMachineCannotLookFor() {
@@ -784,7 +807,7 @@ final class MachinePageTests: XCTestCase {
     }
 
     func testADeviceOpensTheViewThatAlreadyShowsItOrANewOne() {
-        let device = MachineDevice(self.device("iphone", state: "booted", name: "iPhone 17 Pro").deviceInfo)
+        let device = self.device("iphone", state: "booted", name: "iPhone 17 Pro").deviceInfo
         let view = DeviceViews.view(for: device, id: "device-1")
         XCTAssertEqual(view["kind"], .string("device"))
         XCTAssertEqual(view["name"], .string("iPhone 17 Pro"))
@@ -795,7 +818,7 @@ final class MachinePageTests: XCTestCase {
             view,
         ]
         XCTAssertEqual(DeviceViews.existing(in: ProjectWire.stored(views), device: device), "device-1")
-        let other = MachineDevice(self.device("ipad").deviceInfo)
+        let other = self.device("ipad").deviceInfo
         XCTAssertNil(DeviceViews.existing(in: ProjectWire.stored(views), device: other))
     }
 
@@ -843,7 +866,7 @@ final class MachinePageTests: XCTestCase {
         ])
         let report = UsageReport(summary.usageSummary, calendar: calendar)
         XCTAssertEqual(report.slots.map(\.id), ["2026-10-01", "2026-10-02", "2026-10-03"])
-        XCTAssertEqual(report.slots[1].value(.dollar), 0, "A quiet day keeps its place")
+        XCTAssertEqual(report.slots[1].byProvider, [:], "A quiet day keeps its place")
         XCTAssertEqual(report.total.costUsd, 4)
         XCTAssertEqual(report.total.tokens.total, 400)
         XCTAssertEqual(report.cacheSavingsUsd, 1)
@@ -900,73 +923,11 @@ final class MachinePageTests: XCTestCase {
 
 }
 
-@MainActor private final class FakeMachine: MachineRequesting {
-    var answers: [WireRequest: (JSONValue) -> JSONValue] = [:]
-    var refusals: [WireRequest: String] = [:]
-    private var held = Set<WireRequest>()
-    private var pending: [WireRequest: CheckedContinuation<Void, Never>] = [:]
-    private var arrivals: [WireRequest: NativeArrival] = [:]
-    var sent: [(WireRequest, JSONValue)] = []
-    private var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
-    private var connections: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
-    private var connected = true
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        if held.contains(type) {
-            await withCheckedContinuation {
-                pending[type] = $0
-                arrival(type).record()
-            }
-        } else {
-            arrival(type).record()
-        }
-        if let code = refusals[type] { throw MachineClientError.server(code: code, message: code) }
-        return answers[type]?(payload) ?? .object([:])
-    }
-
-    func hold(_ type: WireRequest) { held.insert(type) }
-    func release(_ type: WireRequest) {
-        held.remove(type)
-        pending.removeValue(forKey: type)?.resume()
-    }
-    func waitForRequest(_ type: WireRequest) async { await arrival(type).wait() }
-    private func arrival(_ type: WireRequest) -> NativeArrival {
-        if let arrival = arrivals[type] { return arrival }
-        let arrival = NativeArrival()
-        arrivals[type] = arrival
-        return arrival
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        let id = UUID()
-        handlers[event, default: [:]][id] = handler
-        return { [weak self] in self?.handlers[event]?[id] = nil }
-    }
-
-    func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
-        let id = UUID()
-        connections[id] = handler
-        handler(connected)
-        return { [weak self] in self?.connections[id] = nil }
-    }
-
-    func emit(_ event: WireEvent, _ payload: JSONValue) {
-        for handler in (handlers[event] ?? [:]).values { handler(payload) }
-    }
-
-    func setConnected(_ value: Bool) {
-        connected = value
-        for handler in connections.values { handler(value) }
-    }
-}
-
-/// A machine that lists no devices, says which requests it names and tells its event handlers what a test emits.
-@MainActor private final class WatchedDevicesMachine: MachineRequesting, MachineFeatures {
+/// A machine that lists no devices and says which requests it names.
+@MainActor private final class WatchedDevicesMachine: MachineEvents, MachineRequesting, MachineFeatures {
     private let named: Set<WireRequest>
     private(set) var requests: [WireRequest] = []
     let lists = NativeArrival()
-    private var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
 
     init(named: Set<WireRequest>) { self.named = named }
 
@@ -979,15 +940,5 @@ final class MachinePageTests: XCTestCase {
             return .object(["devices": .array([])])
         }
         return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        let id = UUID()
-        handlers[event, default: [:]][id] = handler
-        return { [weak self] in self?.handlers[event]?[id] = nil }
-    }
-
-    func emit(_ event: WireEvent) {
-        for handler in (handlers[event] ?? [:]).values { handler(.object([:])) }
     }
 }
