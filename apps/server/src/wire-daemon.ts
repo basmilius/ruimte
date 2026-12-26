@@ -224,7 +224,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             git
         })
     );
-    const network = provide('network', wireNetwork(config, compiled, machine, later));
+    const network = provide('network', wireNetwork(config, compiled, machine, seams, later));
     const settingPorts = provide('settingPorts', wireSettingPorts({ stats, providers, agents, devices, power, network, ports }));
     const mover = provide(
         'chatMover',
