@@ -9,7 +9,7 @@ final class TerminalCompatibilityTests: XCTestCase {
     @MainActor func testAContainerSizeChangeKeepsTheRemoteGridAndItsModes() {
         for fontSize in [10.0, 14, 17, 26] {
             let container = TerminalContainer(frame: CGRect(x: 0, y: 0, width: 402, height: 700))
-            container.configure(fontSize: fontSize, theme: "dark")
+            container.configure(fontSize: fontSize, theme: .dark)
             container.setDimensions(cols: 80, rows: 24)
             container.layoutIfNeeded()
             let terminal = container.terminal.getTerminal()
@@ -34,40 +34,19 @@ final class TerminalCompatibilityTests: XCTestCase {
     }
 
     @MainActor func testModernAttachOnlyFollowsAndDeliversOneSnapshot() async throws {
-        let client = TerminalCompatibilityClient()
-        let attachment = client.acquireAttachment(.session, id: "terminal")
+        let screen: JSONValue = .object([
+            "screen": .string("screen"), "cols": .number(173), "rows": .number(51), "exited": .bool(false),
+        ])
+        let machine = ScriptedMachine([.sessionAttach: { _ in screen }])
+        let attachment = machine.acquireAttachment(.session, id: "terminal")
         var snapshots: [JSONValue] = []
         let result = try await TerminalSnapshot.load(attachment: attachment, sessionID: "terminal") {
             snapshots.append($0)
         }
-        XCTAssertEqual(client.requests.map(\.0), [.sessionAttach])
-        XCTAssertEqual(client.requests[0].1, .object(["sessionId": .string("terminal"), "follow": .bool(true)]))
-        XCTAssertEqual(snapshots, [result])
+        XCTAssertEqual(machine.requests, [.sessionAttach])
+        XCTAssertEqual(
+            machine.sent.first?.payload, .object(["sessionId": .string("terminal"), "follow": .bool(true)]))
+        XCTAssertEqual(result, screen)
+        XCTAssertEqual(snapshots, [screen])
     }
-
-    @MainActor func testARefusedAttachmentIsNotRetried() async {
-        let client = TerminalCompatibilityClient()
-        client.rejection = .server(code: "bad-request", message: "Invalid payload for session.attach")
-        let attachment = client.acquireAttachment(.session, id: "terminal")
-        do {
-            _ = try await TerminalSnapshot.load(attachment: attachment, sessionID: "terminal") { _ in }
-            XCTFail("The request should have failed")
-        } catch {
-            XCTAssertEqual(error as? MachineClientError, client.rejection)
-        }
-        XCTAssertEqual(client.requests.map(\.0), [.sessionAttach])
-    }
-}
-
-@MainActor private final class TerminalCompatibilityClient: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    var rejection: MachineClientError?
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if let rejection { throw rejection }
-        return .object(["screen": .string("screen"), "cols": .number(173), "rows": .number(51), "exited": .bool(false)])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

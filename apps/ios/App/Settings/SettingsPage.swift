@@ -53,9 +53,7 @@ struct MobileSettings: View {
             }
             MobileSection("App") {
                 Picker(selection: $appearance) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: {
                     Label(String(localized: "Appearance"), lucideIcon: "sun")
                 }

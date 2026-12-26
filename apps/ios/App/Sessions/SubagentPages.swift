@@ -3,8 +3,7 @@ import RuimteTransport
 import SwiftUI
 
 /// A question asked before a stop that ends agents, with how many.
-struct EndingAgents: Identifiable {
-    let id = UUID()
+struct EndingAgents {
     let title: String
     let message: String
     let run: () async -> Void
@@ -279,12 +278,10 @@ struct SubagentStatusIcon: View {
 
     var body: some View {
         Group {
-            switch word {
-            case .running: Spinner(size: size)
-            case .paused: Image(lucide: "circle-pause", size: size)
-            case .done: Image(lucide: "circle-check", size: size)
-            case .failed: Image(lucide: "circle-x", size: size)
-            case .cancelled: Image(lucide: "circle-slash", size: size)
+            if word == .running {
+                Spinner(size: size)
+            } else {
+                Image(lucide: word.icon, size: size)
             }
         }
         .foregroundStyle(word.look.color)
@@ -296,17 +293,15 @@ struct SubagentStatusIcon: View {
 /// How long a running entry has run, ticking each second while it is on screen, or when a settled one ended.
 struct SubagentEntryTime: View {
     let item: ChatSubagentItem
-    let task: AgentTask?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if item.status == .running {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    label(ChatSubagents.entryTime(item, task: task, now: context.date))
+                    label(ChatSubagents.entryTime(item, task: nil, now: context.date))
                 }
             } else {
-                label(ChatSubagents.entryTime(item, task: task, now: .now))
+                label(ChatSubagents.entryTime(item, task: nil, now: .now))
             }
         }
     }
@@ -332,7 +327,7 @@ struct SubagentInfoBar: View {
                 let word = ChatSubagents.statusWord(item, task: nil)
                 SubagentStatusIcon(word: word, size: 14)
                 Text(word.title).font(.footnote).foregroundStyle(MobileStyle.text)
-                SubagentEntryTime(item: item, task: nil)
+                SubagentEntryTime(item: item)
                 Spacer(minLength: 0)
                 if prompt != nil {
                     Button(showsTask ? "Hide task" : "Show task") { showsTask.toggle() }
@@ -573,14 +568,7 @@ struct SubagentInspector: View {
         }
         .modifier(InspectorEdge())
         .endingAgentsConfirmation($ending)
-        .alert(
-            "Could not stop sub-agent",
-            isPresented: $failure.isPresent()
-        ) {
-            Button("OK", role: .cancel) { failure = nil }
-        } message: {
-            Text(failure ?? "")
-        }
+        .failureAlert("Could not stop sub-agent", $failure)
     }
 
     private var record: ChatSubagentItem? { model.presentation.subagent(toolUseID: crumb.toolUseID)?.item.subagentItem }

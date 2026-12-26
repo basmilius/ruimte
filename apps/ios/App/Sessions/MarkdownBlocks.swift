@@ -330,7 +330,7 @@ enum MarkdownInline {
         return text.components(separatedBy: "\n").filter(isReferenceDefinition).joined(separator: "\n")
     }
 
-    static func parse(_ text: String, references: String) -> AttributedString {
+    static func parse(_ text: String, references: String = "") -> AttributedString {
         let source = references.isEmpty ? text : text + "\n\n" + references
         return
             (try? AttributedString(

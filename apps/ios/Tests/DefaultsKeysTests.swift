@@ -7,7 +7,8 @@ import XCTest
 final class DefaultsKeysTests: XCTestCase {
     func testSettingsKeepTheirStoredNamesAndDefaults() {
         XCTAssertEqual(Settings.appearance.name, "ruimte.ios.appearance")
-        XCTAssertEqual(Settings.appearance.fallback, "system")
+        XCTAssertEqual(Settings.appearance.fallback, .system)
+        XCTAssertEqual(AppAppearance.allCases.map(\.rawValue), ["system", "light", "dark"])
         XCTAssertEqual(Settings.terminalFontSize.name, "ruimte.ios.terminalFontSize")
         XCTAssertEqual(Settings.terminalFontSize.fallback, 14.0)
         XCTAssertEqual(Settings.showHiddenFiles.name, "ruimte.ios.showHiddenFiles")
