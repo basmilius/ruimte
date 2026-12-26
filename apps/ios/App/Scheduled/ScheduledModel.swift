@@ -50,7 +50,9 @@ final class ScheduledModel {
     /// Whether any machine still connects or reads its first list, which tells a Scheduled page that waits from one
     /// that has nothing.
     var connecting: Bool {
-        feeds.values.contains { $0.answers == nil && $0.problem == nil && $0.session.failedAttempts < 3 }
+        feeds.values.contains {
+            $0.answers == nil && $0.problem == nil && MachineLost.retrying(failedAttempts: $0.session.failedAttempts)
+        }
     }
 
     /// Why a machine's first list could not be read. A later read that fails keeps the list there was.
@@ -118,9 +120,8 @@ final class ScheduledFeed: MachineFeed {
     }
 
     func remove(_ entry: RoutineEntry) async throws {
-        guard case .object(var values) = payload(entry) else { return }
-        values["baseRev"] = .number(Double(revs[entry.projectId] ?? 0))
-        _ = try await session.rpc.request(.routineRemove, payload: .object(values))
+        let baseRev = JSONValue.number(Double(revs[entry.projectId] ?? 0))
+        _ = try await session.rpc.request(.routineRemove, payload: payload(entry, ["baseRev": baseRev]))
         await refresh()
     }
 
@@ -129,8 +130,8 @@ final class ScheduledFeed: MachineFeed {
         await refresh()
     }
 
-    private func payload(_ entry: RoutineEntry) -> JSONValue {
-        .object(["projectId": .string(entry.projectId), "routineId": .string(entry.id)])
+    private func payload(_ entry: RoutineEntry, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+        .object(["projectId": .string(entry.projectId), "routineId": .string(entry.id)].merging(extra) { $1 })
     }
 
     private func load() async {

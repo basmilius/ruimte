@@ -1,8 +1,9 @@
 import Foundation
 
-/// The codes of a machine's refusal that the app acts on. Hand-written: the daemon's modules define them and no
-/// contract lists them, so a code the daemon renames stops matching here without a build failing. An older machine
-/// sends fewer of them, and one the app does not know reads as nil.
+/// The codes of a machine's refusal that the app acts on. Hand-written: the daemon's modules define them and only the
+/// two closing reasons, `notPaired` and `statementsRefused`, are in a schema, so a code the daemon renames stops
+/// matching here without a build failing. An older machine sends fewer of them, and one the app does not know reads
+/// as nil.
 public enum MachineErrorCode: String, Sendable {
     /// What a machine says in `direct.refused` and in a closing signal when it does not know the device.
     case notPaired = "not-paired"
@@ -14,6 +15,12 @@ public enum MachineErrorCode: String, Sendable {
     /// A request the machine takes only from Ruimte on the machine itself.
     case forbidden
     case stale
+    /// A routine changed since the person read it.
+    case digestStale = "digest-stale"
+    case chatNotFound = "chat-not-found"
+    case chatUnsupported = "chat-unsupported"
+    case taskNotFound = "task-not-found"
+    case sessionNotFound = "session-not-found"
     case sessionExists = "session-exists"
     case scratchUnavailable = "scratch-unavailable"
     case historyExpired = "history-expired"

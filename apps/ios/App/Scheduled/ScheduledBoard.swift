@@ -105,17 +105,6 @@ extension RoutineRun: Identifiable {
         }
     }
 
-    var icon: String {
-        switch state {
-        case .skipped: "skip-forward"
-        case .starting, .running: "circle-dot"
-        case .needsYou: "hand"
-        case .limit: "gauge"
-        case .done: "circle-check"
-        case .failed: "circle-x"
-        }
-    }
-
     func words(now: Date = .now) -> String {
         switch state {
         case .skipped:

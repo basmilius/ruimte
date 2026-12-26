@@ -33,7 +33,7 @@ enum RoutineAgenda {
         return grouped.keys.sorted().map { day in (day, grouped[day, default: []].sorted { $0.at < $1.at }) }
     }
 
-    /// The glyph a run's state wears; its color is the whole of what it says.
+    /// The glyph and color of a run's state.
     static func glyph(_ run: RoutineRun?) -> (icon: String, color: Color, tone: MobileTone?) {
         guard let run else { return ("clock", MobileStyle.muted, nil) }
         switch run.state {
@@ -46,7 +46,7 @@ enum RoutineAgenda {
     }
 }
 
-/// Every routine's runs as rows, a section per day. The state stands only in the color of the glyph.
+/// Every routine's runs as rows, a section per day.
 struct RoutineAgendaList: View {
     let board: ScheduledBoard
     let date: Date
@@ -191,10 +191,7 @@ struct RoutineAgendaList: View {
                     Button(project.name) { picked = project }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Text("All projects")
-                    LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
-                }
+                MenuPillLabel { Text("All projects") }
             }
             .buttonStyle(MobileCapsuleButtonStyle(size: .small))
         }

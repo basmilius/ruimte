@@ -32,7 +32,7 @@ struct ChatBackgroundOutput: Equatable {
 
     /// Only a machine that lists the request reads a command's output.
     @MainActor static func offered(_ client: any MachineRequesting) -> Bool {
-        (client as? MachineFeatures)?.answers(.chatBackgroundOutput) == true
+        client.machineAnswers(.chatBackgroundOutput)
     }
 }
 
@@ -167,9 +167,7 @@ struct ChatBackgroundOutputSheet: View {
                 }
             } catch {
                 failure = error.localizedDescription
-                if case .server(let code, _) = error as? MachineClientError,
-                    ["chat-unsupported", "task-not-found"].contains(code)
-                {
+                if error.machineCode == .chatUnsupported || error.machineCode == .taskNotFound {
                     again = false
                 }
             }

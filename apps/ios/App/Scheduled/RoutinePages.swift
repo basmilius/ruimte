@@ -234,8 +234,7 @@ struct RoutineDetailPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(MobileSpacing.large)
-            .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+            .cardPanel()
             .padding(.horizontal, MobileSpacing.large)
             .padding(.top, MobileSpacing.medium)
             .pageListLoose()
@@ -308,7 +307,8 @@ struct RoutineDetailPage: View {
 
     @ViewBuilder private func runRow(_ entry: RoutineEntry, _ run: RoutineRun) -> some View {
         let label = PageRow(title: runMoment(run.dueDate), subtitle: run.words()) {
-            MobileStatusGlyph(tone: tone(run), symbol: run.icon).frame(width: PageMetrics.glyph)
+            MobileStatusGlyph(tone: tone(run), symbol: run.state == .skipped ? "skip-forward" : nil)
+                .frame(width: PageMetrics.glyph)
                 .accessibilityHidden(true)
         } trailing: {
             if run.chatId != nil { PageChevron() }
