@@ -2,12 +2,6 @@ import i18next from 'i18next';
 import { easeBands, silentBands, timeDomainBands } from '@/audio/waveform';
 import { desktop } from '@/desktop/bridge';
 
-interface MicrophoneSnapshot {
-    deviceName: string;
-    bands: number[];
-    trackStatus: 'live' | 'muted' | 'disabled' | 'ended';
-}
-
 export const DEFAULT_MICROPHONE_ID = 'default';
 
 export interface MicrophoneDevice {
@@ -75,8 +69,6 @@ export class WaveformMonitor {
     }
 
     async start(stream: MediaStream): Promise<void> {
-        this.#stopped = false;
-        this.#levels.fill(0);
         const context = new AudioContext();
         const analyser = context.createAnalyser();
         analyser.fftSize = 256;
@@ -89,7 +81,7 @@ export class WaveformMonitor {
         this.#source = source;
         this.#analyser = analyser;
         await context.resume();
-        if (this.#stopped || this.#context !== context) {
+        if (this.#stopped) {
             return;
         }
         this.#frame = requestAnimationFrame((time) => this.#measure(time));
@@ -125,15 +117,15 @@ export class WaveformMonitor {
 }
 
 export class MicrophoneMonitor {
-    readonly #onSnapshot: (snapshot: MicrophoneSnapshot) => void;
+    readonly #onBands: (bands: number[]) => void;
     readonly #deviceId: string;
     #stream: MediaStream | null = null;
     #waveform: WaveformMonitor | null = null;
     #stopped = false;
     #starting: Promise<MediaStream> | null = null;
 
-    constructor(onSnapshot: (snapshot: MicrophoneSnapshot) => void, deviceId = DEFAULT_MICROPHONE_ID) {
-        this.#onSnapshot = onSnapshot;
+    constructor(onBands: (bands: number[]) => void, deviceId = DEFAULT_MICROPHONE_ID) {
+        this.#onBands = onBands;
         this.#deviceId = deviceId;
     }
 
@@ -154,17 +146,13 @@ export class MicrophoneMonitor {
             stream.getTracks().forEach((track) => track.stop());
             throw new DOMException(i18next.t('common:microphone.error.stopped'), 'AbortError');
         }
-        const track = stream.getAudioTracks()[0];
-        if (!track) {
+        if (stream.getAudioTracks().length === 0) {
             stream.getTracks().forEach((candidate) => candidate.stop());
             throw new Error(i18next.t('common:microphone.error.noTrack'));
         }
         this.#stream = stream;
-        const report = (bands: number[]): void => {
-            this.#onSnapshot({ deviceName: track.label || i18next.t('common:microphone.default'), bands, trackStatus: this.#trackStatus(track) });
-        };
-        this.#waveform = new WaveformMonitor(report);
-        report(silentBands());
+        this.#waveform = new WaveformMonitor(this.#onBands);
+        this.#onBands(silentBands());
         await this.#waveform.start(stream);
         return stream;
     }
@@ -175,15 +163,5 @@ export class MicrophoneMonitor {
         this.#stream?.getTracks().forEach((track) => track.stop());
         this.#stream = null;
         this.#waveform = null;
-    }
-
-    #trackStatus(track: MediaStreamTrack): MicrophoneSnapshot['trackStatus'] {
-        if (track.readyState === 'ended') {
-            return 'ended';
-        }
-        if (!track.enabled) {
-            return 'disabled';
-        }
-        return track.muted ? 'muted' : 'live';
     }
 }

@@ -23,7 +23,7 @@ interface Cards {
 }
 
 /* The oldest card of each chat, by endpoint key. */
-export function cardWaitsOf(cards: readonly CardWait[]): ReadonlyMap<string, number> {
+function cardWaitsOf(cards: readonly CardWait[]): ReadonlyMap<string, number> {
     const waits = new Map<string, number>();
 
     for (const card of cards) {
@@ -54,11 +54,11 @@ function waitsOf({ secrets, proposals, tunnels, merges, launches }: Cards): Read
  * read as a question.
  */
 export function useCardWaits(): ReadonlyMap<string, number> {
-    const secrets = useSecrets((state) => state.requests);
+    const secrets = useSecrets((state) => state.proposals);
     const proposals = useProposals((state) => state.proposals);
     const tunnels = useTunnelProposals((state) => state.proposals);
     const merges = useMergeProposals((state) => state.proposals);
-    const launches = useLaunchApprovals((state) => state.approvals);
+    const launches = useLaunchApprovals((state) => state.proposals);
 
     return waitsOf({ secrets, proposals, tunnels, merges, launches });
 }
@@ -66,10 +66,10 @@ export function useCardWaits(): ReadonlyMap<string, number> {
 /* The same dates outside a render. */
 export function currentCardWaits(): ReadonlyMap<string, number> {
     return waitsOf({
-        secrets: useSecrets.getState().requests,
+        secrets: useSecrets.getState().proposals,
         proposals: useProposals.getState().proposals,
         tunnels: useTunnelProposals.getState().proposals,
         merges: useMergeProposals.getState().proposals,
-        launches: useLaunchApprovals.getState().approvals
+        launches: useLaunchApprovals.getState().proposals
     });
 }

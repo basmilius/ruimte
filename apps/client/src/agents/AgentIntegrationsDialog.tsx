@@ -3,9 +3,11 @@ import { Button, Dialog, FormError, ScrollArea, Skeleton } from '@adecore/ui';
 import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentKind, FromMachine } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { agentIntegrationsDialog } from '@/controllers/agent-integrations';
 import {
+    agentIntegrationsDialog,
+    awaitsChoice,
     INTEGRATION_NAMES,
+    isMigrated,
     pendingReview,
     providersToKeep,
     setAgentIntegration,
@@ -42,18 +44,15 @@ export function IntegrationReports({ reports }: { reports: readonly AgentIntegra
 }
 
 /*
- * What Ruimte writes for a provider and what stops working without it; shared by the dialog and the settings row.
- * `files` is null while the list loads. The consequence of saying no is only news while it is not allowed yet,
- * unless the caller asks for it (a row about to be kept or removed).
+ * What Ruimte writes for a provider and what stops working without it, as its settings row shows it. `files` is
+ * null while the list loads. The consequence of saying no is only news while it is not allowed yet.
  */
 export function IntegrationDetails({
     entry,
-    files,
-    consequence = entry.state !== 'on'
+    files
 }: {
     entry: Pick<FromMachine<AgentIntegration>, 'provider' | 'state'>;
     files: readonly AgentIntegrationFile[] | null;
-    consequence?: boolean;
 }) {
     const { t } = useTranslation('settings');
     const own = files?.filter((file) => file.provider === entry.provider) ?? [];
@@ -72,7 +71,7 @@ export function IntegrationDetails({
                     </ul>
                 </div>
             )}
-            {consequence && <p>{t('agents.integrations.off', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}</p>}
+            {entry.state !== 'on' && <p>{t('agents.integrations.off', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}</p>}
             {entry.provider === 'codex' && <p>{t('agents.integrations.codexRule')}</p>}
             {entry.provider === 'antigravity' && <p>{t('agents.integrations.antigravityRule')}</p>}
         </div>
@@ -97,9 +96,7 @@ export function AgentIntegrationsDialog() {
     const { reports, busy, error, change: choose } = useIntegrationChoice();
     const answered = Object.keys(reports).length > 0;
     const pending = pendingReview(summary);
-    const firstAsked = (summary?.providers ?? []).find(
-        (entry) => reports[entry.provider] === undefined && (entry.state === 'unset' || (entry.state === 'on' && !entry.reviewed))
-    );
+    const firstAsked = (summary?.providers ?? []).find((entry) => reports[entry.provider] === undefined && awaitsChoice(entry));
 
     // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer.
     useEffect(() => {
@@ -126,7 +123,7 @@ export function AgentIntegrationsDialog() {
                         const own = reports[entry.provider];
                         // After a choice the card shows its state; only a file that went wrong is named.
                         const failed = own?.filter((report) => report.outcome === 'failed' || report.outcome === 'refused') ?? [];
-                        const migrated = entry.state === 'on' && !entry.reviewed;
+                        const migrated = isMigrated(entry);
                         return (
                             <section key={entry.provider} className="rounded-lg border border-border bg-surface bg-clip-padding p-3.5">
                                 <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
@@ -143,7 +140,7 @@ export function AgentIntegrationsDialog() {
                                 </p>
                                 {failed.length > 0 ? (
                                     <IntegrationReports reports={failed} />
-                                ) : own === undefined && (entry.state === 'unset' || migrated) ? (
+                                ) : own === undefined && awaitsChoice(entry) ? (
                                     <div className="mt-3 flex items-center gap-2">
                                         <Button
                                             variant="primary"

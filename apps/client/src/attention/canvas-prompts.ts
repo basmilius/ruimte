@@ -138,31 +138,18 @@ export function canvasPrompts({
             }
         }
         if (node.kind === 'chat') {
-            for (const request of secrets) {
-                if (request.nodeId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: secretPrompt(machine, node.id, request) }, provider, 'chat');
-                }
+            const cards = [
+                ...secrets.filter((request) => request.nodeId === node.id).map((request) => secretPrompt(machine, node.id, request)),
+                ...proposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => proposalPrompt(machine, node.id, proposal)),
+                ...tunnelProposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => tunnelProposalPrompt(machine, node.id, proposal)),
+                ...mergeProposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => mergeProposalPrompt(machine, node.id, proposal)),
+                ...launchApprovals.filter((approval) => approval.chatId === node.id).map((approval) => launchApprovalPrompt(machine, approval))
+            ];
+
+            for (const prompt of cards) {
+                add(node, { kind: 'host', nodeId: node.id, prompt }, provider, 'chat');
             }
-            for (const proposal of proposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: proposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const proposal of tunnelProposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: tunnelProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const proposal of mergeProposals) {
-                if (proposal.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: mergeProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
-                }
-            }
-            for (const approval of launchApprovals) {
-                if (approval.chatId === node.id) {
-                    add(node, { kind: 'host', nodeId: node.id, prompt: launchApprovalPrompt(machine, approval) }, provider, 'chat');
-                }
-            }
+
             for (const item of standingRequestsOf(chats[key])) {
                 add(node, { kind: 'chat', nodeId: node.id, item }, provider, 'chat');
             }
@@ -256,14 +243,13 @@ export function standingRequestsOf(chat: ChatState | undefined): ReadonlyArray<C
  * The prompt in front of a stack. The one being read stays there whatever arrives; once it is
  * answered the prompt that moved into its place follows, so a card skipped with the arrows stays skipped.
  */
-export function stackFront(ids: readonly string[], activeId: string | null, lastIndex: number): string | null {
-    if (activeId !== null && ids.includes(activeId)) {
-        return activeId;
-    }
-    if (ids.length === 0) {
-        return null;
-    }
-    return ids[Math.min(Math.max(lastIndex, 0), ids.length - 1)]!;
+export function stackFront<Prompt extends { id: string }>(waiting: readonly Prompt[], activeId: string | null, lastIndex: number): Prompt | null {
+    const active = waiting.find((prompt) => prompt.id === activeId);
+    return active ?? waiting[Math.min(Math.max(lastIndex, 0), waiting.length - 1)] ?? null;
+}
+
+export function idOfPrompt(prompt: CanvasPrompt): string {
+    return prompt.id;
 }
 
 /* Whether a new reading draws the same stack, so a word streaming into a chat does not redraw its cards. */

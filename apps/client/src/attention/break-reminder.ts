@@ -47,7 +47,7 @@ function browserSources(): BreakSources {
 
     return {
         idleState: idleState ? (seconds) => idleState(seconds) : null,
-        focused: () => typeof document !== 'undefined' && document.hasFocus(),
+        focused: () => document.hasFocus(),
         now: () => Date.now()
     };
 }

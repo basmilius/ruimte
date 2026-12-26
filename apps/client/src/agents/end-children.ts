@@ -59,12 +59,7 @@ export async function agentsEndedBy(transport: Asked, nodeIds: readonly string[]
     const answers = await Promise.all(
         nodeIds.map(async (nodeId) => {
             const asker = askerOf(nodeId);
-            return asker === null
-                ? []
-                : asker.request('agent.children', { nodeId }).then(
-                      (result) => result.nodeIds,
-                      () => [] as string[]
-                  );
+            return (await orNull('agent.children', asker?.request('agent.children', { nodeId })))?.nodeIds ?? [];
         })
     );
     const going = new Set(nodeIds);

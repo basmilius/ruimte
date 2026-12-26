@@ -1,6 +1,6 @@
 import { expect } from 'bun:test';
 import { ChatHostProvider } from '@adecore/agents-react';
-import { UIProvider } from '@adecore/ui';
+import { isApplePlatform, UIProvider } from '@adecore/ui';
 import i18next from 'i18next';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -9,6 +9,7 @@ import { CHAT_HOST } from '@/chat/host';
 import { configureClient } from '@/wiring/client-config';
 import { installClientHooks } from '@/wiring/client-hooks';
 import { ChatScopeProvider } from '@/workspace/ChatScopeProvider';
+import { menuItem } from './dom-helpers';
 import { closedAfterTest, currentTest, waitTurn } from './test-scope';
 
 /*
@@ -17,6 +18,9 @@ import { closedAfterTest, currentTest, waitTurn } from './test-scope';
  * open the machines and the last project a test opens itself.
  */
 installClientHooks();
+
+/* What a shortcut's Mod is on this platform, for `pressKey`. */
+export const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 configureClient();
 
 /*
@@ -39,6 +43,28 @@ export async function until(condition: () => boolean): Promise<void> {
         throw new Error('The test ended while it waited');
     }
     expect(condition()).toBe(true);
+}
+
+/* `until` waits on a timer, which a fake clock never runs on its own; this waits on turns of the event loop instead. */
+export async function untilUnderFakeClock(condition: () => boolean): Promise<void> {
+    for (let turn = 0; turn < 200 && !condition(); turn++) {
+        await act(async () => {
+            await new Promise((resolve) => setImmediate(resolve));
+        });
+    }
+
+    expect(condition()).toBe(true);
+}
+
+/* Until the machine hears nothing new for a while, counted in turns of the event loop rather than by a clock. */
+export async function quiet(machine: { readonly sent: readonly unknown[] }): Promise<void> {
+    let seen = -1;
+    for (let round = 0; round < 50 && seen !== machine.sent.length; round++) {
+        seen = machine.sent.length;
+        for (let i = 0; i < 5; i++) {
+            await until(() => true);
+        }
+    }
 }
 
 export interface Mounted {
@@ -86,6 +112,13 @@ export function mount(): Mounted {
     };
 }
 
+export async function resizeWindow(width: number, height = 800): Promise<void> {
+    await act(async () => {
+        (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
+        window.dispatchEvent(new Event('resize'));
+    });
+}
+
 /* The physical key a US layout puts a letter or a digit on, which is what a shortcut matches. */
 function codeOf(key: string): string {
     if (/^[a-z]$/i.test(key)) {
@@ -102,6 +135,12 @@ export async function pressKey(
     await act(async () => {
         target.dispatchEvent(new KeyboardEvent('keydown', { key, code: codeOf(key), bubbles: true, cancelable: true, ...modifiers }));
     });
+}
+
+/* The shortcut that goes to the next node that needs you. */
+export async function pressNextNeedsYou(): Promise<void> {
+    const apple = isApplePlatform();
+    await pressKey(document.body, 'p', { altKey: true, metaKey: apple, ctrlKey: !apple });
 }
 
 export async function clickOn(element: Element | null): Promise<void> {
@@ -133,6 +172,43 @@ export async function openSubmenu(label: string): Promise<void> {
         ([...document.querySelectorAll('[role="menuitem"][aria-haspopup]')] as HTMLElement[]).find((item) => item.textContent?.includes(label)) ?? null;
     await clickOn(trigger);
     await until(() => document.querySelectorAll('[role="menu"]').length > before);
+}
+
+/* Presses Escape until no menu is open, a submenu at a time. */
+export async function closeMenus(): Promise<void> {
+    while (document.querySelector('[role="menu"]') !== null) {
+        await pressKey([...document.querySelectorAll('[role="menu"]')].at(-1)!, 'Escape');
+    }
+}
+
+export async function openFilters(): Promise<void> {
+    await clickOn(document.querySelector('button[aria-label="Filters"]'));
+    await until(() => document.querySelector('[role="menu"]') !== null);
+}
+
+/* A pick leaves the menu open for the next filter, so this closes it. */
+export async function filterBy(title: string, choice: string): Promise<void> {
+    await openFilters();
+    await openSubmenu(title);
+    await clickOn(menuItem(choice, 'menuitemradio'));
+    await closeMenus();
+}
+
+/* Drags `from` onto `to` and drops it there, with one `DataTransfer` for the whole drag. */
+export async function drag(from: Element, to: Element): Promise<void> {
+    const dataTransfer = new DataTransfer();
+    const fire = (target: Element, type: string): void => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+        target.dispatchEvent(event);
+    };
+
+    await act(async () => {
+        fire(from, 'dragstart');
+        fire(to, 'dragover');
+        fire(to, 'drop');
+        fire(from, 'dragend');
+    });
 }
 
 /*
