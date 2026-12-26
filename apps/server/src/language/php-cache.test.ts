@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { PhpCache } from './host.ts';
 import { planEviction, probeRoot, sweepPhpCache, type CacheEntry, type CacheOwner, type EvictionInput, type Probe, type Sightings } from './php-cache.ts';
 import { StorageGate } from './storage-gate.ts';
@@ -200,18 +200,7 @@ describe('planEviction', () => {
 });
 
 describe('probeRoot', () => {
-    const roots: string[] = [];
-
-    afterEach(async () => {
-        await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-    });
-
-    async function home(): Promise<string> {
-        const root = await mkdtemp(join(tmpdir(), 'ruimte-probe-'));
-        roots.push(root);
-
-        return root;
-    }
+    const home = tempHomes('ruimte-probe-');
 
     it('tells present, missing and unknown apart', async () => {
         const root = await home();
@@ -241,15 +230,10 @@ describe('probeRoot', () => {
 });
 
 describe('sweepPhpCache', () => {
-    const roots: string[] = [];
-
-    afterEach(async () => {
-        await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-    });
+    const newRoot = tempHomes('ruimte-php-cache-');
 
     async function rig(live: { folders?: string[]; any?: boolean } = {}) {
-        const root = await mkdtemp(join(tmpdir(), 'ruimte-php-cache-'));
-        roots.push(root);
+        const root = await newRoot();
         const storage = join(root, 'php-native', 'storage');
         const cache = join(storage, 'cache');
         await mkdir(cache, { recursive: true });

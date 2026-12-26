@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { cargoBin, toolchainCandidates, toolchainPath, toolchainVersionOf, toolchainVersionSpecOf } from './toolchain.ts';
+import { cargoBin, toolchainCandidates, toolchainPath, toolchainVersionSpecOf } from './toolchain.ts';
 
 describe('toolchain kinds', () => {
     it('looks for a program in the folders of its own toolchain, and adds them to the PATH it runs with', () => {
@@ -43,8 +43,10 @@ describe('toolchain kinds', () => {
     });
 
     it('reads the version a program names itself with, and nothing from a proxy without its component', () => {
-        expect(toolchainVersionOf('rust-analyzer', ['rust-analyzer 1.85.0 (4d91de4e 2025-02-17)'])).toBe('1.85.0 (4d91de4e 2025-02-17)');
-        expect(toolchainVersionOf('rust-analyzer', ["error: Unknown binary 'rust-analyzer' in official toolchain 'stable'."])).toBeNull();
-        expect(toolchainVersionOf('rust-analyzer', [])).toBeNull();
+        const { parse } = toolchainVersionSpecOf('rust');
+
+        expect(parse(['rust-analyzer 1.85.0 (4d91de4e 2025-02-17)'])).toBe('1.85.0 (4d91de4e 2025-02-17)');
+        expect(parse(["error: Unknown binary 'rust-analyzer' in official toolchain 'stable'."])).toBeNull();
+        expect(parse([])).toBeNull();
     });
 });
