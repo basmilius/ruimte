@@ -10,7 +10,7 @@ import { Checkpoints } from '../../git/checkpoints.ts';
 import { gitIn, initRepo, NO_WORKTREE_AGENTS } from '../../git/test-repo.ts';
 import { Worktrees } from '../../git/worktrees.ts';
 import type { OutboxWork } from '../../outbox/outbox.ts';
-import { PeerLinks, peerCanvasId } from '../../projects/peer-links.ts';
+import { PeerLinks } from '../../projects/peer-links.ts';
 import { ProviderRegistry } from '../../providers/registry.ts';
 import { PEER_MAX_BRANCH_LENGTH, PeerTasks } from './peer-tasks.ts';
 
@@ -31,7 +31,6 @@ let homeB: string;
 let content: ProjectContent;
 let peerTasks: PeerTasks;
 let tasks: TaskStore;
-let bundlesB: BundleStore;
 let bundlesForA: BundleStore;
 let enqueued: OutboxWork[];
 let untrustedAt: Array<{ cwd: string; existed: boolean }>;
@@ -56,7 +55,6 @@ beforeEach(async () => {
     const lineage = new AgentLineageStore(homeB);
     tasks = new TaskStore(homeB);
     await Promise.all([lineage.load(), tasks.load()]);
-    bundlesB = new BundleStore(homeB);
     bundlesForA = new BundleStore(homeB, A);
     const stores = new Map<string, BundleStore>([[A, bundlesForA]]);
     links = new PeerLinks(homeB);
@@ -69,7 +67,6 @@ beforeEach(async () => {
         links: {
             linkOf: (machineId, projectId) => links.linkOf(machineId, projectId),
             touch: async () => undefined,
-            canvasIdsOf: () => new Set([peerCanvasId(A)]),
             placedOf: (machineId, projectId) => links.placedOf(machineId, projectId),
             setPlaced: (machineId, projectId, ids) => links.setPlaced(machineId, projectId, ids),
             taskRecord: (machineId, nodeId) => links.taskRecord(machineId, nodeId),
@@ -82,7 +79,6 @@ beforeEach(async () => {
             }
         },
         projects: {
-            read: async () => structuredClone(content),
             mutate: async (_id: string, apply: (current: ProjectContent) => unknown) => {
                 const mutation = (await apply(structuredClone(content))) as { content: ProjectContent | null; result: unknown };
                 content = mutation.content ?? content;
@@ -101,7 +97,7 @@ beforeEach(async () => {
         installed: async () => ['claude'],
         providers: new ProviderRegistry(),
         exists: () => false,
-        git: () => ({ bundles: bundlesB, checkpoints: new Checkpoints(homeB, new MachineHome(homeB)), worktrees: worktreesB }),
+        git: () => ({ checkpoints: new Checkpoints(homeB, new MachineHome(homeB)), worktrees: worktreesB }),
         peerBundles: (machineId) => {
             const held = stores.get(machineId) ?? new BundleStore(homeB, machineId);
             stores.set(machineId, held);

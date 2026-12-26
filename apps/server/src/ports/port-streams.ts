@@ -12,6 +12,7 @@ import {
     type PortHost
 } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
+import type { Timers } from '../timers.ts';
 import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface PortSocketHandlers {
@@ -32,18 +33,13 @@ export interface PortSocket {
 
 export type PortConnect = (host: PortHost, port: number, handlers: PortSocketHandlers) => Promise<PortSocket>;
 
-/* A clock the streams use for the five seconds an answer may take and for rechecking a full channel. */
-export interface PortTimers {
-    after(ms: number, fire: () => void): () => void;
-}
-
 interface PortStreamsOptions {
     /* The machine's `devicesOpenLocalServers` switch, read at every open. */
     allowed(): boolean;
     /* The ports Ruimte listens on, which no stream reaches; read at every open, since they can change. */
     deniedPorts(): readonly number[];
     connect: PortConnect;
-    timers: PortTimers;
+    timers: Timers;
 }
 
 /* Bytes of one stream's output that wait here for credit or room on the channel before its service is told to pause. */
@@ -59,15 +55,6 @@ const STREAM_OVERLOAD_BYTES = STREAM_QUEUE_BYTES + 2 * 512 * 1024;
 const RECHECK_MS = 20;
 
 class PortStreamError extends CodedError {}
-
-/* Why no stream may reach this port, or null: the ports Ruimte listens on stay Ruimte's. */
-export function deniedPortReason(port: number, denied: readonly number[]): string | null {
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        return `${port} is no port`;
-    }
-
-    return denied.includes(port) ? `Port ${port} belongs to Ruimte itself and never opens on another device` : null;
-}
 
 type Closing = Pick<PortEndEvent, 'reason' | 'message'>;
 
@@ -133,10 +120,8 @@ export class PortStreams {
             throw new PortStreamError('local-servers-off', 'This machine does not let your devices open its local servers');
         }
 
-        const denied = deniedPortReason(port, this.options.deniedPorts());
-
-        if (denied !== null) {
-            throw new PortStreamError('port-denied', denied);
+        if (this.options.deniedPorts().includes(port)) {
+            throw new PortStreamError('port-denied', `Port ${port} belongs to Ruimte itself and never opens on another device`);
         }
 
         const entry = this.entryOf(client);
@@ -209,7 +194,7 @@ export class PortStreams {
             throw new PortStreamError('bad-offset', 'A write did not continue where the last one ended');
         }
 
-        if (bytes.byteLength > PORT_CHUNK_BYTES || stream.received - stream.flushed + bytes.byteLength > PORT_WINDOW_BYTES) {
+        if (stream.received - stream.flushed + bytes.byteLength > PORT_WINDOW_BYTES) {
             this.finish(stream, { reason: 'overload', message: 'More was sent than the window allowed' }, true);
             throw new PortStreamError('port-window', 'More was sent than the window allowed');
         }
@@ -235,7 +220,7 @@ export class PortStreams {
 
         let cancel: () => void = () => undefined;
         const timeout = new Promise<'timeout'>((resolve) => {
-            cancel = this.options.timers.after(PORT_ANSWER_MS, () => resolve('timeout'));
+            cancel = this.options.timers.set(() => resolve('timeout'), PORT_ANSWER_MS);
         });
 
         try {
@@ -463,10 +448,10 @@ export class PortStreams {
             entry.stopDrain = client.onDrain(() => this.pumpClient(client.id));
         }
 
-        entry.recheck ??= this.options.timers.after(RECHECK_MS, () => {
+        entry.recheck ??= this.options.timers.set(() => {
             entry.recheck = null;
             this.pumpClient(client.id);
-        });
+        }, RECHECK_MS);
     }
 
     private drop(stream: Stream): void {

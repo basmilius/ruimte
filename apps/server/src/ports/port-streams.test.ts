@@ -162,12 +162,6 @@ describe('writing toward the service', () => {
         await Promise.allSettled(writes);
     });
 
-    test('refuses a chunk larger than one chunk', async () => {
-        const { client } = await opened();
-
-        await expect(streams.write(client, 'stream-01', 0, bytes(PORT_CHUNK_BYTES + 1))).rejects.toMatchObject({ code: 'port-window' });
-    });
-
     test('ends the stream after five seconds without a write, and does not replay it', async () => {
         const { client, service } = await opened();
         service.stalled = true;

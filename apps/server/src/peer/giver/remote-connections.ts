@@ -7,7 +7,7 @@ import type { PeerMachine, PeerMachines } from './peer-machines.ts';
 import type { PendingAdmissions } from './pending-admissions.ts';
 import type { RemoteStatus } from './remote-status.ts';
 
-export class RemoteLinkError extends CodedError<'unknown-machine' | 'no-broker' | 'unreachable' | 'refused' | 'closed'> {}
+export class RemoteLinkError extends CodedError<'unknown-machine' | 'no-broker' | 'refused' | 'closed'> {}
 
 /*
  * What the other machine says when it will not have this one: it does not know the key (never let in, run
@@ -32,8 +32,8 @@ export class RemoteRefusal extends RemoteLinkError {
     }
 }
 
-function refusalOf(error: unknown): MachineRefusal | null {
-    return error instanceof CodedError && Object.hasOwn(REFUSAL_WORDS, error.code) ? (error.code as MachineRefusal) : null;
+function refusalOf(error: unknown): RemoteRefusal | null {
+    return error instanceof CodedError && Object.hasOwn(REFUSAL_WORDS, error.code) ? new RemoteRefusal(error.code as MachineRefusal, error.message) : null;
 }
 
 export function refusalWords(refusal: MachineRefusal): string {
@@ -57,7 +57,7 @@ export function brokerDialer(options: BrokerDialerOptions): PeerDialer {
     return {
         async dial(machine, statement) {
             const url = machine.brokerUrl ?? options.defaultBroker();
-            if (url === null || url === undefined) {
+            if (url === null) {
                 throw new RemoteLinkError('no-broker', 'These machines cannot reach each other through your account');
             }
             const timeoutMs = options.timeoutMs ?? DIRECT_ATTEMPT_TIMEOUT_MS;
@@ -222,7 +222,7 @@ export class RemoteConnections {
             }
             const refused = refusalOf(e);
             this.publish(machineId, this.options.owed(machineId) > 0 && refused === null ? 'waiting' : null);
-            throw refused === null ? e : new RemoteRefusal(refused, e instanceof Error ? e.message : 'That machine refused this one');
+            throw refused ?? e;
         }
         // Closed meanwhile (unlinked, or this machine left its account): a handshake that finished late is not kept.
         if (this.generationOf(machineId) !== generation || !this.knows(machineId)) {

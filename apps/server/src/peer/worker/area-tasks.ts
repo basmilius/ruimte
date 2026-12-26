@@ -1,12 +1,11 @@
-import { encodePeerPieceReply } from '@ruimte/contracts';
 import type { Area } from '../../area.ts';
-import { BinaryReply, type Dispatcher } from '../../dispatcher.ts';
+import type { Dispatcher } from '../../dispatcher.ts';
 import type { PeerLinks } from '../../projects/peer-links.ts';
 import type { ClientConnection } from '../../wire.ts';
-import { requirePeerLinks } from './peer-access.ts';
+import { pieceReply, requirePeerLinks } from './peer-access.ts';
 import type { PeerTasks } from './peer-tasks.ts';
 
-export interface PeerTasksDeps {
+interface PeerTasksAreaDeps {
     links: Pick<PeerLinks, 'list'>;
     tasks: PeerTasks;
 }
@@ -15,7 +14,7 @@ export interface PeerTasksDeps {
  * What a machine that works here may ask. Each request starts with `requirePeerLinks`, because being
  * let in grants nothing: without a link a person made here the answer is `peer-not-linked`.
  */
-export function peerTasksArea(deps: PeerTasksDeps): Area {
+export function peerTasksArea(deps: PeerTasksAreaDeps): Area {
     return {
         name: 'peer tasks',
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
@@ -27,7 +26,7 @@ export function peerTasksArea(deps: PeerTasksDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { links, tasks }: PeerTasksDeps): void {
+function registerRequests(dispatcher: Dispatcher, { links, tasks }: PeerTasksAreaDeps): void {
     const machineOf = (client: ClientConnection): string => requirePeerLinks(client, links);
 
     dispatcher.register('peer.taskStart', (payload, client) => tasks.start(machineOf(client), client.id, payload), {
@@ -50,19 +49,9 @@ function registerRequests(dispatcher: Dispatcher, { links, tasks }: PeerTasksDep
         peer: true
     });
 
-    dispatcher.register(
-        'peer.bundleRead',
-        async (payload, client) => {
-            const { bytes, ...header } = await tasks.bundleRead(machineOf(client), payload);
-
-            if (payload.binary === true && client.sendBinary) {
-                return new BinaryReply((id) => encodePeerPieceReply(id, header, bytes));
-            }
-
-            return { ...header, data: Buffer.from(bytes).toString('base64') };
-        },
-        { peer: true }
-    );
+    dispatcher.register('peer.bundleRead', async (payload, client) => pieceReply(client, payload.binary, await tasks.bundleRead(machineOf(client), payload)), {
+        peer: true
+    });
 
     dispatcher.register(
         'peer.close',

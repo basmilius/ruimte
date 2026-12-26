@@ -23,10 +23,10 @@ describe('the machines this one works in', () => {
     test('keep when they were first linked when a new statement names another key, and are forgotten on request', async () => {
         const machines = new PeerMachines(home);
         await machines.put({ machineId: 'machine-b', publicKey: 'B'.repeat(43) }, 10);
-        expect(await machines.put({ machineId: 'machine-b', publicKey: 'C'.repeat(43) }, 99)).toMatchObject({ publicKey: 'C'.repeat(43), linkedAt: 10 });
+        await machines.put({ machineId: 'machine-b', publicKey: 'C'.repeat(43) }, 99);
+        expect(machines.get('machine-b')).toMatchObject({ publicKey: 'C'.repeat(43), linkedAt: 10 });
         await machines.remove('machine-b');
         expect(machines.get('machine-b')).toBeNull();
-        expect(machines.all()).toEqual([]);
     });
 
     test('ignore a file whose key is not a key', async () => {

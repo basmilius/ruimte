@@ -1,4 +1,4 @@
-import { dlopen, FFIType, JSCallback, ptr } from 'bun:ffi';
+import { dlopen, FFIType, JSCallback, ptr, type Pointer } from 'bun:ffi';
 import type { HeldProcess, KeepAwakeBlock } from './keep-awake.ts';
 
 /*
@@ -111,7 +111,7 @@ export function windowsPower(): WindowsPower {
                 },
                 { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.u32, threadsafe: true }
             );
-            const parameters = new BigUint64Array([BigInt(callback.ptr as unknown as number), 0n]);
+            const parameters = new BigUint64Array([BigInt(callback.ptr!), 0n]);
             const handle = new BigUint64Array(1);
             const failure = powrprof.symbols.PowerSettingRegisterNotification(
                 ptr(GUID_ACDC_POWER_SOURCE),
@@ -124,7 +124,7 @@ export function windowsPower(): WindowsPower {
                 throw new Error(`PowerSettingRegisterNotification answered ${failure}`);
             }
             return () => {
-                powrprof.symbols.PowerSettingUnregisterNotification(Number(handle[0]!) as never);
+                powrprof.symbols.PowerSettingUnregisterNotification(Number(handle[0]!) as Pointer);
                 callback.close();
             };
         }

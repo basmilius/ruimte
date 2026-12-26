@@ -20,12 +20,12 @@ export interface RemoteTasksDeps {
     /* Owes a reconnect to a machine whose link is down while work waits on it. */
     reconnect: { owe(machineId: string): Promise<void> };
     /* Tells the clients again which tasks wait for the machine; `except` is an entry that is done. */
-    refresh?: (machineId: string, except?: string) => void;
+    refresh(machineId: string, except?: string): void;
     tasks: Pick<TaskStore, 'get' | 'all' | 'ofProject'>;
     coordinator: Pick<TaskCoordinator, 'settleFromElsewhere'>;
     placed(nodeId: string): boolean;
     /* The git of this machine, asked for when a checkout is sent: it is wired after the outbox. */
-    git(): { bundles: BundleStore; checkpoints: Pick<CheckpointService, 'take' | 'head'>; worktrees: Pick<Worktrees, 'addFresh' | 'claim'> };
+    git(): { bundles: BundleStore; checkpoints: Pick<CheckpointService, 'take' | 'head'>; worktrees: Worktrees };
     /* The folder of a project and what a project calls the machine it is linked to, for the branch that comes back. */
     folderOf(projectId: string): string | null;
     labelOf(projectId: string, machineId: string): string;
@@ -35,7 +35,7 @@ export interface RemoteTasksDeps {
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
     wake(target: string): void;
     now(): number;
-    log?: (line: string) => void;
+    log(line: string): void;
 }
 
 /*
@@ -55,9 +55,10 @@ function base64(bytes: Uint8Array): string {
 }
 
 /*
- * The tasks this machine gives agents on another machine, owed through the outbox: the start waits for
- * the link and for nothing else, and a stop of an agent that started is owed until the machine heard it.
- * Nothing here runs on a clock; the reconnect (`connect-peer.ts`) is the only thing that tries again.
+ * The tasks this machine gives agents on another machine, owed through the outbox: a start waits for the
+ * link or for a free place there, and a stop of an agent that started is owed until the machine heard it.
+ * Nothing here runs on a clock: a start is tried again once the reconnect (`connect-peer.ts`) opened the
+ * link, or once a place there came free.
  */
 export class RemoteTasks {
     private readonly deps: RemoteTasksDeps;
@@ -124,7 +125,7 @@ export class RemoteTasks {
             if (WAITS.has(refused.code)) {
                 // The machine has no place for it yet; it says when a task settled, and a link that opens again runs this too.
                 await this.markSent(entry, false);
-                deps.refresh?.(machineId);
+                deps.refresh(machineId);
                 return 'wait';
             }
             await this.fail(taskId, `The task could not be started on the other machine: ${refused.message}`);
@@ -133,7 +134,7 @@ export class RemoteTasks {
                 await bestEffort('bundles.discard', deps.git().bundles.discard(bundleIdFor(taskId)));
             }
         }
-        deps.refresh?.(machineId, entry.id);
+        deps.refresh(machineId, entry.id);
         // A checkout sent and taken in leaves room for the next one that waited for it.
         if (entry.payload.source !== undefined) {
             this.wakeStarts(machineId, entry.target);
@@ -154,7 +155,7 @@ export class RemoteTasks {
             deps.connections
                 .link(machineId)
                 ?.request('peer.result', { nodeId, ack: true })
-                .catch((e: unknown) => deps.log?.(`The other machine did not take the acknowledgment for ${nodeId}: ${errorText(e)}`));
+                .catch((e: unknown) => deps.log(`The other machine did not take the acknowledgment for ${nodeId}: ${errorText(e)}`));
             return;
         }
         // The machine names the node, so a node it was never given a task for is none of its business.
@@ -181,7 +182,7 @@ export class RemoteTasks {
     /* The link is down while work waits on it: a reconnect is owed, and this entry runs again once the link is back. */
     private async waitForLink(machineId: string): Promise<'wait'> {
         await this.deps.reconnect.owe(machineId);
-        this.deps.refresh?.(machineId);
+        this.deps.refresh(machineId);
 
         return 'wait';
     }
@@ -271,7 +272,7 @@ export class RemoteTasks {
             kind: 'take-remote-result',
             payload: { machineId, taskId, ...(base === null ? {} : { haves: [base] }) }
         });
-        this.deps.log?.(`Task ${taskId} runs on ${machineId} in ${started.cwd ?? 'its project'}`);
+        this.deps.log(`Task ${taskId} runs on ${machineId} in ${started.cwd ?? 'its project'}`);
     }
 
     /*
@@ -318,7 +319,7 @@ export class RemoteTasks {
             }
             await link.request('peer.result', { nodeId: entry.target, ack: true });
             this.wakeAfterResult(machineId, entry.target);
-            deps.log?.(`Task ${taskId} on ${machineId} settled: ${text.slice(0, 80)}`);
+            deps.log(`Task ${taskId} on ${machineId} settled: ${text.slice(0, 80)}`);
         } catch (e) {
             if (this.leaves !== era) {
                 return undefined;
@@ -414,7 +415,7 @@ export class RemoteTasks {
         }
         const taken = await fetchBundle(
             bundles,
-            worktrees as Worktrees,
+            worktrees,
             folder,
             {
                 projectId,
@@ -462,7 +463,7 @@ export class RemoteTasks {
                 });
             }
         }
-        deps.refresh?.(machineId);
+        deps.refresh(machineId);
     }
 
     async stop(entry: StopRemoteAgentEntry): Promise<'wait' | undefined> {
@@ -500,7 +501,7 @@ export class RemoteTasks {
             if (refusal(e) === null) {
                 throw e;
             }
-            deps.log?.(`The other machine would not stop ${nodeId}: ${errorText(e)}`);
+            deps.log(`The other machine would not stop ${nodeId}: ${errorText(e)}`);
         }
         return undefined;
     }
@@ -519,7 +520,7 @@ export class RemoteTasks {
         for (const entry of own) {
             await deps.outbox.remove(entry.id);
         }
-        deps.refresh?.(task.machine);
+        deps.refresh(task.machine);
         // A start that went out may have reached the machine without its answer reaching this one; one that never went has nothing there to end.
         const mayRun = own.some((entry) => entry.kind === 'take-remote-result' || (entry.kind === 'start-remote-agent' && entry.payload.sent === true));
         if (mayRun) {
@@ -531,7 +532,7 @@ export class RemoteTasks {
     places(projectId: string, ids: ReadonlySet<string>): void {
         for (const task of this.deps.tasks.ofProject(projectId)) {
             if (task.machine !== undefined && task.status === 'open' && !ids.has(task.childId)) {
-                void this.oweStop(task.childId).catch((e: unknown) => this.deps.log?.(`Stopping an agent on another machine failed: ${errorText(e)}`));
+                void this.oweStop(task.childId).catch((e: unknown) => this.deps.log(`Stopping an agent on another machine failed: ${errorText(e)}`));
             }
         }
     }
@@ -559,7 +560,7 @@ export class RemoteTasks {
             await this.fail(entry.payload.taskId, text);
         }
         for (const machineId of machines) {
-            deps.refresh?.(machineId);
+            deps.refresh(machineId);
         }
     }
 }

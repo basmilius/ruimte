@@ -1,5 +1,5 @@
 import { withTimeout } from '@adecore/utils/async';
-import { DIRECT_ATTEMPT_TIMEOUT_MS } from '@ruimte/contracts';
+import type { PeerArtifactReadResult, PeerBundleReadResult } from '@ruimte/contracts';
 import { BrokerPeer, brokerHostOf, signedByMachine, type IceServer, type PeerStatement, type SignalEnvelope } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { weriftIceServers } from '../../pulsar/broker-relay.ts';
@@ -28,7 +28,7 @@ export interface PeerPiece {
     bytes: Uint8Array;
 }
 
-export type PeerPieceRequestType = 'peer.bundleRead' | 'peer.artifactRead';
+type PeerPieceRequestType = 'peer.bundleRead' | 'peer.artifactRead';
 
 export interface PeerLink {
     request<T>(type: string, payload: unknown): Promise<T>;
@@ -46,8 +46,7 @@ interface BrokerLineOptions {
     signer: PeerSigner;
     /* The machine whose signals are believed. */
     machinePublicKey: string;
-    timeoutMs?: number;
-    socket?: (url: string) => WebSocket;
+    timeoutMs: number;
 }
 
 /*
@@ -56,22 +55,14 @@ interface BrokerLineOptions {
  * its mouth.
  */
 export async function openBrokerLine(options: BrokerLineOptions): Promise<SignalLine> {
-    const timeoutMs = options.timeoutMs ?? DIRECT_ATTEMPT_TIMEOUT_MS;
+    const { timeoutMs } = options;
     const publicKey = await options.signer.publicKey();
-    const socket = options.socket?.(options.url) ?? new WebSocket(options.url);
+    const socket = new WebSocket(options.url);
     const listeners = new Set<(envelope: SignalEnvelope) => void>();
     const refusals = new Set<(reason: string) => void>();
     let iceId: string | null = null;
-    let resolveReady: () => void = () => undefined;
-    let resolveIce: (servers: IceServer[]) => void = () => undefined;
-    let fail: (reason: Error) => void = () => undefined;
-    const ready = new Promise<void>((resolve, reject) => {
-        resolveReady = resolve;
-        fail = reject;
-    });
-    const ice = new Promise<IceServer[]>((resolve) => {
-        resolveIce = resolve;
-    });
+    const ready = Promise.withResolvers<void>();
+    const ice = Promise.withResolvers<IceServer[]>();
     const peer = new BrokerPeer({
         role: 'client',
         publicKey,
@@ -79,7 +70,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
         sign: (message) => options.signer.sign(message),
         send: (frame) => socket.send(frame),
         events: {
-            ready: () => resolveReady(),
+            ready: () => ready.resolve(),
             relayed: (frame) => {
                 if (
                     frame.from !== options.machinePublicKey ||
@@ -93,7 +84,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
             },
             ice: (frame) => {
                 if (frame.id === iceId) {
-                    resolveIce(frame.servers);
+                    ice.resolve(frame.servers);
                 }
             },
             refused: (frame) => {
@@ -102,23 +93,23 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
                         ? 'That machine is not online'
                         : `The broker refused: ${frame.type === 'error' ? frame.code : frame.type}`;
                 // Before it signed this machine in, a refusal is the socket's; after, the offer's.
-                fail(new Error(reason));
-                resolveIce([]);
+                ready.reject(new Error(reason));
+                ice.resolve([]);
                 for (const listener of refusals) {
                     listener(reason);
                 }
             },
-            failed: (reason) => fail(new Error(reason))
+            failed: (reason) => ready.reject(new Error(reason))
         }
     });
     socket.onopen = () => peer.start();
     socket.onmessage = (message) => void peer.receive(String(message.data));
-    socket.onerror = () => fail(new Error('Could not connect through your account'));
-    socket.onclose = () => fail(new Error('The connection through your account closed'));
+    socket.onerror = () => ready.reject(new Error('Could not connect through your account'));
+    socket.onclose = () => ready.reject(new Error('The connection through your account closed'));
     try {
-        await withTimeout(ready, timeoutMs, 'The broker did not sign this machine in');
+        await withTimeout(ready.promise, timeoutMs, 'The broker did not sign this machine in');
         iceId = peer.ice();
-        const iceServers = await withTimeout(ice, timeoutMs, 'The broker did not name ICE servers').catch(() => []);
+        const iceServers = await withTimeout(ice.promise, timeoutMs, 'The broker did not name ICE servers').catch(() => []);
         return {
             send: (envelope) => void peer.relay(options.machinePublicKey, envelope),
             onSignal: (listener) => {
@@ -144,8 +135,7 @@ interface PeerLinkOptions {
     label: string;
     /* The statement of the address book that lets this key in the first time; absent once it is known there. */
     statement: PeerStatement | null;
-    timeoutMs?: number;
-    ping?: { idleMs?: number; timeoutMs?: number };
+    timeoutMs: number;
 }
 
 /* Opens a direct channel to the machine through `line` and proves the peer key over it; rejects with what the machine said. */
@@ -155,7 +145,6 @@ export async function openPeerLink(options: PeerLinkOptions): Promise<PeerLink> 
     // Local sockets never need werift; load its client only when this machine opens a remote channel.
     const { DirectClient } = await import('../../pulsar/direct-client.ts');
     const client = new DirectClient({
-        stunServers: [],
         iceServers: line.iceServers,
         credential: {
             kind: 'signer',
@@ -165,8 +154,8 @@ export async function openPeerLink(options: PeerLinkOptions): Promise<PeerLink> 
             daemonPublicKey: machine.publicKey
         },
         ...(options.statement === null ? {} : { access: { peer: options.statement, label: options.label } }),
-        timeoutMs: options.timeoutMs ?? DIRECT_ATTEMPT_TIMEOUT_MS,
-        ping: options.ping ?? {},
+        timeoutMs: options.timeoutMs,
+        ping: {},
         signal: (envelope) => line.send(envelope)
     });
     line.onSignal((envelope) => client.receiveSignal(envelope));
@@ -190,7 +179,7 @@ export async function openPeerLink(options: PeerLinkOptions): Promise<PeerLink> 
                 return { size: answer.size, offset: answer.offset, bytes: answer.bytes };
             }
 
-            const checked = checkedReply<{ size: number; offset: number; data: string }>(type, answer.result);
+            const checked = checkedReply<PeerBundleReadResult | PeerArtifactReadResult>(type, answer.result);
 
             return { size: checked.size, offset: checked.offset, bytes: Buffer.from(checked.data, 'base64') };
         },
