@@ -61,6 +61,11 @@ enum FileKinds {
         ["model/stl", "model/vnd.usdz+zip", UiModelWebView.mime].contains(mime)
     }
 
+    /// The files the photo library holds; it refuses a drawing in SVG.
+    static func photosTakes(mime: String) -> Bool {
+        mime.hasPrefix("video/") || (mime.hasPrefix("image/") && mime != "image/svg+xml")
+    }
+
     static func fitsInMemory(size: Double?) -> Bool {
         (size ?? .infinity) <= WireConstants.bytesReadMaxBytes
     }

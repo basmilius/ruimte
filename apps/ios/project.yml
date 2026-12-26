@@ -104,6 +104,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Ruimte uses the camera when you take a photo to attach to a message.
         NSMicrophoneUsageDescription: Ruimte uses the microphone while you talk to Voice. The audio goes to OpenAI only during the conversation.
+        NSPhotoLibraryAddUsageDescription: Ruimte adds a picture or video to Photos when you save it from a machine.
         NSLocalNetworkUsageDescription: Connect directly to your machines on the same Wi-Fi network.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true

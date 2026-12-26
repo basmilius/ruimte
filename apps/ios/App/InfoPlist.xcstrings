@@ -144,6 +144,24 @@
           }
         }
       }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "comment" : "Shown when the app asks to add to the photo library.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ruimte adds a picture or video to Photos when you save it from a machine."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruimte voegt een afbeelding of video toe aan Foto's als je die van een machine opslaat."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
