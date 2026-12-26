@@ -123,6 +123,15 @@ export class BundleStore {
         }
     }
 
+    /* Removes what was written for a client that is gone; one still being made is its maker's to discard. */
+    async letGo(clientId: string): Promise<void> {
+        for (const [id, held] of [...this.madeFor]) {
+            if (held.clientId === clientId && held.state !== 'making') {
+                await this.discard(id);
+            }
+        }
+    }
+
     /* Removes a bundle written here, once its last piece was read or it is not wanted. */
     async discard(id: string): Promise<void> {
         this.madeFor.delete(id);

@@ -5,8 +5,8 @@ import { nativePath } from './native-path.ts';
 import { FIELD, GitError, git, toplevel, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
 
-// A branch menu nobody scrolls past this; the field on top of it is what finds the rest.
-const MAX_REFS = 200;
+// A branch menu nobody scrolls past this. Counted per kind, so many local branches never push every remote one out.
+const MAX_REFS_PER_KIND = 200;
 
 const REF_FORMAT = `%(refname:short)${FIELD}%(committerdate:unix)${FIELD}%(HEAD)${FIELD}%(objectname)${FIELD}%(refname)`;
 
@@ -162,10 +162,11 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
         resolveBase(top)
     ]);
     const branches = worktreeBranches(await withOperationBranches(parseWorktreeList(worktrees ?? '')));
-    const refs = [...parseRefs(locals ?? '', 'local', branches, base), ...parseRefs(remotes ?? '', 'remote', new Map(), base)];
+    const local = parseRefs(locals ?? '', 'local', branches, base);
+    const remote = parseRefs(remotes ?? '', 'remote', new Map(), base);
     return {
-        refs: refs.slice(0, MAX_REFS),
-        current: refs.find((ref) => ref.current)?.name ?? null,
+        refs: [...local.slice(0, MAX_REFS_PER_KIND), ...remote.slice(0, MAX_REFS_PER_KIND)],
+        current: local.find((ref) => ref.current)?.name ?? null,
         stashes: parseStashes(stashes ?? '')
     };
 }

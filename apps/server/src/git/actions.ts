@@ -1,5 +1,5 @@
 import type { GitActionPayload, GitActionPhase, GitActionResult } from '@ruimte/contracts';
-import { conflictedFiles } from './conflict.ts';
+import { conflictedFiles, conflictSummary } from './conflict.ts';
 import { readMergeHooks } from './merge-hooks.ts';
 import { localBranch } from './refs.ts';
 import {
@@ -60,7 +60,7 @@ interface StepOptions {
 type Step = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<string>;
 
 /* A step whose failure is an outcome rather than the end of the action, such as a merge that conflicts. */
-type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string; timedOut: boolean }>;
+type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string; timedOut: boolean; canceled: boolean }>;
 
 type Fail = (text: string, args: string[], code?: GitErrorCode) => never;
 
@@ -155,7 +155,7 @@ export class GitActions {
                 output.push(text);
                 const ended = timedOut && result.code !== 0;
 
-                return { code: result.code, text: ended ? timeoutText(args[0] ?? 'git', text) : text, timedOut: ended };
+                return { code: result.code, text: ended ? timeoutText(args[0] ?? 'git', text) : text, timedOut: ended, canceled: job.canceled };
             } finally {
                 if (timer !== null) {
                     clearTimeout(timer);
@@ -192,7 +192,7 @@ export class GitActions {
             if (conflicts.length === 0) {
                 return fail(text, args);
             }
-            return done(conflicts.length === 1 ? '1 file conflicts.' : `${conflicts.length} files conflict.`, { conflicts });
+            return done(conflictSummary(conflicts.length), { conflicts });
         };
         const steps: Steps = { step, attempt, fail, joining, done };
 
@@ -301,14 +301,16 @@ export class GitActions {
     private async pull(payload: GitActionPayload, steps: Steps, branch: string, top: string): Promise<GitActionResult> {
         const summary = (text: string): string => (text.includes('Already up to date') ? 'Already up to date.' : `Pulled into ${branch}.`);
         if (payload.strategy === undefined) {
-            const { code, text, timedOut } = await steps.attempt('pull', ['pull', '--ff-only', '--progress'], { network: true });
+            const args = ['pull', '--ff-only', '--progress'];
+            const { code, text, canceled } = await steps.attempt('pull', args, { network: true });
             if (code === 0) {
                 return steps.done(summary(text));
             }
-            if (!timedOut && (await diverged(top))) {
+            // A pull that ended early, canceled or out of time, says nothing about how the two sides stand.
+            if (!canceled && (await diverged(top))) {
                 throw new GitError('diverged', `${branch} and the remote have both moved on.`);
             }
-            throw new GitError('git-failed', text || 'git pull failed');
+            return steps.fail(text, args);
         }
         const args = ['pull', payload.strategy === 'rebase' ? '--rebase' : '--no-rebase', '--no-edit', '--progress'];
         return await steps.joining('pull', args, summary, { network: true });

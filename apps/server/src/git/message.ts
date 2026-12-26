@@ -35,18 +35,22 @@ export function buildMessagePrompt(nameStatus: string, patch: string): string {
     ].join('\n');
 }
 
-/* The message the CLI answered; output without one falls back to its first line as the subject. */
+/* The message the CLI answered; plain text falls back to its first line as the subject, and JSON that does not parse is no message. */
 export function parseSuggestion(output: string): GitSuggestMessageResult | null {
     const parsed = jsonObjectIn(output);
     if (typeof parsed === 'object' && parsed !== null && 'subject' in parsed && typeof parsed.subject === 'string') {
         const body = 'body' in parsed && typeof parsed.body === 'string' ? parsed.body : '';
         return { subject: parsed.subject.trim(), body: body.trim() };
     }
-    const first = output
+    const lines = output
         .split('\n')
         .map((line) => line.trim())
-        .find((line) => line !== '');
-    return first === undefined ? null : { subject: first, body: '' };
+        .filter((line) => line !== '');
+    const first = lines[0];
+    if (first === undefined || first.startsWith('```') || lines.some((line) => line.startsWith('{'))) {
+        return null;
+    }
+    return { subject: first, body: '' };
 }
 
 /* What a commit message is written from: the staged patch, or the working tree when nothing is staged. */
@@ -71,7 +75,10 @@ export async function suggestMessage(cwd: string, registry: ProviderRegistry, op
     const result = await runOneShot(provider, top, buildMessagePrompt(input.nameStatus, input.patch), TIMEOUT_MS, { ...options, claudeTools: CLAUDE_TOOLS });
     const suggestion = result.code === 0 ? parseSuggestion(result.stdout) : null;
     if (suggestion === null || suggestion.subject === '') {
-        throw new GitError('git-failed', `${provider.name} wrote no message: ${result.stderr.trim() || 'no output'}`);
+        throw new GitError(
+            'git-failed',
+            `${provider.name} wrote no message: ${result.stderr.trim() || (result.stdout.trim() === '' ? 'no output' : 'its answer could not be read')}`
+        );
     }
     return suggestion;
 }

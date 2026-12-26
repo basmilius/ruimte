@@ -24,6 +24,11 @@ export async function conflictedFiles(cwd: string): Promise<string[]> {
     return output === null ? [] : [...new Set(output.split('\0').filter((path) => path !== ''))];
 }
 
+/* What a step that stopped on conflicts says of itself. */
+export function conflictSummary(count: number): string {
+    return count === 1 ? '1 file conflicts.' : `${count} files conflict.`;
+}
+
 /* A path `--git-path` printed, which is relative to `cwd` unless git wrote it absolute. */
 function gitPathOf(cwd: string, printed: string): string {
     return isAbsolute(printed) ? nativePath(printed) : join(cwd, printed);
@@ -147,13 +152,18 @@ interface Stage {
     object: string;
 }
 
+/* A path as git takes it by itself: `[id]` in a name would otherwise match other files too. */
+function literal(path: string): string {
+    return `:(literal)${path}`;
+}
+
 /*
  * The index entries git keeps for an unmerged file: stage 1 is where both sides started, 2 is ours
  * and 3 is theirs. A side that deleted the file has no stage at all, which is what tells a delete
  * against a change apart from a change against a change.
  */
 async function stagesOf(root: string, path?: string): Promise<Map<string, Map<number, Stage>>> {
-    const output = await git(['ls-files', '-u', '-z', ...(path === undefined ? [] : ['--', path])], root);
+    const output = await git(['ls-files', '-u', '-z', ...(path === undefined ? [] : ['--', literal(path)])], root);
     const files = new Map<string, Map<number, Stage>>();
     for (const record of (output ?? '').split('\0')) {
         if (record === '') {
@@ -281,18 +291,18 @@ export async function resolveConflict(payload: GitResolvePayload): Promise<numbe
         throw new GitError('git-failed', `${path} changed on disk while it was being resolved.`);
     }
     if (payload.take === 'delete') {
-        await mustRun(['rm', '--force', '--', path], root, `git rm ${path} failed`);
+        await mustRun(['rm', '--force', '--', literal(path)], root, `git rm ${path} failed`);
         return (await conflictedFiles(root)).length;
     }
     if (payload.take !== undefined) {
-        await mustRun(['checkout', `--${payload.take}`, '--', path], root, `git checkout --${payload.take} ${path} failed`);
+        await mustRun(['checkout', `--${payload.take}`, '--', literal(path)], root, `git checkout --${payload.take} ${path} failed`);
     } else {
         if (payload.content === undefined || payload.hash === undefined) {
             throw new GitError('git-failed', 'A resolution needs the merged file and the digest it was written over.');
         }
         await writeFile(join(root, path), payload.content, 'utf8');
     }
-    await mustRun(['add', '--', path], root, `git add ${path} failed`);
+    await mustRun(['add', '--', literal(path)], root, `git add ${path} failed`);
     return (await conflictedFiles(root)).length;
 }
 
@@ -374,7 +384,7 @@ export async function runOperation(cwd: string, action: 'continue' | 'abort', ac
     }
     const left = await conflictedFiles(root);
     if (left.length > 0) {
-        throw new GitError('merge-conflict', `${left.length} file${left.length === 1 ? '' : 's'} still conflict.`);
+        throw new GitError('merge-conflict', left.length === 1 ? '1 file still conflicts.' : `${left.length} files still conflict.`);
     }
     sink(phase, '');
     const result = await streamGit(CONTINUE[operation], root, {
@@ -388,7 +398,7 @@ export async function runOperation(cwd: string, action: 'continue' | 'abort', ac
         throw new GitError('git-failed', output || `git ${CONTINUE[operation][0]} failed`);
     }
     // A rebase carries on to the next commit, which is free to conflict in its turn.
-    const summary = conflicts.length > 0 ? `${conflicts.length} file${conflicts.length === 1 ? '' : 's'} conflict.` : `Finished the ${operation}.`;
+    const summary = conflicts.length > 0 ? conflictSummary(conflicts.length) : `Finished the ${operation}.`;
     sink('done', summary);
     return { actionId, summary, output, ...(conflicts.length > 0 ? { conflicts } : {}) };
 }

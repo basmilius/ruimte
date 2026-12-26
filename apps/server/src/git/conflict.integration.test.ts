@@ -120,6 +120,36 @@ describe('resolving', () => {
     });
 });
 
+describe('a conflict in a file with brackets in its name', () => {
+    // `[id].txt` as a pattern matches `i.txt` too.
+    beforeEach(async () => {
+        const commit = async (body: string): Promise<void> => {
+            await writeFile(join(repo, '[id].txt'), body);
+            await run(['add', '.']);
+            await run(['commit', '--quiet', '--message', body]);
+        };
+        await writeFile(join(repo, 'i.txt'), 'committed\n');
+        await commit('base\n');
+        await run(['checkout', '--quiet', '-b', 'side']);
+        await commit('theirs\n');
+        await run(['checkout', '--quiet', 'main']);
+        await commit('ours\n');
+        expect((await merge('side')).conflicts).toEqual(['[id].txt']);
+        await writeFile(join(repo, 'i.txt'), 'not staged\n');
+    });
+
+    test.each([{ take: 'theirs' as const }, { take: 'delete' as const }, { content: 'both\n' }])(
+        'is resolved with %o and no other file is touched',
+        async (choice) => {
+            const { hash } = await readConflict(repo, '[id].txt');
+            await resolveConflict({ cwd: repo, path: '[id].txt', hash, ...choice });
+            expect(await conflictedFiles(repo)).toEqual([]);
+            expect(await readFile(join(repo, 'i.txt'), 'utf8')).toBe('not staged\n');
+            expect(await run(['status', '--porcelain', '--', 'i.txt'])).toBe(' M i.txt\n');
+        }
+    );
+});
+
 describe('a choice of one side', () => {
     test('is refused over an edit made on disk since the file was read, and goes through without a digest', async () => {
         await merge('other');
@@ -185,7 +215,7 @@ describe('a file that is not plain UTF-8', () => {
 describe('finishing', () => {
     test('a merge only goes on once nothing conflicts', async () => {
         await merge('other');
-        await expect(runOperation(repo, 'continue', 'op-1', sink)).rejects.toThrow('still conflict');
+        await expect(runOperation(repo, 'continue', 'op-1', sink)).rejects.toThrow('1 file still conflicts.');
 
         await resolveConflict({ cwd: repo, path: 'file.txt', take: 'ours' });
         const result = await runOperation(repo, 'continue', 'op-2', sink);

@@ -141,6 +141,26 @@ describe('MergeProposals', () => {
         expect(woken).toEqual([]);
     });
 
+    test('a card that expired, or whose chat went, while its confirm was checked goes once that confirm fails', async () => {
+        const runOut = (): void => timers.advance(MERGE_PROPOSAL_CARD_MS);
+        const exit = (): void => proposals.observe(chatEvent('chat-lead', { type: 'info', info: { status: 'exited' } } as ChatEvent));
+
+        for (const end of [runOut, exit]) {
+            const checked = Promise.withResolvers<string>();
+            const { proposalId } = proposals.ask({ ...ask(), reread: () => checked.promise });
+            const confirming = proposals.confirm(proposalId);
+
+            end();
+            expect(proposals.list()).toHaveLength(1);
+            checked.reject(new GitError('target-dirty', '/work/repo has uncommitted changes of its own'));
+
+            await expect(confirming).rejects.toMatchObject({ code: 'target-dirty' });
+            expect(proposals.list()).toEqual([]);
+            expect(published.at(-1)).toEqual([]);
+            expect(heldKeys('chat-lead')).toEqual([]);
+        }
+    });
+
     test('a decline wakes the chat once and merges nothing', () => {
         const { proposalId } = proposals.ask(ask());
 

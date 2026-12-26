@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
@@ -6,6 +6,8 @@ import type { WorktreeMergePayload } from '@ruimte/contracts';
 import { documentPathInFolder } from '../projects/project-files.ts';
 import { UsageCounter } from '../stats/usage-counter.ts';
 import { installUsageCounter } from '../stats/usage-stats.ts';
+import * as conflicts from './conflict.ts';
+import { GitError } from './run.ts';
 import { forgetBase } from './status.ts';
 import { gitIn, initRepo, repoSnapshots, type RepoSnapshots, NO_WORKTREE_AGENTS } from './test-repo.ts';
 import { WorktreeMerge, type WorktreeAgent, type WorktreeAgents } from './worktree-merge.ts';
@@ -187,6 +189,25 @@ describe('WorktreeMerge', () => {
         await merges.abort(repo);
         expect(await fileExists(join(repo, '.git', 'MERGE_HEAD'))).toBe(false);
         expect((await gitIn(repo, ['status', '--porcelain'])).trim()).toBe('');
+    });
+
+    test('an agent hears that a merge it could not take back still waits in the target', async () => {
+        const path = await madeLexer('shared.txt', 'from lexer\n');
+        await writeFile(join(repo, 'shared.txt'), 'from main\n');
+        await gitIn(repo, ['commit', '--quiet', '--all', '--message', 'main edit']);
+        const abort = spyOn(conflicts, 'abortOperation').mockRejectedValue(new GitError('git-failed', 'index.lock is held'));
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const refused = await merges.merge(payload(path, {}), () => undefined, { abortOnConflict: true }).catch((e: unknown) => e);
+
+            expect(refused).toMatchObject({ code: 'merge-conflict', message: expect.stringContaining('index.lock is held') });
+            expect((refused as Error).message).toContain(`a merge waits in ${repo}`);
+            expect((refused as Error).message).not.toContain('as it was');
+        } finally {
+            abort.mockRestore();
+            warn.mockRestore();
+        }
     });
 
     test('a conflict in a squash is taken back by abort, and the person’s unrelated change stays', async () => {

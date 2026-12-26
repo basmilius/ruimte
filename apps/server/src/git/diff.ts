@@ -275,7 +275,7 @@ async function diffArgs(top: string, path: string, options: DiffOptions, mergeBa
     // A revision comes from a client, so a name like `--output=<file>` must never parse as an option.
     if (options.scope === 'commit') {
         const commit = options.commit ?? 'HEAD';
-        return ['diff', ...args, '--end-of-options', `${commit}^`, commit, '--', `:(literal)${path}`];
+        return ['diff', ...args, '--end-of-options', await parentOf(top, commit), commit, '--', `:(literal)${path}`];
     }
     if (options.scope === 'base') {
         return ['diff', ...args, mergeBase ?? 'HEAD', '--', `:(literal)${path}`];

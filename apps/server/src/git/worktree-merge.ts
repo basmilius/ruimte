@@ -167,6 +167,20 @@ export class WorktreeMerge {
         await abortOperation(cwd);
     }
 
+    /* Aborts the merge an agent's call left in the target, and says how that left the checkout. */
+    private async takeBack(cwd: string): Promise<string> {
+        try {
+            await this.abort(cwd);
+
+            return `The merge was taken back and ${cwd} is as it was.`;
+        } catch (e) {
+            console.warn(`Taking back the merge in ${cwd} failed:`, errorText(e));
+            const waiting = await operationOf(cwd);
+
+            return `Taking the merge back failed${waiting === null ? '' : `, so a ${waiting} waits in ${cwd} for a person to finish or take back`}: ${errorText(e)}`;
+        }
+    }
+
     private hooksOf(
         plan: MergePlan,
         payload: Pick<WorktreeMergePayload, 'strategy' | 'commitFirst'>,
@@ -298,19 +312,24 @@ export class WorktreeMerge {
             const rebased = await step('rebase', ['rebase', `refs/heads/${into}`], entry.path);
             if (rebased.code !== 0) {
                 const conflicts = await conflictedFiles(entry.path);
-                await runGit(['rebase', '--abort'], entry.path);
+                const aborted = await runGit(['rebase', '--abort'], entry.path);
+                // An abort fails too when a hook refused the rebase before it began, and then nothing waits.
+                const left =
+                    (await operationOf(entry.path)) === null
+                        ? `${branch} is as it was.`
+                        : `Taking the rebase back failed, so it waits in ${entry.path}. Git said: ${aborted.stderr.trim() || 'nothing'}`;
 
                 if (conflicts.length === 0) {
                     // A hook or signing that refused stops a rebase too, and no resolving gets past that.
                     throw new GitError(
                         'git-failed',
-                        `Rebasing ${branch} onto ${into} stopped without a conflict. ${branch} is as it was. Git said: ${rebased.text || 'nothing'}`
+                        `Rebasing ${branch} onto ${into} stopped without a conflict. Git said: ${rebased.text || 'nothing'}\n${left}`
                     );
                 }
 
                 throw new GitError(
                     'merge-conflict',
-                    `Rebasing ${branch} onto ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. ${branch} is as it was; try a merge, or resolve it in the worktree.`
+                    `Rebasing ${branch} onto ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. Try a merge, or resolve it in the worktree. ${left}`
                 );
             }
             await must('merge', ['merge', '--ff-only', `refs/heads/${branch}`], target.path);
@@ -339,18 +358,18 @@ export class WorktreeMerge {
                     );
                 }
                 if (limits.abortOnConflict === true) {
-                    await this.abort(target.path).catch((e: unknown) => console.warn(`Taking back the merge in ${target.path} failed:`, errorText(e)));
+                    const left = await this.takeBack(target.path);
 
                     if (conflicts.length === 0) {
                         throw new GitError(
                             'git-failed',
-                            `Merging ${branch} into ${into} stopped without a conflict. The merge was taken back. Git said: ${merged.text || 'nothing'}`
+                            `Merging ${branch} into ${into} stopped without a conflict. Git said: ${merged.text || 'nothing'}\n${left}`
                         );
                     }
 
                     throw new GitError(
                         'merge-conflict',
-                        `Merging ${branch} into ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. The merge was taken back and ${target.path} is as it was.`
+                        `Merging ${branch} into ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. ${left}`
                     );
                 }
                 // A conflict, or a hook that stopped the merge after it ran: either way it waits in the target for a person.

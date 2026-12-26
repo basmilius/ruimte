@@ -44,6 +44,8 @@ interface Pending {
     proposal: MergeProposal;
     ask: MergeProposalAsk;
     confirming: boolean;
+    /* It expired or its chat went while a confirm was being checked, so it goes once that confirm fails. */
+    over: boolean;
     cancelExpiry: () => void;
 }
 
@@ -150,6 +152,7 @@ export class MergeProposals {
             },
             ask,
             confirming: false,
+            over: false,
             cancelExpiry: () => undefined
         };
 
@@ -162,7 +165,9 @@ export class MergeProposals {
         }
 
         pending.cancelExpiry = this.timers.set(() => {
-            if (!pending.confirming) {
+            if (pending.confirming) {
+                pending.over = true;
+            } else {
                 this.settle(pending);
             }
         }, this.cardMs);
@@ -197,12 +202,16 @@ export class MergeProposals {
         }
 
         pending.confirming = true;
-        let digest: string;
+        let digest: string | null = null;
 
         try {
             digest = await pending.ask.reread();
         } finally {
             pending.confirming = false;
+
+            if (pending.over && digest !== pending.ask.digest) {
+                this.settle(pending);
+            }
         }
 
         if (digest !== pending.ask.digest) {
@@ -244,6 +253,12 @@ export class MergeProposals {
     /* The chat stopped running or is gone: nobody is left to hear an answer. */
     forget(chatId: string): void {
         const own = idleCardsOf(this.pending, chatId);
+
+        for (const pending of this.pending.values()) {
+            if (pending.confirming && pending.proposal.chatId === chatId) {
+                pending.over = true;
+            }
+        }
 
         for (const pending of own) {
             this.close(pending);

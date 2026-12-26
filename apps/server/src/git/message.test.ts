@@ -32,4 +32,11 @@ describe('the answer', () => {
         expect(parseSuggestion('chore: bump deps\n')).toEqual({ subject: 'chore: bump deps', body: '' });
         expect(parseSuggestion('   \n\n')).toBeNull();
     });
+
+    test('JSON that does not parse is no message', () => {
+        const broken = '{"subject": "fix: a", "body": "one\ntwo"}';
+        expect(parseSuggestion(broken)).toBeNull();
+        expect(parseSuggestion(`\`\`\`json\n${broken}\n\`\`\``)).toBeNull();
+        expect(parseSuggestion(`Here is the message:\n${broken}`)).toBeNull();
+    });
 });

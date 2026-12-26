@@ -420,6 +420,16 @@ describe('the remote', () => {
         // Without a strategy the pull only fast-forwards, and says the two sides went their own way.
         await expect(act({ kind: 'pull' })).rejects.toThrow(/moved on/);
 
+        // The remote's commits are in by now, so the two sides do stand apart when this one is canceled.
+        const actions = new GitActions();
+        const phases: string[] = [];
+        const canceled = actions.run({ cwd: repo, actionId: 'pull-1', kind: 'pull' }, (phase) => {
+            phases.push(phase);
+            actions.cancel('pull-1');
+        });
+        await expect(canceled).rejects.toMatchObject({ code: 'git-failed', message: 'The action was canceled.' });
+        expect(phases.at(-1)).toBe('failed');
+
         const merged = await act({ kind: 'pull', strategy: 'merge' });
         expect(merged.conflicts).toEqual(['one.txt']);
         expect((await readStatus(repo)).operation).toBe('merge');

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { homeFolder } from '@ruimte/service/home';
 import { realOrSelf } from '../disk/real-path.ts';
@@ -43,15 +43,15 @@ export async function checkWorktreeRoot(path: string, home: string, userHome: st
         return { refusal: 'root-refused', message: 'The worktree folder has to be an absolute path' };
     }
     const wanted = resolve(path);
-    if (wanted === resolve('/')) {
-        return { refusal: 'root-refused', message: 'The worktree folder cannot be the root of the disk' };
-    }
     const nearest = await nearestFolder(wanted);
     if (nearest === null) {
         return { refusal: 'not-a-folder', message: `${path} is not a folder and cannot be made` };
     }
     // Compared on real paths, so a link into the data folder is not a way around it.
     const real = join(await realOrSelf(nearest.path), wanted.slice(nearest.path.length));
+    if (real === parse(real).root) {
+        return { refusal: 'root-refused', message: 'The worktree folder cannot be the root of the disk' };
+    }
     if (real === (await realOrSelf(userHome))) {
         return { refusal: 'root-refused', message: 'The worktree folder cannot be your home folder' };
     }
