@@ -111,6 +111,10 @@ async function open(provider: Provider, configured = false, claudeInstalled = tr
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
     await page.renderApp();
+    await showProvider(provider);
+}
+
+async function showProvider(provider: Provider): Promise<void> {
     await act(async () => useUi.getState().setSettings({ open: true, section: 'providers' }));
 
     const row = (): HTMLButtonElement | undefined =>
@@ -166,6 +170,19 @@ describe.each([NANOGPT, CLAUDE_API])('The key of $name in Settings', (provider) 
 
         expect(document.querySelector('[role="alert"]')!.textContent).toContain(`${provider.vendor} rejected the API key.`);
         expect(everything()).toContain('No key saved on this machine.');
+    });
+
+    test('a status the machine cannot read says why', async () => {
+        await open(provider);
+        await act(async () => useUi.getState().setSettings({ open: false }));
+        await until(() => field('API key') === null);
+        machine.answer(`${provider.area}.status`, () => {
+            throw new Error('The key file could not be read.');
+        });
+        await showProvider(provider);
+        await until(() => document.querySelector('[role="alert"]') !== null);
+
+        expect(document.querySelector('[role="alert"]')!.textContent).toBe('The key file could not be read.');
     });
 });
 

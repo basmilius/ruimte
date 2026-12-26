@@ -18,8 +18,6 @@ export async function listProvidersAgain(endpointId: string): Promise<void> {
 }
 
 export interface RegistryCatalogState {
-    /* False on a machine that answers no `provider.registry`, which then has no page to add a provider from. */
-    answers: boolean;
     catalog: RegistryCatalog | null;
     /* While a person's refresh is on its way; the first read shows as a catalog that is still null. */
     loading: boolean;
@@ -27,7 +25,7 @@ export interface RegistryCatalogState {
     /* Only the app on the machine itself may install, since that downloads a program and makes it runnable there. */
     local: boolean;
     refresh(): void;
-    install(id: string): Promise<RegistryAgent | null>;
+    install(id: string): Promise<void>;
 }
 
 export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
@@ -67,11 +65,11 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
         setCatalog((current) => current && { ...current, agents: current.agents.map((entry) => (entry.id === agent.id ? agent : entry)) });
     };
 
-    async function install(id: string): Promise<RegistryAgent | null> {
+    async function install(id: string): Promise<void> {
         const link = transportFor(endpointId);
         const agent = catalog?.agents.find((entry) => entry.id === id);
         if (!link || agent === undefined) {
-            return null;
+            return;
         }
         place({ ...agent, state: 'installing' });
         try {
@@ -80,15 +78,12 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
             if (result.agent.state === 'installed') {
                 await listProvidersAgain(endpointId);
             }
-            return result.agent;
         } catch (e) {
             place({ ...agent, state: 'failed', error: messageOf(e) });
-            return null;
         }
     }
 
     return {
-        answers,
         catalog: answers ? catalog : null,
         loading,
         error,
@@ -103,8 +98,7 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
 }
 
 export interface CliVersionsState {
-    /* False on a machine that answers no `provider.versions`, which then shows no version section. */
-    answers: boolean;
+    /* Null for every CLI of a machine that answers no `provider.versions`, which then shows no version section. */
     versionOf(kind: AgentKind): CliVersion | null;
     checking: ReadonlySet<AgentKind>;
     local: boolean;
@@ -205,5 +199,5 @@ export function useCliVersions(endpointId: string): CliVersionsState {
         }
     }
 
-    return { answers, versionOf, checking, local: endpointId === LOCAL_ENDPOINT_ID, check, update, remove };
+    return { versionOf, checking, local: endpointId === LOCAL_ENDPOINT_ID, check, update, remove };
 }

@@ -57,7 +57,7 @@ let platform: PulsarPlatform | null = null;
 let tokens: AccessTokens | null = null;
 let book: Promise<AddressBookClient> | null = null;
 
-/* The Remote pane, where the account section says how a sign-in it started went, even when the dialog was closed meanwhile. */
+/* The Account pane, where the account section says how a sign-in it started went, even when the dialog was closed meanwhile. */
 function openAccountSection(): void {
     useUi.getState().setSettings({ open: true, section: 'machines' });
 }
@@ -174,15 +174,14 @@ export async function startPulsarAccount(given: PulsarPlatform | null = desktopP
 }
 
 /*
- * `confirm` is for a sign-in started in the account section: the Remote pane opens with how it went.
+ * `confirm` is for a sign-in started in the account section: the Account pane opens with how it went.
  * A flow with a step of its own after signing in (approving a machine, picking one) leaves it off.
  */
-export async function signInToPulsar(provider: ProviderId = 'github', options: { confirm?: boolean } = {}): Promise<void> {
+export async function signInToPulsar(provider: ProviderId, { confirm }: { confirm: boolean }): Promise<void> {
     if (!platform || !tokens) {
         return;
     }
     const { web, redirect } = platform;
-    const confirm = options.confirm === true;
     dismissAccountConfirmation();
     usePulsarAccount.setState({ status: 'signing-in', error: null, notice: null });
     if (web) {

@@ -1,3 +1,4 @@
+import { clipText } from '@ruimte/contracts';
 import { AddressBookRequestError, MachineIconSchema, type RegisterMachinePayload } from '@ruimte/pulsar';
 import type { Endpoint } from '@/state/endpoints';
 import { errorCodeOf } from './account-refusal';
@@ -65,7 +66,7 @@ interface Failure {
  */
 function recordKeyOf(record: MachineRecord): string {
     const icon = MachineIconSchema.safeParse(record.icon);
-    return JSON.stringify([record.name.slice(0, MACHINE_NAME_MAX), icon.success ? icon.data : null, record.brokerUrl, record.publicKey]);
+    return JSON.stringify([clipText(record.name, MACHINE_NAME_MAX), icon.success ? icon.data : null, record.brokerUrl, record.publicKey]);
 }
 
 /*

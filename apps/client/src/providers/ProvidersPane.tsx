@@ -55,7 +55,6 @@ export function ProvidersPane() {
                   done: offeredServer.state === 'installed',
                   body: <AcpServerStepBody acp={antigravity} server={offeredServer} />
               };
-    // Off is a choice only a Mac offers; elsewhere the detail says why the model is not there.
     const setupStatusOf = (provider: ProviderInfo) => {
         // The machine reports a provider behind a key installed once a saved key brought it models.
         // It also needs Claude Code, which it runs in.

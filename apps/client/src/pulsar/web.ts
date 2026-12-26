@@ -1,21 +1,20 @@
 import {
     APP_REDIRECT_LOOPBACK_PATH,
-    AccountSchema,
     AddressBookClient,
     ADDRESS_BOOK_URL,
     ProviderIdSchema,
     SessionVault,
+    StoredSessionSchema,
     isAppRedirectUri,
     type ProviderId,
-    type SessionStore,
-    type StoredSession
+    type SessionStore
 } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { z } from 'zod';
 import { desktop } from '@/desktop/bridge';
 import { clientKey } from '@/endpoint/client-key';
 import { objectStoreRunner } from '@/endpoint/indexed-db';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, type KeyValueStorage } from '@/state/stored-json';
 import type { PulsarPlatform } from './desktop';
 import { LoginError, codeFromCallback, createLoginState, createPkce, loginStartUrl } from './pkce';
 
@@ -36,21 +35,15 @@ const PendingLoginSchema = z.object({
     redirectUri: z.string(),
     startedAt: z.number(),
     /* A login that adds a provider to the signed-in account, whose code goes to the account rather than the keeper. */
-    link: z.boolean().optional(),
+    link: z.boolean(),
     /* Started from the account section, which the page opens again on the way back to say how it went. */
-    confirm: z.boolean().optional(),
-    /* What the confirmation names; a login written down before it was kept was GitHub's. */
-    provider: ProviderIdSchema.optional()
+    confirm: z.boolean(),
+    /* What the confirmation names. */
+    provider: ProviderIdSchema
 });
 type PendingLogin = z.infer<typeof PendingLoginSchema>;
 
 const storedPendingLogin = storedJson(PENDING_LOGIN_KEY, PendingLoginSchema);
-
-export interface LoginStorage {
-    getItem(key: string): string | null;
-    setItem(key: string, value: string): void;
-    removeItem(key: string): void;
-}
 
 export function webRedirectUriFor(origin: string): string | null {
     const uri = `${origin}${APP_REDIRECT_LOOPBACK_PATH}`;
@@ -58,12 +51,11 @@ export function webRedirectUriFor(origin: string): string | null {
 }
 
 export async function beginWebLogin(
-    storage: LoginStorage,
-    options: { addressBookUrl: string; redirectUri: string; provider?: ProviderId; link?: string; confirm?: boolean; now?: number }
+    storage: KeyValueStorage,
+    options: { addressBookUrl: string; redirectUri: string; provider: ProviderId; link?: string; confirm?: boolean; now?: number }
 ): Promise<string> {
     const pkce = await createPkce();
     const state = createLoginState();
-    const provider = options.provider ?? 'github';
     const pending: PendingLogin = {
         verifier: pkce.verifier,
         state,
@@ -71,12 +63,12 @@ export async function beginWebLogin(
         startedAt: options.now ?? Date.now(),
         link: options.link !== undefined,
         confirm: options.confirm === true,
-        provider
+        provider: options.provider
     };
     storage.setItem(PENDING_LOGIN_KEY, JSON.stringify(pending));
     return loginStartUrl({
         addressBookUrl: options.addressBookUrl,
-        provider,
+        provider: options.provider,
         redirectUri: options.redirectUri,
         state,
         challenge: pkce.challenge,
@@ -85,10 +77,10 @@ export async function beginWebLogin(
 }
 
 /* Whether the login the page comes back from was started in the account section; to be asked before `completeWebLogin` spends it. */
-export function startedInAccountSection(storage: LoginStorage): boolean {
+export function startedInAccountSection(storage: KeyValueStorage): boolean {
     const pending = storedPendingLogin.read(storage);
 
-    return pending?.link === true || pending?.confirm === true;
+    return pending !== null && (pending.link || pending.confirm);
 }
 
 /*
@@ -96,7 +88,7 @@ export function startedInAccountSection(storage: LoginStorage): boolean {
  * The pending login is spent whatever the answer, so a reload of the callback address tries nothing twice.
  */
 export function completeWebLogin(
-    storage: LoginStorage,
+    storage: KeyValueStorage,
     query: URLSearchParams,
     now = Date.now()
 ): { code: string; verifier: string; redirectUri: string; link: boolean; confirm: boolean; provider: ProviderId } {
@@ -113,13 +105,11 @@ export function completeWebLogin(
         code,
         verifier: pending.verifier,
         redirectUri: pending.redirectUri,
-        link: pending.link === true,
-        confirm: pending.confirm === true,
-        provider: pending.provider ?? 'github'
+        link: pending.link,
+        confirm: pending.confirm,
+        provider: pending.provider
     };
 }
-
-const StoredSessionSchema = z.object({ refreshToken: z.string().min(1), expiresAt: z.number().int(), account: AccountSchema });
 
 const DB_NAME = 'ruimte-pulsar';
 const STORE_NAME = 'session';
@@ -131,7 +121,7 @@ function indexedDbSessionStore(): SessionStore {
     return {
         read: async () => {
             const parsed = StoredSessionSchema.safeParse(await run<unknown>('readonly', (store) => store.get(RECORD_ID)));
-            return parsed.success ? (parsed.data as StoredSession) : null;
+            return parsed.success ? parsed.data : null;
         },
         write: async (session) => {
             if (session === null) {

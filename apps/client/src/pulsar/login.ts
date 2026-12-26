@@ -1,7 +1,8 @@
 import { clipText } from '@ruimte/contracts';
+import type { LoginCallback } from '@ruimte/desktop-bridge';
 import type { IdentityLinkCompletePayload, ProviderId } from '@ruimte/pulsar';
 import { fireAndForget } from '@/transport-api/transport';
-import { codeFromCallback, createLoginState, createPkce, loginStartUrl, type LoginCallback } from './pkce';
+import { codeFromCallback, createLoginState, createPkce, loginStartUrl } from './pkce';
 import type { SessionKeeper, SessionView } from './session';
 
 export interface LoginRedirect {
@@ -16,7 +17,7 @@ interface SignInOptions {
     redirect: LoginRedirect;
     keeper: SessionKeeper;
     addressBookUrl: string;
-    provider?: ProviderId;
+    provider: ProviderId;
     label: string;
 }
 
@@ -54,7 +55,7 @@ async function loginInBrowser(options: {
 }
 
 export async function signIn(options: SignInOptions): Promise<SessionView> {
-    const login = await loginInBrowser({ redirect: options.redirect, addressBookUrl: options.addressBookUrl, provider: options.provider ?? 'github' });
+    const login = await loginInBrowser({ redirect: options.redirect, addressBookUrl: options.addressBookUrl, provider: options.provider });
     return options.keeper.exchange({ ...login, label: clipText(options.label, 80) });
 }
 
