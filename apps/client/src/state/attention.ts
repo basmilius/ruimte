@@ -14,10 +14,10 @@ import { awaitsRead, keepsTurns, seePushNotifications, subscribePushAttention, u
 import { nodeStatus, useSessions, type SessionsByKey, type StatusOf } from '@/state/sessions';
 import { snoozeOf, useSnoozes, type Snoozes } from '@/state/snooze';
 import { useTasks, type TasksById } from '@/state/tasks';
-import { nodeRefsOfView, projectNodes, useViewNodes } from '@/state/view-nodes';
+import { nodeRefsOfView, nodesOfRow, projectNodes, useViewNodes } from '@/state/view-nodes';
 import { currentEndpointId, useEndpointId } from './current-endpoint';
 
-export { readableNodes, seenNodes, sightOf, visibleNodes, type CanvasSight } from '@/state/in-sight';
+export { readableNodes, seenNodes, sightOf, visibleNodes } from '@/state/in-sight';
 
 /*
  * One source of unread and working counts for marks, badges, notifications and quit protection.
@@ -99,7 +99,7 @@ export function groupAttention(
             groups.working.push(node.id);
             continue;
         }
-        if (unseen[endpointKey(machine, node.id)] === true) {
+        if (isUnseen(unseen, machine, node.id)) {
             groups.finished.push(node.id);
         }
     }
@@ -137,12 +137,10 @@ export function sidebarWaitingNodes(
     snoozes: Snoozes
 ): { id: string; title: string; kind: 'chat' | 'terminal' }[] {
     const waiting = new Map<string, { id: string; title: string; kind: 'chat' | 'terminal' }>();
-    const counted = new Set(
-        views.flatMap((row) => [...row.nodes, ...(row.self === null ? [] : [row.self])]).flatMap((node) => [node.id, ...(node.chats ?? [])])
-    );
+    const counted = new Set(views.flatMap(nodesOfRow).flatMap((node) => [node.id, ...(node.chats ?? [])]));
 
     for (const row of views) {
-        for (const node of [...row.nodes, ...(row.self === null ? [] : [row.self])]) {
+        for (const node of nodesOfRow(row)) {
             if (node.kind !== 'chat' && node.kind !== 'terminal') {
                 continue;
             }

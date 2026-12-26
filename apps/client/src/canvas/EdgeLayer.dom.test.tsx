@@ -2,12 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode, Task } from '@ruimte/contracts';
 import { act, Profiler } from 'react';
 import { EdgeLayer } from '@/canvas/EdgeLayer';
-import { defaultCanvasStore, liveCanvas } from '@/state/canvas';
+import { defaultCanvases, liveCanvas } from '@/state/canvas';
 import { useEndpoints } from '@/state/endpoints';
 import { taskEdgeLabel, useTasks } from '@/state/tasks';
 import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, mount, pressKey, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
+import { taskOf } from '../../testing/task';
 
 const A: ProjectNode = { id: 'node-a', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 320, h: 240 } as ProjectNode;
 const B: ProjectNode = { id: 'node-b', kind: 'note', title: 'Notes', body: 'Hello', x: 520, y: 0, w: 320, h: 240 };
@@ -29,19 +30,7 @@ const MAIN: ProjectCanvasView = {
 };
 
 function makeTask(id: string, parentId: string, childId: string, status: Task['status'], createdAt: number): Task {
-    return {
-        id,
-        projectId: 'project',
-        parentId,
-        childId,
-        title: id,
-        prompt: id,
-        status,
-        result: null,
-        createdAt,
-        settledAt: status === 'open' ? null : createdAt + 1,
-        wake: 'pending'
-    };
+    return taskOf(id, { parentId, childId, status, createdAt, settledAt: status === 'open' ? null : createdAt + 1 });
 }
 
 let activeCanvas: CanvasPage | null = null;
@@ -61,7 +50,7 @@ describe('EdgeLayer', () => {
         let renders = 0;
 
         try {
-            defaultCanvasStore.getState().loadView(MAIN, null);
+            defaultCanvases.blank.getState().loadView(MAIN, null);
 
             await page.render(
                 <Profiler
@@ -82,30 +71,30 @@ describe('EdgeLayer', () => {
 
             renders = 0;
 
-            await act(async () => defaultCanvasStore.getState().select([A.id]));
-            await act(async () => defaultCanvasStore.getState().select([B.id, C.id]));
-            await act(async () => defaultCanvasStore.getState().select(['text-1']));
-            await act(async () => defaultCanvasStore.getState().select([]));
+            await act(async () => defaultCanvases.blank.getState().select([A.id]));
+            await act(async () => defaultCanvases.blank.getState().select([B.id, C.id]));
+            await act(async () => defaultCanvases.blank.getState().select(['text-1']));
+            await act(async () => defaultCanvases.blank.getState().select([]));
 
             expect(renders).toBe(0);
 
             // Selecting an unlabeled edge re-renders and mounts its label row so the remove button appears.
-            await act(async () => defaultCanvasStore.getState().select(['edge-unlabeled']));
+            await act(async () => defaultCanvases.blank.getState().select(['edge-unlabeled']));
             const afterEdgeSelect = renders;
             expect(afterEdgeSelect).toBeGreaterThan(0);
             expect(page.host.querySelectorAll('[data-edge-layer="labels"] > g').length).toBe(2);
 
             // Adding a node to the selection while the same edge remains selected does not re-render EdgeLayer.
-            await act(async () => defaultCanvasStore.getState().select(['edge-unlabeled', A.id]));
+            await act(async () => defaultCanvases.blank.getState().select(['edge-unlabeled', A.id]));
             expect(renders).toBe(afterEdgeSelect);
 
             // Clearing the edge selection unmounts the temporary label row again.
-            await act(async () => defaultCanvasStore.getState().select([]));
+            await act(async () => defaultCanvases.blank.getState().select([]));
             expect(renders).toBeGreaterThan(afterEdgeSelect);
             expect(page.host.querySelectorAll('[data-edge-layer="labels"] > g').length).toBe(1);
         } finally {
             await page.unmount();
-            defaultCanvasStore.getState().loadView({ kind: 'canvas', id: 'blank', name: 'Blank', nodes: [], texts: [], edges: [], layouts: [] }, null);
+            defaultCanvases.blank.getState().loadView({ kind: 'canvas', id: 'blank', name: 'Blank', nodes: [], texts: [], edges: [], layouts: [] }, null);
         }
     });
 

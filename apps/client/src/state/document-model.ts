@@ -47,10 +47,10 @@ export function splitTrash(views: ProjectView[], trashed: TrashedView[]): { view
 
 /* What a new standalone view needs: a chat and a terminal carry a node, a browser carries a page. */
 export type StandaloneRequest =
-    | { kind: 'chat' | 'terminal'; name: string; id?: string; node: StandaloneNode }
-    | { kind: 'design'; name: string; id?: string; node: StandaloneNode; path: string }
-    | { kind: 'browser'; name: string; id?: string; url: string; browserOwner?: string }
-    | { kind: 'device'; name: string; id?: string; device: DeviceReference };
+    | { kind: 'chat' | 'terminal'; name: string; node: StandaloneNode }
+    | { kind: 'design'; name: string; node: StandaloneNode; path: string }
+    | { kind: 'browser'; name: string; url: string; browserOwner?: string }
+    | { kind: 'device'; name: string; device: DeviceReference };
 
 /* Null when the name and its source are already there, so a blur that keeps the name claims no edit. */
 export function withRenamedNode(
@@ -83,9 +83,9 @@ export interface DocumentPeers {
     diagrams: EditorRegistry<DiagramState>;
 }
 
-/* What a view holds right now: its editor while it is on screen, the document's copy otherwise. */
-export function canvasOf(viewId: string | null | undefined, peers: DocumentPeers): CanvasState | null {
-    return (viewId === null || viewId === undefined ? null : peers.canvases.peek(viewId)?.getState()) ?? null;
+/* The editor of a canvas view while it is on screen, null otherwise. */
+function canvasOf(viewId: string, peers: DocumentPeers): CanvasState | null {
+    return peers.canvases.peek(viewId)?.getState() ?? null;
 }
 
 /*

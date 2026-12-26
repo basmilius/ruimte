@@ -1,12 +1,11 @@
 import { DEFAULT_TITLES, emptyCanvasGroupIds, groupFrame, isUnknownNode, nodeColorPatch, withMemberIds } from '@ruimte/contracts';
-import { snapToGrid } from '@/canvas-model/math';
+import { centerWorld, containsPoint, snapToGrid } from '@/canvas-model/math';
 import { arrangedPlacement, arrangeGroupMembers } from '@/state/arrange-group';
 import type { CanvasState } from '@/state/canvas';
 import {
     anchorOf,
     carriedByGroups,
     COLLAPSED_NODE_PX,
-    contains,
     droppedIntoGroups,
     goingWithDelete,
     GROUP_HEADER_PX,
@@ -106,8 +105,7 @@ export function createCanvasNodesSlice(
             }
 
             const id = nextId('extension');
-            const { viewport, camera } = get();
-            const at = place ?? { x: (viewport.w / 2 - camera.x) / camera.zoom, y: (viewport.h / 2 - camera.y) / camera.zoom };
+            const at = place ?? centerWorld(get());
             const frame = { x: snapToGrid(at.x - size.width / 2), y: snapToGrid(at.y - size.height / 2), w: size.width, h: size.height };
             // Stored as it is here: a Ruimte without the extension keeps it whole, and none of it needs a new field on the wire.
             const raw = { kind: 'extension', id, extension, type, title, ...frame, data, ...(dataVersion === undefined ? {} : { dataVersion }) };
@@ -141,14 +139,14 @@ export function createCanvasNodesSlice(
         },
         addNode(kind, at, options = {}) {
             // Without a view nothing would ever save the node; the surfaces that offer one are hidden then, and this is the floor under them.
-            if (get().viewId === null && options.viewId === undefined) {
+            if (get().viewId === null) {
                 return null;
             }
             const id = nextId(kind);
             const size = defaultNodeSize(kind);
             // Made inside a group that is bound to a worktree, a node starts in that checkout.
             const host = Object.values(get().nodes)
-                .filter((node) => node.kind === 'group' && node.worktree && contains(node, at))
+                .filter((node) => node.kind === 'group' && node.worktree && containsPoint(node, at))
                 .sort((a, b) => a.w * a.h - b.w * b.h)[0];
             const node: CanvasNode = {
                 id,
@@ -198,7 +196,7 @@ export function createCanvasNodesSlice(
             const carried = new Set(membersToGroup.flatMap((selected) => [...carriedByGroups(nodes, texts, [selected], lines)]));
             const inFrame = (selected: string): boolean => {
                 const at = anchorOf(selected, { nodes, texts, lines });
-                return at !== null && contains(frame, at);
+                return at !== null && containsPoint(frame, at);
             };
 
             const members = membersToGroup.filter((selected) => !carried.has(selected) && inFrame(selected));

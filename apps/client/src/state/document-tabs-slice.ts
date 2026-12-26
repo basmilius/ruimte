@@ -7,12 +7,12 @@ import {
     closeTab,
     dropAsTab,
     dropView,
-    focusCell,
     isTabHost,
     locateView,
     moveTabBy,
     replaceViewId,
-    showViewIn
+    showViewIn,
+    singleLayout
 } from '@/layout/split';
 import type { DocumentState } from '@/state/document';
 import { canStandInCell, type DocumentKit } from '@/state/document-model';
@@ -23,23 +23,13 @@ export function createDocumentTabsSlice({
     change
 }: DocumentKit): Pick<
     DocumentState,
-    | 'showLoose'
-    | 'dropLooseAt'
-    | 'dropLooseAsTab'
-    | 'dropViewAsTab'
-    | 'moveTab'
-    | 'splitTabOff'
-    | 'closeLoose'
-    | 'closeViewTab'
-    | 'replaceViewKey'
-    | 'activateTab'
-    | 'stepTab'
+    'showLoose' | 'dropLooseAt' | 'dropLooseAsTab' | 'dropViewAsTab' | 'moveTab' | 'splitTabOff' | 'closeViewTab' | 'replaceViewKey' | 'activateTab' | 'stepTab'
 > {
     return {
         showLoose(key, options) {
             const layout = get().layout;
             if (layout === null) {
-                commit({ columns: [{ size: 1, cells: [{ viewId: key, size: 1 }] }], focus: { column: 0, cell: 0 } });
+                commit(singleLayout(key));
                 return null;
             }
             const focused = cellAt(layout, layout.focus);
@@ -49,8 +39,7 @@ export function createDocumentTabsSlice({
             if (shown === null) {
                 return null;
             }
-            // Quietly the view lands in a host the focus is not in; where it took a cell's place the focus goes with it.
-            commit(options?.focus === false && shown.replaced === null ? focusCell(shown.layout, layout.focus) : shown.layout);
+            commit(shown.layout);
             return shown;
         },
 
@@ -92,14 +81,6 @@ export function createDocumentTabsSlice({
             }
             commit(dropView(state.layout, viewId, at, 'right'));
             return true;
-        },
-
-        closeLoose(key) {
-            const state = get();
-            if (state.layout === null || locateView(state.layout, key) === null) {
-                return;
-            }
-            commit(closeTab(state.layout, key));
         },
 
         closeViewTab(viewId) {

@@ -37,10 +37,10 @@ import type { CrossMove, MovedItems } from '@/state/moved-items';
 import { CellViewContext, storeHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
-export { canStandInCell, cellViewOf, type DocumentPeers, type StandaloneRequest, type TrashedView } from '@/state/document-model';
+export { canStandInCell, cellViewOf } from '@/state/document-model';
 
 export interface DocumentState {
-    /* In sidebar order. The active canvas view is stale here, since the canvas store is the editor of that one. */
+    /* In sidebar order. A canvas on screen is stale here, since its editor holds the edits until `exportViews`. */
     views: ProjectView[];
     /* The view of the focused cell, derived from the layout and kept beside it since everything outside the grid asks for it. */
     activeViewId: string | null;
@@ -113,10 +113,9 @@ export interface DocumentState {
     /*
      * A loose view, whose content `state/files.ts` holds, put on screen: a tab in the focused host, else in
      * the place of the focused cell's view. A view `keeps` holds on to is not replaced, and grows a host with
-     * the new one instead. `focus: false` leaves the focus where it is unless the view took a cell's place.
-     * Null when nothing moved.
+     * the new one instead. Null when nothing moved.
      */
-    showLoose(key: string, options?: { focus?: boolean; keeps?: (viewId: string) => boolean }): ShownView | null;
+    showLoose(key: string, options?: { keeps?: (viewId: string) => boolean }): ShownView | null;
     /* A loose view lands in a cell's zone, standing nowhere yet or moving from where it stands. False when the grid has no room. */
     dropLooseAt(key: string, at: CellAt, zone: SplitZone): boolean;
     /* A loose view joins the tabs of a cell, which becomes a host. False when it already fills that cell alone. */
@@ -127,8 +126,7 @@ export interface DocumentState {
     moveTab(viewId: string, delta: number): void;
     /* The tab leaves its host for a cell of its own to the right. False when it is the only tab or the grid has no room. */
     splitTabOff(viewId: string): boolean;
-    closeLoose(key: string): void;
-    /* Closing a tab leaves the view available in the sidebar. */
+    /* A view or a loose tab leaves its cell; the sidebar keeps the view. */
     closeViewTab(viewId: string): void;
     /* A loose view that got another key (a file that moved) keeps its place wherever it stands. */
     replaceViewKey(from: string, to: string): void;
@@ -168,8 +166,8 @@ export interface DocumentState {
     /* A chat, terminal or browser without a canvas under it. The id is the session id, as for a node. */
     addStandaloneView(view: StandaloneRequest): string;
     addExtensionView(name: string, extension: string, type: string, params?: unknown): string;
-    /* An artifact of this machine's Output as a view; `opens` means the same as for a file. */
-    addArtifactView(name: string, artifact: NonNullable<StandaloneNode['artifact']>, opens?: boolean): string;
+    /* An artifact of this machine's Output as a view in the list; it does not open. */
+    addArtifactView(name: string, artifact: NonNullable<StandaloneNode['artifact']>): string;
     /* A further chat on the folder of a design; false when the view is no design (any more). */
     addDesignChat(viewId: string, chat: DesignChat): boolean;
     renameView(id: string, name: string, source?: NodeTitleSource | null): void;
@@ -215,7 +213,7 @@ export interface DocumentState {
     /* Puts a standalone view back on a canvas as a node, in the middle of what that canvas looked at. */
     putOnCanvas(viewId: string, canvasViewId: string): boolean;
 
-    /* The views as they would be saved: the canvas on screen written back into the view it belongs to. */
+    /* The views as they would be saved: every canvas on screen written back into the view it belongs to. */
     exportViews(): ProjectView[];
     /* What the project file holds: the exported views with the trashed ones still in their place. */
     fileViews(): ProjectView[];
@@ -223,9 +221,8 @@ export interface DocumentState {
 }
 
 /*
- * Every view of the project that is open, and which one is on screen. The canvas store edits one
- * canvas view at a time; this store owns the list, hands the canvas its view on a switch and takes
- * the edits back before the next one loads.
+ * Every view of the project that is open, and the grid they stand in. Each canvas on screen has an
+ * editor of its own in `peers.canvases`, and its edits come back into this list only with `exportViews`.
  */
 export function createDocumentStore(peers: DocumentPeers): StoreApi<DocumentState> {
     return createStore<DocumentState>((set, get) => {

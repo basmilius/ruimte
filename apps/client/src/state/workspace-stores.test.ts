@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createCanvasStore, defaultCanvasStore, focusedCanvas } from './canvas';
+import { createCanvasStore, defaultCanvases, focusedCanvas } from './canvas';
 import { useDocument } from './document';
 import { createEditorRegistry } from './editors';
 import { resolveEditor } from './workspace-stores';
@@ -46,6 +46,6 @@ describe('the hooks of the window', () => {
         // Said out loud, because a project left open by another test would resolve to its editor instead.
         useDocument.getState().load(null, null);
         focusedCanvas().setState({ viewport: { w: 640, h: 480 } });
-        expect(defaultCanvasStore.getState().viewport).toEqual({ w: 640, h: 480 });
+        expect(defaultCanvases.blank.getState().viewport).toEqual({ w: 640, h: 480 });
     });
 });

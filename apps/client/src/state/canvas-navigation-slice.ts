@@ -1,4 +1,4 @@
-import { cameraCenteredOn, cameraToFit, toWorld, ZOOM_MAX } from '@/canvas-model/math';
+import { cameraCenteredOn, cameraToFit, centerWorld, ZOOM_MAX } from '@/canvas-model/math';
 import { cameraToReveal, neighboringNode, type NodeDirection } from '@/canvas-model/node-navigation';
 import type { CanvasState } from '@/state/canvas';
 import { maximizedNodeOf, zoomNodeTargetOf, type CanvasGet, type CanvasSet } from '@/state/canvas-model';
@@ -18,12 +18,7 @@ export function nodeNavigationTarget(state: CanvasState, direction: NodeDirectio
         .filter(([, card]) => state.nodes[card.owner] !== undefined && !state.hidden.has(card.owner))
         .map(([id, card]) => ({ id, ...card.rect }));
 
-    return neighboringNode(
-        [...Object.values(state.nodes).filter((node) => !state.hidden.has(node.id)), ...cards],
-        from,
-        direction,
-        toWorld(state.camera, { x: state.viewport.w / 2, y: state.viewport.h / 2 })
-    );
+    return neighboringNode([...Object.values(state.nodes).filter((node) => !state.hidden.has(node.id)), ...cards], from, direction, centerWorld(state));
 }
 
 export function createCanvasNavigationSlice(set: CanvasSet, get: CanvasGet): Pick<CanvasState, 'goToNode' | 'zoomToNode' | 'selectNeighbor'> {
@@ -48,7 +43,7 @@ export function createCanvasNavigationSlice(set: CanvasSet, get: CanvasGet): Pic
         zoomToNode(id) {
             const state = get();
             const target = id ?? zoomNodeTargetOf(state);
-            const node = target === null || target === undefined ? undefined : state.nodes[target];
+            const node = target === null ? undefined : state.nodes[target];
             if (!node || state.hidden.has(node.id) || maximizedNodeOf(state) !== null || state.gesturing) {
                 return;
             }

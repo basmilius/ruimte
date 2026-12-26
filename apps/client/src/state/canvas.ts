@@ -16,6 +16,7 @@ import { createCanvasLinesSlice } from '@/state/canvas-lines-slice';
 import {
     boundsOfElement,
     maximizedNodeOf,
+    zoomNodeTargetOf,
     type AddNodeOptions,
     type CanvasNode,
     type Edge,
@@ -38,22 +39,18 @@ import type { EditorHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
 export type { AgentStatus, NodeKind } from '@ruimte/contracts';
-export type { CameraRequest, Viewport } from '@/canvas-model/camera-slice';
 export { setCameraClock } from '@/state/canvas-camera-history';
 export {
     carriedByGroups,
     GROUP_HEADER_PX,
     maximizedNodeOf,
-    membersOf,
     nextId,
     patchSnapshot,
     zoomNodeTargetOf,
     type AddNodeOptions,
     type CanvasNode,
     type Edge,
-    type EdgeSides,
     type Locks,
-    type Snapshot,
     type TextElement
 } from '@/state/canvas-model';
 
@@ -130,7 +127,7 @@ export interface CanvasState extends CameraSlice {
     /* `additive` is shift: what is already selected stays, and something clicked again drops out. */
     select(ids: string[], additive?: boolean): void;
     clearSelection(): void;
-    /* A box only ever adds, since dragging one across what is selected must not clear it. */
+    /* `additive` is shift: the box then only adds, since dragging one across what is selected must not clear it. */
     selectInRect(rect: Rect, additive?: boolean): void;
     /* Puts a node on top, selects it and hands its content the keyboard: what a click in a body does. */
     activateNode(id: string): void;
@@ -194,8 +191,7 @@ export interface CanvasState extends CameraSlice {
     updateText(id: string, text: string): void;
     styleText(
         id: string,
-        patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>,
-        undoable?: boolean
+        patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>
     ): void;
     resizeText(id: string, x: number, maxWidth: number, undoable?: boolean): void;
     setEditingText(id: string | null): void;
@@ -309,7 +305,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
 }
 
 /* The blank canvas of the window: what a view that is not a canvas reads, and what a unit test reads. */
-export const defaultCanvasStore = createCanvasStore();
+const defaultCanvasStore = createCanvasStore();
 
 export const defaultCanvases = createEditorRegistry(createCanvasStore, defaultCanvasStore);
 
@@ -324,6 +320,13 @@ export const {
     live: liveCanvas,
     subscribe: subscribeCanvases
 } = editorBindings(defaultCanvases);
+
+/* What the editor of a view on screen holds. An editor made for a cell holds nothing until its view is loaded into it, so before that this is null too. */
+export function loadedCanvas(viewId: string): CanvasState | null {
+    const canvas = liveCanvas(viewId);
+
+    return canvas?.viewId === viewId ? canvas : null;
+}
 
 const quietStores = new WeakMap<StoreApi<CanvasState>, StoreApi<CanvasState>>();
 
@@ -434,9 +437,8 @@ export function maximizeTargetOf(s: Pick<CanvasState, 'maximizedId' | 'nodes' | 
     if (maximized !== null) {
         return maximized;
     }
-    const id = s.bodyFocusId ?? (s.selection.length === 1 ? s.selection[0]! : null);
-    const node = id === null ? undefined : s.nodes[id];
-    return node !== undefined && node.kind !== 'group' && !s.hidden.has(node.id) ? node.id : null;
+    const id = zoomNodeTargetOf(s);
+    return id !== null && s.nodes[id]!.kind !== 'group' ? id : null;
 }
 
 /* A node's content has the keyboard, which is what a page, a terminal and the wheel all read. */

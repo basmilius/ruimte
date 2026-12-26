@@ -219,7 +219,7 @@ describe('the camera of an editor that has not been measured', () => {
 
     /* A view that goes into a cell gets an editor a frame before the element holding it has a size,
        so revealing a node on another view lands here. Without the wait the node ends up in the
-       corner, which is the whole of the bug, since the middle of a viewport of zero is (0, 0). */
+       corner, since the middle of a viewport of zero is (0, 0). */
     test('goToNode waits for the size instead of parking the node in the top left', () => {
         const store = createCanvasStore();
         store.getState().loadView(viewWith(node('a', 1000, 600)), { camera: { center: { x: 600, y: 400 }, zoom: 1 }, focusedNodeId: null });
@@ -657,6 +657,7 @@ describe('patchSnapshot', () => {
             nodes: { kept: node('kept', 0, 0), gone: node('gone', 0, 0) },
             order: ['kept', 'gone'],
             texts: { note: { id: 'note', x: 0, y: 0, text: 'hi', size: 18 } },
+            lines: {},
             edges: [
                 { id: 'into-gone', from: 'kept', to: 'gone' },
                 { id: 'removed', from: 'kept', to: 'note' }
@@ -820,7 +821,7 @@ describe('the camera history of a view', () => {
 });
 
 describe('what an editor writes back', () => {
-    /* The daemon used to strip a key the schemas did not know, which hid a leak. Now it would reach the file. */
+    /* The daemon keeps a key its schemas do not know, so a leaked one reaches the file. */
     test('every key of a node or text made here is a field of the stored schemas', () => {
         const store = createCanvasStore();
         store.getState().loadView({ kind: 'canvas', id: 'view', name: 'Canvas', nodes: [], texts: [], edges: [], layouts: [] }, null);

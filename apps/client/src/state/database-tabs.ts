@@ -88,15 +88,14 @@ export function databaseViewFor(views: readonly ProjectView[], action: DatabaseT
         return undefined;
     }
     const { connectionId, schema, table } = action.ref;
-    const mode = action.view === 'data' ? 'data' : 'structure';
-    const where = mode === 'data' ? (action.where?.trim() ?? '') : '';
+    const where = action.view === 'data' ? (action.where?.trim() ?? '') : '';
     return views.find(
         (view): view is ProjectDatabaseView =>
             isDatabaseView(view) &&
             view.connectionId === connectionId &&
             view.schema === schema &&
             view.table === table &&
-            view.mode === mode &&
+            view.mode === action.view &&
             (view.where ?? '') === where
     );
 }

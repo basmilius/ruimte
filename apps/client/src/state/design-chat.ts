@@ -1,11 +1,6 @@
 import { designNodeChats, viewChats, type DesignPlace, type ProjectDesignView, type ProjectNode } from '@ruimte/contracts';
 import { create } from 'zustand';
-
-export interface DesignCamera {
-    x: number;
-    y: number;
-    zoom: number;
-}
+import type { Camera } from '@/canvas-model/math';
 
 interface DesignChatState {
     /* The chat a person picked per design, by the design's view id. One window's, never saved. */
@@ -23,8 +18,8 @@ interface DesignChatState {
     followNewPage(viewId: string, file: string, follow: PageFollow): void;
 
     /* Where a person left each page, by `designPageKey`. One window's, never saved: it outlives the stage, which goes with its view. */
-    cameras: Record<string, DesignCamera>;
-    keepCamera(key: string, camera: DesignCamera): void;
+    cameras: Record<string, Camera>;
+    keepCamera(key: string, camera: Camera): void;
 
     /*
      * Puts a hidden design agent's design on `page` as it opens; `picked` says a person picked it themselves, which a

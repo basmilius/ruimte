@@ -20,8 +20,8 @@ export function createCanvasTextsSlice(set: CanvasSet): Pick<CanvasState, 'addTe
         updateText(id, text) {
             patchText(id, { text }, false);
         },
-        styleText(id, patch, undoable = true) {
-            patchText(id, patch, undoable);
+        styleText(id, patch) {
+            patchText(id, patch, true);
         },
         resizeText(id, x, maxWidth, undoable = true) {
             patchText(id, { x, maxWidth }, undoable);
