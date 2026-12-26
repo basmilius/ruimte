@@ -1,16 +1,14 @@
-import { canvas, nodeColorValue, useCanvasView, useInView, useLocale, useNodes, type CanvasArea, type NodeInfo } from '@ruimte/extension/client';
-import { Tooltip } from '@ruimte/extension/ui';
-import clsx from 'clsx';
+import { nodeColorValue, useCanvasView, useInView, useNodes, type CanvasArea, type NodeInfo } from '@ruimte/extension/client';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { petLabel } from '../figure-support';
-import { KID_HEIGHT, KID_SPACING } from '../kids';
+import { KidRow } from '../KidRow';
 import type { PetLook } from '../paint';
 import { usePetSettings } from '../pet-settings';
-import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, type PetMood } from '../pet-state';
+import { PET_HEIGHT, PET_PAINT_WIDTH, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
 import { useDeparting } from '../teleport';
 import { usePetLook } from '../use-pet-look';
-import { PET_HIT_HEIGHT, PET_HIT_TOP, petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type PetNode, type Standing } from './placement';
+import { PetButton } from './PetButton';
+import { petBlocked, petCrowded, petNodeKey, petNodeOf, petPlace, type PetNode, type Standing } from './placement';
 import { useNodePet } from './use-node-pet';
 import { createVisitor, VISIT_MS, visitSpot, type VisitSpot } from './visitor';
 import './pets.css';
@@ -52,27 +50,15 @@ function PetBox({
     children?: ReactNode;
 }) {
     const place = petPlace(petNodeOf(last.standing.node));
-    const leaving = beam === 'out';
 
     return (
         <div
             data-pet-box={id}
-            data-pet-leaving={leaving || undefined}
+            data-pet-leaving={beam === 'out' || undefined}
             className="absolute"
             style={{ left: place.x, top: place.y, width: PET_PAINT_WIDTH, height: PET_HEIGHT }}
         >
-            {inView &&
-                last.kids.map((kid, index) => (
-                    <div
-                        key={index}
-                        data-pet-kid={leaving ? undefined : id}
-                        data-pet-mood={kid}
-                        className="absolute"
-                        style={{ left: -(index + 1) * KID_SPACING, top: PET_HEIGHT - KID_HEIGHT }}
-                    >
-                        <PetFigure look={look} mood={kid} crowded={false} accent={last.accent} small beam={beam} />
-                    </div>
-                ))}
+            {inView && <KidRow id={id} look={look} moods={last.kids} accent={last.accent} beam={beam} />}
             {inView && (
                 // Positioned as its kids are, so it stands in front of them.
                 <div className="relative">
@@ -92,7 +78,6 @@ function PetBox({
  * (`crowded`) it goes beside the pet. The kids of its sub-agents stand in a row behind it, paint only.
  */
 export function NodePet({ id, on }: { id: string; on: boolean }) {
-    const { t } = useLocale();
     const nodes = useNodes();
     const boxes = nodes.map(petNodeOf);
     const key = petNodeKey(nodes);
@@ -118,34 +103,10 @@ export function NodePet({ id, on }: { id: string; on: boolean }) {
         return null;
     }
 
-    const label = petLabel(t, last.standing.node, pet.mood);
-
     return (
         <PetBox id={id} look={look} last={last} beam={beam} inView={inView}>
             {/* A pet on its way out is only a picture: it leads nowhere any more. */}
-            {!leaving && (
-                <Tooltip label={label}>
-                    <button
-                        type="button"
-                        data-pet={id}
-                        data-pet-mood={pet.mood}
-                        data-pet-blocked={blocked || undefined}
-                        aria-label={label}
-                        className={clsx(
-                            'absolute left-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent',
-                            blocked || aiming ? 'pointer-events-none' : 'pointer-events-auto'
-                        )}
-                        style={{ top: PET_HIT_TOP, width: PET_WIDTH, height: PET_HIT_HEIGHT }}
-                        // A press on a pet is not the start of a box or a pan on the canvas under it.
-                        onPointerDown={(event) => event.stopPropagation()}
-                        onDoubleClick={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            canvas.reveal({ id });
-                        }}
-                    />
-                </Tooltip>
-            )}
+            {!leaving && <PetButton node={last.standing.node} mood={pet.mood} blocked={blocked} passes={blocked || aiming} />}
         </PetBox>
     );
 }
@@ -237,7 +198,6 @@ function PetVisitor() {
     }
     return (
         <div
-            data-pet-visitor={visit.nodeId}
             className="pet-visitor"
             // The fade runs over the visit, so the figure is gone when the visit ends.
             style={{ left: visit.x, top: visit.y, '--pet-visit-duration': `${VISIT_MS}ms` } as CSSProperties}

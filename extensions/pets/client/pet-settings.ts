@@ -39,6 +39,10 @@ interface PetSettingsStore extends PetSettings {
 const MAX_PET_SETS = 32;
 const MAX_PET_SET_LENGTH = 64;
 
+function isSetName(value: unknown): value is string {
+    return typeof value === 'string' && value !== '' && value.length <= MAX_PET_SET_LENGTH;
+}
+
 /*
  * The stored sets, or the one choice before sets could be combined, under `petsSprite`, as a set of
  * one. Each once and never none. Whether a custom set is still there is the pets' own question, so a
@@ -46,7 +50,7 @@ const MAX_PET_SET_LENGTH = 64;
  */
 function petSetsFrom(stored: unknown, legacy: unknown): string[] {
     const named: unknown[] = Array.isArray(stored) ? stored : [legacy];
-    const sets = [...new Set(named.filter((set): set is string => typeof set === 'string' && set !== '' && set.length <= MAX_PET_SET_LENGTH))];
+    const sets = [...new Set(named.filter(isSetName))];
 
     return sets.length > 0 ? sets.slice(0, MAX_PET_SETS) : ['buddies'];
 }
@@ -61,8 +65,7 @@ function petsByAgentFrom(stored: unknown): Record<string, string> {
         return {};
     }
 
-    const named = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_PET_SET_LENGTH;
-    const entries = Object.entries(stored).filter(([agent, set]) => agent !== '' && agent.length <= MAX_PET_AGENT_LENGTH && named(set));
+    const entries = Object.entries(stored).filter(([agent, set]) => agent !== '' && agent.length <= MAX_PET_AGENT_LENGTH && isSetName(set));
 
     return Object.fromEntries(entries.slice(0, MAX_PET_AGENTS));
 }
