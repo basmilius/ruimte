@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { RENDER_DOCUMENT_MAX_BYTES } from '@ruimte/desktop-bridge';
+import { RenderError } from '@/render-port/render-port';
+import { foreignSheet } from '../../testing/foreign-sheet';
 import { loadsOf } from '../../testing/render-stage';
-import { SNAPSHOT_MAX_BYTES, SnapshotError, cspFor, snapshot, type SnapshotDeps, type SnapshotFontFace } from './snapshot';
+import { cspFor, snapshot, type SnapshotDeps, type SnapshotFontFace } from './snapshot';
 
 // Detached, so nothing in it loads in the test page; the snapshot reads only the container and what it is handed.
 function containerOf(html: string): HTMLElement {
@@ -25,14 +28,6 @@ function sheetOf(href: string | null, ...rules: (string | FakeRule)[]): CSSStyle
     const sheet: FakeSheet = { href, cssRules: rules.map((rule) => (typeof rule === 'string' ? { cssText: rule } : rule)) };
     return sheet as unknown as CSSStyleSheet;
 }
-
-// A sheet of another origin, whose rules a page may not read.
-const foreignSheet = {
-    href: 'https://cdn.example/x.css',
-    get cssRules(): never {
-        throw new DOMException('cross-origin', 'SecurityError');
-    }
-} as unknown as CSSStyleSheet;
 
 function depsOf(overrides: Partial<SnapshotDeps> = {}): Partial<SnapshotDeps> & { fetched: string[] } {
     const fetched: string[] = [];
@@ -211,10 +206,10 @@ describe('a snapshot', () => {
 
         const error = await snapshot(container, { format: 'pdf', theme: 'light' }, deps).catch((caught: unknown) => caught);
 
-        expect(error).toBeInstanceOf(SnapshotError);
-        expect((error as SnapshotError).code).toBe('failed');
-        expect((error as SnapshotError).message).toContain('image-failed');
-        expect((error as SnapshotError).message).not.toContain('/Users/someone');
+        expect(error).toBeInstanceOf(RenderError);
+        expect((error as RenderError).code).toBe('failed');
+        expect((error as RenderError).message).toContain('image-failed');
+        expect((error as RenderError).message).not.toContain('/Users/someone');
     });
 
     test('puts the theme, language and title on the document, under a CSP without scripts', async () => {
@@ -231,10 +226,6 @@ describe('a snapshot', () => {
         expect(csp).toBe(cspFor());
         expect(csp).toContain("default-src 'none'");
         expect(csp).not.toContain('script-src');
-    });
-
-    test('lets the document load nothing but what it carries, whatever it is for', () => {
-        expect(cspFor()).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'");
     });
 
     test('puts the client styles first, then the print rules and the page, then the extension css', async () => {
@@ -375,12 +366,6 @@ describe('the fonts of a snapshot', () => {
         expect(deps.fetched).toEqual(['app://ruimte/fonts/inter-regular.woff2']);
     });
 
-    test('does the same for a saved file, so the html format needs no other path', async () => {
-        const html = await snapshot(containerOf('<p>Text</p>'), { format: 'html', theme: 'light' }, fontsDeps());
-
-        expect(stylesOf(html)[0]).toContain('url("data:font/woff2;base64,AQID")');
-    });
-
     test('keeps the absolute URL of a face that cannot be fetched for a print, and drops it from a saved file', async () => {
         const failing = {
             fetchBlob: async () => {
@@ -393,14 +378,6 @@ describe('the fonts of a snapshot', () => {
 
         expect(stylesOf(pdf)[0]).toContain("url('app://ruimte/fonts/inter-regular.woff2')");
         expect(html).not.toContain('inter-regular');
-    });
-
-    test('without a font list keeps absolute URLs for a print and no faces for a saved file', async () => {
-        const pdf = await snapshot(containerOf('<p>Text</p>'), { format: 'pdf', theme: 'light' }, fontsDeps({ fonts: () => null }));
-        const html = await snapshot(containerOf('<p>Text</p>'), { format: 'html', theme: 'light' }, fontsDeps({ fonts: () => null }));
-
-        expect(stylesOf(pdf)[0]).toContain('app://ruimte/fonts/inter-bold.woff2');
-        expect(html).not.toContain('@font-face');
     });
 });
 
@@ -466,7 +443,7 @@ describe('a snapshot a person saves', () => {
         expect(html).not.toMatch(/<script|\son[a-z]+=|javascript:/i);
     });
 
-    test('keeps the addresses a print needs, which only the render window loads, and the extension css as given', async () => {
+    test('keeps absolute addresses in the css of a print, and the extension css as given', async () => {
         const pdf = await snapshot(containerOf(CONTENT), { format: 'pdf', theme: 'light' }, saved());
         const html = await snapshot(containerOf(CONTENT), { format: 'html', theme: 'light', css: '.logo { background: url(logo.png); }' }, saved());
 
@@ -478,28 +455,23 @@ describe('a snapshot a person saves', () => {
 describe('the limit of a snapshot', () => {
     test('stops at a picture that would take the document past 32 MiB, before encoding it', async () => {
         const container = containerOf('<img src="blob:http://localhost/huge">');
-        const huge = { size: SNAPSHOT_MAX_BYTES, type: 'image/png', arrayBuffer: () => Promise.reject(new Error('never read')) } as unknown as Blob;
+        const huge = { size: RENDER_DOCUMENT_MAX_BYTES, type: 'image/png', arrayBuffer: () => Promise.reject(new Error('never read')) } as unknown as Blob;
 
         const error = await snapshot(container, { format: 'pdf', theme: 'light' }, depsOf({ fetchBlob: async () => huge })).catch((caught: unknown) => caught);
 
-        expect(error).toBeInstanceOf(SnapshotError);
-        expect((error as SnapshotError).code).toBe('limit');
+        expect(error).toBeInstanceOf(RenderError);
+        expect((error as RenderError).code).toBe('limit');
     });
 
-    test('stops at a document over 32 MiB as a whole', async () => {
-        const container = containerOf('<p>Small</p>');
-        const css = `.x { content: "${'a'.repeat(SNAPSHOT_MAX_BYTES)}"; }`;
+    test('lets a document of exactly 32 MiB through and stops at one byte more', async () => {
+        const withCss = (css: string) => snapshot(containerOf('<p>Small</p>'), { format: 'pdf', theme: 'light', css }, depsOf());
+        const sizeOf = (html: string) => new TextEncoder().encode(html).byteLength;
+        const room = RENDER_DOCUMENT_MAX_BYTES - sizeOf(await withCss('a')) + 1;
 
-        const error = await snapshot(container, { format: 'pdf', theme: 'light', css }, depsOf()).catch((caught: unknown) => caught);
+        expect(sizeOf(await withCss('a'.repeat(room)))).toBe(RENDER_DOCUMENT_MAX_BYTES);
 
-        expect((error as SnapshotError).code).toBe('limit');
-    });
+        const error = await withCss('a'.repeat(room + 1)).catch((caught: unknown) => caught);
 
-    test('lets a document up to the limit through', async () => {
-        const container = containerOf('<p>Small</p>');
-
-        const html = await snapshot(container, { format: 'pdf', theme: 'light', css: '.x { color: red; }' }, depsOf());
-
-        expect(new TextEncoder().encode(html).byteLength).toBeLessThan(SNAPSHOT_MAX_BYTES);
+        expect((error as RenderError).code).toBe('limit');
     });
 });

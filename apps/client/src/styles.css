@@ -18,25 +18,8 @@
 @source "../node_modules/@adecore/charts/src";
 @source "../node_modules/@adecore/database/src";
 
-/* The prose of rendered markdown; `.chat-markdown` below paints it in the theme's tokens and holds it to the app's type scale. */
+/* The prose of rendered markdown; `.chat-markdown` of @adecore/agents-react paints it in the theme's tokens and holds it to the app's type scale. */
 @plugin "@tailwindcss/typography";
-
-/* Iron, the brand gray scale. Only the brand tokens below read from it; the interface keeps its
-   own grays. Not part of `@theme`, so no `bg-iron-*` utility exists and a component cannot reach
-   past the semantic tokens. */
-:root {
-    --color-iron-50: #f9fafb;
-    --color-iron-100: #f3f4f6;
-    --color-iron-200: #e5e6eb;
-    --color-iron-300: #d6d9e0;
-    --color-iron-400: #9ba1b0;
-    --color-iron-500: #6a6f81;
-    --color-iron-600: #495265;
-    --color-iron-700: #353e53;
-    --color-iron-800: #1d2639;
-    --color-iron-900: #0f1529;
-    --color-iron-950: #020513;
-}
 
 /* Code in the panels, the editor and the conflict overlay, at the size the settings set on the root.
    A chat and every other use of `--text-code` in the interface keep that token. */
@@ -50,20 +33,15 @@
 [data-theme='light'] {
     --eclipse-core: color-mix(in srgb, var(--surface-raised) 92%, #000);
     --eclipse-deep: color-mix(in srgb, var(--surface-raised) 94%, #000);
-    /* The sky behind a pane, which runs out into the pane's surface. */
-    --eclipse-fade-core: color-mix(in srgb, var(--surface-raised) 92%, #000);
+    /* The outer sky behind a pane, which runs out into the pane's surface. */
     --eclipse-fade-deep: color-mix(in srgb, var(--surface-raised) 97%, #000);
-    /* The fallback follows the theme's Galaxy palette. */
-    --eclipse-star-white: 255 255 255;
-    --eclipse-star-cool: 255 217 163;
-    --eclipse-star-warm: 168 200 255;
     --eclipse-glint: rgb(255 217 163 / 0.75);
     --eclipse-glow-warm: rgb(255 184 100 / 0.22);
     --eclipse-glow-white: rgb(255 176 80 / 0.18);
     --eclipse-ring-warm: rgb(232 140 30 / 0.95);
     --eclipse-ring-cool: rgb(21 93 252 / 0.8);
     --eclipse-orbit: 0 0 0;
-    /* The faint rings at the top of the sidebar (`shell/Sidebar.tsx`); the orbit is channels, each ring brings its alpha. */
+    /* The faint rings at the top of the sidebar (`sidebar/SidebarGlow.tsx`); the orbit is channels, each ring brings its alpha. */
     --sidebar-glow-wash: rgb(21 93 252 / 0.08);
     --sidebar-glow: rgb(21 93 252 / 0.07);
     --sidebar-glow-orbit: 21 60 160;
@@ -72,11 +50,7 @@
 [data-theme='dark'] {
     --eclipse-core: color-mix(in srgb, var(--surface-raised) 80%, #000);
     --eclipse-deep: color-mix(in srgb, var(--surface-raised) 35%, #000);
-    --eclipse-fade-core: color-mix(in srgb, var(--surface-raised) 80%, #000);
     --eclipse-fade-deep: color-mix(in srgb, var(--surface-raised) 45%, #000);
-    --eclipse-star-white: 255 255 255;
-    --eclipse-star-cool: 191 227 255;
-    --eclipse-star-warm: 143 184 255;
     --eclipse-glint: rgb(200 220 255 / 0.75);
     --eclipse-glow-warm: rgb(255 214 150 / 0.22);
     --eclipse-glow-white: rgb(255 255 255 / 0.18);
@@ -195,7 +169,6 @@
     --term-red: #f87171;
     --find-match: rgb(250 204 21 / 0.24);
     --find-current: #f5c542;
-    --find-current-text: #18181b;
     --editor-selection: color-mix(in srgb, var(--accent) 28%, transparent);
     --editor-occurrence: color-mix(in srgb, var(--text) 9%, transparent);
     --editor-guide: color-mix(in srgb, var(--text) 6%, transparent);
@@ -476,11 +449,6 @@
             opacity: 0;
         }
     }
-    @media (prefers-reduced-motion: reduce) {
-        .ghost-caret {
-            animation: none;
-        }
-    }
 
     /* A slow light over a page that is not written yet, moved by a transform so only the compositor redraws.
        In steps of 1/15s: a design agent works for minutes, and a smooth light draws every frame of them. An
@@ -498,11 +466,6 @@
         }
         to {
             transform: translateX(100%);
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .design-shine {
-            animation: none;
         }
     }
 
@@ -591,9 +554,10 @@
     /* Every page the app embeds steps out of the pointer's way while anything is dragged or a popup
        is open; otherwise its own document absorbs the press before the client sees it, so a drag
        never arrives at the cell underneath and an open menu never hears the press outside it. The
-       drag attribute is set in `shell/view-drag.ts`, the popup one by ADE CORE's popup layer. The
-       parking layer writes `pointer-events` inline on `.browser-host`, which only `!important`
-       beats; the popup rule targets the pages themselves, so the host keeps taking the press. */
+       drag attribute is set in `surface/view-drag.ts` and `surface/node-drag.ts`, the popup one by
+       ADE CORE's popup layer. The parking layer writes `pointer-events` inline on `.browser-host`,
+       which only `!important` beats; the popup rule targets the pages themselves, so the host keeps
+       taking the press. */
     body[data-dragging] .browser-host,
     body[data-dragging] .file-preview-page,
     body[data-dragging] iframe {
@@ -665,7 +629,8 @@
     .file-code {
         background: var(--surface);
     }
-    .file-code pre {
+    .file-code pre,
+    .code-theme-preview pre {
         margin: 0;
         background: transparent !important;
         font-family: var(--font-mono);
@@ -673,7 +638,8 @@
         line-height: var(--code-line-height);
         white-space: pre;
     }
-    .file-code code {
+    .file-code code,
+    .code-theme-preview code {
         display: block;
         font-family: inherit;
     }
@@ -728,19 +694,9 @@
     }
     /* The `ScrollArea` around it scrolls a long line; the block takes the line's width, so its padding stays at the end. */
     .code-theme-preview pre {
-        margin: 0;
-        background: transparent !important;
         padding: 12px 16px;
         width: max-content;
         min-width: 100%;
-        font-family: var(--font-mono);
-        font-size: var(--code-font-size);
-        line-height: var(--code-line-height);
-        white-space: pre;
-    }
-    .code-theme-preview code {
-        display: block;
-        font-family: inherit;
     }
     .code-theme-preview .line {
         display: block;
@@ -823,12 +779,7 @@
     }
     /* The sky over a pane, which runs out into the surface of the dialog it sits in. */
     .eclipse-sky-fade {
-        background: radial-gradient(
-            70% 90% at 50% var(--eclipse-center),
-            var(--eclipse-fade-core) 0%,
-            var(--eclipse-fade-deep) 60%,
-            var(--surface-raised) 100%
-        );
+        background: radial-gradient(70% 90% at 50% var(--eclipse-center), var(--eclipse-core) 0%, var(--eclipse-fade-deep) 60%, var(--surface-raised) 100%);
         mask-image: linear-gradient(#000 52%, transparent);
     }
     .eclipse-part {
@@ -858,15 +809,6 @@
     }
     .eclipse-star[data-glint] {
         animation-name: eclipse-glint;
-    }
-    .eclipse-star[data-tone='white'] {
-        background: rgb(var(--eclipse-star-white) / var(--eclipse-alpha));
-    }
-    .eclipse-star[data-tone='cool'] {
-        background: rgb(var(--eclipse-star-cool) / var(--eclipse-alpha));
-    }
-    .eclipse-star[data-tone='warm'] {
-        background: rgb(var(--eclipse-star-warm) / var(--eclipse-alpha));
     }
     .eclipse-glow-warm {
         background: radial-gradient(closest-side, var(--eclipse-glow-warm), transparent);

@@ -1,13 +1,13 @@
 import { Icon, Menu } from '@adecore/ui';
 import { ArrowLeft, ArrowRight, ArrowRightToLine, Columns3, ListX, PanelRight, Pin, PinOff, SquareX, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { closeTabAction, closeTabsAction } from '@/action-port/person-actions';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 import { canSplit, cellAt, locateView } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
-import { setTabPinned, tabsToClose } from '@/state/tab-close';
-import { useCurrentProjectKey, useViewPins } from '@/state/view-pins';
+import { useCurrentProjectKey } from '@/state/project';
+import { closeTabGuarded, closeTabsAround, setTabPinned, tabsToClose } from '@/state/tab-close';
+import { useViewPins } from '@/state/view-pins';
 import { RowKbd } from '@/surface/RowKbd';
 import { SplitItems } from '@/view-menu/ViewMenuItems';
 import { WindowMoveItems } from '@/view-windows/WindowMoveItems';
@@ -43,16 +43,16 @@ export function TabMenuItems({ viewId }: { viewId: string }) {
             <Menu.Item onClick={() => setTabPinned(viewId, !pinned)}>
                 <Icon icon={pinned ? PinOff : Pin} size={14} /> {pinned ? t('panels:file.tab.unpin') : t('panels:file.tab.pin')}
             </Menu.Item>
-            <Menu.Item onClick={() => closeTabAction(viewId)}>
+            <Menu.Item onClick={() => void closeTabGuarded(viewId)}>
                 <Icon icon={X} size={14} /> {t('panels:file.tab.close')} <RowKbd row="close-cell" />
             </Menu.Item>
-            <Menu.Item disabled={tabsToClose(tabs, viewId, 'others', pinnedOf).length === 0} onClick={() => closeTabsAction(viewId, 'others')}>
+            <Menu.Item disabled={tabsToClose(tabs, viewId, 'others', pinnedOf).length === 0} onClick={() => void closeTabsAround(viewId, 'others')}>
                 <Icon icon={ListX} size={14} /> {t('panels:file.tab.closeOthers')}
             </Menu.Item>
-            <Menu.Item disabled={tabsToClose(tabs, viewId, 'right', pinnedOf).length === 0} onClick={() => closeTabsAction(viewId, 'right')}>
+            <Menu.Item disabled={tabsToClose(tabs, viewId, 'right', pinnedOf).length === 0} onClick={() => void closeTabsAround(viewId, 'right')}>
                 <Icon icon={ArrowRightToLine} size={14} /> {t('panels:file.tab.closeToRight')}
             </Menu.Item>
-            <Menu.Item disabled={tabsToClose(tabs, viewId, 'all', pinnedOf).length === 0} onClick={() => closeTabsAction(viewId, 'all')}>
+            <Menu.Item disabled={tabsToClose(tabs, viewId, 'all', pinnedOf).length === 0} onClick={() => void closeTabsAround(viewId, 'all')}>
                 <Icon icon={SquareX} size={14} /> {t('panels:file.tab.closeAll')}
             </Menu.Item>
             <Menu.Separator />

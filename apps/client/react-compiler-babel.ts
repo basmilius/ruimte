@@ -17,7 +17,7 @@ export interface Compiled {
 const compiler = fileURLToPath(import.meta.resolve('babel-plugin-react-compiler'));
 
 export async function compileWithBabel(code: string, id: string): Promise<Compiled> {
-    const typed = /\.tsx(?:$|\?)/.test(id) ? ['typescript', 'jsx'] : /\.ts(?:$|\?)/.test(id) ? ['typescript'] : /\.jsx(?:$|\?)/.test(id) ? ['jsx'] : [];
+    const typed = /\.tsx(?:$|\?)/.test(id) ? ['typescript', 'jsx'] : ['typescript'];
     const result = await transformAsync(code, {
         filename: id,
         babelrc: false,

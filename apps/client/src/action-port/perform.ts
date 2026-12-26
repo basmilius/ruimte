@@ -1,5 +1,5 @@
 import { ActionRefusal, type ActionCall, type ActionInput, type ActionName, type ActionOutput, type ActionRegistry } from '@ruimte/actions';
-import { loadClientActionRegistry, loadedClientActionRegistry, registerClientActionRegistry } from '@/action-port/client-action-loader';
+import { loadClientActionRegistry, loadedClientActionRegistry } from '@/action-port/client-action-loader';
 
 export const PERSON_ACTION_CALL: ActionCall<void> = {
     actor: { kind: 'person', id: 'local-person' },
@@ -11,11 +11,6 @@ interface PerformOptions {
     confirmed?: boolean;
 }
 
-/* A registry built up front, as a test does. The app hands over a loader instead (`provideClientActionLoader`). */
-export function provideClientActions(clientActions: ActionRegistry<void>): void {
-    registerClientActionRegistry(clientActions);
-}
-
 /*
  * Runs an action as the person at this window. Throws the refusal with the machine's own code, so a
  * surface that says how it went can tell a diverged branch from a failure. Once the registry is loaded the
@@ -25,7 +20,7 @@ export async function perform<Name extends ActionName>(name: Name, input: Action
     return performIn(loadedClientActionRegistry() ?? (await loadClientActionRegistry()), name, input, options);
 }
 
-/* The registry builds out of every feature, so it loads with the first action and not with the start screen. */
+/* The registry builds out of every feature, so it loads with the workspace, or with the first action before that, and not with the start screen. */
 export async function clientRegistry(): Promise<ActionRegistry<void>> {
     return loadedClientActionRegistry() ?? (await loadClientActionRegistry());
 }

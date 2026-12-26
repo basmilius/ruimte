@@ -9,8 +9,7 @@ import {
     type AgentKind,
     type ComputerApprovalChoice,
     type DeviceReference,
-    type NodeAccent,
-    type ProjectIconChoice
+    type NodeAccent
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
@@ -24,14 +23,12 @@ import {
     type CreatableViewKind
 } from '@/action-port/perform';
 import type { Point } from '@/canvas-model/math';
-import type { CellAt, SplitDirection, SplitZone } from '@/layout/split';
+import type { SplitDirection, SplitZone } from '@/layout/split';
 import type { AgentSession } from '@/state/agent-availability';
 import { defaultCanvases, focusedCanvas, type CanvasState, type Locks } from '@/state/canvas';
-import { closeCellsRightOfGuarded, closeOtherCellsGuarded } from '@/state/cell-close';
 import { activeViewId, activeViewOf, useDocument, viewOfNode } from '@/state/document';
 import { lastFlagColor, rememberFlagColor } from '@/state/flag-color';
 import { backOffer, showMoveToast } from '@/state/show-toast';
-import { closeTabGuarded, closeTabsAround, type TabsClosing } from '@/state/tab-close';
 import { useToasts } from '@/state/toasts';
 import { nodesOfView } from '@/state/view-nodes';
 
@@ -206,7 +203,7 @@ type MoveInput = ActionInput<'canvas.moveToView'>;
  */
 async function moveOutcomeOf(actions: ActionRegistry<void>, input: MoveInput, result: ActionResult<'canvas.moveToView'>): Promise<MoveSelectionOutcome> {
     if (result.status === 'failed' && result.error.code === 'consequences-changed') {
-        const again = (await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
+        const again = await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL);
         return again.status === 'failed' && again.error.code === 'consequences-changed'
             ? { status: 'refused', code: again.error.code, message: again.error.message }
             : moveOutcomeOf(actions, input, again);
@@ -271,7 +268,7 @@ export async function moveSelectionToViewAction(
         newViewName: 'newViewName' in target ? target.newViewName : null,
         at: options.at ?? null
     };
-    let result = (await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
+    let result = await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL);
     if (options.confirmed === true && result.status === 'needs_confirmation') {
         result = (await actions.confirm(result.confirmationToken, true, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
     }
@@ -431,29 +428,6 @@ export function closeCellAction(viewId: string | null = null): void {
     void perform('split.close', { viewId }).catch(ignoreRefusal);
 }
 
-/* Every cell but the one at `at`, through the questions of their loose tabs. */
-export function closeOtherCellsAction(at: CellAt): void {
-    void closeOtherCellsGuarded(at);
-}
-
-export function closeCellsRightOfAction(at: CellAt): void {
-    void closeCellsRightOfGuarded(at);
-}
-
-/*
- * A tab of a host goes. A loose view closes for good, with the guards a file with unsaved changes and a
- * table with unsubmitted edits have. A view of the project only leaves the screen, its session and its
- * place in the list stay, but a database view with unsubmitted edits asks first as well.
- */
-export function closeTabAction(viewId: string): void {
-    void closeTabGuarded(viewId);
-}
-
-/* The other tabs of the host, the ones to the right of it or all of them; a pinned tab stays. */
-export function closeTabsAction(viewId: string, closing: TabsClosing): void {
-    void closeTabsAround(viewId, closing);
-}
-
 export function focusCellAction(direction: SplitDirection): void {
     void perform('split.focus', { direction }).catch(ignoreRefusal);
 }
@@ -487,11 +461,6 @@ export function selectAllAction(store: StoreApi<CanvasState>): void {
 /* The cancel button of a git run: the run is named by the id its progress streams under. */
 export function cancelGitRunAction(runId: string): void {
     void perform('operation.cancel', { operationId: `${GIT_OPERATION}${runId}` }).catch(ignoreRefusal);
-}
-
-/* Null takes the mark away. */
-export function setViewIconAction(viewId: string, icon: ProjectIconChoice | null): void {
-    void perform('view.setIcon', { viewId, icon: icon?.value ?? null }).catch(ignoreRefusal);
 }
 
 /* A color a person picks is the one the shortcut sets next; null takes the flags off. */

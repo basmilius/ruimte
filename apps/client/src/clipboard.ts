@@ -13,7 +13,7 @@ function noClipboard(): ActionRefusal {
 }
 
 /* The clipboard for what is not text, such as a picture; a refusal where the window has none. */
-export function clipboardOrRefuse(): Clipboard {
+function clipboardOrRefuse(): Clipboard {
     if (typeof navigator === 'undefined' || !navigator.clipboard) {
         throw noClipboard();
     }
@@ -26,14 +26,12 @@ export async function copyTextOrRefuse(text: string): Promise<void> {
     }
 }
 
-type ClipboardItemClass = typeof ClipboardItem & { supports?: (type: string) => boolean };
-
 /*
  * The MIME types of `types` this window cannot put on the clipboard. A window without `ClipboardItem` can put none; one
  * without `ClipboardItem.supports` is taken at its word, and the write itself says no.
  */
 export function clipboardTypesMissing(types: readonly string[]): string[] {
-    const item = (globalThis as { ClipboardItem?: ClipboardItemClass }).ClipboardItem;
+    const item = (globalThis as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
 
     if (item === undefined || typeof navigator === 'undefined' || typeof navigator.clipboard?.write !== 'function') {
         return [...types];
@@ -41,7 +39,7 @@ export function clipboardTypesMissing(types: readonly string[]): string[] {
     if (typeof item.supports !== 'function') {
         return [];
     }
-    return types.filter((type) => !item.supports?.(type));
+    return types.filter((type) => !item.supports(type));
 }
 
 /* Every format of one thing as one clipboard entry, so a paste takes the richest its target reads. */

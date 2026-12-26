@@ -1,7 +1,7 @@
 import { BookmarkSubmenu } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useProviders } from '@adecore/agents-react/state';
 import { Icon, Kbd, KEY_SHORTCUTS, Menu, Tooltip } from '@adecore/ui';
-import { canShareView, chatIsWorking, isCanvasView, isChatHostView, isEmptyChatView, type ProjectView, resolveStoredPath } from '@ruimte/contracts';
+import { canShareView, chatIsWorking, isCanvasView, isEmptyChatView, type ProjectView, resolveStoredPath } from '@ruimte/contracts';
 import {
     ArrowRightToLine,
     Copy,
@@ -22,15 +22,7 @@ import {
     X
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import {
-    closeCellAction,
-    closeCellsRightOfAction,
-    closeOtherCellsAction,
-    duplicateViewAction,
-    placeViewOnCanvasAction,
-    showViewOnCanvasAction,
-    splitAction
-} from '@/action-port/person-actions';
+import { closeCellAction, duplicateViewAction, placeViewOnCanvasAction, showViewOnCanvasAction, splitAction } from '@/action-port/person-actions';
 import { ForkMenuItem } from '@/chat/ForkMenuItem';
 import { useOffersFork } from '@/chat/use-offers-fork';
 import { useDatabaseViewShareRefusal } from '@/database/view-sharing';
@@ -41,14 +33,15 @@ import { FlagSubmenu } from '@/project/FlagSubmenu';
 import { MoveChatItems } from '@/project/MoveChatItems';
 import { askDeleteView, askViewSettings, openSessionInKind, setViewShared } from '@/project/views';
 import { useNodeProposals } from '@/proposals/proposals';
+import { closeCellsRightOfGuarded, closeOtherCellsGuarded } from '@/state/cell-close';
 import { cellViewOf, hasActiveCanvas, useDocument } from '@/state/document';
 import { isScratchProject, useProject } from '@/state/project';
 import { fileManagerName, useServer } from '@/state/server';
 import { useSessionRow } from '@/state/sessions';
+import { revealFile } from '@/surface/reveal-file';
 import { RowKbd } from '@/surface/RowKbd';
-import { fireAndForget } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
-import { sessionHandoffs, viewOffers } from '@/views/view-offers';
+import { sessionHandoffs, viewOffers, workingFolderOf } from '@/views/view-offers';
 import { useTransport } from '@/workspace/context';
 
 interface ViewMenuItemsProps {
@@ -88,8 +81,7 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
     const transport = useTransport();
 
     const { asChat, asTerminal } = sessionHandoffs(kind, view, chat, { agent, account: sessionAccount }, providers);
-    // The node of a session view works somewhere; without a folder of its own that is the project's. The Chats project shows none.
-    const workingFolder = !scratch && view !== undefined && (isChatHostView(view) || view.kind === 'terminal') ? (view.node.cwd ?? chat?.cwd ?? folder) : null;
+    const workingFolder = view === undefined ? null : workingFolderOf(view, chat?.cwd, folder, scratch);
     // What a file view holds is stored against the project folder; the menu acts on the daemon's path.
     const filePath = view?.kind === 'file' ? resolveStoredPath(folder, view.path) : null;
     const offers = viewOffers({
@@ -102,9 +94,8 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
         asChat,
         asTerminal,
         workingFolder,
-        filePath,
         scratch,
-        written: view !== undefined && !(view.kind === 'chat' && isEmptyChatView(view)),
+        written: view !== undefined && !isEmptyChatView(view),
         moves
     });
     const drawn = offers.duplicate;
@@ -115,8 +106,7 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
     const offerShow = offers.showOnCanvas;
     // A chat's own rows go under one heading once there is more than the bookmarks to put there.
     const conversation = (kind === 'chat' || kind === 'design') && (offerFork || asTerminal !== null);
-    const handoffs = !conversation && (asChat !== null || asTerminal !== null);
-    const kindRows = conversation || handoffs || offerMove;
+    const kindRows = conversation || asChat !== null || offerMove;
     const place = offerPut || offerShow || filePath !== null || workingFolder !== null;
     if (!saved && filePath !== null) {
         return <FileActionItems path={filePath} on="view" />;
@@ -150,14 +140,9 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
                 </Menu.SubmenuRoot>
             )}
             {!conversation && (kind === 'chat' || kind === 'design') && <BookmarkSubmenu chatId={viewId} />}
-            {handoffs && asChat !== null && (
+            {asChat !== null && (
                 <Menu.Item onClick={() => void openSessionInKind(viewId, 'chat', asChat)}>
                     <Icon icon={MessageSquare} size={14} /> {t('viewMenu.openInChat')}
-                </Menu.Item>
-            )}
-            {handoffs && asTerminal !== null && (
-                <Menu.Item onClick={() => void openSessionInKind(viewId, 'terminal', asTerminal)}>
-                    <Icon icon={Terminal} size={14} /> {t('viewMenu.openInTerminal')}
                 </Menu.Item>
             )}
             {offerMove && <MoveChatItems chatId={viewId} endpointId={endpointId} working={chatIsWorking(chat, ownCard)} />}
@@ -180,7 +165,7 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
                 of it says: show it, reveal it, copy its path. */}
             {filePath !== null && <FileActionItems path={filePath} on="view" />}
             {workingFolder !== null && (
-                <Menu.Item onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path: workingFolder }))}>
+                <Menu.Item onClick={() => revealFile(transport, workingFolder)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('viewMenu.openIn', { app: fileManagerName(platform) })}
                 </Menu.Item>
             )}
@@ -218,36 +203,29 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
 
 /*
  * Putting a view beside the one on screen, and closing the cell. The view that lands there is the one
- * the shortcut picks (`freeViewFor`); with none free or the grid full, the row is not offered. Without
- * an `at` the rows act on the focused cell; a cell's own bar names itself and takes the focus first,
- * because a split always lands beside the focus.
+ * the shortcut picks (`freeViewFor`); with none free or the grid full, the row is not offered. The
+ * cell takes the focus first, because a split always lands beside the focus.
  */
-export function SplitItems({ at, separated = false }: { at?: CellAt; separated?: boolean }) {
+export function SplitItems({ at, separated = false }: { at: CellAt; separated?: boolean }) {
     const { t } = useTranslation('shell');
     const layout = useDocument((s) => s.layout);
     const free = useDocument(freeViewFor);
     const filling = useDocument((s) => maximizedCell(s.layout, s.maximized) !== null);
-    const cell = at ?? layout?.focus ?? null;
-    const closable = layout !== null;
-    const multiple = layout !== null && cellCount(layout) > 1;
-    const held = layout !== null && cell !== null ? cellAt(layout, cell) : null;
-    const standing = held?.viewId ?? null;
-    const hosted = held !== null && isTabHost(held);
-    const closesRight = layout !== null && cell !== null && standing !== null && cellsRightOf(layout, cell) > 0;
-    const room = (direction: 'right' | 'down'): boolean => layout !== null && free !== null && cell !== null && canSplit(layout, cell, direction, free);
-    if (!room('right') && !room('down') && !closable) {
+    if (layout === null) {
         return null;
     }
+    const multiple = cellCount(layout) > 1;
+    const held = cellAt(layout, at);
+    const standing = held?.viewId ?? null;
+    const hosted = held !== null && isTabHost(held);
+    const closesRight = standing !== null && cellsRightOf(layout, at) > 0;
+    const room = (direction: 'right' | 'down'): boolean => free !== null && canSplit(layout, at, direction, free);
     const split = (direction: 'right' | 'down'): void => {
-        if (at !== undefined) {
-            useDocument.getState().focusCellAt(at);
-        }
+        useDocument.getState().focusCellAt(at);
         splitAction(direction);
     };
     const toggleMaximized = (): void => {
-        if (at !== undefined) {
-            useDocument.getState().focusCellAt(at);
-        }
+        useDocument.getState().focusCellAt(at);
         useDocument.getState().toggleMaximized();
     };
     return (
@@ -268,20 +246,20 @@ export function SplitItems({ at, separated = false }: { at?: CellAt; separated?:
                     <RowKbd row="cell-maximize" />
                 </Menu.Item>
             )}
-            {(room('right') || room('down') || (multiple && standing !== null)) && closable && standing !== null && <Menu.Separator />}
-            {closable && standing !== null && (
+            {(room('right') || room('down') || multiple) && standing !== null && <Menu.Separator />}
+            {standing !== null && (
                 <Menu.Item onClick={() => closeCellAction(standing)}>
                     {/* In a host the key closes the tab in front, and the cell goes with its last one. */}
                     <Icon icon={X} size={14} /> {t('viewMenu.closeThisCell')} {!hosted && <RowKbd row="close-cell" />}
                 </Menu.Item>
             )}
-            {multiple && cell !== null && standing !== null && (
-                <Menu.Item onClick={() => closeOtherCellsAction(cell)}>
+            {multiple && standing !== null && (
+                <Menu.Item onClick={() => void closeOtherCellsGuarded(at)}>
                     <Icon icon={ListX} size={14} /> {t('viewMenu.closeOtherCells')}
                 </Menu.Item>
             )}
-            {closesRight && cell !== null && (
-                <Menu.Item onClick={() => closeCellsRightOfAction(cell)}>
+            {closesRight && (
+                <Menu.Item onClick={() => void closeCellsRightOfGuarded(at)}>
                     <Icon icon={ArrowRightToLine} size={14} /> {t('viewMenu.closeCellsToRight')}
                 </Menu.Item>
             )}
