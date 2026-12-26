@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseResponse, TableStructure } from '@adecore/database/protocol';
@@ -12,6 +12,10 @@ const newHome = tempHomes('ruimte-snapshots-');
 
 beforeEach(async () => {
     root = await newHome();
+});
+
+afterEach(() => {
+    jest.useRealTimers();
 });
 
 const USERS: TableStructure = {
@@ -295,6 +299,39 @@ describe('schema snapshots', () => {
         const taker = snapshots(fake);
         await Promise.all([taker.take('p1', SHOP, 'shop'), taker.take('p1', SHOP, 'shop'), taker.take('p1', SHOP, 'shop')]);
         expect(opened).toBe(2);
+    });
+
+    test('a take that waits on a read stopped at its limit gets that error and opens no session of its own', async () => {
+        jest.useFakeTimers();
+        const fake = fakeService();
+        const reading = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+        const service: Fake['service'] = {
+            handle: async (request, owner) => {
+                const answer = await fake.service.handle(request, owner);
+                if ((request as { method: string }).method !== 'structure') {
+                    return answer;
+                }
+                reading.resolve();
+                await released.promise;
+                return { id: answer.id, ok: false, error: { code: 'cancelled', message: 'The session was released' } } as DatabaseResponse;
+            },
+            release: async () => released.resolve()
+        };
+        const taker = snapshots({ ...fake, service });
+        const takes = Promise.allSettled([taker.take('p1', SHOP, 'shop'), taker.take('p1', SHOP, 'shop')]);
+        await reading.promise;
+        jest.advanceTimersByTime(120_000);
+        const stopped = {
+            status: 'rejected' as const,
+            reason: expect.objectContaining({ message: 'Reading the schema of Shop took longer than 120 s and was stopped' })
+        };
+        expect(await takes).toEqual([stopped, stopped]);
+        const opened = (): number => fake.calls.filter((call) => call.method === 'open').length;
+        expect(opened()).toBe(1);
+        // A take that comes after the stopped one reads for itself.
+        await expect(taker.take('p1', SHOP, 'shop')).rejects.toThrow();
+        expect(opened()).toBe(2);
     });
 
     test('reads how a column is generated off its line of the table the server writes', () => {
