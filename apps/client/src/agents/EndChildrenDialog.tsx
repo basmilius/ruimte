@@ -101,7 +101,7 @@ export function EndChildrenDialog() {
 async function removeClean(worktrees: readonly Worktree[]): Promise<void> {
     for (const worktree of worktrees) {
         try {
-            const result = await perform('worktree.remove', { path: worktree.path, force: false });
+            const result = await perform('worktree.remove', { path: worktree.path, branch: worktree.branch, force: false });
             useToasts.getState().show({
                 title: i18next.t('agents:dialog.worktreeRemoved', { branch: worktree.branch }),
                 ...(removedToast(worktree.branch, result) ?? {}),

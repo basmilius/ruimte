@@ -92,6 +92,27 @@ function rig(kind: CatalogKind, spawner = fakeSpawner(), overrides: Partial<Lang
 }
 
 describe('a language server of one kind in one project', () => {
+    it('gives the sidecar the pinned TypeScript in a folder another machine sent, never the one that came along', async () => {
+        const own = normalize('/work/node_modules/typescript/lib/tsserver.js');
+        const spawner = fakeSpawner({
+            typescript: { textDocumentSync: 2, codeActionProvider: true },
+            'typescript-actions': { textDocumentSync: 2, codeActionProvider: true }
+        });
+        const { server } = rig('typescript', spawner, { exists: async (path) => path === own, ownTypescript: false });
+        const main = document('/work/src/a.ts', 'typescript', 'let a = 1;');
+        server.attach(main);
+        await settle();
+        spawner.processes[0]!.server.handle('textDocument/codeAction', () => []);
+        await server.request(main, 'textDocument/codeAction', {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+            context: { diagnostics: [] }
+        });
+        const [sidecar] = spawner.of('typescript-actions');
+        const { initializationOptions } = sidecar!.server.paramsOf('initialize')[0] as { initializationOptions: { tsserver: { path: string } } };
+        expect(normalize(initializationOptions.tsserver.path)).toStartWith(normalize('/home/language-servers/typescript/node_modules/'));
+        await server.stop();
+    });
+
     it('starts on the first document, runs its script under the daemon runtime and opens what waited', async () => {
         const { server, spawner, states } = rig('vue');
         const main = document('/work/src/a.ts', 'typescript', 'let a = 1;');

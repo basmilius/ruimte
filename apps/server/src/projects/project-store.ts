@@ -1589,9 +1589,11 @@ export class ProjectStore {
                     return;
                 }
                 const parsed = parseSharedFile(text);
+
                 if (parsed.kind !== 'ok' || this.index.has(entry.projectId)) {
                     return;
                 }
+
                 try {
                     const loaded = await this.loadFiles(this.documentPath(entry), entry, parsed.document, true);
                     await this.indexRead(entry, documentOf(loaded.content, loaded.rev, loaded.shared));

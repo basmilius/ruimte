@@ -583,10 +583,10 @@ describe('Worktrees', () => {
         expect(await readFile(join(path, 'mine.md'), 'utf8')).toBe('mine');
     });
 
-    test('a checkout another git put at the path in the meantime stays, with what is in it', async () => {
+    test.each(['theirs', 'mine'])('a checkout of %s another git put at the path in the meantime stays, with what is in it', async (branch) => {
         const path = join(root, 'home', 'raced');
         const race = async (): Promise<void> => {
-            await git(['worktree', 'add', '--quiet', '--lock', '-b', 'theirs', path]);
+            await git(['worktree', 'add', '--quiet', '--lock', '-b', branch, path]);
             await writeFile(join(path, 'unsaved.md'), 'unsaved');
         };
 
@@ -595,7 +595,7 @@ describe('Worktrees', () => {
             message: expect.stringContaining('already exists')
         });
         expect(await readFile(join(path, 'unsaved.md'), 'utf8')).toBe('unsaved');
-        expect(await branchList()).toEqual(['main', 'theirs']);
+        expect(await branchList()).toEqual(['main', branch].sort());
     });
 
     test('commits only this branch has are counted in a repository without a default branch', async () => {

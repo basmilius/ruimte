@@ -162,6 +162,7 @@
         private func connect() {
             guard active, let answer, let peer else { return }
             self.answer = nil
+            // On its own line, since a release build leaves out what a log line works out.
             let accepted = peer.accept(answer: answer)
             log("answer accepted: \(accepted)")
             if !accepted { Task { await stop(.failed) } }
