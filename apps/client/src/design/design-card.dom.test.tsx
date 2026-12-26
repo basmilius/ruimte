@@ -220,6 +220,19 @@ describe("a design agent's card in its parent's thread", () => {
         expect(card()!.querySelector('.design-shine')).toBeNull();
     });
 
+    test('stands there once the link is back after it dropped on the question whether the agent makes a design', async () => {
+        machine.answer('design.agent', () => {
+            throw new TransportError('disconnected', 'The link dropped');
+        });
+        await open([taskRow('designer', 'running')]);
+        await until(() => machine.requests('design.agent').length === 1);
+
+        machine.answer('design.agent', () => ({ folder: FOLDER }));
+        await act(async () => machine.blink());
+        await act(async () => machine.reopen());
+        await until(() => card() !== null);
+    });
+
     test('leaves the row of any other task as it is', async () => {
         await open([taskRow('reviewer', 'running')]);
         await until(() => mounted.host.textContent?.includes('Design the sign in pages') === true);

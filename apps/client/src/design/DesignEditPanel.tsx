@@ -72,9 +72,15 @@ export function DesignEditPanel({ element, pending, onStyle, onSave, onDiscard, 
 
 function StyleField({ property, initial, onSet }: { property: string; initial: string; onSet(value: string): void }) {
     const [value, setValue] = useState(initial);
+    // What the page shows now. The page reports its styles only on a pick, so `initial` stays the value from before the first set.
+    const [shown, setShown] = useState(initial);
+
     const commit = (): void => {
-        if (value.trim() !== '' && value !== initial) {
-            onSet(value.trim());
+        const next = value.trim();
+
+        if (next !== '' && next !== shown) {
+            setShown(next);
+            onSet(next);
         }
     };
 

@@ -6,7 +6,7 @@ import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -429,5 +429,120 @@ describe('a design view on a machine that builds its pages', () => {
         await until(() => mounted.host.textContent?.includes('Update Ruimte to see this.') === true);
 
         expect(machine.requests('bytes.read')).toEqual([]);
+    });
+});
+
+describe('the tools of the stage', () => {
+    interface Posted {
+        method: string;
+        params?: { styles?: object; pins?: object[] };
+    }
+
+    const ELEMENT = {
+        selector: 'body > h1:nth-of-type(1)',
+        option: null,
+        name: 'h1',
+        html: '<h1>Pricing</h1>',
+        text: 'Pricing',
+        rect: { x: 0, y: 0, width: 100, height: 20 },
+        style: { fontSize: '16px' }
+    };
+
+    /* A stand-in beside the real frame, which waits for a measured width this DOM never has: what it was told, and what it says. */
+    async function standInPage(): Promise<{ posted: Posted[]; say(method: string, params: object): Promise<void> }> {
+        await until(() => shownPage() === '2a Dense');
+
+        const posted: Posted[] = [];
+        const frame = { postMessage: (message: Posted) => posted.push(message) };
+        const stand = document.createElement('iframe');
+
+        Object.defineProperty(stand, 'contentWindow', { value: frame });
+        mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
+
+        return {
+            posted,
+            say: (method, params) =>
+                act(async () => {
+                    window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method, params } }));
+                })
+        };
+    }
+
+    async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+    }
+
+    async function comment(say: (method: string, params: object) => Promise<void>, text: string): Promise<void> {
+        await say(DESIGN_METHODS.pick, { tool: 'comment', element: ELEMENT });
+        await until(() => document.querySelector('textarea[placeholder="What should change here?"]') !== null);
+        await type(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What should change here?"]')!, text);
+        await clickOn(button('Add comment'));
+    }
+
+    async function pickPage(from: string, to: string): Promise<void> {
+        await clickOn(mounted.host.querySelector(`button[aria-label="Page: ${from}"]`));
+        await until(() => document.querySelector(`[aria-label="${to}"] [role="menuitem"]`) !== null);
+        await clickOn(document.querySelector(`[aria-label="${to}"] [role="menuitem"]`));
+        await until(() => shownPage() === to);
+    }
+
+    async function setFontSize(value: string): Promise<void> {
+        const field = [...mounted.host.querySelectorAll('label')].find((label) => label.textContent === 'font-size');
+        const input = field?.parentElement?.querySelector('input') ?? field?.querySelector('input') ?? null;
+
+        await type(input!, value);
+        await pressKey(input!, 'Enter');
+    }
+
+    test('a comment stays with the page it was made on while another page is in front', async () => {
+        const { say } = await standInPage();
+
+        await clickOn(button('Comment'));
+        await comment(say, 'Make it larger');
+        await until(() => button('Send 1 comment') !== null);
+        await pickPage('2a Dense', '1a Calm');
+
+        expect(button('Send 1 comment')).toBeNull();
+
+        await pickPage('1a Calm', '2a Dense');
+        await clickOn(button('Send 1 comment'));
+        await until(() => machine.requests('chat.send').length === 1);
+
+        expect(JSON.stringify(machine.requests('chat.send')[0])).toContain('Comments on 2a Dense.html');
+        await until(() => button('Send 1 comment') === null);
+    });
+
+    test('a comment made while the others are sent waits for the next send', async () => {
+        const { say } = await standInPage();
+        let answer = (): void => undefined;
+
+        machine.answer('chat.send', () => new Promise((resolve) => (answer = () => resolve({ queued: false, turnId: 'turn-1' }))));
+        await clickOn(button('Comment'));
+        await comment(say, 'First');
+        await clickOn(button('Send 1 comment'));
+        await until(() => machine.requests('chat.send').length === 1);
+        await comment(say, 'Second');
+        await until(() => button('Send 2 comments') !== null);
+        await act(async () => answer());
+        await until(() => button('Send 1 comment') !== null);
+
+        expect(machine.requests('chat.send')).toHaveLength(1);
+    });
+
+    test('a style goes back to what the page had before it was set', async () => {
+        const { posted, say } = await standInPage();
+
+        await clickOn(button('Edit'));
+        await say(DESIGN_METHODS.pick, { tool: 'edit', element: ELEMENT });
+        await setFontSize('20px');
+        await setFontSize('16px');
+
+        expect(posted.filter((message) => message.method === DESIGN_METHODS.style).map((message) => message.params?.styles)).toEqual([
+            { 'font-size': '20px' },
+            { 'font-size': '16px' }
+        ]);
     });
 });

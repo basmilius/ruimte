@@ -29,23 +29,24 @@ export async function listDesignFolder(endpointId: string, folder: string): Prom
     }
 }
 
-/* The names of the design folders of the project on disk, private and shared together; none while the project has no folder. */
+/*
+ * The names of the design folders of the project on disk, private and shared together; none while the
+ * project has no folder. Throws when a side cannot be listed, since a name taken there would look free.
+ */
 export async function designFoldersOnDisk(endpointId: string, projectFolder: string | null): Promise<string[]> {
     if (projectFolder === null) {
         return [];
     }
 
-    const transport = machineTransport(endpointId);
-    const sides = await Promise.all(
-        DESIGN_FOLDERS.map((folder) =>
-            transport
-                .request('fs.list', { path: `${projectFolder}/${folder}`, hidden: true })
-                .then((listed) => listed.entries.filter((entry) => entry.kind === 'directory').map((entry) => entry.name))
-                .catch(() => [])
-        )
-    );
+    const sides = await Promise.all(DESIGN_FOLDERS.map((folder) => listDesignFolder(endpointId, `${projectFolder}/${folder}`)));
 
-    return sides.flat();
+    return sides.flatMap((side) => {
+        if (side.kind === 'failed') {
+            throw new Error(side.reason);
+        }
+
+        return side.kind === 'missing' ? [] : side.entries.filter((entry) => entry.kind === 'directory').map((entry) => entry.name);
+    });
 }
 
 /*

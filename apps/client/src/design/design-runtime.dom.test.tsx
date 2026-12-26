@@ -117,3 +117,48 @@ test('a board hands its wheel and a middle drag to the stage, and grabs while it
     expect(grabbing).toBe(true);
     expect(released).toBe(true);
 });
+
+test('a pick on a board names the element as the file has it, and an edit under that name still lands in the world of the board', () => {
+    const posted: { method: string; params?: { element?: { selector: string } } }[] = [];
+    const stand = { parent: { postMessage: (message: { method: string }) => posted.push(message) } };
+    const listeners: Record<string, ((event: object) => void)[]> = {};
+    const body = '<h1>Pricing</h1><div id="1a"></div><div>Notes</div>';
+    const edits = 'body > h1:nth-of-type(1) { color: red !important; }\nbody > #ruimte-design-world > div:nth-of-type(2) { color: blue !important; }';
+
+    document.head.innerHTML = `<meta name="ruimte-design" content="canvas"><style id="ruimte-edits">${edits}</style>`;
+    document.body.innerHTML = body;
+    new Function('window', 'addEventListener', DESIGN_RUNTIME)(stand, (type: string, listener: (event: object) => void) => {
+        (listeners[type] ??= []).push(listener);
+    });
+
+    const world = document.getElementById('ruimte-design-world')!;
+    const notes = world.lastElementChild as HTMLElement;
+    const tell = (method: string, params: object): void => {
+        for (const listener of listeners.message!) {
+            listener({ source: stand.parent, data: { jsonrpc: '2.0', method, params } });
+        }
+    };
+
+    tell(DESIGN_METHODS.tool, { tool: 'edit' });
+    for (const listener of listeners.click!) {
+        listener({ target: notes, preventDefault: () => undefined, stopPropagation: () => undefined });
+    }
+
+    const selector = posted.find((message) => message.method === DESIGN_METHODS.pick)?.params?.element?.selector;
+
+    tell(DESIGN_METHODS.style, { selector, styles: { 'font-size': '20px' } });
+
+    const styled = [world.style.fontSize, notes.style.fontSize];
+    const block = document.getElementById('ruimte-edits')!.textContent;
+    const file = new DOMParser().parseFromString(`<html><body>${body}</body></html>`, 'text/html');
+
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+
+    expect(selector).toBe('body > div:nth-of-type(2)');
+    expect(file.querySelector(selector!)?.textContent).toBe('Notes');
+    expect(styled).toEqual(['', '20px']);
+    expect(block).toBe(
+        'body > #ruimte-design-world > h1:nth-of-type(1) { color: red !important; }\nbody > #ruimte-design-world > div:nth-of-type(2) { color: blue !important; }'
+    );
+});

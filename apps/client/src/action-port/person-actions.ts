@@ -105,7 +105,13 @@ export async function createViewAction(kind: CreatableViewKind, options: CreateV
         device: options.device ?? null,
         resume: options.resume ?? null,
         cwd: options.cwd ?? null
-    }).catch(ignoreRefusal);
+    }).catch((error: unknown) => {
+        // A design waits for its folders on the machine, so nothing on screen says that it failed.
+        if (kind === 'design') {
+            useToasts.getState().show({ kind: 'error', title: i18next.t('shell:design.addFailed'), description: messageOf(error) });
+        }
+        return null;
+    });
     return created?.viewId ?? null;
 }
 

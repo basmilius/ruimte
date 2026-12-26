@@ -113,6 +113,8 @@ const RUNTIME = String.raw`(function () {
         world.id = 'ruimte-design-world';
         while (body.firstChild) { world.appendChild(body.firstChild); }
         body.appendChild(world);
+        var edits = document.getElementById('ruimte-edits');
+        if (edits) { edits.textContent = inWorld(edits.textContent); }
         var style = document.createElement('style');
         style.textContent = 'html, body { overflow: hidden !important; height: 100% !important; } #ruimte-design-world { position: absolute; left: 0; top: 0; width: max-content; min-width: 100vw; transform-origin: 0 0; } html.ruimte-design-grab, html.ruimte-design-grab * { cursor: grab !important; } html.ruimte-design-grabbing, html.ruimte-design-grabbing * { cursor: grabbing !important; user-select: none !important; }';
         document.head.appendChild(style);
@@ -170,6 +172,15 @@ const RUNTIME = String.raw`(function () {
 
     // What an element is, for a comment, an edit or a person reading which one they picked.
 
+    // A selector names an element as the file has it, where no world stands between the body and its children.
+    function inWorld(css) {
+        return world ? css.replace(/(^|[\s}])body > (?!#ruimte-design-world)/g, '$1body > #ruimte-design-world > ') : css;
+    }
+
+    function find(selector) {
+        return document.querySelector(inWorld(selector));
+    }
+
     function selectorOf(element) {
         var parts = [];
         var node = element;
@@ -183,7 +194,7 @@ const RUNTIME = String.raw`(function () {
             parts.unshift(node.tagName.toLowerCase() + ':nth-of-type(' + index + ')');
             node = node.parentElement;
         }
-        return parts.length === 0 ? 'body' : 'body ' + (world ? '> #ruimte-design-world ' : '') + '> ' + parts.join(' > ');
+        return parts.length === 0 ? 'body' : 'body > ' + parts.join(' > ');
     }
 
     function optionOf(element) {
@@ -248,7 +259,7 @@ const RUNTIME = String.raw`(function () {
             layer.appendChild(box(selected.getBoundingClientRect(), 'selected', null));
         }
         pins.forEach(function (pin) {
-            var target = document.querySelector(pin.selector);
+            var target = find(pin.selector);
             if (!target) { return; }
             var rect = target.getBoundingClientRect();
             var mark = document.createElement('div');
@@ -356,7 +367,7 @@ const RUNTIME = String.raw`(function () {
             document.documentElement.style.cursor = tool === 'comment' ? 'crosshair' : tool === 'edit' ? 'default' : '';
             draw();
         } else if (data.method === M.style && typeof params.selector === 'string' && params.styles) {
-            var target = document.querySelector(params.selector);
+            var target = find(params.selector);
             if (target) { Object.keys(params.styles).forEach(function (key) { target.style.setProperty(key, params.styles[key], 'important'); }); draw(); }
         } else if (data.method === M.pins && Array.isArray(params.pins)) {
             pins = params.pins;

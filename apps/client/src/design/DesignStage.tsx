@@ -9,7 +9,7 @@ import { perform } from '@/action-port/perform';
 import type { Camera } from '@/canvas-model/math';
 import { useFolderWatch } from '@/controllers/fs-watch';
 import { createBoardCamera } from '@/design/board-camera';
-import { editsCss, editsOf, withEdits, withTweakValues, type DesignEdits } from '@/design/design-file';
+import { editsAfter, editsCss, editsOf, withEdits, withTweakValues, type DesignEdits } from '@/design/design-file';
 import { bakePrompt, commentsPrompt, drawPrompt, textEditPrompt, type DesignComment } from '@/design/design-messages';
 import {
     changeReaches,
@@ -40,7 +40,7 @@ import { DesignEditPanel } from '@/design/DesignEditPanel';
 import { DesignPageFrame } from '@/design/DesignPageFrame';
 import { DesignTweaks } from '@/design/DesignTweaks';
 import { useEndpointId } from '@/state/current-endpoint';
-import { designCameraKey, useDesignChat, type PageFollow } from '@/state/design-chat';
+import { designPageKey, useDesignChat, type PageFollow } from '@/state/design-chat';
 import { useToasts } from '@/state/toasts';
 import { CellViewContext } from '@/state/workspace-stores';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
@@ -50,6 +50,7 @@ import { DesignScene } from '@/ui/EmptyScenes';
 import { useTransport } from '@/workspace/context';
 
 const MINUTE_MS = 60_000;
+const NO_COMMENTS: readonly DesignComment[] = [];
 
 const TOOL_ICONS = { view: MousePointer2, comment: MessageSquarePlus, edit: SquareMousePointer, draw: PenLine } as const;
 
@@ -129,7 +130,8 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     const [tweaks, setTweaks] = useState<Tweaks | null>(null);
     const [values, setValues] = useState<Record<string, TweakValue>>({});
     const [picked, setPicked] = useState<DesignElement | null>(null);
-    const [comments, setComments] = useState<DesignComment[]>([]);
+    const [queued, setQueued] = useState<Readonly<Record<string, readonly DesignComment[]>>>({});
+    const [sendingComments, setSendingComments] = useState(false);
     const [edits, setEdits] = useState<DesignEdits>({});
     const [heldFor, setHeldFor] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<string | null>(null);
@@ -145,6 +147,15 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     const { entries, problem } = listing;
     const files = entries === null ? null : designFiles(entries);
     const found = entries !== null;
+
+    // A pinned page that went shows nothing rather than another page under its card; without a choice the page last worked on opens.
+    const recent = entries === null ? [] : pagesByChange(entries).map((file) => ({ file, changed: pageMtime(entries, file) ?? 0 }));
+    const latest = recent[0]?.file ?? null;
+    const active = chosen !== null && files?.includes(chosen) ? chosen : pinned === undefined ? latest : null;
+    const mtime = active === null || entries === null ? null : pageMtime(entries, active);
+    const opened = `${active}:${mtime}:${reloads}`;
+    // Comments wait on the page they were made on, also while another page is in front.
+    const comments = (active === null ? undefined : queued[designPageKey(designId, active)]) ?? NO_COMMENTS;
 
     // The folder may not be there yet, so the project's watch is the one that sees the chat make it.
     useFolderWatch(endpointId, watched);
@@ -198,16 +209,10 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         [transport, folder, found]
     );
 
-    // A pinned page that went shows nothing rather than another page under its card; without a choice the page last worked on opens.
-    const recent = entries === null ? [] : pagesByChange(entries).map((file) => ({ file, changed: pageMtime(entries, file) ?? 0 }));
-    const latest = recent[0]?.file ?? null;
-    const active = chosen !== null && files?.includes(chosen) ? chosen : pinned === undefined ? latest : null;
-    const mtime = active === null || entries === null ? null : pageMtime(entries, active);
-    const opened = `${active}:${mtime}:${reloads}`;
-
-    // What a person tweaked or edited and did not save belongs to the page it was done on.
+    // What a person picked, tweaked or edited and did not save belongs to the page it was done on.
     if (heldFor !== active) {
         setHeldFor(active);
+        setPicked(null);
         setValues({});
         setEdits({});
     }
@@ -256,7 +261,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         switch (message.method) {
             case DESIGN_METHODS.ready: {
                 const declared = tweaksOf(message.params.tweaks);
-                const kept = useDesignChat.getState().cameras[designCameraKey(designId, active)];
+                const kept = useDesignChat.getState().cameras[designPageKey(designId, active)];
                 const held = heldTweakValues(declared, values);
                 setCanvas(message.params.canvas);
                 setTweaks(declared);
@@ -351,7 +356,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         setZoom(camera.zoom);
 
         if (active !== null) {
-            useDesignChat.getState().keepCamera(designCameraKey(designId, active), camera);
+            useDesignChat.getState().keepCamera(designPageKey(designId, active), camera);
         }
     });
 
@@ -390,10 +395,24 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         send(DESIGN_METHODS.clear);
     };
 
+    const queueComments = (file: string, change: (waiting: readonly DesignComment[]) => readonly DesignComment[]): void => {
+        const key = designPageKey(designId, file);
+
+        setQueued((previous) => ({ ...previous, [key]: change(previous[key] ?? NO_COMMENTS) }));
+    };
+
     const sendComments = async (): Promise<void> => {
-        if (active !== null && comments.length > 0 && (await tell(commentsPrompt(active, comments)))) {
-            setComments([]);
+        if (active === null) {
+            return;
         }
+
+        setSendingComments(true);
+
+        if (await tell(commentsPrompt(active, comments))) {
+            queueComments(active, (waiting) => waiting.filter((comment) => !comments.includes(comment)));
+        }
+
+        setSendingComments(false);
     };
 
     const saveEdits = async (): Promise<void> => {
@@ -403,7 +422,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
 
         try {
             await rewriteDesignFile(endpointId, folder, active, (html) => withEdits(html, edits));
-            setEdits({});
+            setEdits((previous) => editsAfter(previous, edits));
         } catch (error) {
             failed(error);
         }
@@ -555,7 +574,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                     </Menu.Root>
                 )}
                 {comments.length > 0 && (
-                    <Button size="sm" variant="secondary" onClick={() => void sendComments()}>
+                    <Button size="sm" variant="secondary" disabled={sendingComments} onClick={() => void sendComments()}>
                         <Icon icon={Send} size={14} />
                         {t('design.comment.sendAll', { count: comments.length })}
                     </Button>
@@ -599,7 +618,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                         element={picked}
                         onCancel={dismiss}
                         onQueue={(text) => {
-                            setComments((previous) => [...previous, { element: picked, text }]);
+                            queueComments(active, (waiting) => [...waiting, { element: picked, text }]);
                             dismiss();
                         }}
                     />

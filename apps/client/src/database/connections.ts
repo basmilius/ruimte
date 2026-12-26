@@ -28,7 +28,7 @@ import {
 import { windowProjectFollower } from '@/database/window-project';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
-import { isConnectionError, TransportError, type Transport, fireAndForget } from '@/transport-api/transport';
+import { isConnectionError, orNull, TransportError, type Transport } from '@/transport-api/transport';
 
 export type ConnectionsStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -220,8 +220,11 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             return;
         }
         handed = text;
+        const answer = await orNull('database.passwords', of.transport.request('database.passwords', { projectId: of.projectId, passwords: listed }));
         // A failed hand-over leaves the agent without passwords; the next change of the list sends them again.
-        await fireAndForget('database.passwords', of.transport.request('database.passwords', { projectId: of.projectId, passwords: listed }));
+        if (answer === null && handed === text) {
+            handed = null;
+        }
     };
 
     const readAgentAccess = async (of: ConnectionsTarget): Promise<void> => {
@@ -308,6 +311,8 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
         saving = true;
         const sent = version;
         const local = state.local;
+        // Awaited once `saving` is over: a change from elsewhere that comes meanwhile has no save left to find it.
+        let rest: Promise<void> | undefined;
         try {
             // The check comes with the database package, which a workspace loads only once a database surface asks for it.
             const { isSavable } = await import('@/database/savable');
@@ -323,7 +328,7 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             }
             const settled = version === sent && local.every(isSavable);
             store.setState({ rev: answer.rev, saved: answer.connections, saveError: null, ...(settled ? { local: null } : {}) });
-            await handPasswords(of);
+            rest = handPasswords(of);
         } catch (error: unknown) {
             if (target !== of) {
                 return;
@@ -331,20 +336,18 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             if (error instanceof TransportError && error.code === 'rev-conflict') {
                 store.setState({ local: null, saveError: null });
                 sayConflict();
-                await load();
-                return;
+                rest = load();
+            } else {
+                store.setState({ saveError: messageOf(error) });
             }
-            store.setState({ saveError: messageOf(error) });
-            return;
         } finally {
             if (target === of) {
                 saving = false;
             }
         }
-        // What was edited while this save was on its way goes next, against the rev it answered.
-        if (target === of && version !== sent && store.getState().local !== null) {
-            await flush();
-        }
+        // What was edited while this save was on its way goes next, also when the machine refused this one.
+        const next = version !== sent && store.getState().local !== null ? flush() : undefined;
+        await Promise.all([rest, next]);
     };
 
     const onChanged = (event: DatabaseConnectionsChangedEvent): void => {
@@ -407,6 +410,8 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
                 // against the rev it was made on, which finds out on its own whether the list moved on.
                 next.transport.subscribeStatus((status) => {
                     if (status === 'open') {
+                        // The machine keeps the passwords in memory only, so one that restarted has none.
+                        handed = null;
                         void (store.getState().local === null ? load() : flush());
                     }
                 })

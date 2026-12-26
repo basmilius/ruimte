@@ -43,13 +43,19 @@ function machine(initial: DatabaseConnections) {
     const accessChanged = new Set<(event: DatabaseAgentAccessChangedEvent) => void>();
     let held: Promise<void> | null = null;
     let release = (): void => undefined;
+    /* What the next request of a kind does instead of its answer: refuse, or wait first. */
+    const once = new Map<string, () => Promise<void>>();
+    const statusHandlers = new Set<(status: 'open') => void>();
     const transport = {
         request: async (type: string, payload: unknown): Promise<unknown> => {
+            const before = once.get(type);
+            once.delete(type);
             if (type === 'database.connections') {
                 return document;
             }
             if (type === 'database.passwords') {
                 handed.push((payload as { passwords: Record<string, string> }).passwords);
+                await before?.();
                 return {};
             }
             if (type === 'database.agentAccess') {
@@ -65,6 +71,7 @@ function machine(initial: DatabaseConnections) {
             }
             const save = payload as DatabaseConnectionsSavePayload;
             saves.push(save);
+            await before?.();
             if (held !== null) {
                 await held;
             }
@@ -79,7 +86,10 @@ function machine(initial: DatabaseConnections) {
             listeners.add(handler);
             return () => listeners.delete(handler);
         },
-        subscribeStatus: () => () => undefined
+        subscribeStatus: (handler: (status: 'open') => void) => {
+            statusHandlers.add(handler);
+            return () => statusHandlers.delete(handler);
+        }
     } as unknown as ConnectionsTarget['transport'];
     return {
         transport,
@@ -92,6 +102,12 @@ function machine(initial: DatabaseConnections) {
             }
         },
         document: () => document,
+        next: (type: string, run: () => Promise<void>) => once.set(type, run),
+        reopen() {
+            for (const handler of statusHandlers) {
+                handler('open');
+            }
+        },
         elsewhere(next: DatabaseConnection[]) {
             document = { rev: document.rev + 1, connections: next };
             for (const handler of changed) {
@@ -177,6 +193,36 @@ describe('the connections of a project', () => {
         expect(fake.document().connections[0]?.name).toBe('Theirs');
         expect(model.store.getState()).toMatchObject({ rev: 2, local: null, saved: [{ ...SHOP, name: 'Theirs' }] });
         expect(notes).toHaveLength(1);
+    });
+
+    test('an edit made while a save was refused goes next', async () => {
+        const { model, fake } = await opened({ rev: 1, connections: [SHOP] });
+        fake.next('database.connections.save', () => Promise.reject(new TransportError('connections-invalid', 'Not a connection')));
+        const refused = model.edit([{ ...SHOP, name: 'Refused' }]);
+        void model.edit([{ ...SHOP, name: 'Newer' }]);
+        await refused;
+        expect(fake.saves.map((save) => save.connections[0]?.name)).toEqual(['Refused', 'Newer']);
+        expect(model.store.getState()).toMatchObject({ rev: 2, local: null, saveError: null, saved: [{ ...SHOP, name: 'Newer' }] });
+    });
+
+    test('a change from elsewhere is taken while the passwords of a save are handed over', async () => {
+        const { model, fake, notes } = await opened({ rev: 1, connections: [SHOP] });
+        let answer = (): void => undefined;
+        const handing = new Promise<void>((asked) => {
+            fake.next('database.passwords', () => {
+                asked();
+                return new Promise((resolve) => {
+                    answer = resolve;
+                });
+            });
+        });
+        const saving = model.edit([at(SHOP, { password: 'hunter2' })]);
+        await handing;
+        fake.elsewhere([{ ...SHOP, name: 'Theirs' }]);
+        answer();
+        await saving;
+        expect(model.store.getState()).toMatchObject({ rev: 3, saved: [{ ...SHOP, name: 'Theirs' }] });
+        expect(notes).toEqual([]);
     });
 
     test('a change from elsewhere is taken as it comes, and drops an edit nobody saved with a word', async () => {
@@ -402,6 +448,23 @@ describe('what the agents of the project get', () => {
 
         await model.reload();
         expect(fake.handed).toHaveLength(3);
+    });
+
+    test('passwords whose hand-over failed go again with the next save', async () => {
+        const { model, fake } = await opened({ rev: 1, connections: [] });
+        fake.next('database.passwords', () => Promise.reject(new TransportError('failed', 'Not now')));
+        await model.edit([at(SHOP, { password: 'hunter2' })]);
+        await model.edit([{ ...at(SHOP, { password: 'hunter2' }), name: 'Shop two' }]);
+        expect(fake.handed).toEqual([{}, { shop: 'hunter2' }, { shop: 'hunter2' }]);
+    });
+
+    test('a machine that restarted gets the passwords again, also while a draft keeps the list from being read', async () => {
+        const draft: DatabaseConnection = { id: 'cache', name: 'Cache', shared: false, config: { engine: 'sqlite', path: '' } };
+        const { model, fake } = await opened({ rev: 1, connections: [] });
+        await model.edit([at(SHOP, { password: 'hunter2' }), draft]);
+        fake.reopen();
+        await drained();
+        expect(fake.handed).toEqual([{}, { shop: 'hunter2' }, { shop: 'hunter2' }]);
     });
 
     test('reads what agents may do, sets it, and follows another client', async () => {

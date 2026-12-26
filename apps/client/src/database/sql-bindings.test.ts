@@ -48,4 +48,17 @@ describe('the SQL choices of the project on screen', () => {
         model.attach(null);
         expect(model.store.getState()).toEqual({ key: null, sql: {}, snapshots: [] });
     });
+
+    test('takes the first answer when a second surface attaches the same project before it came', async () => {
+        const fake = machine({ sql: { default: { connectionId: 'shop' } }, snapshots: [] });
+        const model = createSqlBindings({ notify: () => undefined });
+        const attach = (): void => model.attach({ endpointId: 'local', projectId: 'p', folder: '/repo', transport: fake.transport });
+
+        attach();
+        attach();
+        await drained();
+
+        expect(model.store.getState().sql).toEqual({ default: { connectionId: 'shop' } });
+        expect(fake.asked).toHaveLength(1);
+    });
 });

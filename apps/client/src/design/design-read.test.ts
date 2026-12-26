@@ -3,7 +3,7 @@ import { BYTES_CHUNK_MAX } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { TransportError } from '@/transport-api/transport';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
-import { standaloneDesignPage } from './design-read';
+import { designFoldersOnDisk, standaloneDesignPage } from './design-read';
 
 // The bound of `HeldDesignPages` (apps/server/src/fs/held-design-pages.ts): past it a client's oldest page goes.
 const HELD_PAGES = 8;
@@ -89,6 +89,20 @@ beforeEach(() => {
 
 afterEach(() => {
     disconnect();
+});
+
+describe('the design folders on disk', () => {
+    test('are none for a side that is not there, and a failure for one that cannot be listed', async () => {
+        machine.answer('fs.list', () => {
+            throw new TransportError('not-found', 'No such folder');
+        });
+        expect(await designFoldersOnDisk(LOCAL_ENDPOINT_ID, '/work/atlas')).toEqual([]);
+
+        machine.answer('fs.list', () => {
+            throw new TransportError('not-readable', 'That folder cannot be read');
+        });
+        expect(designFoldersOnDisk(LOCAL_ENDPOINT_ID, '/work/atlas')).rejects.toThrow('That folder cannot be read');
+    });
 });
 
 describe('the pages of a canvas built on the machine', () => {

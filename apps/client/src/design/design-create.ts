@@ -1,4 +1,6 @@
+import { messageOf } from '@adecore/ui';
 import { designPlaces, freeDesignFolder, type ProviderInfo } from '@ruimte/contracts';
+import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
 import { agentNodeOptions } from '@/agents/nodes';
 import type { Point } from '@/canvas-model/math';
@@ -8,6 +10,7 @@ import type { CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { shownFolderOf, useProject } from '@/state/project';
+import { useToasts } from '@/state/toasts';
 import { useMachineAnswers } from '@/transport/features';
 
 /* Whether a design is offered at all, in every place that adds one: a project without a folder has nowhere to keep its pages. */
@@ -34,7 +37,13 @@ function freeDesignName(names: readonly string[]): string {
  */
 export async function addDesignNode(canvas: StoreApi<CanvasState>, provider: ProviderInfo, at: Point, session: AgentSession = {}): Promise<string | null> {
     // Read before the document, since the list may change while the disk answers.
-    const onDisk = await designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current));
+    let onDisk: string[];
+    try {
+        onDisk = await designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current));
+    } catch (error) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:design.addFailed'), description: messageOf(error) });
+        return null;
+    }
     const views = useDocument.getState().exportViews();
     const title = freeDesignName(designPlaces(views).map((design) => design.name));
     const id = canvas.getState().addNode('design', at, { ...agentNodeOptions('chat', provider, session), title, path: freeDesignFolder(views, title, onDisk) });

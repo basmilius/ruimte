@@ -79,6 +79,22 @@ describe('paced', () => {
         expect(seen).toEqual(['a']);
     });
 
+    test('a value offered after a read of the caller waits out the window that read opened', () => {
+        const { seams, seen, pace } = pacing();
+
+        pace.offer('a');
+        seams.advance(500);
+        pace.offer('b');
+        seams.advance(2400);
+        pace.mark();
+        pace.offer('c');
+        seams.advance(2900);
+
+        expect(seen).toEqual(['a']);
+        seams.advance(100);
+        expect(seen).toEqual(['a', 'c']);
+    });
+
     test('stops without handing on what was waiting', () => {
         const { seams, seen, pace } = pacing();
 

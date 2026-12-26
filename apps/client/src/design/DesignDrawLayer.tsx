@@ -75,9 +75,9 @@ export function DesignDrawLayer({ onSend }: { onSend(image: ChatAttachmentUpload
         });
     };
 
-    const clear = (): void => {
-        strokes.current = [];
-        setCount(0);
+    const keep = (left: Point[][]): void => {
+        strokes.current = left;
+        setCount(left.length);
         redraw();
     };
 
@@ -85,10 +85,11 @@ export function DesignDrawLayer({ onSend }: { onSend(image: ChatAttachmentUpload
         const element = canvas.current;
         const box = element === null ? null : strokesBox(strokes.current, { width: element.clientWidth, height: element.clientHeight });
 
-        if (element === null || box === null) {
+        if (sending || element === null || box === null) {
             return;
         }
 
+        const sent = [...strokes.current];
         const ratio = window.devicePixelRatio || 1;
         const cut = document.createElement('canvas');
         cut.width = Math.round(box.width * ratio);
@@ -98,8 +99,8 @@ export function DesignDrawLayer({ onSend }: { onSend(image: ChatAttachmentUpload
         setSending(true);
 
         if (await onSend({ name: 'drawing.png', mime: 'image/png', data }, box, note)) {
-            clear();
-            setNote('');
+            keep(strokes.current.filter((stroke) => !sent.includes(stroke)));
+            setNote((current) => (current === note ? '' : current));
         }
 
         setSending(false);
@@ -130,12 +131,12 @@ export function DesignDrawLayer({ onSend }: { onSend(image: ChatAttachmentUpload
                     placeholder={t('design.draw.placeholder')}
                     onChange={(event) => setNote(event.target.value)}
                     onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                             void send();
                         }
                     }}
                 />
-                <IconButton icon={Eraser} size="sm" label={t('design.draw.clear')} disabled={count === 0} onClick={clear} />
+                <IconButton icon={Eraser} size="sm" label={t('design.draw.clear')} disabled={count === 0} onClick={() => keep([])} />
                 <Button size="sm" variant="primary" disabled={count === 0 || sending} onClick={() => void send()}>
                     <Icon icon={Send} size={14} />
                     {t('design.draw.send')}
