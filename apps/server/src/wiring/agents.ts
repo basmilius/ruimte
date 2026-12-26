@@ -21,7 +21,6 @@ import { openedChildSource } from '../context/opened-child.ts';
 import { hasDatabaseConnections } from '../database/connection-store.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
-import { errorText } from '../error-text.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import { fileChange } from '../git/diff.ts';
 import { readLog } from '../git/log.ts';
@@ -52,20 +51,13 @@ import { withSkillTitlesRead } from '../skills/skill-note.ts';
 import { wakefulClock } from '../timers.ts';
 import { agentBounds } from './agent-bounds.ts';
 import { wakeForWaitingMessages } from './agent-messages.ts';
-import type { AgentWorkBundle } from './agent-work.ts';
-import type { ArtifactsBundle } from './artifacts.ts';
-import type { DatabasesBundle } from './databases.ts';
-import type { DevicesBundle } from './devices.ts';
-import type { ExtensionsBundle } from './extensions.ts';
-import type { GitBundle } from './git.ts';
-import type { LaunchesBundle } from './launches.ts';
+import type { DaemonBundles } from './bundles.ts';
+import { cardPorts } from './card-ports.ts';
+import type { Later } from './later.ts';
 import { OutboxLink } from './outbox.ts';
-import type { ProjectsBundle } from './projects.ts';
 import type { ProvidersBundle } from './providers.ts';
-import type { RoutinesBundle } from './routines.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
-import type { UsageBundle } from './usage.ts';
 
 const CHAT_UNLOAD_AFTER_MS = 10 * 60_000;
 // Longer than the unload: a chat on screen is one a person may type in again any moment.
@@ -135,18 +127,9 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
 }
 
 /* What the agents reach that is wired after them, asked only once a session or a chat runs. */
-interface AgentsLater {
-    projects(): ProjectsBundle;
-    git(): GitBundle;
-    devices(): DevicesBundle;
-    databases(): DatabasesBundle;
-    launches(): LaunchesBundle;
-    usage(): UsageBundle;
-    work(): AgentWorkBundle;
-    artifacts(): ArtifactsBundle;
-    routines(): RoutinesBundle;
-    extensions(): ExtensionsBundle;
-}
+type AgentsLater = Later<
+    Pick<DaemonBundles, 'projects' | 'git' | 'devices' | 'databases' | 'launches' | 'usage' | 'work' | 'artifacts' | 'routines' | 'extensions'>
+>;
 
 interface AgentsInput {
     runtime: DaemonRuntime;
@@ -168,10 +151,8 @@ export interface AgentsBundle {
     chatManager: ChatManager;
     context: ContextStore;
     outboxLink: OutboxLink;
-    attachments: AttachmentStore;
     checkpoints: Checkpoints;
     plans: PlanStore;
-    bookmarks: BookmarkStore;
     visuals: VisualStore;
     /* What came from another machine, which never runs on the configuration of the files it sent. */
     untrusted: UntrustedFolders;
@@ -224,11 +205,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         accounts: providers.accounts,
         cwdFor: (folder) => oneShot.cwdFor(folder)
     });
-    const proposals = new ProjectProposals({
-        chats: { hold: (chatId, key) => void chats.holdForPerson(chatId, key), release: (chatId, key) => chats.releaseHold(chatId, key) },
-        answered: (chatId, wake) =>
-            void outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
-    });
+    const proposals = new ProjectProposals(cardPorts(() => ({ chats, outboxLink })));
     stores.lifecycle.on('closed', (chatId) => proposals.forget(chatId));
     const messagesFor = (targetId: string): string[] => notices.take(targetId).map(renderNotice);
     // A CLI names its session from the prompt it got, so a skill Ruimte ships reads as its title there too.
@@ -380,8 +357,8 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             later.usage().limits.applyLive(update);
         },
         claudeTitles,
-        // One one-shot call per chat of a CLI that names nothing itself (Codex, Grok, ...), on that CLI first.
-        // The machine's text model, when a person picked one, names every new chat; else that CLI first. A hidden agent that was given a title asks neither.
+        // The machine's text model, when a person picked one, names every new chat. Without one, only a CLI that
+        // names nothing itself (Codex, Grok, ...) gets a one-shot call, on that CLI first. A hidden agent with a given title asks neither.
         titlePolicy: () => textModels.titlePolicy(),
         nameChat: async (provider, base) => {
             // The core names no chat here, but the environment of its CLI carries the token that does.
@@ -485,10 +462,8 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         chatManager,
         context,
         outboxLink,
-        attachments,
         checkpoints,
         plans,
-        bookmarks,
         visuals,
         untrusted,
         oneShot,

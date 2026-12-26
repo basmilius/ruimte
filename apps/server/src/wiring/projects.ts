@@ -1,3 +1,4 @@
+import { ChatError } from '@adecore/agents/chat';
 import { chatIsWorking } from '@ruimte/contracts';
 import { StartClaims } from '../agent-calls/start-claims.ts';
 import { bestEffort } from '../best-effort.ts';
@@ -10,15 +11,13 @@ import { DrawingStore } from '../projects/drawing-store.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import type { ProjectLinks, ProjectStore } from '../projects/project-store.ts';
 import { commandsSet } from '../sessions/command-approvals.ts';
+import { SessionError } from '../sessions/manager.ts';
 import { modesSet } from '../sessions/mode-approvals.ts';
 import { failTasksOfClosedProject } from '../tasks/closed-project.ts';
-import type { AgentWorkBundle } from './agent-work.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
-import type { DatabasesBundle } from './databases.ts';
-import type { LanguageBundle } from './language.ts';
-import type { LaunchesBundle } from './launches.ts';
+import type { DaemonBundles } from './bundles.ts';
+import type { Later } from './later.ts';
 import type { DaemonSeams } from './seams.ts';
-import type { TemplatesBundle } from './templates.ts';
 
 const PROJECT_CLOSED_REASON = 'the project this chat is in was closed';
 
@@ -34,8 +33,9 @@ export interface ProjectsBundle {
     /*
      * Ends the shell or the CLI behind a node. A node that has never been shown has no session, and a
      * project going down is not the place to fail over one, so an id neither manager knows is
-     * already ended as far as the caller goes. A chat goes along with its record unless `closing`, when
-     * only its CLI ends and the thread stays for the project's next open.
+     * already ended as far as the caller goes. Any other failure is logged and never rejects. A chat goes
+     * along with its record unless `closing`, when only its CLI ends and the thread stays for the project's
+     * next open.
      */
     endSession(kind: 'terminal' | 'chat', nodeId: string, closing?: boolean): Promise<void>;
 }
@@ -47,13 +47,7 @@ interface ProjectsInput {
     stores: AgentStores;
     agents: AgentsBundle;
     seams: Pick<DaemonSeams, 'projectStore' | 'clock'>;
-    later: {
-        launches(): LaunchesBundle;
-        work(): AgentWorkBundle;
-        databases(): DatabasesBundle;
-        language(): LanguageBundle;
-        templates(): TemplatesBundle;
-    };
+    later: Later<Pick<DaemonBundles, 'launches' | 'work' | 'databases' | 'language' | 'templates'>>;
 }
 
 export async function wireProjects({ home, machineId, machineHome, stores, agents, seams, later }: ProjectsInput): Promise<ProjectsBundle> {
@@ -74,8 +68,19 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
 
     const endSession = async (kind: 'terminal' | 'chat', nodeId: string, closing = false): Promise<void> => {
         await stores.lifecycle.emit('closed', nodeId);
-        await (kind === 'terminal' ? sessions.kill(nodeId) : endChat(nodeId, closing)).catch(() => undefined);
+
+        try {
+            await (kind === 'terminal' ? sessions.kill(nodeId) : endChat(nodeId, closing));
+        } catch (e) {
+            const unknownSession = e instanceof SessionError && e.code === 'session-not-found';
+            const unknownChat = e instanceof ChatError && e.code === 'chat-not-found';
+
+            if (!unknownSession && !unknownChat) {
+                console.error(`Ending the session of ${nodeId} failed:`, errorText(e));
+            }
+        }
     };
+
     const overlays = projectOverlays(home, machineHome);
     const links: ProjectLinks = {
         tracked: isTrackedPath,
@@ -134,7 +139,7 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
         },
         now: () => seams.clock.now()
     };
-    const store = seams.projectStore({ home, links, overlays, now: () => seams.clock.now() });
+    const store = seams.projectStore({ home, links, overlays });
     await store.hiddenAgents.load();
     await store.remote.load();
     await store.peers.load();

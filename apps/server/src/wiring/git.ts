@@ -22,6 +22,7 @@ import { AddedFolders } from '../projects/added-folders.ts';
 import type { PeerLinks } from '../projects/peer-links.ts';
 import type { AgentWorkBundle } from './agent-work.ts';
 import type { AgentsBundle } from './agents.ts';
+import { cardPorts } from './card-ports.ts';
 import type { DaemonSeams } from './seams.ts';
 
 /* The folders of projects as files and as checkouts. */
@@ -89,11 +90,7 @@ export function wireGit(
     // A chat's CLI asks for its folders as it starts, which cannot wait on the disk.
     addedFolders.load().catch((e: unknown) => console.warn('Reading the added folders failed:', errorText(e)));
     worktrees.sets.load().catch((e: unknown) => console.warn('Reading the worktree sets failed:', errorText(e)));
-    const mergeProposals = new MergeProposals({
-        chats: { hold: (chatId, key) => void agents.chats.holdForPerson(chatId, key), release: (chatId, key) => agents.chats.releaseHold(chatId, key) },
-        answered: (chatId, wake) =>
-            void agents.outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
-    });
+    const mergeProposals = new MergeProposals(cardPorts(() => agents));
     const hosts = new HostRegistry({
         providers: [new GitHubProvider(seams.git.gh)],
         repos: (folder) => worktrees.repos(folder),

@@ -25,7 +25,6 @@ class RoutineWatchers extends WatchedSinks<SessionEvent> {
 
 export interface RoutinesBundle {
     routines: Routines;
-    store: RoutineStore;
     watchers: RoutineWatchers;
     /* What an agent would run as a skill in a project, for a routine's prompt before its chat exists. */
     skills(payload: RoutineSkillsPayload): Promise<RoutineSkillsResult>;
@@ -35,10 +34,7 @@ export interface RoutinesBundle {
  * The brief of a run that continues its chat. A wake carries no message of the person, so the views and chats
  * the prompt points at are named here; the chat may still open them from the run that started it.
  */
-export function continuedBrief(brief: string | undefined, picked: RoutinePicked | undefined, lookup: (id: string) => Reference | null): string | undefined {
-    if (brief === undefined) {
-        return undefined;
-    }
+export function continuedBrief(brief: string, picked: RoutinePicked | undefined, lookup: (id: string) => Reference | null): string {
     const { note } = attachedReferences({ chats: picked?.chats, references: picked?.references }, lookup);
     return note === null ? brief : `${brief}\n\n${note}`;
 }
@@ -276,5 +272,5 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
         }
         return { skills: await chats.skillsIn(provider, folder, account) };
     };
-    return { routines, store, watchers, skills };
+    return { routines, watchers, skills };
 }
