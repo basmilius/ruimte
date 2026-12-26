@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { ACTION_DEFINITIONS } from '@ruimte/actions';
-import type { ChatTurnItem, ProjectContent, ServerFrame, VoiceStartPayload } from '@ruimte/contracts';
+import type { ProjectContent, ServerFrame, VoiceStartPayload } from '@ruimte/contracts';
 import type { LiveEvent } from '@ruimte/voice';
 import { voiceActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
@@ -12,9 +12,9 @@ import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import type { ClientConnection } from '../wire.ts';
-import { FakeClock, FakeLive, settle, type FakeAttach } from './voice-fakes.ts';
+import { FakeClock, FakeLive, functionCall, settle, voiceCaller, type FakeAttach } from './voice-fakes.ts';
 import { VoiceSessions } from './voice-sessions.ts';
 
 /*
@@ -87,7 +87,6 @@ afterEach(async () => {
 });
 
 function voiceSessions(): VoiceSessions {
-    let ids = 0;
     return new VoiceSessions({
         live,
         key: async () => 'sk-test-voice-0123456789abcdef',
@@ -109,8 +108,7 @@ function voiceSessions(): VoiceSessions {
         },
         index: store.index,
         projects: store,
-        machine: { id: 'machine-1', label: 'Studio' },
-        newId: () => `session-${++ids}`
+        machine: { id: 'machine-1', label: 'Studio' }
     });
 }
 
@@ -136,12 +134,14 @@ async function started(voice: VoiceSessions, project = projectId): Promise<FakeA
     return attach;
 }
 
+/* The session the phone heard of last. */
+function lastSessionId(): string {
+    const frame = phone.frames.findLast((candidate) => 'event' in candidate && candidate.event === 'voice.status');
+    return (frame as unknown as { payload: { sessionId: string } }).payload.sessionId;
+}
+
 function call(attach: FakeAttach, callId: string, tool: string, args: Record<string, unknown>): void {
-    attach.socket.receive({
-        type: 'response.event',
-        delegation_id: 'delegation-1',
-        event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: callId, name: tool, arguments: JSON.stringify(args) } }
-    });
+    attach.socket.receive(functionCall(callId, args, tool));
 }
 
 /* Resolves once the daemon sent what `check` looks for on this sideband, looked at again on every frame it sends. */
@@ -216,10 +216,6 @@ const START = {
 /* Every field the action has, the way the executor hands them on. */
 const FULL_START = { ...Object.fromEntries(Object.keys(ACTION_DEFINITIONS['agent.start'].input.shape).map((field) => [field, null])), ...START };
 
-function turnsOf(chatId: string): ChatTurnItem[] {
-    return (daemon.chats.get(chatId)?.thread.list() ?? []).filter((item): item is ChatTurnItem => item.kind === 'turn');
-}
-
 describe('Voice starts a chat on the daemon', () => {
     test('a supervised chat at depth 1, with a claim of its own, followed to the end of its first turn', async () => {
         const voice = voiceSessions();
@@ -230,11 +226,11 @@ describe('Voice starts a chat on the daemon', () => {
         const chatId = String(output.nodeId);
 
         await daemon.worker.settled();
-        await daemon.until(() => turnsOf(chatId)[0]?.state === 'done');
+        await daemon.until(() => turnsOf(daemon, chatId)[0]?.state === 'done');
         expect([daemon.lineage.depthOf(chatId), daemon.lineage.ceilingOf(chatId), daemon.lineage.startedBy(chatId)]).toEqual([
             1,
             'supervised',
-            'voice:session-1'
+            `voice:${lastSessionId()}`
         ]);
         expect(daemon.enqueued.find((work) => work.kind === 'start-agent')).toMatchObject({
             payload: { node: 'chat', provider: 'claude', ceiling: 'supervised' }
@@ -243,7 +239,7 @@ describe('Voice starts a chat on the daemon', () => {
 
         const said = reports(attach);
         expect(said).toContain('AI Chat “Helper”, which you prompted, finished. Project: Shop.');
-        expect(said).toContain(`Its tracked turn ${turnsOf(chatId)[0]!.id} ended with state done`);
+        expect(said).toContain(`Its tracked turn ${turnsOf(daemon, chatId)[0]!.id} ended with state done`);
         expect(said).toContain('echo: hello');
         expect(attach.socket.sentOf('session.commentary.append').length).toBeGreaterThan(0);
 
@@ -267,10 +263,11 @@ describe('Voice starts a chat on the daemon', () => {
 
         // The same start once more, under the id the executor gave it, answers with the node the first made.
         const place: IndexedPlace = { projectId, folder, standing: 'outside', canvasId: 'main' };
-        const caller = { sessionId: 'session-1', owner: { clientId: 'phone', sceneId: 'scene-1' }, projectId, timeZone: 'UTC' };
+        const sessionId = lastSessionId();
+        const caller = voiceCaller({ sessionId, projectId });
         const again = await serverActions.execute(
             'agent.start',
-            { ...FULL_START, requestId: 'voice:session-1:call-1' },
+            { ...FULL_START, requestId: `voice:${sessionId}:call-1` },
             voiceActionCall(daemon.host, place, caller)
         );
         expect(again).toMatchObject({ output: { nodeId: first.nodeId } });
@@ -283,19 +280,15 @@ describe('Voice starts a chat on the daemon', () => {
 
     test('a start that made its chat answers with it, even when the name of the project cannot be read after', async () => {
         const place: IndexedPlace = { projectId, folder, standing: 'outside', canvasId: 'main' };
-        const bound: string[] = [];
-        let dropped = 0;
-        const caller = {
-            sessionId: 'session-1',
-            owner: { clientId: 'phone', sceneId: 'scene-1' },
+        const followed: string[] = [];
+        const caller = voiceCaller({
             projectId,
-            timeZone: 'UTC',
             follow: {
                 expectPrompt: () => ({ bind: () => undefined, drop: () => undefined }),
-                expectStart: () => ({ bind: (chatId: string, chat: { project: string }) => bound.push(`${chatId} in ${chat.project}`), drop: () => dropped++ }),
+                started: (chatId, chat) => followed.push(`${chatId} in ${chat.project}`),
                 cleared: () => undefined
             }
-        };
+        });
         const projects = daemon.host.projects;
         let made = false;
         const failing = new Proxy(projects, {
@@ -323,18 +316,20 @@ describe('Voice starts a chat on the daemon', () => {
         );
         expect(result).toMatchObject({ status: 'running', output: { kind: 'chat' } });
         const nodeId = (result as { output: { nodeId: string } }).output.nodeId;
-        // Followed under the id of the project, since its name could not be read; never dropped as a start that failed.
-        expect(bound).toEqual([`${nodeId} in ${projectId}`]);
-        expect(dropped).toBe(0);
+        // Followed under the id of the project, since its name could not be read.
+        expect(followed).toEqual([`${nodeId} in ${projectId}`]);
     });
 
     test('a folder made from the work of another machine starts no CLI that would load its configuration', async () => {
         await store.peers.untrustFolder(folder);
+        const heard = phone.frames.length;
         const voice = voiceSessions();
         const attach = await started(voice);
         call(attach, 'call-1', 'inspect_agents', { action: 'agent.start', ...START, provider: 'codex' });
         expect(await outputOf(attach, 'call-1')).toMatchObject({ ok: false, code: 'untrusted-folder' });
         expect(daemon.enqueued.filter((work) => work.kind === 'start-agent')).toEqual([]);
+        // A start that failed is not followed either.
+        expect(JSON.stringify(phone.frames.slice(heard))).not.toContain('Started “');
     });
 
     test('a project without a canvas gets a chat view of its own, which runs and is reported', async () => {
@@ -346,7 +341,7 @@ describe('Voice starts a chat on the daemon', () => {
         const chatId = String(output.nodeId);
         expect((await store.read(bareId)).views.find((view) => view.id === chatId)).toMatchObject({ kind: 'chat', name: 'Notes too' });
         await daemon.worker.settled();
-        await daemon.until(() => turnsOf(chatId)[0]?.state === 'done');
+        await daemon.until(() => turnsOf(daemon, chatId)[0]?.state === 'done');
         expect(reports(attach)).toContain('AI Chat “Notes too”, which you prompted, finished. Project: Bare.');
     });
 });
@@ -370,10 +365,10 @@ describe('Voice prompts a chat on the daemon', () => {
         expect(reports(attach)).not.toContain('now waits for the user');
 
         daemon.chats.answer('chat-lead', 'req-q', { 'Which color?': 'Red' });
-        await daemon.until(() => turnsOf('chat-lead').find((turn) => turn.id === first)?.state === 'done');
+        await daemon.until(() => turnsOf(daemon, 'chat-lead').find((turn) => turn.id === first)?.state === 'done');
         expect(reports(attach)).not.toContain('which you prompted, finished');
 
-        await daemon.until(() => turnsOf('chat-lead').find((turn) => turn.id === own)?.state === 'done');
+        await daemon.until(() => turnsOf(daemon, 'chat-lead').find((turn) => turn.id === own)?.state === 'done');
         const said = reports(attach);
         expect(said).toContain(`AI Chat “Lead”, which you prompted, finished. Project: Shop. Its tracked turn ${own} ended with state done`);
         expect(said).toContain('echo: next');

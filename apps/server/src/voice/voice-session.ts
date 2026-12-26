@@ -137,11 +137,9 @@ export class VoiceSession {
     #cancelContext: (() => void) | null = null;
     #heardStart = false;
     #ending: Promise<void> | null = null;
-    #settle!: () => void;
+    readonly #settled = Promise.withResolvers<void>();
     /* Settles once the session is closed or failed, whatever ended it. */
-    readonly ended = new Promise<void>((resolve) => {
-        this.#settle = resolve;
-    });
+    readonly ended = this.#settled.promise;
 
     constructor(start: VoiceSessionStart, deps: VoiceSessionDeps) {
         this.id = start.sessionId;
@@ -149,10 +147,6 @@ export class VoiceSession {
         this.#start = start;
         this.#deps = deps;
         this.#holder = voiceHolder(start.sessionId);
-    }
-
-    get phase(): VoicePhase {
-        return this.#phase;
     }
 
     /* Starting or active: what a stop still ends and a channel that goes takes with it. */
@@ -190,7 +184,7 @@ export class VoiceSession {
             if (this.#phase !== 'starting') {
                 throw this.#refusal(null);
             }
-            this.#focus(first?.place ?? null, first?.name ?? null);
+            this.#focus(first);
             const key = await this.#whileStarting(this.#deps.key());
             if (key === null) {
                 throw new LiveError('voice-no-key', 'No OpenAI key for Voice is set on this machine');
@@ -244,7 +238,7 @@ export class VoiceSession {
                 runner: this.#deps.runner,
                 policy: voicePolicy(),
                 tools,
-                call: () => voiceActionCall(this.#deps.host, this.#place, this.#caller()),
+                call: () => voiceActionCall(this.#deps.host, this.#place, this.#caller(follower)),
                 live: () => this.#phase === 'active',
                 now: () => clock.now(),
                 spokenAt: () => this.#spokenAt,
@@ -336,7 +330,7 @@ export class VoiceSession {
         return true;
     }
 
-    #caller(): VoiceCaller {
+    #caller(follow: VoiceFollower): VoiceCaller {
         return {
             sessionId: this.id,
             owner: this.owner,
@@ -347,13 +341,13 @@ export class VoiceSession {
                 switchTo: (projectId) => this.#switchTo(projectId)
             },
             timeZone: this.#start.payload.timeZone,
-            ...(this.#follower === null ? {} : { follow: this.#follower })
+            follow
         };
     }
 
     /* The project the phone named, or else the one opened last; null when the machine has none in use. */
     async #firstProject(): Promise<{ place: IndexedPlace; name: string } | null> {
-        const summaries = await this.#deps.places.summaries().catch((): ProjectSummary[] => []);
+        const summaries = await this.#deps.places.summaries();
         const named = this.#start.place;
         if (named !== null) {
             return { place: named, name: summaries.find((summary) => summary.projectId === named.projectId)?.name ?? named.projectId };
@@ -368,14 +362,14 @@ export class VoiceSession {
     }
 
     /* Lets go of the project the session worked in and holds this one; a holder holds one project at a time, so the old one goes first. */
-    #focus(place: IndexedPlace | null, name: string | null): void {
+    #focus(project: { place: IndexedPlace; name: string } | null): void {
         if (this.#place !== null) {
             this.#deps.holds.letGo(this.#holder, this.#place.projectId);
         }
-        this.#place = place;
-        this.#project = place === null ? null : { id: place.projectId, name: name ?? place.projectId };
-        if (place !== null) {
-            this.#deps.holds.hold(this.#holder, place.projectId, () => this.#projectChanged());
+        this.#place = project?.place ?? null;
+        this.#project = project === null ? null : { id: project.place.projectId, name: project.name };
+        if (project !== null) {
+            this.#deps.holds.hold(this.#holder, project.place.projectId, () => this.#projectChanged());
         }
     }
 
@@ -394,7 +388,7 @@ export class VoiceSession {
         if (this.#place?.projectId !== projectId) {
             this.#cancelContext?.();
             this.#cancelContext = null;
-            this.#focus(place, project.name);
+            this.#focus({ place, name: project.name });
             this.#announce();
             void this.#sendContext();
         }
@@ -572,7 +566,7 @@ export class VoiceSession {
                     this.#deps.holds.letGo(this.#holder, this.#place.projectId);
                 }
                 this.#phaseTo(outcome);
-                this.#settle();
+                this.#settled.resolve();
             }
         })();
         return this.#ending;

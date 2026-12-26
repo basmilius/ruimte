@@ -1,4 +1,5 @@
 import type { ProbeResult } from '@adecore/agents/usage';
+import { wait } from '@adecore/utils/async';
 import type { UsageWindow } from '@ruimte/contracts';
 
 /* Between two questions to the API, so a chat that calls it every few seconds is not a poll of its own. */
@@ -15,11 +16,7 @@ interface LiveWindows {
  * the provider shows. After each call this asks again and applies the answer. Calls that come while a
  * question is out share the next one, and a failed question is left to the monitor's own read.
  */
-export function followPlan(
-    read: () => Promise<ProbeResult>,
-    target: LiveWindows,
-    sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-): () => void {
+export function followPlan(read: () => Promise<ProbeResult>, target: LiveWindows, sleep: (ms: number) => Promise<void> = wait): () => void {
     let running = false;
     let again = false;
     const run = async (): Promise<void> => {

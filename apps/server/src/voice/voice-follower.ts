@@ -1,6 +1,6 @@
 import type { ChatInfo, ChatItem, ChatRequestSummary } from '@ruimte/contracts';
 import { FollowedTurn, waitingPrompt, WAITING_COMMENTARY, type VoiceChatCompletion, type VoiceChatFollowUp, type VoiceCompletionDelivery } from '@ruimte/voice';
-import type { VoiceFollowedChat, VoiceFollowHost, VoicePromptTicket, VoiceStartTicket } from '../actions/context.ts';
+import type { VoiceFollowedChat, VoiceFollowHost, VoicePromptTicket } from '../actions/context.ts';
 import type { VoiceClock } from './clock.ts';
 
 /* How long a chat Voice started may take from its node to the turn its first prompt opens, before Voice says it is not confirmed. */
@@ -42,7 +42,7 @@ interface Followed {
     named: VoiceFollowedChat;
     /* Null until the chat names the turn: a prompt's once its send answers, a start's once its first turn opens. */
     turn: FollowedTurn | null;
-    start: { step: 'created' | 'ready' | 'accepted'; cancelDeadline: () => void } | null;
+    start: { ready: boolean; cancelDeadline: () => void } | null;
 }
 
 const UNCONFIRMED_COMMENTARY =
@@ -58,8 +58,8 @@ export class VoiceFollower implements VoiceFollowHost {
     readonly #deps: VoiceFollowerDeps;
     readonly #followed = new Map<string, Followed>();
     #unsubscribe: (() => void) | null;
-    #tickets = 0;
-    // A start or a send still running when the session ended binds its ticket late; it follows nothing then.
+    #starts = 0;
+    // A start or a send still running when the session ended is told of late; it follows nothing then.
     #stopped = false;
 
     constructor(deps: VoiceFollowerDeps) {
@@ -82,30 +82,17 @@ export class VoiceFollower implements VoiceFollowHost {
         };
     }
 
-    expectStart(): VoiceStartTicket {
-        let entry: Followed | null = null;
-        let dropped = false;
-        return {
-            bind: (chatId, chat) => {
-                if (this.#stopped || dropped || entry !== null) {
-                    return;
-                }
-                const id = `start-${++this.#tickets}`;
-                const start: NonNullable<Followed['start']> = { step: 'created', cancelDeadline: () => undefined };
-                const made: Followed = { chatId, named: chat, turn: null, start };
-                entry = made;
-                this.#follow(made);
-                this.#deps.activity({ id: `${id}-made`, label: `Started “${chat.chat}”`, status: 'completed' });
-                start.cancelDeadline = this.#deps.clock.after(FIRST_TURN_DEADLINE_MS, () => this.#unconfirmed(made));
-                this.#look(chatId);
-            },
-            drop: () => {
-                dropped = true;
-                if (entry !== null) {
-                    this.#forget(entry.chatId, entry);
-                }
-            }
-        };
+    started(chatId: string, chat: VoiceFollowedChat): void {
+        if (this.#stopped) {
+            return;
+        }
+
+        const start: NonNullable<Followed['start']> = { ready: false, cancelDeadline: () => undefined };
+        const entry = this.#follow({ chatId, named: chat, turn: null, start });
+
+        this.#deps.activity({ id: `start-${++this.#starts}-made`, label: `Started “${chat.chat}”`, status: 'completed' });
+        start.cancelDeadline = this.#deps.clock.after(FIRST_TURN_DEADLINE_MS, () => this.#unconfirmed(entry));
+        this.#look(chatId);
     }
 
     cleared(chatId: string): void {
@@ -118,10 +105,6 @@ export class VoiceFollower implements VoiceFollowHost {
 
     follows(chatId: string): boolean {
         return this.#followed.has(chatId);
-    }
-
-    get size(): number {
-        return this.#followed.size;
     }
 
     /* The session ended: nothing more is told, and what still runs keeps running. */
@@ -178,8 +161,8 @@ export class VoiceFollower implements VoiceFollowHost {
             return;
         }
         const { start } = entry;
-        if (start !== null && start.step === 'created') {
-            start.step = 'ready';
+        if (start !== null && !start.ready) {
+            start.ready = true;
             this.#deps.activity({ id: `${chatId}-ready`, label: `“${entry.named.chat}” is running`, status: 'completed' });
         }
         if (start !== null && entry.turn === null) {
@@ -189,7 +172,6 @@ export class VoiceFollower implements VoiceFollowHost {
                 return;
             }
             entry.turn = new FollowedTurn(first.id);
-            start.step = 'accepted';
             start.cancelDeadline();
             this.#deps.activity({ id: `${chatId}-accepted`, label: `“${entry.named.chat}” took its first prompt`, status: 'completed' });
         }

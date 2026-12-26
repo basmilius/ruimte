@@ -65,7 +65,7 @@ describe('following a prompt', () => {
                 completion: { state: 'done', answer: 'Tests pass' }
             }
         ]);
-        expect(voice.size).toBe(0);
+        expect(voice.follows('chat-1')).toBe(false);
     });
 
     test('a steer joins the running turn, which is the one told when it ends', () => {
@@ -152,10 +152,11 @@ describe('following a prompt', () => {
 
     test('follows a bounded number of chats, letting the oldest go', () => {
         const voice = follower();
-        for (let i = 0; i <= MAX_FOLLOWED; i++) {
-            voice.expectPrompt(`chat-${i}`, NAMED).bind(`t${i}`);
+        const ids = Array.from({ length: MAX_FOLLOWED + 1 }, (_, i) => `chat-${i}`);
+        for (const [index, chatId] of ids.entries()) {
+            voice.expectPrompt(chatId, NAMED).bind(`t${index}`);
         }
-        expect(voice.size).toBe(MAX_FOLLOWED);
+        expect(ids.filter((chatId) => !voice.follows(chatId))).toEqual(['chat-0']);
         chats.set('chat-0', [turn('t0', 'done')], info('idle', null));
         expect(completions).toEqual([]);
     });
@@ -168,7 +169,7 @@ describe('following a prompt', () => {
         voice.expectPrompt('chat-2', NAMED).bind('t2');
         voice.cleared('chat-1');
         expect(cancelled).toEqual(['chat-1']);
-        expect(voice.size).toBe(1);
+        expect([voice.follows('chat-1'), voice.follows('chat-2')]).toEqual([false, true]);
         chats.set('chat-1', [turn('t3', 'done')], info('idle', null));
         chats.set('chat-2', [turn('t2', 'done')], info('idle', null));
         expect(completions.map((entry) => entry.followUp.chatId)).toEqual(['chat-2']);
@@ -188,8 +189,7 @@ describe('following a prompt', () => {
 describe('following a start', () => {
     test('tells the chat made, its runtime ready, its first prompt taken, and the end of that first turn', () => {
         const voice = follower();
-        const ticket = voice.expectStart();
-        ticket.bind('chat-new', { chat: 'Tests', project: 'Shop' });
+        voice.started('chat-new', { chat: 'Tests', project: 'Shop' });
         expect(activity.map((entry) => entry.label)).toEqual(['Started “Tests”']);
         // The chat is made by the outbox and has no turn yet.
         chats.set('chat-new', [], info('idle', null), 'info');
@@ -207,7 +207,7 @@ describe('following a start', () => {
 
     test('a first turn that does not start in time is told as not confirmed, never as done', () => {
         const voice = follower();
-        voice.expectStart().bind('chat-new', { chat: 'Tests', project: 'Shop' });
+        voice.started('chat-new', { chat: 'Tests', project: 'Shop' });
         chats.set('chat-new', [], info('idle', null), 'info');
         clock.advance(FIRST_TURN_DEADLINE_MS - 1);
         expect(reports).toEqual([]);
@@ -224,23 +224,28 @@ describe('following a start', () => {
         const voice = follower();
         chats.set('chat-new', [turn('t1', 'done'), said('t1', 'All green')], info('idle', null));
         chats.set('chat-1', [turn('t2', 'done'), said('t2', 'Done')], info('idle', null));
-        const start = voice.expectStart();
         const prompt = voice.expectPrompt('chat-1', NAMED);
         voice.stop();
-        start.bind('chat-new', NAMED);
+        voice.started('chat-new', NAMED);
         prompt.bind('t2');
         // A ticket taken after the end is as empty.
         voice.expectPrompt('chat-1', NAMED).bind('t2');
-        voice.expectStart().bind('chat-new', NAMED);
-        expect([voice.size, clock.pending, activity, completions, reports]).toEqual([0, 0, [], [], []]);
+        expect([voice.follows('chat-new'), voice.follows('chat-1')]).toEqual([false, false]);
+        expect([clock.pending, activity, completions, reports]).toEqual([0, [], [], []]);
     });
 
-    test('a start or a send that failed follows nothing and sets no clock', () => {
+    test('a first turn that opened before the start answered is still told', () => {
         const voice = follower();
-        const ticket = voice.expectStart();
-        ticket.drop();
-        ticket.bind('chat-new', NAMED);
+        chats.set('chat-new', [turn('t1', 'done'), said('t1', 'All green')], info('idle', null));
+        voice.started('chat-new', NAMED);
+        expect(completions.map((entry) => [entry.followUp.chatId, entry.followUp.turnId])).toEqual([['chat-new', 't1']]);
+        expect(clock.pending).toBe(0);
+    });
+
+    test('a send that failed follows nothing and sets no clock', () => {
+        const voice = follower();
         voice.expectPrompt('chat-1', NAMED).drop();
-        expect([voice.size, clock.pending, activity]).toEqual([0, 0, []]);
+        expect(voice.follows('chat-1')).toBe(false);
+        expect([clock.pending, activity]).toEqual([0, []]);
     });
 });

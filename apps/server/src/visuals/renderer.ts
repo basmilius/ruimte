@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { cancellableTimeout } from '@adecore/utils/async';
+import { cancellableTimeout, type Timer } from '@adecore/utils/async';
 import { REPLY_COLUMN_WIDTH, VISUAL_MEASURE_WIDTHS, type VisualAppearance, type VisualHeight } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
@@ -38,9 +38,6 @@ export interface RenderProcess {
 }
 
 export type RenderLauncher = (job: RenderJob, budgetMs: number) => RenderProcess;
-
-/* Calls `run` after `ms`, unless the function it answers is called first. */
-export type Schedule = (ms: number, run: () => void) => () => void;
 
 type VisualRenderErrorCode = 'preview-unavailable' | 'preview-timeout' | 'preview-failed';
 
@@ -113,11 +110,7 @@ export async function readOutput(
  * Starts `command` in a process group of its own, so a kill reaches the browser it starts as well,
  * with a profile folder made for it and removed once the group is gone.
  */
-export function childLauncher(
-    command: readonly string[],
-    env: Record<string, string | undefined> = process.env,
-    reserve: (port: number) => () => void = (port) => reservedPorts.reserve(port)
-): RenderLauncher {
+export function childLauncher(command: readonly string[]): RenderLauncher {
     return (job, budgetMs) => {
         const releases: Array<() => void> = [];
         let child: Bun.Subprocess<'pipe', 'pipe', 'ignore'> | null = null;
@@ -138,11 +131,11 @@ export function childLauncher(
             if (killed) {
                 return null;
             }
-            child = Bun.spawn([...command], { env, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', detached: true });
+            child = Bun.spawn([...command], { env: process.env, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', detached: true });
             // Stdin stays open: its end is how the child learns the daemon went.
             await child.stdin.write(`${JSON.stringify({ ...job, profile, budgetMs } satisfies RenderRequest)}\n`);
             await child.stdin.flush();
-            return readOutput(child.stdout, reserve, releases);
+            return readOutput(child.stdout, (port) => reservedPorts.reserve(port), releases);
         })();
         const gone = answer
             .catch(() => null)
@@ -176,21 +169,15 @@ export function childLauncher(
 }
 
 interface VisualRendererOptions {
-    slots?: number;
-    previewLimitMs?: number;
-    measureLimitMs?: number;
     warn?: (line: string) => void;
-    schedule?: Schedule;
+    schedule?: Timer;
     now?: () => number;
 }
 
 export class VisualRenderer {
     private readonly launch: RenderLauncher;
-    private readonly slots: number;
-    private readonly previewLimitMs: number;
-    private readonly measureLimitMs: number;
     private readonly warn: (line: string) => void;
-    private readonly schedule: Schedule;
+    private readonly schedule: Timer;
     private readonly now: () => number;
     private readonly waiting: Array<() => void> = [];
     private readonly live = new Set<RenderProcess>();
@@ -199,9 +186,6 @@ export class VisualRenderer {
 
     constructor(launch: RenderLauncher, options: VisualRendererOptions = {}) {
         this.launch = launch;
-        this.slots = options.slots ?? SLOTS;
-        this.previewLimitMs = options.previewLimitMs ?? PREVIEW_LIMIT_MS;
-        this.measureLimitMs = options.measureLimitMs ?? MEASURE_LIMIT_MS;
         this.warn = options.warn ?? ((line) => console.warn(line));
         this.schedule = options.schedule ?? cancellableTimeout;
         this.now = options.now ?? Date.now;
@@ -209,10 +193,10 @@ export class VisualRenderer {
 
     /* The page at one width as a client draws it, with its console; refuses under a code of its own when that cannot be done. */
     async preview(html: string, width: number, appearance: VisualAppearance): Promise<RenderedPreview> {
-        const outcome = await this.run({ html, widths: [width], appearance, capture: true }, this.previewLimitMs).catch((e: unknown) => {
+        const outcome = await this.run({ html, widths: [width], appearance, capture: true }, PREVIEW_LIMIT_MS).catch((e: unknown) => {
             throw new VisualRenderError('preview-failed', `The preview could not start: ${errorText(e)}`);
         });
-        const seconds = Math.round(this.previewLimitMs / 1000);
+        const seconds = Math.round(PREVIEW_LIMIT_MS / 1000);
         if (outcome.kind === 'stopped') {
             throw new VisualRenderError('preview-unavailable', 'This machine is stopping, so it renders no preview; show the page without one');
         }
@@ -253,7 +237,7 @@ export class VisualRenderer {
     async measure(html: string): Promise<VisualHeight[] | undefined> {
         let outcome: RunOutcome;
         try {
-            outcome = await this.run({ html, widths: [...VISUAL_MEASURE_WIDTHS], appearance: 'dark', capture: false }, this.measureLimitMs);
+            outcome = await this.run({ html, widths: [...VISUAL_MEASURE_WIDTHS], appearance: 'dark', capture: false }, MEASURE_LIMIT_MS);
         } catch (e) {
             this.warn(`Measuring a visual failed, so it is shown without heights: ${errorText(e)}`);
             return undefined;
@@ -263,7 +247,7 @@ export class VisualRenderer {
         }
         const answer = outcome.kind === 'answer' ? outcome.answer : null;
         if (outcome.kind === 'late' || (answer?.ok === true && answer.pages.length === 0)) {
-            this.warn(`Measuring a visual took longer than ${Math.round(this.measureLimitMs / 1000)} s, so it is shown without heights`);
+            this.warn(`Measuring a visual took longer than ${Math.round(MEASURE_LIMIT_MS / 1000)} s, so it is shown without heights`);
             return undefined;
         }
         if (answer === null || !answer.ok) {
@@ -324,7 +308,7 @@ export class VisualRenderer {
     }
 
     private pump(): void {
-        while (this.running < this.slots && this.waiting.length > 0) {
+        while (this.running < SLOTS && this.waiting.length > 0) {
             this.waiting.shift()!();
         }
     }

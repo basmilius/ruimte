@@ -1,22 +1,16 @@
-import { describe, expect, test } from 'bun:test';
-import { voiceToolDefinitions, type ActionCall, type ActionName, type ActionResult, type VoiceToolDefinition } from '@ruimte/actions';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { ACTION_DOMAINS, voiceToolsFor, type ActionCall, type ActionName, type ActionResult, type VoiceToolDefinition } from '@ruimte/actions';
 import type { ProjectContent } from '@ruimte/contracts';
 import { daemonVoiceTools } from '@ruimte/voice';
-import { voiceActionCall, type ServerActionContext, type VoiceCaller } from '../actions/context.ts';
+import { voiceActionCall, type ServerActionContext } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voicePolicy, type VoicePolicy } from './action-policy.ts';
 import { MAX_CALLS_PER_SESSION, VoiceToolExecutor, type VoiceActionRunner } from './tool-executor.ts';
-import { settle } from './voice-fakes.ts';
+import { settle, voiceCaller } from './voice-fakes.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
-const CALLER: VoiceCaller = {
-    sessionId: 'session-1',
-    owner: { clientId: 'client-1', sceneId: 'scene-1' },
-    projectId: 'project-1',
-    timeZone: 'UTC'
-};
 const SHOP = {
     name: 'Shop',
     views: [{ id: 'main', kind: 'canvas', name: 'Main', nodes: [{ id: 'chat-1', kind: 'chat', title: 'Builder', x: 0, y: 0, w: 1, h: 1 }], edges: [] }]
@@ -139,7 +133,7 @@ describe('VoiceToolExecutor', () => {
             code: 'not-offered'
         });
         expect(await tool.execute('communicate', '[1, 2]', 'c')).toMatchObject({ ok: false, code: 'invalid-arguments' });
-        const offeredAnyway = executor({ tools: voiceToolDefinitions(), policy: voicePolicy() });
+        const offeredAnyway = executor({ tools: voiceToolsFor(ACTION_DOMAINS), policy: voicePolicy() });
         expect(await offeredAnyway.tool.execute('manage_views', JSON.stringify({ action: 'view.delete', viewId: 'v' }), 'd')).toMatchObject({
             ok: false,
             code: 'not-for-voice'
@@ -200,7 +194,6 @@ describe('VoiceToolExecutor', () => {
         let refuse = false;
         const base = voicePolicy();
         const policy: VoicePolicy = {
-            actions: base.actions,
             check: (name, input) => {
                 checks += 1;
                 return refuse ? { code: 'not-for-voice', message: 'off' } : base.check(name, input);
@@ -299,6 +292,35 @@ describe('VoiceToolExecutor', () => {
         expect(await tool.confirm('token-1', true)).toMatchObject({ code: 'unknown-confirmation' });
     });
 
+    test('a confirmation asked or answered while the project cannot be read is void, and the log says why', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            for (const unread of ['asked', 'answered']) {
+                let step = 'asked';
+                const { tool, runner } = executor({
+                    stateOf: async () => {
+                        if (step === unread) {
+                            throw new Error('the project file went');
+                        }
+                        return 'project-1@4';
+                    }
+                });
+                const asking = tool.execute('communicate', send('c1'), 'send-1');
+                await settle();
+                runner.ran[0]!.resolve(needsConfirmation());
+                await asking;
+                step = 'answered';
+                expect(await tool.confirm('token-1', true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
+                expect(runner.confirmed).toMatchObject([{ token: 'token-1', approved: false }]);
+            }
+            expect(warn.mock.calls.map(([line]) => String(line))).toEqual(
+                Array.from({ length: 2 }, () => 'Voice session session-1 could not read the state of its project: the project file went')
+            );
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     test('a session that ends leaves nothing to confirm or undo, here or in the registry', async () => {
         const { tool, runner } = executor();
         const asking = tool.execute('communicate', send('c1'), 'send-1');
@@ -359,7 +381,7 @@ describe('VoiceToolExecutor', () => {
             runner: serverActions,
             policy: voicePolicy(),
             tools: daemonVoiceTools(),
-            call: () => voiceActionCall(host, PLACE, CALLER),
+            call: () => voiceActionCall(host, PLACE, voiceCaller()),
             live: () => true,
             now: () => 0,
             spokenAt: () => null
@@ -395,7 +417,7 @@ describe('VoiceToolExecutor', () => {
                 runner: serverActions,
                 policy: voicePolicy(),
                 tools: daemonVoiceTools(),
-                call: () => voiceActionCall(host, PLACE, CALLER),
+                call: () => voiceActionCall(host, PLACE, voiceCaller()),
                 live: () => true,
                 now: () => 0,
                 spokenAt: () => null,

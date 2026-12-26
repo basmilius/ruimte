@@ -15,6 +15,7 @@ import {
     spokeSince
 } from '@ruimte/voice';
 import { bestEffort } from '../best-effort.ts';
+import { errorText } from '../error-text.ts';
 import type { VoicePolicy } from './action-policy.ts';
 
 /* The registry as the executor reaches it: the daemon's `serverActions`, or a fake in a test. */
@@ -22,7 +23,7 @@ export interface VoiceActionRunner<Context> {
     execute(name: ActionName, input: unknown, call: ActionCall<Context>): Promise<ActionResult>;
     confirm(token: string, approved: boolean, call: ActionCall<Context>): Promise<ActionResult>;
     /* Drops what this actor was asked and could undo, once its session ended. */
-    forget?(actor: ActionCall<Context>['actor']): void;
+    forget(actor: ActionCall<Context>['actor']): void;
 }
 
 /* The question of an action that asks first, as the registry wrote it; what the phone shows beside its Confirm and Cancel. */
@@ -197,7 +198,7 @@ export class VoiceToolExecutor<Context> {
     /* The session ended: nothing it was asked is left to answer, here or in the registry. */
     forget(): void {
         this.#confirmations.clear();
-        this.#options.runner.forget?.(this.#options.call().actor);
+        this.#options.runner.forget(this.#options.call().actor);
     }
 
     /* A token this session will never use is taken back from the registry too, as a cancel. */
@@ -206,10 +207,15 @@ export class VoiceToolExecutor<Context> {
     }
 
     async #state(): Promise<string | null> {
-        try {
-            return (await this.#options.stateOf?.()) ?? null;
-        } catch {
+        if (this.#options.stateOf === undefined) {
             return null;
+        }
+        try {
+            return await this.#options.stateOf();
+        } catch (e) {
+            console.warn(`Voice session ${this.#options.sessionId} could not read the state of its project: ${errorText(e)}`);
+            // Equal to no other state, so a question asked or answered without a known one is refused as stale.
+            return `unread:${crypto.randomUUID()}`;
         }
     }
 

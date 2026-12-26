@@ -69,7 +69,7 @@ export function liveSessionBody(request: LiveSessionRequest, runner: LiveRunner)
     };
 }
 
-export function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer {
+function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer {
     if (typeof value !== 'object' || value === null) {
         return false;
     }
@@ -82,7 +82,7 @@ export function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer 
 // An id OpenAI gives a session goes into a path, so only the characters an id is made of.
 const SESSION_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
-export function isLiveSessionId(value: string): boolean {
+function isLiveSessionId(value: string): boolean {
     return SESSION_ID.test(value);
 }
 
