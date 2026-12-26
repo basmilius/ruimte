@@ -72,16 +72,9 @@ private final class BeganPinch: UIPinchGestureRecognizer {
         let frame = ChatVisualFrame(
             visual: ChatVisual(id: "board", title: "Board", at: 0), page: Data(html.utf8), theme: .dark, fill: true,
             board: camera)
-        let coordinator = ChatVisualFrame.Coordinator()
-        coordinator.parent = frame
-        let view = ChatVisualFrame.webView(frame, coordinator: coordinator)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 400, height: 760)
-        view.frame = window.frame
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        let mounted = VisualWindow(frame, size: CGSize(width: 400, height: 760))
+        defer { mounted.close() }
+        let view = mounted.view
         let scrollView = view.scrollView
         let fit = (400 - 2 * DesignBoard.pad) / 2000
 
@@ -89,7 +82,7 @@ private final class BeganPinch: UIPinchGestureRecognizer {
         XCTAssertEqual(scrollView.zoomScale, fit, accuracy: 0.001)
         XCTAssertEqual(scrollView.contentSize.width, 400, accuracy: 1)
 
-        coordinator.perform(NSSelectorFromString("moved:"), with: BeganPinch())
+        mounted.coordinator.perform(NSSelectorFromString("moved:"), with: BeganPinch())
         scrollView.setZoomScale(2, animated: false)
         scrollView.setContentOffset(CGPoint(x: 900, y: 1200), animated: false)
         await fulfillment(

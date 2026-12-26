@@ -131,12 +131,9 @@ final class MachineIconTests: XCTestCase {
 
     func finish(_ index: Int, icon: String, extra: [String: JSONValue] = [:]) {
         pending.removeValue(forKey: index)?.resume(
-            returning: .object(
-                [
-                    "id": .string("machine"), "label": .string("Machine"), "platform": .string("darwin"),
-                    "version": .string("1"), "reachability": .string("lan"), "authenticated": .bool(true),
-                    "icon": .object(["kind": .string("lucide"), "value": .string(icon)]),
-                ].merging(extra) { _, new in new }))
+            returning: EndpointWire.info(
+                ["icon": .object(["kind": .string("lucide"), "value": .string(icon)])].merging(extra) { _, new in new })
+        )
     }
 
     func fail(_ index: Int) {
@@ -145,10 +142,8 @@ final class MachineIconTests: XCTestCase {
 
     func change(icon: String?, extra: [String: JSONValue] = [:]) {
         event?(
-            .object(
-                [
-                    "id": .string("machine"), "label": .string("Machine"), "nameSource": .string("chosen"),
-                    "icon": icon.map { .object(["kind": .string("lucide"), "value": .string($0)]) } ?? .null,
-                ].merging(extra) { _, new in new }))
+            EndpointWire.changed(
+                ["icon": icon.map { .object(["kind": .string("lucide"), "value": .string($0)]) } ?? .null]
+                    .merging(extra) { _, new in new }))
     }
 }

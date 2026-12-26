@@ -105,13 +105,14 @@ import RuimtePulsar
 
     // MARK: - The project Ruimte, opened
 
-    private static let ruimteFolder = "/Users/bas/Development/Projects/ruimte"
     static let projectsFolder = "/Users/bas/Development/Projects"
+    static let ruimteFolder = "\(projectsFolder)/ruimte"
 
     private static func entry(name: String, path: String, kind: String) -> JSONValue {
         .object([
-            "name": .string(name), "path": .string(path), "kind": .string(kind), "size": .null,
-            "mtime": .number(now), "hidden": .bool(name.hasPrefix(".")), "ignored": .bool(false),
+            "name": .string(name), "path": .string(path), "kind": .string(kind),
+            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now),
+            "hidden": .bool(name.hasPrefix(".")), "ignored": .bool(false),
         ])
     }
 
@@ -537,15 +538,7 @@ import RuimtePulsar
             }
             return .object([
                 "path": .string(path),
-                "entries": .array(
-                    listing.map { name, kind in
-                        .object([
-                            "name": .string(name), "path": .string("\(path)/\(name)"), "kind": .string(kind),
-                            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now),
-                            "hidden": .bool(false),
-                            "ignored": .bool(false),
-                        ])
-                    }),
+                "entries": .array(listing.map { entry(name: $0, path: "\(path)/\($0)", kind: $1) }),
                 "truncated": .bool(false),
             ])
         default:
@@ -644,7 +637,7 @@ import RuimtePulsar
         return Project(
             summary: .object([
                 "projectId": .string(id), "name": .string(name), "color": .string(color),
-                "folder": .string("/Users/bas/Development/Projects/\(id)"),
+                "folder": .string("\(projectsFolder)/\(id)"),
                 "lastOpenedAt": .number(now - opened * minute),
                 "available": .bool(true), "icon": .object(["kind": .string("lucide"), "value": .string(icon)]),
                 "nameSource": .string("chosen"),
