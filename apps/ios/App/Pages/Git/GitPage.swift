@@ -11,9 +11,9 @@ func gitRepoIcon(_ kind: GitRepoKind) -> String {
     }
 }
 
-/// The git sheet: Changes, History and Branches as segments under a pill that says where the project stands and
-/// switches between the project folder and its worktrees. Every repository the folder holds is in it at once;
-/// the staged files say where a commit lands, so there is no repository to pick first.
+/// The git sheet: the changes with the history under them, and a pill that says where the project stands and opens the
+/// sheet with its worktrees and branches. Every repository the folder holds is in it at once; the staged files say
+/// where a commit lands, so there is no repository to pick first.
 struct GitPage: View {
     let client: any MachineRequesting
     let folder: String
@@ -25,7 +25,6 @@ struct GitPage: View {
     @State private var root: String?
     @State private var repositories = GitRepositories()
     @State private var projectWorktrees: GitWorktreesState
-    @State private var segment = GitSegment.changes
     @State private var history = GitHistoryModel()
     @State private var commitModel: GitCommitModel?
     @State private var showRepositories = false
@@ -35,7 +34,7 @@ struct GitPage: View {
     @State private var note: String?
     @State private var detent = PresentationDetent.large
     @State private var changeFolder: GitFolderTarget?
-    @State private var discarding: GitChangeEntry?
+    @State private var discard: GitConfirmation?
     @State private var branchSheet = false
     @State private var actions: GitBranchActions?
 
@@ -57,7 +56,7 @@ struct GitPage: View {
 
     var body: some View {
         GitChangesList(
-            client: client, repositories: repositories, folder: current, note: $note,
+            client: client, repositories: repositories, folder: current, note: $note, discard: $discard,
             onDiff: { places.diff = $0 }, onConflict: { conflictFile = $0 }, onCommit: openCommit,
             commit: commit,
             onFolder: { key, untracked in changeFolder = GitFolderTarget(key: key, untracked: untracked) },
@@ -75,7 +74,7 @@ struct GitPage: View {
         .navigationDestination(item: $changeFolder) { target in
             GitChangeFolderPage(
                 client: client, repositories: repositories, untracked: target.untracked, prefix: target.key,
-                onDiscard: { discarding = $0 },
+                onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
                 jump: { key in changeFolder = key.map { GitFolderTarget(key: $0, untracked: target.untracked) } },
                 project: project, commit: commit
             )
@@ -104,22 +103,6 @@ struct GitPage: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
-        }
-        .alert(
-            String(localized: "Discard the changes to this file?"), isPresented: $discarding.isPresent(),
-            presenting: discarding
-        ) { entry in
-            Button(String(localized: "Discard"), role: .destructive) {
-                Task {
-                    let answer = await repositories.discard(client: client, cwd: entry.checkout.path, path: entry.path)
-                    note = answer?.stash.map {
-                        String(localized: "Discarded \(entry.path). Restore it with git stash pop \($0).")
-                    }
-                }
-            }
-            Button(String(localized: "Cancel"), role: .cancel) {}
-        } message: { entry in
-            Text(verbatim: entry.path)
         }
         .task(id: current) {
             await repositories.run(client: client, folder: current)
@@ -346,109 +329,5 @@ struct GitAheadBehind: View {
         }
         .font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
         .accessibilityLabel(ahead > 0 || behind > 0 ? "\(ahead) ahead, \(behind) behind" : "")
-    }
-}
-
-struct GitGroupHeader: View {
-    let group: String
-    let count: Int
-    let busy: Bool
-    let onStage: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(Self.title(group))
-            Text("\(count)").monospacedDigit().foregroundStyle(MobileStyle.muted)
-            Spacer()
-            if group != "conflicted" {
-                Button(group == "staged" ? "Unstage all" : "Stage all", action: onStage)
-                    .font(.caption).buttonStyle(.plain).foregroundStyle(MobileStyle.accent).disabled(busy)
-            }
-        }
-    }
-
-    static func title(_ group: String) -> String {
-        switch group {
-        case "conflicted": String(localized: "Conflicted", comment: "Git state of a file")
-        case "staged": String(localized: "Staged", comment: "Git state of a file")
-        case "unstaged": String(localized: "Unstaged", comment: "Git state of a file")
-        case "untracked": String(localized: "Untracked", comment: "Git state of a file")
-        default: group.capitalized
-        }
-    }
-}
-
-struct GitRepoHeaderRow: View {
-    let checkout: GitCheckout
-    let count: Int
-    let staged: Bool
-    let conflicted: Bool
-    let busy: Bool
-    let onStage: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(lucide: gitRepoIcon(checkout.kind), size: 13).foregroundStyle(MobileStyle.faint)
-            Text(checkout.label).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
-            Text("\(count)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
-            Spacer()
-            if !conflicted {
-                Button(staged ? "Unstage" : "Stage", action: onStage)
-                    .font(.caption).buttonStyle(.plain).foregroundStyle(MobileStyle.accent).disabled(busy)
-            }
-        }
-        .listRowInsets(EdgeInsets(top: 6, leading: 28, bottom: 2, trailing: 28))
-    }
-}
-
-struct GitHaltedRows: View {
-    let client: any MachineRequesting
-    let repositories: GitRepositories
-    let checkout: GitCheckout
-    let named: Bool
-    @State private var confirmAbort = false
-
-    private var session: GitConflictSession { repositories.conflicts[path: checkout.path] }
-
-    var body: some View {
-        NavigationLink {
-            GitConflictsPage(client: client, session: session)
-        } label: {
-            HStack(spacing: 10) {
-                Image(lucide: "git-merge", size: 16).foregroundStyle(MobileStyle.statusNeedsYou)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(GitHaltedText.title(checkout, named: named)).lineLimit(1)
-                    Text(
-                        checkout.conflictCount == 0
-                            ? "All files resolved." : "\(checkout.conflictCount) files conflict"
-                    ).font(.caption).foregroundStyle(MobileStyle.muted)
-                }
-            }
-        }
-        if let operation = checkout.operation {
-            HStack(spacing: 8) {
-                Button(GitConflictModel.continueLabel(operation)) { Task { await finish("continue") } }
-                    .disabled(session.busy || checkout.conflictCount > 0)
-                Button(GitConflictModel.abortLabel(operation), role: .destructive) { confirmAbort = true }
-                    .disabled(session.busy)
-                Spacer(minLength: 0)
-            }
-            .buttonStyle(.mobileCapsuleSmall)
-            .modifier(
-                GitAbortConfirmation(operation: operation, isPresented: $confirmAbort) {
-                    Task { await finish("abort") }
-                })
-        }
-        if session.busy {
-            GitBusyRow(text: session.progress ?? String(localized: "Working"))
-        }
-        if let problem = session.problem {
-            Label(problem, lucideIcon: "triangle-alert").font(.caption).foregroundStyle(MobileStyle.statusError)
-        }
-    }
-
-    private func finish(_ action: String) async {
-        await session.finish(client: client, action: action)
-        await repositories.refresh(client: client, cwd: checkout.path)
     }
 }

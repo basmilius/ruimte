@@ -78,9 +78,7 @@ import SwiftUI
         failure = nil
         conflict = false
         do {
-            try await store.save(
-                LaunchEditing.saved(drafts), baseRev: baseRev,
-                imported: LaunchEditing.importedIDs(drafts, existing: store.document?.launches ?? []))
+            try await store.save(LaunchEditing.saved(drafts), baseRev: baseRev)
             return true
         } catch {
             conflict = error as? LaunchSaveFailure == .conflict

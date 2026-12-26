@@ -146,7 +146,7 @@ struct GitPatchView: View {
                 Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.muted)
                     .frame(width: Self.numberWidth, alignment: .trailing)
                 Text(line.text.isEmpty ? " " : line.text)
-                    .foregroundStyle(line.kind == .hunk ? MobileStyle.muted : MobileStyle.text)
+                    .foregroundStyle(MobileStyle.text)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: widest, maxWidth: .infinity, alignment: .leading)
             }
@@ -161,7 +161,6 @@ struct GitPatchView: View {
         switch kind {
         case .added: MobileStyle.positive.opacity(0.2)
         case .removed: MobileStyle.statusError.opacity(0.2)
-        case .hunk: MobileStyle.fill
         default: .clear
         }
     }

@@ -2,7 +2,7 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// Every repository the project folder holds, from the pill of the git sheet. Changes, fetch, pull and push cover
+/// Every repository the project folder holds, from the menu of the git sheet. Changes, fetch, pull and push cover
 /// all of them, and the actions over all say how many they move; a repository opens its own page for what names
 /// one repository. One that moved on both sides asks how it comes together.
 struct GitRepositoriesPage: View {

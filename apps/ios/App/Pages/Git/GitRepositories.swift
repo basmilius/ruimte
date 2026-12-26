@@ -25,12 +25,10 @@ import SwiftUI
     var named: Bool { checkouts.count > 1 }
     var changeCount: Int { checkouts.reduce(0) { $0 + $1.files.count } }
     var ahead: Int { checkouts.reduce(0) { $0 + $1.ahead } }
-    var behind: Int { checkouts.reduce(0) { $0 + $1.behind } }
 
     @ObservationIgnored private var leases: [String: MachineSubscription] = [:]
     /// What was made of the conflicts of every checkout so far, worktrees a merge stopped in included.
     @ObservationIgnored let conflicts = GitCheckoutCache(GitConflictSession.init(cwd:))
-    @ObservationIgnored let worktrees = GitCheckoutCache(GitWorktreesState.init(repo:))
 
     func checkout(_ path: String) -> GitCheckout? { checkouts.first { $0.path == path } }
 
@@ -115,15 +113,12 @@ import SwiftUI
     }
 
     private func apply(_ payload: JSONValue) {
-        guard let event = try? payload.decoded(as: GitStatusEvent.self),
-            let index = checkouts.firstIndex(where: { $0.path == event.cwd })
-        else { return }
-        checkouts[index].status = hideNested(event.status, root: event.cwd)
-        checkouts[index].failure = nil
+        guard let event = try? payload.decoded(as: GitStatusEvent.self), checkout(event.cwd) != nil else { return }
+        store(path: event.cwd, result: .success(event.status))
         revision += 1
     }
 
-    private func hideNested(_ status: GitStatus, root: String) -> GitStatus? {
+    private func hideNested(_ status: GitStatus, root: String) -> GitStatus {
         GitPanel.withoutNestedRepos(status, root: root, others: checkouts.map(\.path))
     }
 }

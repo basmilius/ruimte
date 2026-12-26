@@ -1,9 +1,10 @@
+import RuimteShared
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
 struct RichChatComposer: UIViewRepresentable {
-    @Binding var text: String
+    let text: String
     @Binding var selection: NSRange
     let mentions: [String]
     let skills: [String]
@@ -16,7 +17,7 @@ struct RichChatComposer: UIViewRepresentable {
     /// The files the text names, each drawn on its one character.
     var pills: [ChatComposerPillLook] = []
     /// Takes a person's edit in place of `text`, with the span it replaced, and answers with the pills it leaves.
-    var edited: ((String, ChatTextEdit?) -> [ChatComposerPillLook])?
+    let edited: (String, ChatTextEdit?) -> [ChatComposerPillLook]
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -113,11 +114,7 @@ struct RichChatComposer: UIViewRepresentable {
             let edit = pendingEdit
             pendingEdit = nil
             known = view.text
-            if let edited = parent.edited {
-                looks = edited(view.text, edit)
-            } else {
-                parent.text = view.text
-            }
+            looks = parent.edited(view.text, edit)
             parent.selection = view.selectedRange
             if view.markedTextRange == nil { decorate(view) }
             view.revealCaretAfterLayout()
@@ -222,7 +219,7 @@ final class ComposerTextView: UITextView {
         {
             importItems(providers)
         } else if let pasteLongText, let text = UIPasteboard.general.string,
-            text.utf8.count >= ChatDraftLimits.pasteBytes
+            text.utf8.count >= MessageLimits.inlineTextBytes
         {
             pasteLongText(text)
         } else {
@@ -333,7 +330,7 @@ final class ComposerPillAttachment: NSTextAttachment {
             let icon =
                 thumbnail == nil
                 ? UIImage.lucide(
-                    look.image ? "image" : FileKinds.icon(name: look.upload.name, kind: "file"), size: mark)?
+                    look.image ? "image" : FileKinds.icon(name: look.upload.name), size: mark)?
                     .withTintColor(color, renderingMode: .alwaysOriginal) : nil
             image = UIGraphicsImageRenderer(size: size, format: format).image { context in
                 let shape = UIBezierPath(

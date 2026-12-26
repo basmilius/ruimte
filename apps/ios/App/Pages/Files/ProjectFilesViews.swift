@@ -152,6 +152,17 @@ struct FileMentionMenu<Label: View>: View {
     }
 }
 
+/// The git letter of a file, in the color of its state and spoken as a word.
+struct GitMarkText: View {
+    let mark: String
+
+    var body: some View {
+        Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold))
+            .foregroundStyle(mark == "!" ? MobileStyle.statusNeedsYou : gitStatusColor(mark))
+            .accessibilityLabel(GitFileMarks.spoken(mark))
+    }
+}
+
 /// A file the filter found: its name with what was typed lit, the folder it is in under it, and its git letter.
 struct FileMatchRow: View {
     let path: String
@@ -169,10 +180,7 @@ struct FileMatchRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            if let mark {
-                Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold)).foregroundStyle(
-                    gitStatusColor(mark))
-            }
+            if let mark { GitMarkText(mark: mark) }
         }
         .padding(.horizontal, PageMetrics.margin)
         .frame(minHeight: height)
@@ -197,18 +205,10 @@ struct FilesFound: Equatable {
 }
 
 /// A name a person types for a file or folder: a new name for one, or a new one in a folder.
-enum FilesNaming: Identifiable, Equatable {
+enum FilesNaming: Equatable {
     case rename(String)
     case newFile(in: String)
     case newFolder(in: String)
-
-    var id: String {
-        switch self {
-        case .rename(let path): "rename\u{0}\(path)"
-        case .newFile(let folder): "file\u{0}\(folder)"
-        case .newFolder(let folder): "folder\u{0}\(folder)"
-        }
-    }
 
     var title: String {
         switch self {
@@ -259,7 +259,11 @@ struct FileNamingPrompt: ViewModifier {
 
     private func apply(_ pending: FilesNaming) async {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !trimmed.contains("/") else { return }
+        guard !trimmed.isEmpty else { return }
+        guard !trimmed.contains("/") else {
+            problem = String(localized: "Enter a name without a slash")
+            return
+        }
         var payload: [String: JSONValue] = [:]
         if let projectID { payload["projectId"] = .string(projectID) }
         let type: WireRequest

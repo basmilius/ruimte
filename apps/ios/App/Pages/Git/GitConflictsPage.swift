@@ -2,11 +2,9 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-struct GitConflictTarget: Hashable, Identifiable {
+struct GitConflictTarget: Hashable {
     let cwd: String
     let path: String
-
-    var id: String { "\(cwd)\u{0}\(path)" }
 }
 
 /// What a pull, a merge or a rebase left behind in one checkout: every file that waits on a person, and
@@ -370,22 +368,17 @@ private struct GitConflictBlockView: View {
     let onClear: () -> Void
     let onEdit: () -> Void
 
-    private var state: String {
-        guard let answer else { return String(localized: "Open", comment: "A conflict that still needs an answer") }
-        return answer.byAgent ? String(localized: "Proposed by an agent") : String(localized: "Answered")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("Conflict \(number) of \(total)").font(.footnote.weight(.semibold))
                     .foregroundStyle(MobileStyle.muted)
                 Spacer(minLength: 8)
-                if answer != nil {
+                if let answer {
                     MobileStatus(
-                        title: state,
-                        color: answer.map { $0.byAgent ? MobileStyle.accent : MobileStyle.statusIdle }
-                            ?? MobileStyle.statusNeedsYou)
+                        title: answer.byAgent
+                            ? String(localized: "Proposed by an agent") : String(localized: "Answered"),
+                        color: answer.byAgent ? MobileStyle.accent : MobileStyle.statusIdle)
                 }
             }
             if let answer {

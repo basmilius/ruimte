@@ -2,22 +2,12 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-enum GitConfirmation: Identifiable {
+enum GitConfirmation {
     case discard(cwd: String, path: String)
     case forcePush(cwd: String)
     case deleteBranch(cwd: String, ref: String, force: Bool)
     case checkout(cwd: String, ref: String)
     case rebase(cwd: String, onto: String)
-
-    var id: String {
-        switch self {
-        case .discard(let cwd, let path): "discard\u{0}\(cwd)\u{0}\(path)"
-        case .forcePush(let cwd): "force-push\u{0}\(cwd)"
-        case .deleteBranch(let cwd, let ref, let force): "delete\u{0}\(cwd)\u{0}\(ref)\u{0}\(force)"
-        case .checkout(let cwd, let ref): "checkout\u{0}\(cwd)\u{0}\(ref)"
-        case .rebase(let cwd, let onto): "rebase\u{0}\(cwd)\u{0}\(onto)"
-        }
-    }
 
     var title: String {
         switch self {
@@ -70,10 +60,7 @@ extension GitRepositories {
     ) async -> GitActionResult? {
         guard !busy else { return nil }
         busy = true
-        defer {
-            busy = false
-            progress = nil
-        }
+        defer { busy = false }
         let outcome = await perform(client: client, cwd: cwd, kind: kind, extra: extra)
         if case .failure(let error) = outcome {
             problem = error.localizedDescription
@@ -94,10 +81,7 @@ extension GitRepositories {
     func actEach(client: any MachineRequesting, targets: [(checkout: GitCheckout, kind: String)]) async {
         guard !busy, !targets.isEmpty else { return }
         busy = true
-        defer {
-            busy = false
-            progress = nil
-        }
+        defer { busy = false }
         await performEach(client: client, targets: targets, extra: [:], counted: true)
         step = nil
         await refreshAll(client: client)
@@ -112,7 +96,6 @@ extension GitRepositories {
         busy = true
         defer {
             busy = false
-            progress = nil
             step = nil
         }
         var extra: [String: JSONValue] = [
@@ -169,6 +152,20 @@ extension GitRepositories {
         return done
     }
 
+    /// A box that is not wholly checked stages everything it holds; a checked one takes it all out.
+    func toggleStaged(client: any MachineRequesting, entries: [GitChangeEntry]) async {
+        let staged = GitCheck.of(entries) != .on
+        for (cwd, files) in Dictionary(grouping: entries, by: \.checkout.path) {
+            await stage(client: client, cwd: cwd, paths: files.map(\.path), staged: staged)
+        }
+    }
+
+    /// Fast-forwards the branch, or brings in a diverged one by `strategy`, "merge" or "rebase".
+    func pull(client: any MachineRequesting, cwd: String, strategy: String? = nil) async {
+        await act(
+            client: client, cwd: cwd, kind: "pull", extra: strategy.map { ["strategy": .string($0)] } ?? [:])
+    }
+
     /// Throws away what a file holds, behind the stash git keeps to undo it with. An answer without a stash found
     /// nothing to throw away; nil means the machine refused or another action was running.
     func discard(client: any MachineRequesting, cwd: String, path: String) async -> GitDiscardResult? {
@@ -192,12 +189,7 @@ extension GitRepositories {
         client: any MachineRequesting, cwd: String, kind: String, extra: [String: JSONValue]
     ) async -> Result<GitActionResult, any Error> {
         let actionId = UUID().uuidString
-        let cancel = client.subscribe(.gitProgress) { [weak self] payload in
-            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
-                return
-            }
-            self?.progress = event.line.isEmpty ? nil : event.line
-        }
+        let cancel = client.gitProgress(actionId: actionId) { [weak self] in self?.progress = $0 }
         defer {
             cancel()
             progress = nil
@@ -209,6 +201,18 @@ extension GitRepositories {
                 try await client.request(.gitAction, payload: .object(fields)).decoded(as: GitActionResult.self))
         } catch {
             return .failure(error)
+        }
+    }
+}
+
+extension MachineRequesting {
+    /// The lines git writes while one action runs, or nil for a phase without words. Returns what ends it.
+    func gitProgress(actionId: String, _ onLine: @escaping @MainActor @Sendable (String?) -> Void) -> () -> Void {
+        subscribe(.gitProgress) { payload in
+            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
+                return
+            }
+            onLine(event.line.isEmpty ? nil : event.line)
         }
     }
 }

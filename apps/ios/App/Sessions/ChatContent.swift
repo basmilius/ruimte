@@ -79,8 +79,7 @@ extension EnvironmentValues {
     @Entry var markdownTableBleed: CGFloat = 0
 }
 
-struct ChatFileReference: Identifiable, Equatable {
-    var id: String { "\(path):\(line ?? 0)" }
+struct ChatFileReference: Equatable {
     let path: String
     let line: Int?
 
@@ -211,7 +210,7 @@ struct ChatLinkRouting: ViewModifier {
 
     private var host: UiHost {
         var host = UiHost(projectID: context.workspace?.projectID, connected: context.connected)
-        host.readsDiffs = (context.client as? MachineFeatures)?.answers(.uiDiff) == true
+        host.readsDiffs = context.client.machineAnswers(.uiDiff)
         if context.workspace != nil {
             host.open = { destination in
                 if case .diff(let cwd, _, _, true) = destination {
@@ -348,7 +347,7 @@ struct ChatPill: Hashable, Sendable {
     var icon: String? {
         switch kind {
         case .code, .ruimteSkill: nil
-        case .file(let path): FileKinds.icon(name: path, kind: path.hasSuffix("/") ? "directory" : "file")
+        case .file(let path): FileKinds.icon(name: path, directory: path.hasSuffix("/"))
         case .skill: "zap"
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
@@ -359,7 +358,7 @@ struct ChatPill: Hashable, Sendable {
     /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
     var word: String? {
         guard case .attachment(let image, let n) = kind else { return nil }
-        return image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
+        return ChatAttachmentText.word(image: image, n: n)
     }
 
     /// Whether a mark stands in place of the sigil.

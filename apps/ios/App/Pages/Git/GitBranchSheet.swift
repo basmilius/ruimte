@@ -48,7 +48,7 @@ struct GitBranchSheet: View {
                 if repositories.busy {
                     GitBusyRow(text: repositories.progress ?? String(localized: "Working"))
                 }
-                if let problem = repositories.problem {
+                if let problem = repositories.problem ?? actions.refs.problem {
                     PageNote(text: problem)
                 }
                 PageGroup(String(localized: "Project")) {

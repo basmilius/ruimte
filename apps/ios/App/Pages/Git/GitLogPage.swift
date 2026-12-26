@@ -10,6 +10,8 @@ import SwiftUI
     private(set) var loading = true
     private(set) var paging = false
     var problem: String?
+    /// Why the next page did not come, beside the button that asks for it again.
+    private(set) var pagingProblem: String?
 
     static let page = 30
     /// The most commits a machine answers with at once.
@@ -50,6 +52,7 @@ import SwiftUI
         landed += 1
         // Only a folder where not one repository answered has nothing to say but the failure.
         problem = failures > 0 && loaded.isEmpty ? String(localized: "Could not read the history.") : nil
+        pagingProblem = nil
         logs = loaded
     }
 
@@ -59,6 +62,7 @@ import SwiftUI
         paging = true
         defer { paging = false }
         let read = landed
+        var failure: String?
         var next: [GitLoadedLog] = []
         for log in logs {
             guard let cursor = log.cursor else {
@@ -66,25 +70,29 @@ import SwiftUI
                 continue
             }
             var updated = log
-            if let answer = try? await client.request(
-                .gitLog,
-                payload: .object([
-                    "cwd": .string(log.cwd), "limit": .number(Double(Self.page)), "cursor": .string(cursor),
-                ])
-            ).decoded(as: GitLogResult.self) {
+            do {
+                let answer = try await client.request(
+                    .gitLog,
+                    payload: .object([
+                        "cwd": .string(log.cwd), "limit": .number(Double(Self.page)), "cursor": .string(cursor),
+                    ])
+                ).decoded(as: GitLogResult.self)
                 updated.commits += answer.commits
                 updated.cursor = answer.cursor
-            } else {
-                updated.cursor = nil
+            } catch is CancellationError {
+                return
+            } catch {
+                failure = error.localizedDescription
             }
             next.append(updated)
         }
         guard read == landed else { return }
+        pagingProblem = failure
         logs = next
     }
 }
 
-/// The rows of a history, for the History segment of the sheet and the history page of one repository. A row
+/// The rows of a history, for the foot of the git sheet and the history page of one repository. A row
 /// opens the whole commit's diff.
 struct GitHistoryRows: View {
     let client: any MachineRequesting
@@ -115,7 +123,10 @@ struct GitHistoryRows: View {
             }
         }
         if merged.more {
-            HStack {
+            VStack(spacing: MobileSpacing.small) {
+                if let problem = history.pagingProblem, !history.paging {
+                    Label(problem, lucideIcon: "triangle-alert").font(.caption).foregroundStyle(MobileStyle.statusError)
+                }
                 if history.paging {
                     Spinner(size: 14, label: String(localized: "Loading more commits")).foregroundStyle(
                         MobileStyle.muted)

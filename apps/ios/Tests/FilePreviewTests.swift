@@ -14,20 +14,18 @@ final class FilePreviewTests: XCTestCase {
 
     func testAListedFileGetsTheMarkOfItsKind() {
         let expected = [
-            ("src", "directory", "folder"), ("link", "symlink", "file-symlink"), ("main.ts", "file", "file-code"),
-            ("App.vue", "file", "file-code"), ("package.json", "file", "file-braces"),
-            ("build.sh", "file", "file-terminal"), ("photo.heic", "file", "file-image"),
-            ("cover.avif", "file", "file-image"), ("favicon.ico", "file", "file-image"),
-            ("song.mp3", "file", "file-music"), ("voice.opus", "file", "file-music"),
-            ("clip.mov", "file", "file-play"), ("backup.zip", "file", "file-archive"),
-            ("table.csv", "file", "file-spreadsheet"), ("manual.pdf", "file", "file-text"),
-            ("README.md", "file", "file-text"), ("fix.patch", "file", "file-diff"), ("Font.woff2", "file", "file-type"),
-            ("chair.usdz", "file", "box"), ("part.STL", "file", "box"), ("scene.glb", "file", "box"),
-            ("Makefile", "file", "file"), ("notes.unknownext", "file", "file"),
+            ("main.ts", "file-code"), ("App.vue", "file-code"), ("package.json", "file-braces"),
+            ("build.sh", "file-terminal"), ("photo.heic", "file-image"), ("cover.avif", "file-image"),
+            ("favicon.ico", "file-image"), ("song.mp3", "file-music"), ("voice.opus", "file-music"),
+            ("clip.mov", "file-play"), ("backup.zip", "file-archive"), ("table.csv", "file-spreadsheet"),
+            ("manual.pdf", "file-text"), ("README.md", "file-text"), ("fix.patch", "file-diff"),
+            ("Font.woff2", "file-type"), ("chair.usdz", "box"), ("part.STL", "box"), ("scene.glb", "box"),
+            ("Makefile", "file"), ("notes.unknownext", "file"),
         ]
-        for (name, kind, icon) in expected {
-            XCTAssertEqual(FileKinds.icon(name: name, kind: kind), icon, name)
+        for (name, icon) in expected {
+            XCTAssertEqual(FileKinds.icon(name: name), icon, name)
         }
+        XCTAssertEqual(FileKinds.icon(name: "src", directory: true), "folder")
     }
 
     func testTheMachinesLanguageIsTranslatedOnlyWhereHighlightJSNamesItOtherwise() async throws {
@@ -113,7 +111,7 @@ final class FilePreviewTests: XCTestCase {
                 XCTAssertEqual(info.title, "Tone", name)
                 XCTAssertEqual(info.artist, "Ruimte", name)
             }
-            XCTAssertGreaterThan(machine.pieces, 0, name)
+            XCTAssertGreaterThan(machine.byteReads, 0, name)
             loader.cancel()
         }
     }
@@ -163,7 +161,7 @@ final class FilePreviewTests: XCTestCase {
                 return labels.contains("Play") && labels.contains("Position") && labels.contains(title)
             }
             XCTAssertTrue(opened, name)
-            XCTAssertGreaterThan(machine.pieces, 0, name)
+            XCTAssertGreaterThan(machine.byteReads, 0, name)
         }
     }
 
@@ -177,7 +175,7 @@ final class FilePreviewTests: XCTestCase {
         }
         XCTAssertTrue(opened)
         XCTAssertGreaterThan(machine.reads, 0)
-        XCTAssertEqual(machine.pieces, 0)
+        XCTAssertEqual(machine.byteReads, 0)
     }
 
     @MainActor func testAPictureThatDoesNotDecodeFallsBackToQuickLook() async throws {
@@ -189,7 +187,7 @@ final class FilePreviewTests: XCTestCase {
         }
         XCTAssertTrue(fallback)
         // One read for the picture, one for the file Quick Look and Share get.
-        XCTAssertEqual(machine.pieces, 2)
+        XCTAssertEqual(machine.byteReads, 2)
     }
 
     @MainActor func testSourceIsColoredInTheLanguageTheMachineNames() async throws {
@@ -224,19 +222,7 @@ final class FilePreviewTests: XCTestCase {
             context.cgContext.translateBy(x: -rectangle.minX, y: -rectangle.minY)
             view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
         }
-        guard let pixels = image.cgImage else { return false }
-        var rgba = [UInt8](repeating: 0, count: pixels.width * pixels.height * 4)
-        let drawn = rgba.withUnsafeMutableBytes { buffer in
-            guard
-                let context = CGContext(
-                    data: buffer.baseAddress, width: pixels.width, height: pixels.height, bitsPerComponent: 8,
-                    bytesPerRow: pixels.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            else { return false }
-            context.draw(pixels, in: CGRect(x: 0, y: 0, width: pixels.width, height: pixels.height))
-            return true
-        }
-        guard drawn else { return false }
+        guard let rgba = try? image.cgImage?.rgba() else { return false }
         // Only the code text is cropped; neutral text on its neutral panel cannot satisfy this.
         return stride(from: 0, to: rgba.count, by: 4).contains { offset in
             let channels = rgba[offset...offset + 2]
@@ -245,7 +231,7 @@ final class FilePreviewTests: XCTestCase {
     }
 
     @MainActor private func open(
-        _ machine: FileMachine, name: String, frames: Int = 300, ready: @escaping (UIView) -> Bool
+        _ machine: FileMachine, name: String, ready: @escaping (UIView) -> Bool
     ) async throws -> Bool {
         try NativePresentationProbe.enableAccessibility()
         let host = UIHostingController(
@@ -253,7 +239,7 @@ final class FilePreviewTests: XCTestCase {
         let window = UIWindow.showing(host, size: CGSize(width: 402, height: 874))
         defer { window.close() }
         var found = false
-        for _ in 0..<frames {
+        for _ in 0..<300 {
             await displayFrames()
             if ready(host.view) {
                 found = true
@@ -282,13 +268,14 @@ final class FilePreviewTests: XCTestCase {
     }
 }
 
-/// Answers `fs.read` and `bytes.read` for one file the way a machine does, and counts the pieces it sent.
+/// Answers `fs.read` and `bytes.read` for one file the way a machine does, and counts how often each is read. A file
+/// that goes out in pieces counts once, at its first piece.
 @MainActor private final class FileMachine: MachineRequesting {
     let path: String
     let data: Data
     let mime: String
     let language: String?
-    private(set) var pieces = 0
+    private(set) var byteReads = 0
     private(set) var reads = 0
 
     init(path: String, data: Data, mime: String, language: String? = nil) {
@@ -316,7 +303,7 @@ final class FilePreviewTests: XCTestCase {
         case .bytesRead:
             let offset = Int(payload["offset"]?.numberValue ?? 0)
             let length = Int(payload["length"]?.numberValue ?? 0)
-            if offset == 0 { pieces += 1 }
+            if offset == 0 { byteReads += 1 }
             let slice = data.subdata(in: min(offset, data.count)..<min(offset + length, data.count))
             return .object([
                 "mime": .string(mime), "size": .number(Double(data.count)), "version": .string("1-\(data.count)"),

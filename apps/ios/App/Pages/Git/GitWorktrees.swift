@@ -335,12 +335,7 @@ enum GitWorktreeText {
         outcome = nil
         let actionId = UUID().uuidString
         mergeAction = actionId
-        let cancel = client.subscribe(.gitProgress) { [weak self] payload in
-            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
-                return
-            }
-            self?.progress = event.line.isEmpty ? nil : event.line
-        }
+        let cancel = client.gitProgress(actionId: actionId) { [weak self] in self?.progress = $0 }
         defer {
             cancel()
             busy = false
