@@ -7,21 +7,10 @@ struct LucideIcon: View {
     var size: CGFloat = 20
 
     var body: some View {
-        (Self.icon(named: name) ?? .circleQuestionMark).shape
+        (LucideNames.icon(named: name) ?? .circleQuestionMark).shape
             .stroke(style: StrokeStyle(lineWidth: size / 12, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
             .accessibilityHidden(true)
-    }
-
-    private static let names: [String: LucideIconName] = {
-        var names = Dictionary(
-            LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-        names["package"] = .packageIcon
-        return names
-    }()
-
-    static func icon(named name: String) -> LucideIconName? {
-        names[name.replacingOccurrences(of: "-", with: "").lowercased()]
     }
 
     @MainActor private static var images: [String: Image] = [:]
@@ -30,7 +19,7 @@ struct LucideIcon: View {
         let key = "\(name):\(size)"
         if let image = images[key] { return image }
         let image = Image(
-            lucide: icon(named: name) ?? .circleQuestionMark,
+            lucide: LucideNames.icon(named: name) ?? .circleQuestionMark,
             size: CGSize(width: size, height: size), strokeWidth: size / 12)
         if images.count >= 256, let cachedKey = images.keys.first { images.removeValue(forKey: cachedKey) }
         images[key] = image
@@ -41,7 +30,7 @@ struct LucideIcon: View {
 extension UIImage {
     /// A Lucide glyph for UIKit, as a template that takes the tint of where it stands, for a `UIMenu`.
     @MainActor static func lucide(_ name: String, size: CGFloat = 20) -> UIImage? {
-        guard let icon = LucideIcon.icon(named: name) else { return nil }
+        guard let icon = LucideNames.icon(named: name) else { return nil }
         let bounds = CGRect(x: 0, y: 0, width: size, height: size)
         let path = UIBezierPath(cgPath: icon.shape.path(in: bounds).cgPath)
         path.lineWidth = size / 12

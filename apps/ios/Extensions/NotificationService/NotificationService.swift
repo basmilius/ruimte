@@ -24,10 +24,9 @@ final class NotificationService: UNNotificationServiceExtension {
             let now = Date().timeIntervalSince1970 * 1000
             let alert = try store.key().decrypt(
                 envelope, handle: context.handle, machinePublicKeys: context.machinePublicKeys, now: now)
-            guard let id = envelope["id"]?.stringValue, let expires = envelope["expiresAt"]?.numberValue else {
-                throw PushCryptoError.invalid
-            }
-            let machineID = envelope["machineId"]?.stringValue ?? ""
+            guard let id = envelope["id"]?.stringValue, let expires = envelope["expiresAt"]?.numberValue,
+                let machineID = envelope["machineId"]?.stringValue
+            else { throw PushCryptoError.invalid }
             let nodeKey = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: alert.nodeId)
             let receiptKey = try PushReplayLedger.nodeKey(machineID: machineID, nodeID: id)
             let unseen = try store.claim(
@@ -40,7 +39,7 @@ final class NotificationService: UNNotificationServiceExtension {
             content.title = alert.title
             content.body = Self.body(alert, now: Date())
             content.sound = NotificationSounds.sound(alert, machineID: machineID)
-            content.threadIdentifier = envelope["machineId"]?.stringValue ?? "ruimte"
+            content.threadIdentifier = machineID
             if alert.kind == .approval, alert.choices?.contains(where: { $0.kind == .allow }) == true,
                 alert.choices?.contains(where: { $0.kind == .deny }) == true
             {

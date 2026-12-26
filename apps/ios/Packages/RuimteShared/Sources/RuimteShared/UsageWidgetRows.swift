@@ -6,6 +6,10 @@ public struct UsageWidgetRow: Sendable, Equatable, Identifiable {
     public let label: String
     public let title: String
     public let used: Double
+
+    public var percent: String { Format.percent((used * 100).rounded()) }
+    /// What a bar or gauge fills, which a CLI over its limit reports past 1.
+    public var fraction: Double { min(max(used, 0), 1) }
 }
 
 extension UsageWidgetSnapshot {

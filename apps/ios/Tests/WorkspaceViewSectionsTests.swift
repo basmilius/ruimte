@@ -103,11 +103,11 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         for (kind, icon) in expected {
             let item = view(kind).setting("kind", .string(kind))
             XCTAssertEqual(WorkspaceViewIcon.name(for: item), icon)
-            XCTAssertNotNil(LucideIcon.icon(named: icon), "Missing Lucide shape \(icon)")
+            XCTAssertNotNil(LucideNames.icon(named: icon), "Missing Lucide shape \(icon)")
         }
         let chosen = view("chat").setting("icon", .object(["kind": .string("lucide"), "value": .string("rocket")]))
         XCTAssertEqual(WorkspaceViewIcon.name(for: chosen), "rocket")
-        XCTAssertNotNil(LucideIcon.icon(named: "rocket"))
+        XCTAssertNotNil(LucideNames.icon(named: "rocket"))
         XCTAssertEqual(WorkspaceViewIcon.name(for: chosen.setting("kind", .string("unknown"))), "circle-question-mark")
     }
 
@@ -259,7 +259,7 @@ final class WorkspaceViewSectionsTests: XCTestCase {
     @MainActor func testEveryIconOfTheContractsHasAShapeAndEveryKeywordNamesAnIcon() {
         let names = Set(WireVocabulary.projectIconGroups.flatMap(\.names))
         for name in names {
-            XCTAssertNotNil(LucideIcon.icon(named: name), "Missing Lucide shape \(name)")
+            XCTAssertNotNil(LucideNames.icon(named: name), "Missing Lucide shape \(name)")
         }
         for name in WireVocabulary.projectIconKeywords.keys {
             XCTAssertTrue(names.contains(name), "Keywords for \(name), which no group offers")
