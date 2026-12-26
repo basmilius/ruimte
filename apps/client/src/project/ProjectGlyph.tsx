@@ -3,12 +3,11 @@ import { Icon } from '@adecore/ui';
 import type { ProjectIcon } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { MessagesSquare } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { projectIconAppearance } from '@/clients/project/icon-appearance';
+import { INVERTED_IMAGE, useBlackImage } from '@/project/use-black-image';
 import { useEndpoints } from '@/state/endpoints';
 import { useTheme } from '@/state/theme';
 import { projectIconGlyphOf } from '@/surface/project-icons';
-import { transportFor } from '@/transport';
 import { useMachineUrl } from '@/transport/machine-url';
 
 interface ProjectGlyphProps {
@@ -32,26 +31,9 @@ export function ProjectGlyph({ projectId, endpointId, icon, color, size = 16, cl
     const image = useMachineUrl(icon.kind === 'image' && !scratch ? { kind: 'projectIcon', projectId, theme, version: icon.version } : null, endpointId);
     const picked = icon.kind === 'lucide' ? projectIconGlyphOf(icon.value) : null;
     const activeEndpointId = useEndpoints((s) => s.activeId);
-    const [blackImage, setBlackImage] = useState<string | null>(null);
-    const imageKey = icon.kind === 'image' ? JSON.stringify([endpointId ?? activeEndpointId, projectId, icon.version, theme]) : null;
-    useEffect(() => {
-        if (scratch || theme !== 'dark' || imageKey === null || icon.kind !== 'image') {
-            return;
-        }
-        const transport = transportFor(endpointId ?? activeEndpointId);
-        if (!transport) {
-            return;
-        }
-        let cancelled = false;
-        void projectIconAppearance(transport, { projectId, icon }, theme).then((appearance) => {
-            if (!cancelled) {
-                setBlackImage(appearance.black ? imageKey : null);
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [scratch, theme, imageKey, endpointId, activeEndpointId, projectId, icon]);
+    const machineId = endpointId ?? activeEndpointId;
+    const judged = icon.kind === 'image' && !scratch && theme === 'dark' ? JSON.stringify([machineId, projectId, icon.version]) : null;
+    const black = useBlackImage(machineId, judged, (transport) => projectIconAppearance(transport, { projectId, icon }, theme));
 
     if (scratch) {
         return (
@@ -89,7 +71,7 @@ export function ProjectGlyph({ projectId, endpointId, icon, color, size = 16, cl
                 width={size}
                 height={size}
                 className={clsx('shrink-0 object-contain', className)}
-                style={{ ...box, ...(theme === 'dark' && blackImage === imageKey ? { filter: 'brightness(0) invert(1)' } : {}) }}
+                style={{ ...box, ...(black ? INVERTED_IMAGE : {}) }}
             />
         );
     }

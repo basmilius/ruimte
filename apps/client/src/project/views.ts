@@ -335,10 +335,6 @@ export function stepView(delta: -1 | 1): void {
     }
 }
 
-export function canOpenAsView(kind: string): boolean {
-    return kind === 'chat' || kind === 'terminal' || kind === 'browser' || kind === 'device' || kind === 'artifact' || kind === 'design';
-}
-
 /*
  * A node becomes a view of its own, keeping its id and so its session. The lines drawn into it stay
  * behind, because an edge lives on a canvas, so a node that has any asks before it goes.

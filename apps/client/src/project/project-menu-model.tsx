@@ -1,11 +1,11 @@
-import { PromptDialog, type ProjectSwitcherItem } from '@adecore/ui';
+import type { ProjectSwitcherItem } from '@adecore/ui';
 import type { ActionInput } from '@ruimte/actions';
-import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { chatsProjects, menuProjects, openableRows, type ProjectMenuRow } from '@/clients/project/list';
-import { closeWarning, sessionNodesOf, type ClosingAnswer } from '@/clients/project/project-sessions';
+import { sessionNodesOf } from '@/clients/project/project-sessions';
+import { CloseProjectDialog, type ProjectToClose } from '@/project/CloseProjectDialog';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { useOffersNewChat } from '@/project/new-chat';
 import { closingProject } from '@/project/open';
@@ -15,6 +15,7 @@ import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { ProjectSettingsDialog } from '@/project/ProjectSettingsDialog';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
@@ -38,8 +39,8 @@ export function useProjectMenu() {
     const endpoints = listedEndpoints(stored);
     const activeId = useEndpoints((s) => s.activeId);
     const connected = useOpenEndpoints();
-    const [closing, setClosing] = useState<(ClosingAnswer & { row: ProjectMenuRow; name: string }) | null>(null);
-    const currentKey = current !== null && currentEndpointId !== null ? `${currentEndpointId}:${current.projectId}` : null;
+    const [closing, setClosing] = useState<ProjectToClose | null>(null);
+    const currentKey = current !== null && currentEndpointId !== null ? endpointKey(currentEndpointId, current.projectId) : null;
     const lists = menuProjects(rows, endpoints, connected);
     const open = openableRows(lists.open, currentKey);
     const recent = openableRows(lists.recent, currentKey);
@@ -64,15 +65,12 @@ export function useProjectMenu() {
             await perform('project.close', { endpointId: row.endpointId, projectId: row.summary.projectId }).catch(ignoreRefusal);
             return;
         }
-        setClosing({ row, name: (here ? current?.name : null) ?? row.summary.name, ...answer });
-    };
-
-    const close = async (): Promise<void> => {
-        const target = closing;
-        setClosing(null);
-        if (target) {
-            await perform('project.close', { endpointId: target.row.endpointId, projectId: target.row.summary.projectId }).catch(ignoreRefusal);
-        }
+        setClosing({
+            endpointId: row.endpointId,
+            projectId: row.summary.projectId,
+            name: (here ? current?.name : null) ?? row.summary.name,
+            ...answer
+        });
     };
 
     /* `leading` is what only the place that draws the menu offers, such as the pin of a tab. The Chats project has no settings and never closes. */
@@ -87,7 +85,7 @@ export function useProjectMenu() {
     );
 
     const switcherItem = (row: ProjectMenuRow, recent: boolean): SwitcherItem => ({
-        id: `${row.endpointId}:${row.summary.projectId}`,
+        id: endpointKey(row.endpointId, row.summary.projectId),
         name: row.summary.name,
         icon: <ProjectGlyph projectId={row.summary.projectId} endpointId={row.endpointId} icon={row.summary.icon} color={row.summary.color} />,
         description: (
@@ -107,23 +105,8 @@ export function useProjectMenu() {
 
     const dialogs = (
         <>
-            <ProjectSettingsDialog
-                subject={settings.subject}
-                open={settings.open}
-                onOpenChange={settings.setOpen}
-                onOpenChangeComplete={(open) => !open && settings.clear()}
-            />
-
-            <PromptDialog
-                open={closing !== null}
-                title={t('projectMenu.closeTitle', { name: closing?.name ?? '' })}
-                description={closing === null ? '' : closeWarning(closing.sessions, closing.otherClients)}
-                confirmLabel={t('common:action.close')}
-                confirmIcon={X}
-                danger={closing !== null && closing.otherClients === 0 && closing.sessions !== 0}
-                onConfirm={() => void close()}
-                onOpenChange={() => setClosing(null)}
-            />
+            <ProjectSettingsDialog subject={settings.subject} onClose={settings.close} />
+            <CloseProjectDialog closing={closing} onClose={() => setClosing(null)} />
         </>
     );
 
@@ -148,8 +131,6 @@ function useProjectSettings(endpoints: readonly Endpoint[], isCurrent: (row: Pro
     const rows = useProjectList((s) => s.projects);
     const current = useProject((s) => s.current);
     const [target, setTarget] = useState<ProjectMenuRow | null>(null);
-    /* Apart from the target, which outlives it: the dialog closes first and is emptied afterwards. */
-    const [open, setOpen] = useState(false);
     const project =
         target === null
             ? null
@@ -157,11 +138,6 @@ function useProjectSettings(endpoints: readonly Endpoint[], isCurrent: (row: Pro
               ? current
               : (rows.find((row) => row.endpointId === target.endpointId && row.summary.projectId === target.summary.projectId)?.summary ?? target.summary);
     useMachineHold(target === null ? null : (endpoints.find((endpoint) => endpoint.id === target.endpointId) ?? null));
-
-    const openFor = (row: ProjectMenuRow): void => {
-        setTarget(row);
-        setOpen(true);
-    };
 
     useEffect(
         () =>
@@ -176,7 +152,7 @@ function useProjectSettings(endpoints: readonly Endpoint[], isCurrent: (row: Pro
                     .getState()
                     .projects.find((candidate) => candidate.endpointId === endpointId && candidate.summary.projectId === shown?.projectId);
                 if (row) {
-                    openFor({ endpointId: row.endpointId, machineLabel: '', connected: true, summary: row.summary });
+                    setTarget({ endpointId: row.endpointId, machineLabel: '', connected: true, summary: row.summary });
                 }
             }),
         []
@@ -218,5 +194,5 @@ function useProjectSettings(endpoints: readonly Endpoint[], isCurrent: (row: Pro
                   }
               };
 
-    return { subject, open, setOpen, openFor, clear: () => setTarget(null) };
+    return { subject, openFor: setTarget, close: () => setTarget(null) };
 }

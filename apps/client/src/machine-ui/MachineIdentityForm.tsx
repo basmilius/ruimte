@@ -84,7 +84,7 @@ export function MachineIdentityForm({ endpointId, label, disabledReason, knownIc
                         disabled={disabled}
                         label={t('identity.icon')}
                         hideLabel
-                        onValueChange={(name) => setIcon({ kind: 'lucide', value: name as ProjectIconChoice['value'] })}
+                        onValueChange={(value) => setIcon({ kind: 'lucide', value })}
                         onClear={() => setIcon(null)}
                     />
                 }

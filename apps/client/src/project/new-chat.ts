@@ -13,10 +13,9 @@ import { endpointKey } from '@/state/keys';
 import { hasLocalMachine } from '@/state/local-machine';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
-import { transportFor } from '@/transport';
 import { TransportError, fireAndForget } from '@/transport-api/transport';
 import { workspaceIsLive } from '@/workspace/connections';
-import { ensureMachine } from '@/workspace/reach';
+import { connectedTransport } from '@/workspace/reach';
 import { useWindow, windowWorkspace, workspaceOf } from '@/workspace/window';
 
 /* A machine whose home sits in a git checkout has no Chats project. It says no word: the ways in go. */
@@ -82,11 +81,8 @@ export async function showChatIn(endpointId: string, projectId: string, viewId: 
 export async function newChatOn(endpointId: string, payload: ProjectNewChatPayload = {}, opening?: ChatOpening): Promise<boolean> {
     let id = endpointId;
     try {
-        id = await ensureMachine(endpointId);
-        const transport = transportFor(id);
-        if (!transport) {
-            return false;
-        }
+        const { endpointId: connectedId, transport } = await connectedTransport(endpointId);
+        id = connectedId;
         const { summary, viewId } = await transport.request('project.newChat', payload);
         void fireAndForget('listProjects', listProjects(id));
         if (opening !== undefined) {

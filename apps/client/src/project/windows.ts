@@ -6,7 +6,7 @@ import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
@@ -18,8 +18,8 @@ export function canOpenWindows(shell: Pick<DesktopBridge, 'openWindow'> | null =
     return typeof shell?.openWindow === 'function';
 }
 
-export function canMoveToNewWindow(shell: Pick<DesktopBridge, 'moveToNewWindow'> | null = desktop()): boolean {
-    return typeof shell?.moveToNewWindow === 'function';
+export function canMoveToNewWindow(): boolean {
+    return typeof desktop()?.moveToNewWindow === 'function';
 }
 
 export function openNewWindow(): void {
@@ -125,18 +125,14 @@ async function flushWorkspace(): Promise<void> {
     await projects.flush();
 }
 
-// Reached through a call each: the connections reach this module through the actions, so their exports are not in yet when it loads.
 const REAL_MOVE: MoveDeps = {
     shell: null,
     hasProject: () => windowWorkspace() !== null,
-    confirm: () => confirmLeavingConflict(),
-    flush: () => flushWorkspace(),
-    leave: () => leaveWorkspace(),
-    toStart: () => showStart(),
-    shownKey: () => {
-        const { current, currentEndpointId } = useProject.getState();
-        return current !== null && currentEndpointId !== null ? endpointKey(currentEndpointId, current.projectId) : null;
-    },
+    confirm: confirmLeavingConflict,
+    flush: flushWorkspace,
+    leave: leaveWorkspace,
+    toStart: showStart,
+    shownKey: currentProjectKey,
     showTab: async (key) => {
         const { endpointId, id } = splitKey(key);
         await openProject(endpointId, id);
@@ -190,8 +186,8 @@ export async function tearOffTab(key: string, at: WindowPoint): Promise<void> {
     openInNewWindow(endpointId, id, at);
 }
 
-export function canDragTabs(shell: Pick<DesktopBridge, 'tabDrag'> | null = desktop()): boolean {
-    return typeof shell?.tabDrag === 'function';
+export function canDragTabs(): boolean {
+    return typeof desktop()?.tabDrag === 'function';
 }
 
 /* The start of the drag under way, which its end waits for: a quick release can come before the start is through. */

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
-import { useAgentFolderAsk } from '@/project/agent-asks';
+import { agentFolderAsk } from '@/project/agent-asks';
 import { startAgentProjectWatch } from '@/project/agent-project-watch';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -13,14 +14,6 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 let stopWatch: () => void;
-
-function buttonNamed(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
-function onScreen(text: string): boolean {
-    return document.body.textContent?.includes(text) === true;
-}
 
 function agentAsks(fromProjectId = 'project-atlas'): void {
     act(() => machine.emit('project.askOpen', { folder: '/work/fresh', fromProjectId, by: 'term-1' }));
@@ -39,36 +32,36 @@ afterEach(async () => {
     await page.unmount();
     stopWatch();
     workspace.close();
-    useAgentFolderAsk.setState({ ask: null });
+    agentFolderAsk.set(null);
 });
 
 describe('a folder an agent asks to open as a project', () => {
     test('opens as the person opens a folder once they confirm', async () => {
         agentAsks();
-        await until(() => onScreen(ASKED));
+        await until(() => everything().includes(ASKED));
 
         expect(machine.requests('project.open').filter((payload) => payload.folder !== undefined)).toEqual([]);
 
-        await clickOn(buttonNamed('Open'));
+        await clickOn(buttonWithText('Open'));
 
         await until(() => machine.requests('project.open').some((payload) => payload.folder === '/work/fresh'));
-        expect(onScreen(ASKED)).toBe(false);
+        expect(everything().includes(ASKED)).toBe(false);
     });
 
     test('opens nothing when the person cancels', async () => {
         agentAsks();
-        await until(() => onScreen(ASKED));
+        await until(() => everything().includes(ASKED));
 
-        await clickOn(buttonNamed('Cancel'));
+        await clickOn(buttonWithText('Cancel'));
 
-        expect(onScreen(ASKED)).toBe(false);
+        expect(everything().includes(ASKED)).toBe(false);
         expect(machine.requests('project.open').filter((payload) => payload.folder !== undefined)).toEqual([]);
     });
 
     test('asks nothing in a window on another project', async () => {
         agentAsks('project-other');
 
-        expect(useAgentFolderAsk.getState().ask).toBeNull();
-        expect(onScreen(ASKED)).toBe(false);
+        expect(agentFolderAsk.get()).toBeNull();
+        expect(everything().includes(ASKED)).toBe(false);
     });
 });

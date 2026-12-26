@@ -1,15 +1,12 @@
-import { create } from 'zustand';
-import type { ClosingAnswer } from '@/clients/project/project-sessions';
+import type { ProjectToClose } from '@/project/CloseProjectDialog';
+import { createDialogState } from '@/registry/dialog-state';
 
 /* The confirmation an agent's `project_close` raised, with what the machine said closing would end. */
-interface AgentCloseAsk extends ClosingAnswer {
-    endpointId: string;
-    projectId: string;
-    name: string;
+interface AgentCloseAsk extends ProjectToClose {
     agent: string;
 }
 
-export const useAgentCloseAsk = create<{ ask: AgentCloseAsk | null }>(() => ({ ask: null }));
+export const agentCloseAsk = createDialogState<AgentCloseAsk>();
 
 /* The folder an agent's `project_open` asked to make a project; only the person's own open of it makes one. */
 interface AgentFolderAsk {
@@ -18,4 +15,4 @@ interface AgentFolderAsk {
     agent: string;
 }
 
-export const useAgentFolderAsk = create<{ ask: AgentFolderAsk | null }>(() => ({ ask: null }));
+export const agentFolderAsk = createDialogState<AgentFolderAsk>();

@@ -4,6 +4,7 @@ import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
+import { showProject } from '../../testing/show-project';
 import { useLeaveConflict } from './leave-conflict';
 import { NO_TABS, startWindowTabs, useWindowTabs, type TabsShell } from './window-tabs';
 import { closeProjectOn, moveToNewWindow, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
@@ -88,16 +89,6 @@ describe('moving the project to a new window', () => {
     });
 });
 
-function show(projectId: string | null): void {
-    if (projectId === null) {
-        useWindow.setState({ content: { kind: 'start' } });
-        useProject.setState({ current: null, currentEndpointId: null });
-        return;
-    }
-    useWindow.setState({ content: { kind: 'workspace', workspace: {} as Workspace } });
-    useProject.setState({ current: { projectId, name: projectId } as ProjectSummary, currentEndpointId: 'local' });
-}
-
 /*
  * The shell's side of a window as it stands: it detaches only a project the window shows or keeps,
  * and hears both over one channel, in the order the page sent them.
@@ -129,7 +120,7 @@ describe('tearing a tab out of the window', () => {
     afterEach(() => {
         stop?.();
         stop = null;
-        show(null);
+        showProject(null);
         useSettings.setState({ projectNavigation: previousNavigation });
     });
 
@@ -142,7 +133,7 @@ describe('tearing a tab out of the window', () => {
             switches: { busy: () => false, subscribe: () => () => undefined }
         });
         for (const project of projects) {
-            show(project);
+            showProject(project);
         }
         await Promise.resolve();
     }
@@ -197,16 +188,16 @@ describe('closing the project on screen', () => {
         useLeaveConflict.setState({ answer: null });
         useProject.setState({ conflict: null });
         useSettings.setState({ projectNavigation: previousNavigation });
-        show(null);
+        showProject(null);
     });
 
     function showWithConflict(steps: string[]): ProjectSummary {
         useSettings.setState({ projectNavigation: 'switcher' });
-        show('a');
+        showProject('a');
         const projects = {
             closeProject: async () => {
                 steps.push('close');
-                show(null);
+                showProject(null);
             }
         };
         useWindow.setState({ content: { kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace } });
