@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MachineHome } from '../disk/machine-home.ts';
+import { gitIn } from '../git/test-repo.ts';
 import { GrepError, grepFiles } from './grep.ts';
 import { forgetSearchCache } from './search.ts';
 import * as searchable from './searchable.ts';
@@ -60,6 +61,19 @@ async function expectHomeKept(home: MachineHome): Promise<void> {
     expect(everything(result)).not.toContain('local.key');
 }
 
+async function markedLines(): Promise<void> {
+    await writeFile(join(root, 'src', 'marked.txt'), '\uFEFFneedle one\nneedle two\n');
+}
+
+/* The first line of a file with a byte order mark, found and shown as any other. */
+async function expectMarkedLines(): Promise<void> {
+    const result = await grepFiles(root, '^needle', { regex: true });
+    expect(result.matches.map((match) => [match.line, match.column, match.text, match.before])).toEqual([
+        [1, 0, 'needle one', []],
+        [2, 0, 'needle two', ['needle one']]
+    ]);
+}
+
 /* A hit and the line above it, each with an emoji across the 500th and 501st unit, where a line is cut. */
 async function longLines(): Promise<void> {
     await writeFile(join(root, 'src', 'long.ts'), [`${'c'.repeat(499)}😀 above`, `${'a'.repeat(499)}😀 needle`, ''].join('\n'));
@@ -82,6 +96,31 @@ describe('grepFiles', () => {
         await longLines();
         const [hit] = (await grepFiles(root, 'needle')).matches;
         expect(hit).toMatchObject({ text: 'a'.repeat(499), before: ['c'.repeat(499)] });
+    });
+
+    test('finds a hit on the first line of a file with a byte order mark', async () => {
+        await markedLines();
+        await expectMarkedLines();
+    });
+
+    test('searches the dot files of a repository, with ripgrep and without, and leaves git and Ruimte state out', async () => {
+        await mkdir(join(root, '.github', 'workflows'), { recursive: true });
+        await mkdir(join(root, '.ruimte'));
+        await writeFile(join(root, '.github', 'workflows', 'ci.yml'), 'run: needle\n');
+        await writeFile(join(root, '.env'), 'KEY=needle\n');
+        await writeFile(join(root, '.gitignore'), '.env\n');
+        await writeFile(join(root, '.ruimte', 'project.json'), '{ "name": "needle" }\n');
+        expect((await grepFiles(root, 'needle')).matches).toEqual([]);
+
+        await gitIn(root, ['init', '--quiet']);
+        await writeFile(join(root, '.git', 'description'), 'needle\n');
+        forgetSearchCache();
+        const home = await homeInside();
+
+        for (const policy of [undefined, await home.policy()]) {
+            const result = await grepFiles(root, 'needle', { policy });
+            expect(result.matches.map((match) => match.path)).toEqual(['.github/workflows/ci.yml']);
+        }
     });
 
     test('points at the hit inside the line, counted the way a viewer draws it', async () => {
@@ -184,6 +223,11 @@ describe('grepFiles without ripgrep', () => {
         const hit = result.matches.find((match) => match.path === 'src/session.ts')!;
         expect(hit.line).toBe(3);
         expect(hit.after[0]).toBe('    spawn(["bash"]);');
+    });
+
+    test('finds a hit on the first line of a file with a byte order mark', async () => {
+        await markedLines();
+        await expectMarkedLines();
     });
 
     test('honors case, whole words and the limit', async () => {

@@ -1,7 +1,8 @@
 import { CodedError } from '@adecore/agents';
 import { cancellableTimeout } from '@adecore/utils/async';
-import { clipText, FS_GREP_MAX_RESULTS, type FsGrepMatch, type FsGrepResult } from '@ruimte/contracts';
+import { clipText, FS_GREP_MAX_RESULTS, PROJECT_DIR, type FsGrepMatch, type FsGrepResult } from '@ruimte/contracts';
 import { holdsMachineHome, NO_MACHINE_HOME, type MachineHomePolicy } from '../disk/machine-home.ts';
+import { repositoryRoot } from '../git/run.ts';
 import { COMPILED } from '../version.ts';
 import { contextOf, lineReader, MAX_FILE_BYTES, MAX_LINE_LENGTH, type GrepWorkerMessage, type GrepWorkerRequest } from './grep-lines.ts';
 import { listSearchableFiles } from './search.ts';
@@ -127,6 +128,8 @@ async function searchWithRipgrep(
         ...(options.wholeWord ? ['--word-regexp'] : []),
         `--max-filesize=${MAX_FILE_BYTES}`,
         `--max-count=${limit}`,
+        // In a repository a dot name is part of the project, as in the file list the search without ripgrep walks.
+        ...((await repositoryRoot(cwd)) === null ? [] : ['--hidden', '--glob=!.git', `--glob=!${PROJECT_DIR}`]),
         '--no-messages',
         '--',
         query,
@@ -244,7 +247,7 @@ async function searchInJs(root: SearchRoot, query: string, options: GrepOptions,
     const pattern = toRegExp(query, options);
     const listed = await listSearchableFiles(root.cwd);
     const walkTruncated = listed.truncated;
-    const paths = listed.files.filter((path) => isOpenName(root, path));
+    const paths = listed.files.filter((path) => !path.split('/').includes(PROJECT_DIR) && isOpenName(root, path));
     const matches: FsGrepMatch[] = [];
     const worker = new Worker(WORKER_URL);
     return new Promise<FsGrepResult>((resolve, reject) => {

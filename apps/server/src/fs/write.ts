@@ -9,7 +9,7 @@ import { bestEffort } from '../best-effort.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
-type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'ruimte-state' | 'not-writable';
+type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'not-writable';
 
 class WriteError extends CodedError<WriteErrorCode> {}
 
@@ -202,16 +202,15 @@ export async function writeTextFile(
     maxBytes: number = FS_READ_MAX_TEXT_BYTES
 ): Promise<FsWriteResult> {
     const { file, mime, bom } = await inspect(path);
-    const folder = await realOrNull(dirname(file.path));
-    if (folder === null) {
+    const real = await realEntryPath(file.path);
+    if (real === null) {
         throw new ReadError('not-found', 'That file is not there');
     }
-    const real = join(folder, basename(file.path));
     const roots = await realRoots(boundary);
     rootOf(roots, real, file.path);
     // The project files move only through `project.save` and its rev; a write here would slip past both.
-    if (roots.some((root) => isWithin(root, real) && isRuimteState(relative(root, real).split(sep)))) {
-        throw new WriteError('ruimte-state', `${file.path} is Ruimte's own state and is not written from here`);
+    for (const root of roots.filter((candidate) => isWithin(candidate, real))) {
+        assertOpenGround(root, real, file.path, 'written');
     }
     if (mime) {
         throw new WriteError('not-text', 'That file is not text. Ruimte does not write over it.');

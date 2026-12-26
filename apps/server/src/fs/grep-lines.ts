@@ -39,9 +39,9 @@ export function contextOf(lineOf: (line: number) => string | undefined, line: nu
     return { before, after };
 }
 
-/* The lines of a file by their number from 1, without a line ending. */
+/* The lines of a file by their number from 1, without a line ending or the byte order mark, which ripgrep and a read leave out too. */
 export function lineReader(content: string): (line: number) => string | undefined {
-    const lines = content.split('\n');
+    const lines = content.replace(/^\uFEFF/, '').split('\n');
     return (line) => lines[line - 1]?.replace(/\r$/, '');
 }
 

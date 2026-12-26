@@ -209,6 +209,7 @@
             "label": "Codebestand {{path}}",
             "readOnly": "Alleen lezen",
             "outsideProject": "Je kunt alleen bestanden in dit project en zijn worktrees bewerken",
+            "gitState": "Git beheert dit bestand, dus je kunt het hier niet bewerken",
             "ruimteState": "Ruimte beheert dit bestand, dus je kunt het hier niet bewerken",
             "large": "Groter dan {{size}}, getoond als platte tekst en alleen-lezen",
             "plain": "Meer dan {{lines}} regels, getoond als platte tekst en alleen-lezen",

@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import * as filesystem from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,33 @@ beforeEach(async () => {
 afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
+
+/* A disk that takes the first half of a text, refuses the rest and has room again after that. */
+async function onFullDisk<T>(work: () => Promise<T>): Promise<T> {
+    const realWrite = filesystem.writeSync as (descriptor: number, bytes: Uint8Array, offset: number, length: number, position: number) => number;
+    let writes = 0;
+    const spy = spyOn(filesystem, 'writeSync').mockImplementation(((
+        descriptor: number,
+        bytes: Uint8Array,
+        offset: number,
+        length: number,
+        position: number
+    ) => {
+        writes += 1;
+
+        if (writes === 2) {
+            throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+        }
+
+        return realWrite(descriptor, bytes, offset, writes === 1 ? Math.floor(length / 2) : length, position);
+    }) as typeof filesystem.writeSync);
+
+    try {
+        return await work();
+    } finally {
+        spy.mockRestore();
+    }
+}
 
 describe('fs.create', () => {
     test.each(['file', 'directory'] as const)('refuses a parent redirected outside the project after planning a %s', async (kind) => {
@@ -157,6 +185,30 @@ describe('fs.create', () => {
         const script = join(project, 'run.sh');
         await createEntry({ path: script, kind: 'file', text: '#!/bin/sh\n', mode: 0o755 }, boundary());
         expect((await stat(script)).mode & 0o777).toBe(0o755);
+    });
+
+    test('a disk that fills up while replacing a file leaves its text, mode and mtime as they were', async () => {
+        const path = join(project, 'src', 'a.ts');
+        await writeFile(path, 'the old text');
+        const before = await stat(path);
+
+        expect(await codeOf(onFullDisk(() => createEntry({ path, kind: 'file', text: 'x'.repeat(5000), overwrite: true, mode: 0o600 }, boundary())))).toBe(
+            'ENOSPC'
+        );
+
+        const after = await stat(path);
+        expect(await readFile(path, 'utf8')).toBe('the old text');
+        expect(after.mode).toBe(before.mode);
+        expect(Math.round(after.mtimeMs)).toBe(Math.round(before.mtimeMs));
+    });
+
+    test('a disk that fills up while creating a file leaves no part of it, so the next try goes through', async () => {
+        const path = join(project, 'src', 'new.ts');
+
+        expect(await codeOf(onFullDisk(() => createEntry({ path, kind: 'file', text: 'x'.repeat(5000) }, boundary())))).toBe('ENOSPC');
+
+        await createEntry({ path, kind: 'file', text: 'whole' }, boundary());
+        expect(await readFile(path, 'utf8')).toBe('whole');
     });
 
     test('still refuses a file over a folder, a folder over a file and a link, also with overwrite', async () => {

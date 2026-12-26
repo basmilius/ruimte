@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import type { FsChangedEvent } from '@ruimte/contracts';
-import { MAX_CHANGED_PATHS } from '../disk/shared-watch.ts';
+import { MAX_CHANGED_PATHS, SharedWatch } from '../disk/shared-watch.ts';
 import type { SessionEvent } from '../wire.ts';
 import { FolderWatcher } from './watch.ts';
 
@@ -112,6 +112,34 @@ describe('FolderWatcher', () => {
         });
         await expect(watcher.watch('client-1', join(root, 'nowhere'))).resolves.toBeUndefined();
     });
+});
+
+test('a watch the platform gave up on is reported once, and the next request opens a new one', async () => {
+    const failures: Array<(error: Error) => void> = [];
+    const shared = new SharedWatch({
+        platform: 'darwin',
+        seams: {
+            schedule: fake.schedule,
+            watch(path, options, listener) {
+                const watcher = fake.watch(path, options, listener);
+
+                return { on: (_event, fail) => failures.push(fail), close: () => watcher.close() };
+            }
+        }
+    });
+    const watcher = new FolderWatcher('darwin', shared, 0);
+    watcher.subscribe('client-1', sink);
+    await watcher.watch('client-1', root);
+
+    failures[0]!(new Error('lost'));
+    expect(changes).toEqual([{ root, paths: [root] }]);
+    expect(fake.openOn(root)).toEqual([]);
+
+    const nested = join(root, 'src');
+    await watcher.watch('client-1', nested);
+    fake.on(nested).emit('a.ts');
+    await fake.settle();
+    expect(changes.at(-1)).toEqual({ root: nested, paths: [nested], changedPaths: [join(nested, 'a.ts')] });
 });
 
 describe('watch startup handoff', () => {

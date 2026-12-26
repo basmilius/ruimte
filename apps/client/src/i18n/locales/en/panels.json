@@ -209,6 +209,7 @@
             "label": "Code file {{path}}",
             "readOnly": "Read only",
             "outsideProject": "You can only edit files in this project and its worktrees",
+            "gitState": "Git manages this file, so you cannot edit it here",
             "ruimteState": "Ruimte manages this file, so you cannot edit it here",
             "large": "Over {{size}}, shown as plain text and read only",
             "plain": "Over {{lines}} lines, shown as plain text and read only",

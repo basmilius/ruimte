@@ -24,6 +24,12 @@ describe('editBlockOf', () => {
         expect(editBlockOf(gate({ roots: [] }))).toBe('outside-project');
     });
 
+    test('refuses the state of a repository at any level', () => {
+        expect(editBlockOf(gate({ path: '/repo/.git/config' }))).toBe('git-state');
+        expect(editBlockOf(gate({ path: '/repo/vendor/lib/.git/config' }))).toBe('git-state');
+        expect(editBlockOf(gate({ path: '/repo/.gitignore' }))).toBeNull();
+    });
+
     test('refuses the state Ruimte keeps in a project, in a worktree too', () => {
         expect(editBlockOf(gate({ path: '/repo/.ruimte/project.json' }))).toBe('ruimte-state');
         expect(editBlockOf(gate({ path: '/home/me/.ruimte/worktrees/repo-feature/.ruimte/private/project.json' }))).toBe('ruimte-state');

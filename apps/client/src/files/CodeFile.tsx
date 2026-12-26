@@ -221,6 +221,7 @@ export function CodeText({ text, language }: { text: string; language: string | 
 /* Why a file is read only, for the tooltip on the toolbar's pill and for typing into the editor anyway. */
 const BLOCK_LABELS: Record<EditBlock, string> = {
     'outside-project': 'file.edit.outsideProject',
+    'git-state': 'file.edit.gitState',
     'ruimte-state': 'file.edit.ruimteState',
     large: 'file.edit.large',
     plain: 'file.edit.plain',
