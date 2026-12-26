@@ -1,19 +1,15 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { describe, expect, test } from 'bun:test';
+import { chmod, link, mkdir, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MachineHome } from '../disk/machine-home.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { ChatImageFiles } from './image-files.ts';
 
 const IMAGE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=', 'base64');
-const folders: string[] = [];
-afterEach(async () => {
-    await Promise.all(folders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })));
-});
+const newHome = tempHomes('ruimte-image-save-');
 
 async function fixture(image = IMAGE, mime = 'image/png', name = 'rabbit.png') {
-    const home = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-image-save-')));
-    folders.push(home);
+    const home = await realpath(await newHome());
     const folder = join(home, 'project');
     await mkdir(join(folder, 'assets'), { recursive: true });
     const source = join(home, 'attachment.png');

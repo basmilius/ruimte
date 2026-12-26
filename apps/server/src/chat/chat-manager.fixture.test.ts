@@ -6,7 +6,6 @@ import { AttachmentStore, type ChatCore } from '@adecore/agents/chat';
 import { fakeClaude, inProcess } from '@adecore/agents/testing';
 import type { ChatItem, ContextSource } from '@ruimte/contracts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { testChatManager, type TestChatOptions } from './chat-manager-test-helpers.ts';
 import { ChatManager } from './chat-manager.ts';
 import { ChatRecorder, RecordingStore } from './chat-test-helpers.ts';
@@ -28,7 +27,6 @@ export async function makeChatFixture() {
     const providers = new ProviderRegistry({ detect: async () => ({ installed: true, version: '0.0.0' }) });
     function makeManager(extra: Partial<TestChatOptions> = {}) {
         return testChatManager({
-            ...OPEN_BOUNDS,
             providers,
             store,
             attachments,

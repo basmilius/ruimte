@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { claudeProjectSlug, findClaudeSession } from '@adecore/agents/chat';
 import { writeAtomic } from '@adecore/utils/fs';
 import { isRecord } from '@adecore/utils/record';
+import { isPathSegment } from '../disk/path-segment.ts';
 import { realOrSelf } from '../disk/real-path.ts';
 import { ChatError } from './errors.ts';
 
@@ -104,7 +105,7 @@ interface ClaudeForkInput {
 }
 
 export async function forkClaudeTranscript(input: ClaudeForkInput): Promise<{ path: string; undo(): Promise<void> }> {
-    if (input.projectsDir === '' || /[/\\]|\.\./.test(input.sessionId)) {
+    if (input.projectsDir === '' || !isPathSegment(input.sessionId)) {
         throw new ChatError('transcript-missing', 'Claude Code keeps no conversations on this machine');
     }
     const source = await findClaudeSession(input.projectsDir, input.sessionId, input.cwd);

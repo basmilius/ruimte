@@ -10,7 +10,7 @@ import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
 import { referenceNote, type Reference } from '../projects/references.ts';
 import { makeChatFixture, retire, LINKED } from './chat-manager.fixture.test.ts';
 import { BRIEF_TITLE } from './chat-manager.ts';
-import { ChatRecorder } from './chat-test-helpers.ts';
+import { assistantTexts, ChatRecorder } from './chat-test-helpers.ts';
 
 type ChatFixture = Awaited<ReturnType<typeof makeChatFixture>>;
 let home: ChatFixture['home'];
@@ -190,8 +190,8 @@ test('a chat attached with @ and a view with # go to the CLI as the commands tha
 });
 
 describe('the first prompt of an agent node', () => {
-    const withPrompt = (prompt: string | null, brief?: string) => {
-        let left: FirstPrompt | null = prompt === null ? null : { prompt, ...(brief === undefined ? {} : { brief }) };
+    const withPrompt = (prompt: FirstPrompt | null) => {
+        let left = prompt;
         const options = () => ({
             firstPrompt: async () => {
                 const value = left;
@@ -208,7 +208,7 @@ describe('the first prompt of an agent node', () => {
     const threadOf = (chatId: string) => manager.core.get(chatId)!.thread.list();
 
     test('becomes the first message of the thread, so the person reads it as one', async () => {
-        const held = withPrompt('start on the parser');
+        const held = withPrompt({ prompt: 'start on the parser' });
         manager = await remake(manager, held.options());
 
         const info = await manager.core.create({ chatId: 'chat-p', cwd: home });
@@ -217,24 +217,15 @@ describe('the first prompt of an agent node', () => {
         expect(items.filter((item) => item.kind === 'user').map((item) => item.kind === 'user' && item.text)).toEqual(['start on the parser']);
         expect(info.chatId).toBe('chat-p');
         await recorder.until(settledIn('chat-p'));
-        expect(
-            threadOf('chat-p')
-                .filter((item) => item.kind === 'assistant')
-                .map((item) => item.kind === 'assistant' && item.text)
-        ).toEqual(['echo: start on the parser']);
+        expect(assistantTexts(threadOf('chat-p'))).toEqual(['echo: start on the parser']);
         expect(held.left()).toBeNull();
     });
 
     test('carries what a person picked in it, as a message sent with those chips would', async () => {
         const sketch: Reference = { id: 'sketch', kind: 'drawing', name: 'Sketch', canvas: null, sources: [] };
-        let left: FirstPrompt | null = { prompt: 'use $report on #Sketch', picked: { skills: ['report'], references: ['sketch'] } };
         manager = await remake(manager, {
             reference: (chatId, id) => (chatId === 'chat-pick' && id === 'sketch' ? sketch : null),
-            firstPrompt: async () => {
-                const value = left;
-                left = null;
-                return value;
-            }
+            ...withPrompt({ prompt: 'use $report on #Sketch', picked: { skills: ['report'], references: ['sketch'] } }).options()
         });
         await open(manager, 'chat-pick');
         await recorder.until(settledIn('chat-pick'));
@@ -247,7 +238,7 @@ describe('the first prompt of an agent node', () => {
     });
 
     test('its brief is heard on the first turn and folds in the thread under the title, never in the message', async () => {
-        manager = await remake(manager, withPrompt('summarize main', 'publish it to Output').options());
+        manager = await remake(manager, withPrompt({ prompt: 'summarize main', brief: 'publish it to Output' }).options());
         await open(manager, 'chat-b');
         await recorder.until(settledIn('chat-b'));
         await manager.core.send('chat-b', 'and again');
@@ -259,14 +250,11 @@ describe('the first prompt of an agent node', () => {
         expect(notes.map((item) => item.kind === 'note' && item.text)).toEqual([`${BRIEF_TITLE}\npublish it to Output`]);
         expect(notes[0]?.turnId).toBe(thread.find((item) => item.kind === 'turn')!.turnId);
         // The fake echoes its prompt: the first turn heard the brief, the second only the person.
-        expect(thread.filter((item) => item.kind === 'assistant').map((item) => item.kind === 'assistant' && item.text)).toEqual([
-            `echo: ${BRIEF_TITLE}\npublish it to Output\n\nsummarize main`,
-            'echo: and again'
-        ]);
+        expect(assistantTexts(thread)).toEqual([`echo: ${BRIEF_TITLE}\npublish it to Output\n\nsummarize main`, 'echo: and again']);
     });
 
     test('a wake with a brief hears it on that turn only, and a refused wake leaves it for nobody', async () => {
-        manager = await remake(manager, withPrompt('start').options());
+        manager = await remake(manager, withPrompt({ prompt: 'start' }).options());
         await open(manager, 'chat-w');
         await recorder.until(settledIn('chat-w'));
         const session = manager.core.get('chat-w')!;
@@ -281,15 +269,11 @@ describe('the first prompt of an agent node', () => {
 
         const thread = threadOf('chat-w');
         expect(thread.filter((item) => item.kind === 'note').map((item) => item.kind === 'note' && item.text)).toEqual([`${BRIEF_TITLE}\nthe brief`]);
-        expect(thread.filter((item) => item.kind === 'assistant').map((item) => item.kind === 'assistant' && item.text)).toEqual([
-            'echo: start',
-            `echo: ${BRIEF_TITLE}\nthe brief\n\nrun again`,
-            'echo: by hand'
-        ]);
+        expect(assistantTexts(thread)).toEqual(['echo: start', `echo: ${BRIEF_TITLE}\nthe brief\n\nrun again`, 'echo: by hand']);
     });
 
     test('a second create of the same chat sends nothing again', async () => {
-        const held = withPrompt('only once');
+        const held = withPrompt({ prompt: 'only once' });
         manager = await remake(manager, held.options());
 
         const userTexts = () =>
@@ -308,7 +292,7 @@ describe('the first prompt of an agent node', () => {
     });
 
     test('two creates at once, the machine starting the node and a client mounting it, send it once to one chat', async () => {
-        const held = withPrompt('only once');
+        const held = withPrompt({ prompt: 'only once' });
         manager = await remake(manager, held.options());
 
         const [started, mounted] = await Promise.all([
@@ -328,7 +312,7 @@ describe('the first prompt of an agent node', () => {
     });
 
     test('a kill that arrives while the chat is being made ends the chat that was made', async () => {
-        manager = await remake(manager, withPrompt('go').options());
+        manager = await remake(manager, withPrompt({ prompt: 'go' }).options());
         const creating = manager.core.create({ chatId: 'chat-s', cwd: home });
         const killed = manager.core.kill('chat-s');
         await creating;

@@ -1,24 +1,22 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { mkdir, readdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { claudeProjectSlug } from '@adecore/agents/chat';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { moveClaudeTranscript } from './claude-move.ts';
 
 const SESSION = '0b6f2c1e-1111-4222-8333-444455556666';
+
+const newHome = tempHomes('ruimte-claude-move-');
 
 let projectsDir: string;
 let scratch: string;
 let project: string;
 
 beforeEach(async () => {
-    projectsDir = await mkdtemp(join(tmpdir(), 'ruimte-claude-move-'));
+    projectsDir = await newHome();
     scratch = '/home/bas/.ruimte/scratch/chat-1';
     project = '/home/bas/vinyl';
-});
-
-afterEach(async () => {
-    await rm(projectsDir, { recursive: true, force: true });
 });
 
 async function transcript(cwd: string, withSubagents: boolean): Promise<string> {
@@ -46,18 +44,13 @@ describe('moveClaudeTranscript', () => {
     });
 
     test('files the transcript under the slug of the resolved folder when the new folder is a link', async () => {
-        const folder = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-claude-move-folder-')));
-        const link = `${folder}-link`;
+        const folder = await realpath(await newHome());
+        const link = join(await newHome(), 'link');
         await symlink(folder, link);
-        try {
-            await transcript(scratch, false);
-            await moveClaudeTranscript({ projectsDir, sessionId: SESSION, fromCwd: scratch, toCwd: link });
-            expect(await readdir(join(projectsDir, claudeProjectSlug(folder)))).toEqual([`${SESSION}.jsonl`]);
-            await expect(readdir(join(projectsDir, claudeProjectSlug(link)))).rejects.toThrow();
-        } finally {
-            await rm(link, { force: true });
-            await rm(folder, { recursive: true, force: true });
-        }
+        await transcript(scratch, false);
+        await moveClaudeTranscript({ projectsDir, sessionId: SESSION, fromCwd: scratch, toCwd: link });
+        expect(await readdir(join(projectsDir, claudeProjectSlug(folder)))).toEqual([`${SESSION}.jsonl`]);
+        await expect(readdir(join(projectsDir, claudeProjectSlug(link)))).rejects.toThrow();
     });
 
     test('moves a transcript that sits under another slug than the old folder has', async () => {

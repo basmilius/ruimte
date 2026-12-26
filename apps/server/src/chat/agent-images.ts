@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
+import type { Stats } from 'node:fs';
 import { copyFile, lstat, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import type { AttachmentStore, ChatSidecar } from '@adecore/agents/chat';
 import type { ChatAttachment } from '@ruimte/contracts';
 import { withoutControlCharacters, withoutLoneSurrogates } from '../bytes/byte-route.ts';
+import { unlessMissing } from '../disk/unless-missing.ts';
 import { AGENT_ATTACHMENT_TYPES } from './attachment-type.ts';
 
 const ID = /^agent-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-// Room the name leaves in a file name: 255 bytes less the id, the separator and the extension.
+// Well inside a file name's 255 bytes, of which the id, the separator and the extension take at most 48.
 const NAME_ENCODED_MAX = 160;
 
 const MIME_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(AGENT_ATTACHMENT_TYPES).map(([mime, extension]) => [extension, mime]));
@@ -81,7 +83,7 @@ export class AgentImages implements ChatSidecar {
             }
             const path = join(folder, file);
             // A link in the folder could point anywhere, so only a regular file of its own counts.
-            const info = await lstat(path).catch(() => null);
+            const info = await unlessMissing<Stats | null>(lstat(path), null);
             if (info?.isFile()) {
                 const { name, extension } = parsed(file)!;
                 return { id, name: name ?? `${id}.${extension}`, mime: MIME_OF[extension]!, size: info.size, path };
@@ -94,8 +96,8 @@ export class AgentImages implements ChatSidecar {
     async copyChat(fromChatId: string, toChatId: string): Promise<void> {
         const source = this.attachments.folderOf(fromChatId);
         const found = await this.names(source);
-        const regular = await Promise.all(found.map(async (name) => ((await lstat(join(source, name)).catch(() => null))?.isFile() ? name : null)));
-        const names = regular.filter((name): name is string => name !== null);
+        const stats = await Promise.all(found.map((name) => unlessMissing<Stats | null>(lstat(join(source, name)), null)));
+        const names = found.filter((_name, index) => stats[index]?.isFile());
         if (names.length === 0) {
             return;
         }
@@ -105,7 +107,7 @@ export class AgentImages implements ChatSidecar {
     }
 
     private async names(folder: string): Promise<string[]> {
-        const entries = await readdir(folder).catch(() => []);
+        const entries = await unlessMissing(readdir(folder), []);
         return entries.filter((file) => parsed(file) !== null);
     }
 }

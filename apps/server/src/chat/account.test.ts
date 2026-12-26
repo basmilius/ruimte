@@ -6,33 +6,20 @@ import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
 import type { ProviderAccountsService } from '@adecore/agents/providers';
 import { ManualClock, testAccounts } from '@adecore/agents/testing';
 import type { LimitsUpdate } from '@adecore/agents/usage';
-import type { ChatInfo, ChatTurnItem, ProjectCanvasView, ProjectContent } from '@ruimte/contracts';
+import type { ChatInfo, ChatTurnItem, ProjectCanvasView } from '@ruimte/contracts';
 import { setProjectAccounts } from '../projects/project-accounts.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
-import { turnsOf } from './chat-test-helpers.ts';
-import { sayAndSettle, writeLeadTranscript } from './lead-chat-test-helpers.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { forkLead, sayAndSettle, writeTranscript } from './lead-chat-test-helpers.ts';
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude', providerFixed: true },
-                    { id: 'chat-codex', kind: 'chat', title: 'Codex', x: 600, y: 0, w: 560, h: 640, provider: 'codex', providerFixed: true }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+// The manual clock starts at 1 000 000 ms, so the fakes are told a reset ten minutes on, in seconds.
+const RESET_AT = 1_600_000;
+
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude', providerFixed: true },
+    { id: 'chat-codex', kind: 'chat', title: 'Codex', x: 600, y: 0, w: 560, h: 640, provider: 'codex', providerFixed: true }
+]);
 
 let root: string;
 let home: string;
@@ -47,7 +34,7 @@ let limitUpdates: LimitsUpdate[];
 let clock: ManualClock;
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-chat-account-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-chat-account-', CONTENT));
     personal = join(root, 'claude_personal');
     const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: 'sk-inherited' };
     folders = new Set([personal, join(home, '.codex'), join(root, 'codex_work')]);
@@ -80,10 +67,6 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-function turnsIn(chatId: string): ChatTurnItem[] {
-    return turnsOf(daemon.chats.get(chatId)?.thread.list() ?? []);
-}
-
 function say(chatId: string, text: string): Promise<void> {
     return sayAndSettle(daemon, chatId, text);
 }
@@ -91,6 +74,17 @@ function say(chatId: string, text: string): Promise<void> {
 async function openAgent(input: Record<string, unknown>): Promise<string> {
     const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', input);
     return line!.split('\t')[0]!;
+}
+
+/* A Claude chat, a Claude terminal and a Codex chat of the lead, once all three run. */
+async function openChildren(): Promise<{ chatChild: string; terminalChild: string; codexChild: string }> {
+    const chatChild = await openAgent({ cli: 'claude', prompt: 'look around' });
+    const terminalChild = await openAgent({ cli: 'claude', terminal: true, prompt: 'look around' });
+    const codexChild = await openAgent({ cli: 'codex', prompt: 'look around' });
+    await daemon.until(
+        () => daemon.chats.get(chatChild) !== undefined && daemon.sessions.get(terminalChild) !== undefined && daemon.chats.get(codexChild) !== undefined
+    );
+    return { chatChild, terminalChild, codexChild };
 }
 
 describe('a chat under an account', () => {
@@ -174,10 +168,8 @@ describe('a fork under an account', () => {
     test('onto an account that cannot read the transcript carries the conversation over as text', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         await say('chat-lead', 'alpha');
-        const [turn] = turnsIn('chat-lead');
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn!.id, account: 'claude_personal' });
-        expect(answer).toMatchObject({ ok: true });
-        const { nodeId, info } = (answer as { result: { nodeId: string; info: ChatInfo } }).result;
+        const [turn] = turnsOf(daemon, 'chat-lead');
+        const { nodeId, info } = await forkLead(daemon, { turnId: turn!.id, account: 'claude_personal' });
         expect(info).toMatchObject({ provider: 'claude', account: 'claude_personal', agentSessionId: null });
         const record = (await new ChatStore(home).read(nodeId))!;
         expect(record.preambles[0]).toContain('you take over a conversation');
@@ -189,13 +181,12 @@ describe('a fork under an account', () => {
     test('without an account stays on the original one and copies the transcript in its folder', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude_personal' });
         await say('chat-lead', 'alpha');
-        const [turn] = turnsIn('chat-lead');
+        const [turn] = turnsOf(daemon, 'chat-lead');
         const projects = join(personal, 'projects');
-        await writeLeadTranscript(daemon, folder, [turn!], { projectsDir: projects });
+        await writeTranscript(daemon, folder, [turn!], { projectsDir: projects });
         const slug = claudeProjectSlug(await realpath(folder));
 
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn!.id });
-        const { info } = (answer as { result: { info: ChatInfo } }).result;
+        const { info } = await forkLead(daemon, { turnId: turn!.id });
         expect(info.account).toBe('claude_personal');
         expect(existsSync(join(projects, slug, `${info.agentSessionId}.jsonl`))).toBe(true);
         expect(existsSync(join(home, '.claude', 'projects', slug, `${info.agentSessionId}.jsonl`))).toBe(false);
@@ -203,21 +194,19 @@ describe('a fork under an account', () => {
 });
 
 describe('going on under another account after a limit', () => {
-    // The manual clock starts at 1 000 000 ms, so the fakes are told a reset ten minutes on, in seconds.
-    const RESET_AT = 1_600_000;
     const owedResumes = () => daemon.outbox.list().filter((entry) => entry.kind === 'resume-limit');
 
     test('a Codex chat moves to an account that shares its home and takes the limited turn up there', async () => {
         await daemon.chats.create({ chatId: 'chat-codex', provider: 'codex', cwd: folder });
         await say('chat-codex', `limit:${RESET_AT / 1000}`);
-        expect(turnsIn('chat-codex')[0]).toMatchObject({ state: 'error', limit: { kind: 'usage' } });
+        expect(turnsOf(daemon, 'chat-codex')[0]).toMatchObject({ state: 'error', limit: { kind: 'usage' } });
 
         const answer = await daemon.request('chat.continueOn', { chatId: 'chat-codex', account: 'codex_work' });
         expect(answer).toMatchObject({ ok: true, result: { chatId: 'chat-codex' } });
         expect((answer as { result: { fork?: unknown } }).result.fork).toBeUndefined();
-        await daemon.until(() => turnsIn('chat-codex').length === 2 && daemon.chats.get('chat-codex')?.info.activeTurnId === null);
+        await daemon.until(() => turnsOf(daemon, 'chat-codex').length === 2 && daemon.chats.get('chat-codex')?.info.activeTurnId === null);
         expect(daemon.chats.get('chat-codex')!.info.account).toBe('codex_work');
-        expect(turnsIn('chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'Continued on Work', state: 'done' });
+        expect(turnsOf(daemon, 'chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'Continued on Work', state: 'done' });
         expect(daemon.chatEnvs.at(-1)!.CODEX_HOME).toBe(join(root, 'codex_work'));
     });
 
@@ -232,15 +221,15 @@ describe('going on under another account after a limit', () => {
         const { chatId, fork } = (answer as { result: { chatId: string; fork: { nodeId: string; info: ChatInfo } } }).result;
         expect(chatId).toBe(fork.nodeId);
         expect(fork.info).toMatchObject({ provider: 'claude', account: 'claude_personal' });
-        await daemon.until(() => turnsIn(chatId).length === 2 && daemon.chats.get(chatId)?.info.activeTurnId === null);
+        await daemon.until(() => turnsOf(daemon, chatId).length === 2 && daemon.chats.get(chatId)?.info.activeTurnId === null);
         // The fake stops on the limit line again, which the handed over conversation still holds.
-        expect(turnsIn(chatId)[1]).toMatchObject({ origin: 'agent', label: 'Continued on Personal' });
+        expect(turnsOf(daemon, chatId)[1]).toMatchObject({ origin: 'agent', label: 'Continued on Personal' });
         expect(daemon.chatEnvs.at(-1)!.CLAUDE_CONFIG_DIR).toBe(personal);
 
         expect(owedResumes().filter((entry) => entry.target === 'chat-lead')).toEqual([]);
         expect(daemon.chats.get('chat-lead')!.info.account).toBeUndefined();
         expect(daemon.chats.get('chat-lead')!.info.resumeAt).toBeUndefined();
-        expect(turnsIn('chat-lead')).toHaveLength(1);
+        expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
 
         // The fork took the turn over: turning the original's switch off and on again, reset still ahead, owes it nothing.
         const original = daemon.chats.get('chat-lead')!;
@@ -275,8 +264,8 @@ describe('going on under another account after a limit', () => {
         const canvas = (await store.read(projectId)).views[0] as ProjectCanvasView;
         expect(canvas.edges.filter((edge) => edge.to === forkId).map((edge) => edge.from)).toEqual(expect.arrayContaining([childId, 'chat-lead']));
 
-        await daemon.until(() => daemon.chats.get(forkId)?.info.activeTurnId === null && turnsIn(forkId).length > 0);
-        expect(turnsIn(forkId).at(-1)!.taskIds).toEqual([task.id]);
+        await daemon.until(() => daemon.chats.get(forkId)?.info.activeTurnId === null && turnsOf(daemon, forkId).length > 0);
+        expect(turnsOf(daemon, forkId).at(-1)!.taskIds).toEqual([task.id]);
         await invokeTool(daemon, forkId, 'task_done', { result: 'fixed in the fork' });
         await daemon.until(() => daemon.tasks.get(task.id)?.wake === 'sent');
         expect(daemon.tasks.get(task.id)).toMatchObject({ status: 'done', result: { text: 'fixed in the fork' } });
@@ -297,7 +286,7 @@ describe('going on under another account after a limit', () => {
             error: { code: 'chat-busy' }
         });
         expect(daemon.chats.get('chat-codex')!.info.account).toBeUndefined();
-        expect(turnsIn('chat-codex')).toHaveLength(1);
+        expect(turnsOf(daemon, 'chat-codex')).toHaveLength(1);
         expect(owedResumes()).toHaveLength(1);
     });
 
@@ -310,14 +299,14 @@ describe('going on under another account after a limit', () => {
 
         clock.advance(RESET_AT - clock.now());
         await daemon.worker.settled();
-        expect(turnsIn('chat-codex')).toHaveLength(1);
+        expect(turnsOf(daemon, 'chat-codex')).toHaveLength(1);
         expect(owedResumes()).toHaveLength(1);
         expect(daemon.chats.get('chat-codex')!.info.resumeAt).toBe(RESET_AT);
 
         daemon.codex.started.at(-1)!.runLater();
-        await daemon.until(() => turnsIn('chat-codex').length === 2 && daemon.chats.get('chat-codex')?.info.activeTurnId === null);
+        await daemon.until(() => turnsOf(daemon, 'chat-codex').length === 2 && daemon.chats.get('chat-codex')?.info.activeTurnId === null);
         await daemon.worker.settled();
-        expect(turnsIn('chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'Usage limit reset' });
+        expect(turnsOf(daemon, 'chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'Usage limit reset' });
         expect(owedResumes()).toEqual([]);
         expect(daemon.chats.get('chat-codex')!.info.resumeAt).toBeUndefined();
     });
@@ -341,9 +330,6 @@ describe('going on under another account after a limit', () => {
 });
 
 describe('a turned-off default account', () => {
-    // The manual clock starts at 1 000 000 ms, so the fakes are told a reset ten minutes on, in seconds.
-    const RESET_AT = 1_600_000;
-
     // The way Providers turns it off: the whole list saved again, the default account with `enabled: false`.
     const turnOffDefault = async (): Promise<void> => {
         const { accounts: map } = accounts.snapshot();
@@ -352,12 +338,11 @@ describe('a turned-off default account', () => {
 
     // A transcript for the fake's one turn, in the folder of the default account, so a fork can copy it.
     const transcriptOf = async (chatId: string): Promise<ChatTurnItem> => {
-        const [turn] = turnsIn(chatId);
-        await writeLeadTranscript(daemon, folder, [turn!]);
+        const [turn] = turnsOf(daemon, chatId);
+        await writeTranscript(daemon, folder, [turn!]);
         return turn!;
     };
 
-    // Needs the daemon of ADE CORE to refuse a named default account that is off (`envFor`).
     test('is refused for going on after a limit, and the chat stays where it was', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude_personal' });
         await say('chat-lead', `limit:${RESET_AT / 1000}`);
@@ -367,10 +352,9 @@ describe('a turned-off default account', () => {
             error: { code: 'account-unavailable', message: expect.stringContaining('it is turned off') }
         });
         expect(daemon.chats.get('chat-lead')!.info.account).toBe('claude_personal');
-        expect(turnsIn('chat-lead')).toHaveLength(1);
+        expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
     });
 
-    // Needs the daemon of ADE CORE to refuse a named default account that is off (`envFor`).
     test('is refused for a fork that names it, also from a chat on it, while a fork that names none stays on it', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         await say('chat-lead', 'alpha');
@@ -385,9 +369,8 @@ describe('a turned-off default account', () => {
         });
         expect(await forks()).toBe(before);
 
-        const inherited = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn.id });
-        expect(inherited).toMatchObject({ ok: true });
-        expect((inherited as { result: { info: ChatInfo } }).result.info.account).toBeUndefined();
+        const { info } = await forkLead(daemon, { turnId: turn.id });
+        expect(info.account).toBeUndefined();
     });
 });
 
@@ -396,12 +379,7 @@ describe('a child an agent opens', () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude_personal' });
         await say('chat-lead', 'plan');
 
-        const chatChild = await openAgent({ cli: 'claude', prompt: 'look around' });
-        const terminalChild = await openAgent({ cli: 'claude', terminal: true, prompt: 'look around' });
-        const codexChild = await openAgent({ cli: 'codex', prompt: 'look around' });
-        await daemon.until(
-            () => daemon.chats.get(chatChild) !== undefined && daemon.sessions.get(terminalChild) !== undefined && daemon.chats.get(codexChild) !== undefined
-        );
+        const { chatChild, terminalChild, codexChild } = await openChildren();
 
         expect(daemon.chats.get(chatChild)!.info.account).toBe('claude_personal');
         expect(daemon.chats.get(codexChild)!.info.account).toBeUndefined();
@@ -441,12 +419,7 @@ describe('the top account of the order', () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude' });
         await say('chat-lead', 'plan');
 
-        const chatChild = await openAgent({ cli: 'claude', prompt: 'look around' });
-        const terminalChild = await openAgent({ cli: 'claude', terminal: true, prompt: 'look around' });
-        const codexChild = await openAgent({ cli: 'codex', prompt: 'look around' });
-        await daemon.until(
-            () => daemon.chats.get(chatChild) !== undefined && daemon.sessions.get(terminalChild) !== undefined && daemon.chats.get(codexChild) !== undefined
-        );
+        const { chatChild, terminalChild, codexChild } = await openChildren();
 
         expect(daemon.chats.get(chatChild)!.info.account).toBeUndefined();
         expect(daemon.adapter.forSession(terminalChild).options.env.CLAUDE_CONFIG_DIR).toBeUndefined();
@@ -499,14 +472,14 @@ describe("a project's accounts", () => {
 
     test('refuse a switch, a fork and going on after a limit onto an account they turned off', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude' });
-        await say('chat-lead', `limit:${1_600_000 / 1000}`);
+        await say('chat-lead', `limit:${RESET_AT / 1000}`);
         await setProjectAccounts(store, { projectId, kind: 'claude', default: null, off: ['claude_personal'] });
 
         expect(await daemon.request('chat.configure', { chatId: 'chat-lead', account: 'claude_personal' })).toMatchObject({
             ok: false,
             error: { code: 'account-off-in-project' }
         });
-        const [turn] = turnsIn('chat-lead');
+        const [turn] = turnsOf(daemon, 'chat-lead');
         expect(await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn!.id, account: 'claude_personal' })).toMatchObject({
             ok: false,
             error: { code: 'account-off-in-project' }

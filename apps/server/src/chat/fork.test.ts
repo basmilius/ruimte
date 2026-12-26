@@ -19,16 +19,17 @@ import {
 } from '@ruimte/contracts';
 import { CONTEXT_LEAD, toolsNote } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
+import { MachineHome } from '../disk/machine-home.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
+import { NoCheckpoints, NoWorktrees } from '../testing/test-seams.ts';
 import { testChatManager } from './chat-manager-test-helpers.ts';
 import { retire } from './chat-manager.fixture.test.ts';
 import { ChatManager } from './chat-manager.ts';
 import { assistantTexts, turnsOf } from './chat-test-helpers.ts';
 import { chatForkDeps, forkChat, itemsThrough, type ChatForkDeps } from './fork.ts';
-import { leadProject, removeNodes, sayAndSettle, writeLeadTranscript } from './lead-chat-test-helpers.ts';
+import { forkLead, leadProject, removeNodes, sayAndSettle, writeTranscript } from './lead-chat-test-helpers.ts';
 
 const forkProviders = new ProviderRegistry();
 
@@ -78,7 +79,7 @@ describe('forking a Claude chat', () => {
             await say('chat-lead', word);
         }
         const turns = turnsOf(daemon.chats.get('chat-lead')!.thread.list());
-        const sessionId = await writeLeadTranscript(daemon, folder, turns, { lastPrompt: true });
+        const sessionId = await writeTranscript(daemon, folder, turns, { lastPrompt: true });
         return { turns, sessionId };
     };
 
@@ -146,8 +147,7 @@ describe('forking a Claude chat', () => {
             result: null
         }));
 
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[1]!.id });
-        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        const { nodeId } = await forkLead(daemon, { turnId: turns[1]!.id });
         const canvas = (await store.read(projectId)).views[0] as ProjectCanvasView;
         expect(canvas.nodes.find((node) => node.id === nodeId)?.title).toBe('a'.repeat(119));
     });
@@ -167,9 +167,8 @@ describe('forking a Claude chat', () => {
             result: null
         }));
 
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[1]!.id });
-        expect(answer).toMatchObject({ ok: true, result: { edgeId: null } });
-        const { nodeId, viewId } = (answer as { result: { nodeId: string; viewId: string } }).result;
+        const { nodeId, viewId, edgeId } = await forkLead(daemon, { turnId: turns[1]!.id });
+        expect(edgeId).toBeNull();
         expect(viewId).toBe(nodeId);
 
         const views = (await store.read(projectId)).views;
@@ -186,8 +185,7 @@ describe('forking a Claude chat', () => {
 
     test('the first message in the fork carries its note and the next one does not', async () => {
         const { turns } = await fourTurns();
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[3]!.id });
-        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        const { nodeId } = await forkLead(daemon, { turnId: turns[3]!.id });
         await daemon.chats.create({ chatId: nodeId });
         await say(nodeId, 'go on');
         await say(nodeId, 'and then');
@@ -230,8 +228,7 @@ describe('forking a Claude chat', () => {
             goal: { objective: 'ship it', status: 'active' }
         });
 
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[3]!.id });
-        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        const { nodeId } = await forkLead(daemon, { turnId: turns[3]!.id });
         await daemon.chats.create({ chatId: nodeId });
 
         const fork = daemon.chats.get(nodeId)!;
@@ -246,8 +243,7 @@ describe('forking a Claude chat', () => {
     test('a fork deleted unused takes its record and transcript copy along, loaded or not, and one written in keeps its record', async () => {
         const { turns } = await fourTurns();
         const forkAt = async (turnId: string): Promise<{ nodeId: string; copy: string }> => {
-            const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId });
-            const { nodeId, info } = (answer as { result: { nodeId: string; info: ChatInfo } }).result;
+            const { nodeId, info } = await forkLead(daemon, { turnId });
             return { nodeId, copy: join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(folder)), `${info.agentSessionId}.jsonl`) };
         };
         const unopened = await forkAt(turns[1]!.id);
@@ -276,9 +272,7 @@ describe('forking a Claude chat', () => {
         const turns = turnsOf(daemon.chats.get('chat-lead')!.thread.list());
         daemon.chats.composerPreferences.set('client-1', { runtimeMode: 'full-access', selections: { codex: { model: 'gpt-5.5', options: {} } } });
 
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[5]!.id, provider: 'codex' });
-        expect(answer).toMatchObject({ ok: true });
-        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        const { nodeId } = await forkLead(daemon, { turnId: turns[5]!.id, provider: 'codex' });
         const record = (await new ChatStore(home).read(nodeId))!;
         expect(record.info).toMatchObject({
             provider: 'codex',
@@ -315,8 +309,7 @@ describe('forking a Claude chat', () => {
 
     test('a running turn is refused, and stopping or deleting the original leaves the fork alone', async () => {
         const { turns } = await fourTurns();
-        const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[0]!.id });
-        const { nodeId } = (answer as { result: { nodeId: string } }).result;
+        const { nodeId } = await forkLead(daemon, { turnId: turns[0]!.id });
 
         await daemon.chats.send('chat-lead', 'slow');
         await daemon.until(() => daemon.chats.get('chat-lead')?.info.activeTurnId !== null);
@@ -325,13 +318,7 @@ describe('forking a Claude chat', () => {
         expect(await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[3]!.id })).toMatchObject({ ok: false, error: { code: 'chat-busy' } });
 
         expect(await daemon.request('agent.children', { nodeId: 'chat-lead' })).toMatchObject({ result: { nodeIds: [] } });
-        await store.mutate(projectId, (current) => ({
-            content: {
-                ...current,
-                views: current.views.map((view) => (view.kind === 'canvas' ? { ...view, nodes: view.nodes.filter((node) => node.id !== 'chat-lead') } : view))
-            },
-            result: null
-        }));
+        await removeNodes(store, projectId, ['chat-lead']);
         expect(await daemon.request('chat.kill', { chatId: 'chat-lead' })).toMatchObject({ ok: true });
         await daemon.worker.settled();
         expect(daemon.lineage.endedAt(nodeId)).toBeNull();
@@ -424,7 +411,13 @@ describe('forkChat', () => {
                 asked.sidecars.push({ from, to, kept });
             },
             newSessionId: () => 'session-2',
-            now: () => 5
+            now: () => 5,
+            accounts: {
+                require: () => undefined,
+                opening: (_chatId, _kind, named) => named,
+                canContinue: () => false,
+                label: (kind, account) => account ?? kind
+            }
         };
         return { deps, asked };
     };
@@ -794,7 +787,6 @@ describe('forking a Codex chat', () => {
         home = await mkdtemp(join(tmpdir(), 'ruimte-fork-codex-'));
         const attachments = new AttachmentStore(home);
         manager = testChatManager({
-            ...OPEN_BOUNDS,
             providers: new ProviderRegistry({ detect: async () => ({ installed: true, version: '0.0.0' }) }),
             store: new ChatStore(home, { attachments: attachments }),
             attachments,
@@ -839,7 +831,14 @@ describe('forking a Codex chat', () => {
                 mutate: canvas.mutate
             }
         };
-        const deps = chatForkDeps({ chats: manager, host, titleFor: () => 'Lexer', lineage: new AgentLineageStore(home) });
+        const deps = chatForkDeps({
+            chats: manager,
+            host,
+            titleFor: () => 'Lexer',
+            lineage: new AgentLineageStore(home),
+            worktrees: new NoWorktrees(home, { in: () => [], stop: async () => undefined }),
+            checkpoints: new NoCheckpoints(home, new MachineHome(home))
+        });
         return { lead, turns: turnsOf(lead.thread.list()), deps };
     };
 

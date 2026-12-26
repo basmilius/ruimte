@@ -28,6 +28,7 @@ import {
     VISUAL_RESUME_NOTE
 } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
+import { isPathSegment } from '../disk/path-segment.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import { passedOverNote, type ProjectAccountChooser } from '../projects/project-accounts.ts';
@@ -42,8 +43,6 @@ import { continueOnWake, continuedInForkNote } from './continue-on.ts';
 import { ChatError } from './errors.ts';
 import { InlineEditNotes } from './inline-edit.ts';
 import { fileTranscript } from './move-chat.ts';
-
-export type { InterruptedRun } from '@adecore/agents/chat';
 
 // What a resumed CLI is told: its transcript ends where the process did, and a tool call that was out is lost to it.
 export const RESUME_PROMPT =
@@ -627,7 +626,6 @@ export class ChatManager {
         this.turnUsage.forget(chatId);
     }
 
-    /* A client following a task's node hears whenever an item of that node's thread lands; a delta alone does not. */
     private broadcasted(chatId: string, event: ChatEvent): void {
         const info = this.core.get(chatId)?.info;
         if (event.type === 'delta') {
@@ -661,7 +659,7 @@ export class ChatManager {
         if (info.agentSessionId === null || projectsDir === '' || !unspokenFork(chat.items, info)) {
             return;
         }
-        if (/[/\\]|\.\./.test(info.agentSessionId)) {
+        if (!isPathSegment(info.agentSessionId)) {
             return;
         }
         const copy = await findClaudeSession(projectsDir, info.agentSessionId, info.cwd);
