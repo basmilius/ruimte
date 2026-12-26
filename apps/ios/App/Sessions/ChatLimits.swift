@@ -15,7 +15,7 @@ struct ChatLimitView: Equatable {
 /// kept in step with it by hand.
 enum ChatLimits {
     /// Nil while the last turn stopped on nothing, or a turn runs. `moment` writes a time a limit names.
-    static func view(info: ChatInfo?, moment: (Double) -> String) -> ChatLimitView? {
+    static func view(info: ChatInfo?, now: Date, moment: (Double) -> String) -> ChatLimitView? {
         guard let info, let limit = info.limit, info.activeTurnId == nil else { return nil }
         let resumes = info.resumeAt.map(moment)
         if limit.kind == .overload {
@@ -24,16 +24,22 @@ enum ChatLimits {
                 detail: resumes.map { String(localized: "Retries at \($0).") }
                     ?? String(localized: "Send a message to try again."))
         }
-        let resets = limit.resetsAt.map(moment)
+        // A kind of a newer machine says only that the turn stopped, never which limit it was.
+        guard limit.kind == .usage else {
+            return ChatLimitView(title: String(localized: "Stopped on a limit"), detail: nil)
+        }
+        let resets = limit.resetsAt.map { at in
+            Date(timeIntervalSince1970: at / 1000) <= now
+                ? String(localized: "The limit has reset. Send a message to go on.")
+                : String(localized: "The limit resets at \(moment(at)).")
+        }
         return ChatLimitView(
             title: String(localized: "Stopped on a usage limit"),
-            detail: resumes.map { String(localized: "Resumes at \($0).") }
-                ?? resets.map { String(localized: "The limit resets at \($0).") })
+            detail: resumes.map { String(localized: "Resumes at \($0).") } ?? resets)
     }
 
     static func moment(_ milliseconds: Double, now: Date = .now) -> String {
-        let date = Date(timeIntervalSince1970: milliseconds / 1000)
-        return Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
+        Format.moment(Date(timeIntervalSince1970: milliseconds / 1000), now: now)
     }
 
     /// With a choice of accounts the line names the one that ran into the limit.
@@ -183,7 +189,9 @@ struct ChatLimitBanner: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            if let view = ChatLimits.view(info: model.info, moment: { ChatLimits.moment($0, now: context.date) }) {
+            let limit = ChatLimits.view(
+                info: model.info, now: context.date, moment: { ChatLimits.moment($0, now: context.date) })
+            if let view = limit {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {

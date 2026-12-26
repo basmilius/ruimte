@@ -28,6 +28,14 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalog.links))
     }
 
+    func testAChipCopiesTheHashOfACommitAndTheTitleOfANode() throws {
+        let commit = try node(#"{"id":"c","type":"Commit","props":{"sha":"30e7316aa"}}"#)
+        XCTAssertEqual(UiLinkFace(commit, label: "fix: a bug").copy.text, "30e7316aa")
+        XCTAssertEqual(UiLinkFace(commit, label: "fix: a bug").full, "fix: a bug")
+        let linked = try node(#"{"id":"n","type":"Node","props":{"id":"node-1"}}"#)
+        XCTAssertEqual(UiLinkFace(linked, label: "Notes").copy.text, "Notes")
+    }
+
     func testKeysStandInASentenceAndAnOpenDiffDoesNot() throws {
         XCTAssertTrue(UiCatalog.isInline(try node(#"{"id":"k","type":"Keys","props":{}}"#)))
         XCTAssertTrue(UiCatalog.isInline(try node(#"{"id":"d","type":"Diff","props":{"path":"a.ts"}}"#)))
@@ -87,7 +95,9 @@ final class IntelligentUIPresentationTests: XCTestCase {
     }
 
     func testABlockAsksForItsFirstEightOpenDiffsThatClosed() throws {
-        let diffs = (0..<10).map { #"{"id":"d\#($0)","type":"Diff","props":{"path":"a.ts","open":true},"complete":true}"# }
+        let diffs = (0..<10).map {
+            #"{"id":"d\#($0)","type":"Diff","props":{"path":"a.ts","open":true},"complete":true}"#
+        }
         let pane = try node(
             #"""
             {"id":"p","type":"Pane","props":{},"complete":true,"children":[
@@ -127,8 +137,11 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     func testAStatInWordsStandsAsWrittenAndANumberSplitsItsUnit() throws {
         let words = try XCTUnwrap(
-            UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":"green","unit":"min","previous":3}}"#)))
-        XCTAssertEqual(words, UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":"green"}}"#)))
+            UiStatFigure(
+                try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":"green","unit":"min","previous":3}}"#))
+        )
+        XCTAssertEqual(
+            words, UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":"green"}}"#)))
         XCTAssertEqual(words.value, "green")
         XCTAssertNil(words.unit)
         XCTAssertNil(words.change)
@@ -136,13 +149,15 @@ final class IntelligentUIPresentationTests: XCTestCase {
             UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"n","value":"42"}}"#))?.value, "42")
         XCTAssertNil(UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"CI"}}"#)))
         let apart = try XCTUnwrap(
-            UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":21,"unit":"min","previous":28}}"#)))
+            UiStatFigure(
+                try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":21,"unit":"min","previous":28}}"#)))
         XCTAssertEqual(apart.value, UiFormat.number(21))
         XCTAssertEqual(apart.unit, "min")
         XCTAssertEqual(apart.change?.direction, .down)
         XCTAssertEqual(apart.change?.text, "-" + Format.percent(25))
         let hugging = try XCTUnwrap(
-            UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"Share","value":12,"unit":"%","previous":10}}"#)))
+            UiStatFigure(
+                try node(#"{"id":"s","type":"Stat","props":{"label":"Share","value":12,"unit":"%","previous":10}}"#)))
         XCTAssertEqual(hugging.value, UiFormat.number(12) + "%")
         XCTAssertNil(hugging.unit)
         XCTAssertEqual(hugging.change?.text, "+" + Format.percent(20))
@@ -194,15 +209,22 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(UiTableCell.of(.number(12.5), column: percent).text(column: percent), Format.percent(12.5))
         let text = #"{"id":"t","type":"$text","props":{"text":"262000"}}"#
         let duration = try XCTUnwrap(
-            UiTableCell.of(entry: try node(#"{"id":"e","type":"Entry","props":{"label":"ci","as":"duration"},"children":[\#(text)]}"#)))
+            UiTableCell.of(
+                entry: try node(
+                    #"{"id":"e","type":"Entry","props":{"label":"ci","as":"duration"},"children":[\#(text)]}"#)))
         XCTAssertEqual(duration.cell, .number(262000, .duration))
         let date = try XCTUnwrap(
-            UiTableCell.of(entry: try node(#"{"id":"e","type":"Entry","props":{"label":"at","as":"date"},"children":[\#(text)]}"#)))
+            UiTableCell.of(
+                entry: try node(#"{"id":"e","type":"Entry","props":{"label":"at","as":"date"},"children":[\#(text)]}"#))
+        )
         XCTAssertEqual(date.cell, .date(262000))
-        XCTAssertNil(UiTableCell.of(entry: try node(#"{"id":"e","type":"Entry","props":{"label":"ci"},"children":[\#(text)]}"#)))
+        XCTAssertNil(
+            UiTableCell.of(entry: try node(#"{"id":"e","type":"Entry","props":{"label":"ci"},"children":[\#(text)]}"#)))
         let words = #"{"id":"t","type":"$text","props":{"text":"soon"}}"#
         XCTAssertNil(
-            UiTableCell.of(entry: try node(#"{"id":"e","type":"Entry","props":{"label":"ci","as":"bytes"},"children":[\#(words)]}"#)))
+            UiTableCell.of(
+                entry: try node(
+                    #"{"id":"e","type":"Entry","props":{"label":"ci","as":"bytes"},"children":[\#(words)]}"#)))
     }
 
     func testANumberFieldTakesOnlyANumberInsideItsRange() {
@@ -220,7 +242,8 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     func testCodeIsNumberedFromItsStartAndMarkedByThoseNumbers() throws {
         let lined = try XCTUnwrap(
-            UiCodeBlockView.lines(try node(#"{"id":"c","type":"CodeBlock","props":{"start":98,"highlight":[99,100]}}"#)))
+            UiCodeBlockView.lines(try node(#"{"id":"c","type":"CodeBlock","props":{"start":98,"highlight":[99,100]}}"#))
+        )
         XCTAssertEqual(lined.number(at: 0), 98)
         XCTAssertEqual((0..<3).map(lined.isMarked), [false, true, true])
         XCTAssertEqual(lined.digits(lines: 3), 3)
@@ -338,6 +361,18 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(chart.values.labels.count, 70)
         XCTAssertEqual(chart.values.series.count, 7)
         XCTAssertNil(UiChartData(try node(#"{"id":"c","type":"Chart","props":{"kind":"bar","data":[]}}"#)))
+    }
+
+    func testChartRowsWithTheSameOrNoLabelKeepAPlaceOfTheirOwn() throws {
+        let chart = try XCTUnwrap(
+            UiChartData(
+                try node(
+                    #"{"id":"c","type":"Chart","props":{"kind":"bar","data":[{"label":"Mon","runs":4},{"label":"Tue"},{"label":"Mon","runs":5},{"runs":1}]}}"#
+                )))
+        XCTAssertEqual(chart.rows, ["0", "1", "2", "3"])
+        XCTAssertEqual(chart.points.map(\.row), ["0", "2", "3"])
+        XCTAssertEqual(chart.points.map(\.value), [4, 5, 1])
+        XCTAssertEqual(chart.spokenLabels, ["Mon 1", "Tue", "Mon 3", "4"])
     }
 
     func testAChoiceOffersItselfOnlyWhenTheHostWouldSendIt() throws {
@@ -810,12 +845,13 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     private func entries(_ names: [String], truncated: Bool = false) -> JSONValue {
         .object([
-            "entries": .array(names.map {
-                .object([
-                    "kind": .string("directory"), "name": .string($0), "path": .string("/work/ruimte/\($0)"),
-                    "size": .null, "mtime": .number(0), "hidden": .bool(false), "ignored": .bool(false),
-                ])
-            }),
+            "entries": .array(
+                names.map {
+                    .object([
+                        "kind": .string("directory"), "name": .string($0), "path": .string("/work/ruimte/\($0)"),
+                        "size": .null, "mtime": .number(0), "hidden": .bool(false), "ignored": .bool(false),
+                    ])
+                }),
             "path": .string("/work/ruimte"),
             "truncated": .bool(truncated),
         ])
@@ -848,6 +884,28 @@ final class IntelligentUIPresentationTests: XCTestCase {
             ])
         XCTAssertEqual(rows.map(\.depth), [0, 1, 1, 2, 1])
         XCTAssertEqual(ImageSaveFolderTree.rows(of: model, expanded: []).count, 1)
+    }
+
+    /// The one row is 314 wide, and at that width the long child would no longer be kept to half and push the other down.
+    @MainActor func testRowsStandWhereTheyWereMeasuredInAWideBlock() async {
+        final class Frames { var byName: [String: CGRect] = [:] }
+        let frames = Frames()
+        func child(_ name: String, upTo width: CGFloat) -> some View {
+            Color.clear.frame(maxWidth: width).frame(height: 44)
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("block")) }) { frames.byName[name] = $0 }
+        }
+        let host = UIHostingController(
+            rootView: UiFlowLayout(spacing: 8, halvesFrom: 420) {
+                child("long", upTo: 290)
+                child("short", upTo: 60)
+            }
+            .frame(width: 500, alignment: .leading)
+            .coordinateSpace(.named("block")))
+        let window = UIWindow.showing(host, size: CGSize(width: 500, height: 200))
+        defer { window.close() }
+        await displayFrames(3)
+        XCTAssertEqual(frames.byName["long"], CGRect(x: 0, y: 0, width: 246, height: 44))
+        XCTAssertEqual(frames.byName["short"], CGRect(x: 254, y: 0, width: 60, height: 44))
     }
 
     @MainActor func testTheSaveHintNamesThePathUnderTheProject() throws {

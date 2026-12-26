@@ -59,8 +59,7 @@ final class NotificationService: UNNotificationServiceExtension {
     /// The machine writes no time, so a usage limit's push says here when it lifts, in the phone's language and region.
     private static func body(_ alert: PushAlertContent, now: Date) -> String {
         guard let resetsAt = alert.resetsAt else { return alert.body }
-        let date = Date(timeIntervalSince1970: Double(resetsAt) / 1000)
-        let moment = Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
+        let moment = Format.moment(Date(timeIntervalSince1970: Double(resetsAt) / 1000), now: now)
         return "\(alert.body) \(String(localized: "Lifts \(moment)."))"
     }
     override func serviceExtensionTimeWillExpire() { if let fallback { finish(fallback) } }

@@ -457,8 +457,7 @@ struct ChatMessageMenu: ViewModifier {
         content.contextMenu {
             if !text.isEmpty {
                 Button(String(localized: "Copy message"), lucideIcon: "copy") {
-                    UIPasteboard.general.string =
-                        (try? AttributedString(markdown: text)).map { String($0.characters) } ?? text
+                    UIPasteboard.general.string = ChatThought.stripMarkdown(text)
                 }
                 Button(String(localized: "Copy as Markdown"), lucideIcon: "file-code") {
                     UIPasteboard.general.string = text

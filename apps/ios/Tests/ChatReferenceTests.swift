@@ -309,6 +309,13 @@ final class ChatReferenceTrailTests: XCTestCase {
             ["site", ".site-later", "research", "board", "desktop", ".later", ".latest", "lead"])
     }
 
+    func testAChipOfALaterChatOpensItsDesign() throws {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        XCTAssertEqual(ChatReferables.destination("later", views: views)?.nodeID, "desktop")
+        XCTAssertEqual(ChatReferables.destination("site-later", views: views)?.viewID, "board")
+        XCTAssertEqual(ChatReferables.destination("site-later", views: views)?.nodeID, "site")
+    }
+
     func testADesignThatAsksIsLeftOutAndIndentsNothing() throws {
         XCTAssertEqual(
             try menu("desktop"),

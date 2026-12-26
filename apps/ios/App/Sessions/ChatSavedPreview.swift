@@ -73,7 +73,9 @@ enum OutputFileView: Equatable {
             self = .pdf
         } else if Self.models.contains(mime) {
             self = .model
-        } else if !(mime.hasPrefix("text/") || Self.texts.contains(mime)) || file.bytes > WireConstants.bytesReadMaxBytes {
+        } else if !(mime.hasPrefix("text/") || Self.texts.contains(mime))
+            || file.bytes > WireConstants.bytesReadMaxBytes
+        {
             self = .none
         } else if mime == "text/html" || ["html", "htm"].contains(extensionName) {
             self = .page
@@ -160,7 +162,10 @@ private struct ChatSavedText: View {
                     // A folded text fades out at the bottom instead of cutting a line in half.
                     .mask {
                         LinearGradient(
-                            stops: [.init(color: .black, location: 0.7), .init(color: long && !open ? .clear : .black, location: 1)],
+                            stops: [
+                                .init(color: .black, location: 0.7),
+                                .init(color: long && !open ? .clear : .black, location: 1),
+                            ],
                             startPoint: .top, endPoint: .bottom)
                     }
                     .background(MobileStyle.surface, in: RoundedRectangle(cornerRadius: 8))
@@ -251,28 +256,29 @@ private struct ChatSavedImages: View {
     let entry: ChatSavedVersion
     let read: (Int) async throws -> Data
     let open: () -> Void
-    @State private var images: [(index: Int, image: UIImage)] = []
+    /// By the place of their file in the version. A row that comes back into view reads only what is missing.
+    @State private var images: [Int: UIImage] = [:]
 
     var body: some View {
         UiFlowLayout(spacing: 8) {
-            ForEach(images, id: \.index) { shown in
+            ForEach(images.sorted { $0.key < $1.key }, id: \.key) { index, image in
                 Button(action: open) {
-                    Image(uiImage: shown.image).resizable().scaledToFit()
-                        .frame(maxWidth: shown.image.size.width, maxHeight: 320)
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(maxWidth: image.size.width, maxHeight: 320)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: entry.version.files[shown.index].shortName))
+                .accessibilityLabel(Text(verbatim: entry.version.files[index].shortName))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: entry.version.id) {
             let indices = entry.version.files.indices.filter { entry.version.files[$0].isImage }
                 .prefix(ChatSavedPreview.maxImages)
-            for index in indices {
+            for index in indices where images[index] == nil {
                 guard let data = try? await read(index), let image = UIImage(data: data) else { continue }
                 guard !Task.isCancelled else { return }
-                images.append((index, image))
+                images[index] = image
             }
         }
     }

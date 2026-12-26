@@ -67,7 +67,9 @@ enum ChatBookmarks {
     /// The request a name field settles on, or nil when the name did not change. A name goes through `addBookmark`,
     /// which also names a bookmark that already stands; an empty one takes the name away.
     static func naming(_ name: String, previous: String?) -> (request: WireRequest, name: String)? {
-        let next = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameMax))
+        var next = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameMax))
+        // The machine counts UTF-16 units, of which an emoji takes several.
+        while next.utf16.count > nameMax { next.removeLast() }
         guard next != (previous ?? "") else { return nil }
         return next.isEmpty ? (.chatRenameBookmark, "") : (.chatAddBookmark, next)
     }

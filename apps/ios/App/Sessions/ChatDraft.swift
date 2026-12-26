@@ -708,6 +708,7 @@ final class ChatComposition {
         current.deliveryUncertain = false
         let before = editing?.before ?? current
         let taken = Self.taken(incoming, uploads: added)
+        dismissRemoval()
         text = taken.text
         mentions = incoming.mentions
         skills = incoming.skills
@@ -724,6 +725,7 @@ final class ChatComposition {
         guard let before = editing?.before else { return }
         let edit = record
         let editUploads = uploads
+        dismissRemoval()
         text = before.text
         mentions = before.mentions
         skills = before.skills

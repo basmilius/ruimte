@@ -14,7 +14,7 @@ struct DesignPage: View {
     let design: DesignPlace
     let title: String
     @State private var side = Side.chat
-    /// The chat a person picked, one device's and never saved, as the desktop keeps it per window.
+    /// The chat a person picked, here or by a reference to it, one device's and never saved, as the desktop keeps it per window.
     @State private var picked: String?
     @State private var ready: String?
     @State private var problem: String?
@@ -22,10 +22,11 @@ struct DesignPage: View {
     @State private var accountFor: String?
     @State private var addingChat = false
 
-    init(workspace: MobileWorkspace, design: DesignPlace, title: String) {
+    init(workspace: MobileWorkspace, design: DesignPlace, title: String, picked: String? = nil) {
         self.workspace = workspace
         self.design = design
         self.title = title
+        _picked = State(initialValue: picked)
         _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
     }
 

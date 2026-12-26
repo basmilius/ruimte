@@ -153,6 +153,7 @@ struct ChatPreparePreview: Identifiable, Equatable {
 
     func close() {
         preview = nil
+        failure = nil
         release()
     }
 

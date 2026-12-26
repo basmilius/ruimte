@@ -1,4 +1,5 @@
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 import SwiftUI
 import XCTest
@@ -21,34 +22,51 @@ import XCTest
         return ChatWire.info(values).chatInfo
     }
 
-    private let moment: (Double) -> String = { "at\(Int($0))" }
+    /// What the card says at `now`, in epoch milliseconds.
+    private func view(_ info: ChatInfo, now: Double = 0) -> ChatLimitView? {
+        ChatLimits.view(info: info, now: Date(timeIntervalSince1970: now / 1000)) { "at\(Int($0))" }
+    }
 
     func testAUsageLimitSaysWhenItResetsOrWhenTheChatGoesOn() {
         let usage = JSONValue.object(["kind": .string("usage"), "resetsAt": .number(5)])
         XCTAssertEqual(
-            ChatLimits.view(info: info(limit: usage), moment: moment),
+            view(info(limit: usage)),
             ChatLimitView(title: "Stopped on a usage limit", detail: "The limit resets at at5."))
+        XCTAssertEqual(view(info(limit: usage, resumeAt: 7))?.detail, "Resumes at at7.")
+        XCTAssertNil(view(info(limit: .object(["kind": .string("usage")])))?.detail)
+    }
+
+    func testAUsageLimitWhoseResetHasPassedSaysThePersonCanGoOn() {
+        let usage = JSONValue.object(["kind": .string("usage"), "resetsAt": .number(5)])
         XCTAssertEqual(
-            ChatLimits.view(info: info(limit: usage, resumeAt: 7), moment: moment)?.detail,
-            "Resumes at at7.")
-        XCTAssertNil(
-            ChatLimits.view(info: info(limit: .object(["kind": .string("usage")])), moment: moment)?.detail)
+            view(info(limit: usage), now: 5)?.detail, "The limit has reset. Send a message to go on.")
+        XCTAssertEqual(view(info(limit: usage, resumeAt: 7), now: 6)?.detail, "Resumes at at7.")
+    }
+
+    func testALimitOfAKindThisAppDoesNotKnowIsNotCalledAUsageLimit() {
+        XCTAssertEqual(
+            view(info(limit: .object(["kind": .string("tokens"), "resetsAt": .number(5)]))),
+            ChatLimitView(title: "Stopped on a limit", detail: nil))
+    }
+
+    func testAResetOnTheSameWeekdayNextWeekNamesItsDate() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let nextWeek = now.addingTimeInterval(7 * 86_400 - 3_600)
+        XCTAssertEqual(
+            ChatLimits.moment(nextWeek.timeIntervalSince1970 * 1000, now: now), Format.dayClock(nextWeek))
     }
 
     func testAnOverloadAsksForAnotherMessageUnlessItTriesAgainItself() {
         let overload = JSONValue.object(["kind": .string("overload")])
         XCTAssertEqual(
-            ChatLimits.view(info: info(limit: overload), moment: moment),
+            view(info(limit: overload)),
             ChatLimitView(title: "Model overloaded", detail: "Send a message to try again."))
-        XCTAssertEqual(
-            ChatLimits.view(info: info(limit: overload, resumeAt: 3), moment: moment)?.detail,
-            "Retries at at3.")
+        XCTAssertEqual(view(info(limit: overload, resumeAt: 3))?.detail, "Retries at at3.")
     }
 
     func testNothingIsSaidWithoutALimitOrWhileATurnRuns() {
-        XCTAssertNil(ChatLimits.view(info: info(limit: nil), moment: moment))
-        XCTAssertNil(
-            ChatLimits.view(info: info(limit: .object(["kind": .string("usage")]), active: true), moment: moment))
+        XCTAssertNil(view(info(limit: nil)))
+        XCTAssertNil(view(info(limit: .object(["kind": .string("usage")]), active: true)))
     }
 
     func testTheLineNamesTheAccountThatRanIntoTheLimit() {
@@ -191,7 +209,8 @@ import XCTest
                 "providers": .array(
                     ["work", "spare"].map { id in
                         .object([
-                            "kind": .string("claude"), "account": .object(["id": .string(id), "label": .string(id)]), "plan": .null,
+                            "kind": .string("claude"), "account": .object(["id": .string(id), "label": .string(id)]),
+                            "plan": .null,
                             "checkedAt": .number(workRead ? 1 : 0), "source": .string("probe"),
                             "windows": .array([window.setting("used", .number(id == "work" ? 0.2 : 0.4))]),
                             "cost": .null, "unavailable": .null,

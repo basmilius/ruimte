@@ -506,25 +506,29 @@ struct ChatScreen: View {
 
     /// Snooze while the chat has none, and Unsnooze with its time once it has, as the desktop sidebar offers them.
     @ViewBuilder private var snoozeItems: some View {
-        if let until = model.snoozedUntil, model.isSnoozed() {
-            Button {
-                Task { await model.unsnooze() }
-            } label: {
-                Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
-                Text("Snoozed until \(ChatLimits.moment(until))")
-            }
-        } else {
-            Menu {
-                ForEach(ChatSnoozeChoice.allCases, id: \.self) { choice in
-                    Button {
-                        Task { await model.snooze(choice) }
-                    } label: {
-                        Text(choice.label)
-                        Text(ChatLimits.moment(ChatSnooze.until(choice, now: .now).timeIntervalSince1970 * 1000))
-                    }
+        if let snoozes = machineSession?.snoozes {
+            if let until = snoozes.until(model.chatID) {
+                Button {
+                    snoozes.clear(model.chatID)
+                } label: {
+                    Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
+                    Text("Snoozed until \(SnoozeChoice.moment(until, from: .now))")
                 }
-            } label: {
-                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            } else {
+                Menu {
+                    let now = Date.now
+                    ForEach(SnoozeChoice.allCases) { choice in
+                        let until = choice.until(from: now)
+                        Button {
+                            snoozes.snooze(model.chatID, until: until)
+                        } label: {
+                            Text(choice.title)
+                            Text(SnoozeChoice.moment(until, from: now))
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                }
             }
         }
     }
@@ -759,8 +763,8 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.stop")
     }
 
-    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first only
-    /// when that ends agents.
+    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first unless
+    /// the machine says that ends no agents.
     private func stopWithSubagents() {
         let model = model
         Task {

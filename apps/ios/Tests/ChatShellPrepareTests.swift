@@ -1,4 +1,5 @@
 import RuimtePulsar
+import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -75,5 +76,19 @@ final class ChatShellPrepareTests: XCTestCase {
             ]))
         XCTAssertEqual(preview.machine, "Studio")
         XCTAssertEqual(preview.targets, [ChatPrepareTarget(token: "t1", sessionID: "s1", title: "Shell")])
+    }
+
+    @MainActor func testClosingThePreviewTakesTheFailureItShowedAlong() async {
+        let machine = ScriptedMachine()
+        machine.refusals = [.sessionPrepare: MachineErrorCode.terminalPrepareUnconfirmed.rawValue]
+        let flow = ChatPrepareFlow(
+            context: ChatContentContext(client: machine, chatID: "chat", cwd: "/work"),
+            source: ChatReplySource(itemID: "a1", streaming: false), language: "sh", code: "echo ok")
+        flow.preview = ChatPreparePreview(.object(["machineId": .string("m1")]))
+        let pasted = await flow.prepare(ChatPrepareTarget(token: "t1", sessionID: "s1", title: "Shell"))
+        XCTAssertFalse(pasted)
+        XCTAssertNotNil(flow.failure)
+        flow.close()
+        XCTAssertNil(flow.failure)
     }
 }

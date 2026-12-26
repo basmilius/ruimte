@@ -141,7 +141,8 @@ struct ChatRunSettings: View {
                             get: { model.selectedSlug },
                             set: { model.chooseModel($0) })
                     ) {
-                        if model.models.isEmpty { Text(label).tag(model.selectedSlug) }
+                        // A picker shows nothing while no row carries its selection.
+                        if selected == nil { Text(label).tag(model.selectedSlug) }
                         ForEach(Array(model.models.enumerated()), id: \.offset) { _, option in
                             Text(option.name).tag(option.slug)
                         }

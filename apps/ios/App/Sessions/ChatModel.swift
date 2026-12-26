@@ -48,8 +48,6 @@ final class ChatModel {
     /// The machine's plan windows per account, `usage.limits`; nil until something on screen asked for them.
     var limits: UsageLimits?
     var continuing = false
-    /// When the chat's snooze runs out, epoch ms; nil while it has none.
-    var snoozedUntil: Double?
     @ObservationIgnored private let activity = ChatActivityDerivation()
     /// The sub-agents the composer's chip speaks for, derived again only when a subagent row or the thread's length
     /// moves, so a reader does not observe every streamed word.
@@ -128,12 +126,6 @@ final class ChatModel {
                 raw: { [weak self] payload in
                     guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
                     self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
-                }),
-            .apply(
-                .snoozeChanged,
-                raw: { [weak self] payload in
-                    guard let self else { return }
-                    self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
                 }),
             .apply(.usageLimitsChanged, as: UsageLimits.self) { [weak self] limits in
                 guard let self, self.limits != nil else { return }
@@ -343,7 +335,6 @@ final class ChatModel {
                 refreshResume()
                 accounts = await accountResult.map(ProviderAccountList.init)
                 await refreshForks()
-                await readSnoozes()
             } catch is CancellationError {} catch {
                 guard generation == current else { return }
                 loading = false

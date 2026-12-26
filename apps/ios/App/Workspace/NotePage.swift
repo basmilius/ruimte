@@ -98,9 +98,7 @@ struct NotePage: View {
                 TextEditor(text: $edit.text).disabled(edit.saving).padding()
             } else {
                 ScrollView {
-                    Text((try? AttributedString(markdown: shown)) ?? AttributedString(shown)).frame(
-                        maxWidth: .infinity, alignment: .leading
-                    ).padding().textSelection(.enabled)
+                    MarkdownMessage(text: shown).frame(maxWidth: .infinity, alignment: .leading).padding()
                 }
             }
         }

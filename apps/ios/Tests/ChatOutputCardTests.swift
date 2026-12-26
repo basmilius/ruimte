@@ -1,4 +1,6 @@
 import RuimtePulsar
+import SwiftUI
+import UIKit
 import XCTest
 
 @testable import Ruimte
@@ -169,7 +171,8 @@ import XCTest
         XCTAssertEqual(ChatSavedPreview.of(version("routine", [("rapport.html", "text/html", 10)])), .page(file: 0))
         XCTAssertEqual(ChatSavedPreview.of(version("agent", [("report.pdf", "application/pdf", 10)])), .pdf(file: 0))
         XCTAssertEqual(
-            ChatSavedPreview.of(version("agent", [("app.zip", "application/zip", 10), ("chart.png", "image/png", 10)])),
+            ChatSavedPreview.of(
+                version("agent", [("app.zip", "application/zip", 10), ("chart.png", "image/png", 10)])),
             .image(file: 1))
     }
 
@@ -188,17 +191,51 @@ import XCTest
 
     func testOnlyTheLastVersionOfAnItemInTheBlockDrawsWhatItHolds() {
         let first = ChatSavedVersion(
-            artifactID: "a", title: "Report", kind: "report", version: version("agent", [("a.md", "text/markdown", 10)]),
+            artifactID: "a", title: "Report", kind: "report",
+            version: version("agent", [("a.md", "text/markdown", 10)]),
             latest: false)
         let other = ChatSavedVersion(
             artifactID: "b", title: "Notes", kind: "report", version: version("agent", [("b.md", "text/markdown", 10)]),
             latest: true)
         let last = ChatSavedVersion(
-            artifactID: "a", title: "Report", kind: "report", version: version("agent", [("a.md", "text/markdown", 10)]),
+            artifactID: "a", title: "Report", kind: "report",
+            version: version("agent", [("a.md", "text/markdown", 10)]),
             latest: true)
         let saved = [first, other, last]
         XCTAssertNil(ChatOutputCardView.preview(saved, at: 0))
         XCTAssertEqual(ChatOutputCardView.preview(saved, at: 1), .markdown(file: 0))
         XCTAssertEqual(ChatOutputCardView.preview(saved, at: 2), .markdown(file: 0))
+    }
+
+    func testAnImageAlreadyShownIsNotReadAgainWhenItsRowComesBack() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        let machine = ScriptedMachine([
+            .bytesRead: { _ in
+                .object([
+                    "mime": .string("image/png"), "size": .number(Double(picture.count)), "version": .string("v1"),
+                    "offset": .number(0), "data": .string(picture.base64EncodedString()),
+                ])
+            }
+        ])
+        let files = [("a.png", "image/png", Double(picture.count)), ("b.png", "image/png", Double(picture.count))]
+        let entry = ChatSavedVersion(
+            artifactID: "a", title: "Shots", kind: "image",
+            version: version("agent", files.map { (name: $0.0, mime: $0.1, size: $0.2) }), latest: true)
+        let row = UIHostingController(
+            rootView: ChatSavedPreviewView(entry: entry, preview: .image(file: 0), client: machine, open: {}))
+        let stack = UINavigationController(rootViewController: row)
+        let window = UIWindow.showing(stack)
+        defer { window.close() }
+        await displayFrames(10)
+        XCTAssertEqual(machine.requests, [.bytesRead, .bytesRead])
+
+        stack.pushViewController(UIViewController(), animated: false)
+        await displayFrames(10)
+        stack.popViewController(animated: false)
+        await displayFrames(10)
+        XCTAssertEqual(machine.requests, [.bytesRead, .bytesRead])
     }
 }

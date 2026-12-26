@@ -270,6 +270,43 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(machine.payloads.filter { $0["watch"] == .bool(false) }.count, 1)
     }
 
+    @MainActor func testAConversationLeftWhileAReadWaitsStillFollowsOnceItIsBack() async {
+        let machine = SubagentMachine()
+        let conversation = SubagentConversation(client: machine, chatID: "chat", toolUseID: "use")
+        let change = {
+            for handler in machine.handlers {
+                handler(.object(["chatId": .string("chat"), "toolUseId": .string("use")]))
+            }
+        }
+        machine.holdsNext = true
+        conversation.start()
+        await machine.wait(for: 1)
+        change()
+        conversation.stop()
+        machine.release()
+        await machine.wait(for: 2)
+
+        conversation.start()
+        await machine.wait(for: 3)
+        change()
+        for _ in 0..<10 { await Task.yield() }
+        XCTAssertEqual(machine.payloads.count, 4)
+        conversation.stop()
+    }
+
+    @MainActor func testAgentsTheMachineDoesNotCountAreUnknownAndStillWarnedOf() async {
+        let machine = ScriptedMachine([.agentChildren: { _ in .object(["nodeIds": .array([.string("child")])]) }])
+        let counted = await ChatSubagents.agentsEnded(with: ["chat"], client: machine)
+        XCTAssertEqual(counted, 1)
+        machine.refusals = [.agentChildren: "busy"]
+        let unknown = await ChatSubagents.agentsEnded(with: ["chat"], client: machine)
+        XCTAssertNil(unknown)
+        let warning = "Also ends any agents it opened. Their nodes and work so far stay on the canvas."
+        XCTAssertTrue(ChatSubagents.stopsSubagentsWarning(unknown).hasSuffix(warning))
+        XCTAssertTrue(ChatSubagents.stopsTaskWarning(unknown).hasSuffix(warning))
+        XCTAssertEqual(SessionEnding.warning(chats: 1, agents: unknown)?.hasSuffix(warning), true)
+    }
+
     @MainActor func testTheChipCountsWhatRunsAndWhatSettledSinceThePersonLastWrote() {
         let user: (String, Double) -> ChatItem = { id, created in
             ChatWire.item(["id": .string(id), "kind": .string("user"), "createdAt": .number(created)]).chatItem
@@ -419,6 +456,9 @@ final class ChatSubagentsTests: XCTestCase {
     var page: [String: JSONValue] = [:]
     var payloads: [JSONValue] = []
     var handlers: [@MainActor @Sendable (JSONValue) -> Void] = []
+    /// Keeps the next request open until `release`.
+    var holdsNext = false
+    private var held: CheckedContinuation<Void, Never>?
     private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
@@ -427,6 +467,10 @@ final class ChatSubagentsTests: XCTestCase {
         let reached = waiters.filter { payloads.count >= $0.0 }
         waiters.removeAll { payloads.count >= $0.0 }
         reached.forEach { $0.1.resume() }
+        if holdsNext {
+            holdsNext = false
+            await withCheckedContinuation { held = $0 }
+        }
         return .object(
             [
                 "items": .array([
@@ -439,6 +483,11 @@ final class ChatSubagentsTests: XCTestCase {
     func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
         if event == .chatSubagentChanged { handlers.append(handler) }
         return {}
+    }
+
+    func release() {
+        held?.resume()
+        held = nil
     }
 
     func wait(for count: Int) async {
