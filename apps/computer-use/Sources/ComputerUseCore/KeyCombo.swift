@@ -48,28 +48,40 @@ public struct KeyCombo: Sendable {
         }
     }
 
-    public static func parse(_ text: String) throws -> KeyCombo {
-        var normalized = text.trimmingCharacters(in: .whitespaces).lowercased()
-        var keyName: String
-        if normalized == "+" || normalized.hasSuffix("++") {
-            normalized = String(normalized.dropLast(normalized == "+" ? 1 : 2))
-            keyName = "plus"
-        } else {
-            keyName = ""
+    /// The lowercase parts of a combo, with a `+` that is the key itself as `plus`. The key is empty when there is none.
+    static func split(_ text: String) -> (modifiers: [String], key: String) {
+        let normalized = text.trimmingCharacters(in: .whitespaces).lowercased()
+        if normalized == "+" {
+            return ([], "plus")
         }
         var parts = normalized.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        if keyName.isEmpty {
-            guard let last = parts.popLast(), !last.isEmpty else {
-                throw AgentError("\"\(text)\" has no key; write it like cmd+n, shift+tab or return")
-            }
-            keyName = last
+        if normalized.hasSuffix("++") {
+            parts.removeLast(2)
+            return (parts == [""] ? [] : parts, "plus")
         }
-        if parts == [""] {
-            parts = []
+        let key = parts.removeLast()
+        return (parts, key)
+    }
+
+    /// The character a key prints, so `comma` and `,` are the same; nil for a key such as `return`.
+    static func character(of key: String) -> String? {
+        if key == "plus" {
+            return "+"
+        }
+        guard let code = keys[key] else {
+            return nil
+        }
+        return keys.first { $0.value == code && $0.key.count == 1 }?.key
+    }
+
+    public static func parse(_ text: String) throws -> KeyCombo {
+        let (modifiers, keyName) = split(text)
+        guard !keyName.isEmpty else {
+            throw AgentError("\"\(text)\" has no key; write it like cmd+n, shift+tab or return")
         }
 
         var flags: CGEventFlags = []
-        for modifier in parts {
+        for modifier in modifiers {
             switch modifier {
             case "cmd", "command":
                 flags.insert(.maskCommand)

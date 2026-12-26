@@ -64,7 +64,7 @@ extension Agent {
                 read: {
                     try checkSession(request)
                     try checkRead(app, window: watchedWindow)
-                    return VisibleText.clean(AX.describe(AX.attribute(watched, kAXValueAttribute)))
+                    return AX.describe(AX.attribute(watched, kAXValueAttribute))
                 },
                 matches: { condition.holds(nil, value: $0) }
             )

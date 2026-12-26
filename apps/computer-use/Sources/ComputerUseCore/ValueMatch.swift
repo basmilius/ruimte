@@ -11,7 +11,7 @@ public enum ValueMatch {
         guard numeric else {
             return readBack == wanted
         }
-        guard let have = Double(readBack), let want = number(wanted) else {
+        guard let have = number(readBack), let want = number(wanted) else {
             return false
         }
         return abs(have - want) <= max(1e-6, abs(want) * 1e-6)

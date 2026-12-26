@@ -9,10 +9,19 @@ struct MenuShortcutTests {
         #expect(MenuShortcut.canonical("cmd+,") == "cmd+,")
     }
 
+    @Test func writesNamedPunctuationAsItsCharacter() {
+        #expect(MenuShortcut.canonical("cmd+comma") == "cmd+,")
+        #expect(MenuShortcut.canonical("cmd+minus") == "cmd+-")
+        #expect(MenuShortcut.canonical("shift+cmd+period") == "shift+cmd+.")
+        #expect(MenuShortcut.canonical("cmd++") == "cmd++")
+        #expect(MenuShortcut.canonical("option+cmd+plus") == "option+cmd++")
+    }
+
     @Test func leavesKeysWithoutCommandOrANamedKeyAlone() {
         #expect(MenuShortcut.canonical("shift+tab") == nil)
         #expect(MenuShortcut.canonical("return") == nil)
         #expect(MenuShortcut.canonical("cmd+return") == nil)
+        #expect(MenuShortcut.canonical("cmd+") == nil)
         #expect(MenuShortcut.canonical("cmd+hyper+k") == nil)
     }
 }

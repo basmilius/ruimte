@@ -596,6 +596,9 @@ final class Overlay {
         background = nil
         operatedPid = nil
         activationGrace = 0
+        personsApp = nil
+        keepFrontUntil = nil
+        activationNote = nil
         operatedFrame = nil
         cursorWindowID = nil
         menu.hide()

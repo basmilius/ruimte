@@ -69,6 +69,14 @@ struct WaitConditionTests {
         #expect(!WaitCondition.value(element: 1, "100").holds([], value: nil))
     }
 
+    @Test func anEmptyValueHoldsOnAnEmptyFieldAndNotOnAMissingOne() {
+        let empty = WaitCondition.value(element: 1, "")
+        #expect(empty.holds(nil, value: ""))
+        #expect(empty.holds(nil, value: "\n"))
+        #expect(!empty.holds(nil, value: "Hello"))
+        #expect(!empty.holds(nil, value: nil))
+    }
+
     @Test func losingTheTreeDoesNotProveTextDisappeared() {
         #expect(!WaitCondition.gone("Exporting").holds(nil, value: nil))
         #expect(!WaitCondition.text("Done").holds(nil, value: nil))

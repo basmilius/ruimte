@@ -513,6 +513,12 @@ extension Agent {
             try checkSession(request)
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = !behind
+            let name = url.deletingPathExtension().lastPathComponent
+            overlay.begin(near: nil, background: behind ? name : nil)
+            defer {
+                overlay.finishAction()
+            }
+            overlay.show(ActionLook(state: .look, target: name))
             overlay.expectActivation(for: 10)
             if behind {
                 overlay.keepPersonInFront(for: 10)

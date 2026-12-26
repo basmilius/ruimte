@@ -97,7 +97,8 @@ public enum WaitCondition: Equatable, Sendable {
         self = condition
     }
 
-    /// `value` is the live value of the element a `.value` condition names, nil when it has none.
+    /// `value` is the live value of the element a `.value` condition names, nil when it has none or is gone, which an
+    /// empty wanted value does not match.
     public func holds(_ elements: [ElementText]?, value: String?) -> Bool {
         switch self {
         case let .text(text):
@@ -105,7 +106,7 @@ public enum WaitCondition: Equatable, Sendable {
         case let .gone(text):
             return elements?.contains { $0.contains(text) } == false
         case let .value(_, wanted):
-            return value == wanted
+            return value.map { VisibleText.clean($0) ?? "" } == wanted
         }
     }
 
