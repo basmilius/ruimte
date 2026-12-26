@@ -17,7 +17,7 @@ export interface RequestHead {
     headers: Array<[name: string, value: string]>;
 }
 
-type HeadResult = { kind: 'need-more' } | { kind: 'head'; head: RequestHead; rest: Buffer } | { kind: 'bad'; status: 400 | 431 | 501; reason: string };
+type HeadResult = { kind: 'need-more' } | { kind: 'head'; head: RequestHead; rest: Buffer } | { kind: 'bad'; status: 400 | 431; reason: string };
 
 export function parseRequestHead(buffer: Buffer): HeadResult {
     const end = buffer.indexOf(HEAD_END);

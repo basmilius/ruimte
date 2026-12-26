@@ -94,18 +94,12 @@ export class ClientExtensions {
 
     /*
      * One change of the installations at a time, from the first file it unpacks to the last it removes, and links
-     * beside them: two windows that change one extension at once land in the order they asked.
-     */
-    private serial<T>(work: () => Promise<T>): Promise<T> {
-        return this.changes.run(work);
-    }
-
-    /*
-     * `serial`, and word to every window as part of it once `work` called `touched`: what a window loads changed, also
-     * when a later step of the change failed, and the next change only begins after the word went out.
+     * beside them: two windows that change one extension at once land in the order they asked. Every window hears of it
+     * once `work` called `touched`: what a window loads changed, also when a later step of the change failed, and the
+     * next change only begins after the word went out.
      */
     private change<T>(work: (touched: () => void) => Promise<T>): Promise<T> {
-        return this.serial(async () => {
+        return this.changes.run(async () => {
             let touched = false;
 
             try {
@@ -118,7 +112,7 @@ export class ClientExtensions {
         });
     }
 
-    /* Inside `serial` only. */
+    /* Inside `change` only. */
     private async writeIndex(entries: IndexEntry[]): Promise<void> {
         await mkdir(this.root, { recursive: true });
         await writeAtomic(join(this.root, 'index.json'), JSON.stringify(entries));

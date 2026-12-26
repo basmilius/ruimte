@@ -53,8 +53,6 @@ export interface Machine {
     stopsOnQuit(): boolean;
     /* On Windows, where ending a process writes nothing: what a daemon this quit ends still has to save. */
     settleBeforeQuit(): Promise<void>;
-    /* A quit that was turned down stops nothing at the next one. */
-    keepOnQuit(): void;
     /* Whether the next quit takes the machine down, set without quitting. */
     stopOnQuit(stop: boolean): void;
     /* Takes the definition of this installation away when the app ran its own daemon; throws when it cannot. */
@@ -346,9 +344,6 @@ export function createMachine(options: MachineOptions): Machine {
             if (process.platform === 'win32' && !controller.survivesQuit(stopMachineOnQuit)) {
                 await stopGently();
             }
-        },
-        keepOnQuit() {
-            stopMachineOnQuit = false;
         }
     };
 }

@@ -10,7 +10,7 @@ import {
     parseControlsState
 } from '../capture-controls-page';
 import { electron } from '../electron';
-import type { DesktopIpc } from './ipc';
+import { askingWindow, type DesktopIpc } from './ipc';
 
 const { app, BrowserWindow, nativeTheme, screen, session } = electron;
 
@@ -133,9 +133,9 @@ export function installCaptureControls(ipc: DesktopIpc, options: CaptureControls
     };
 
     ipc.on('capture-controls:show', (event, value: unknown) => {
-        const window = ipc.senderWindow(event);
+        const window = askingWindow(ipc, event);
 
-        if (window === null || window.webContents !== event.sender || event.senderFrame !== event.sender.mainFrame) {
+        if (window === null) {
             return;
         }
 

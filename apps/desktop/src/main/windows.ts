@@ -3,7 +3,7 @@ import type { ThemeState } from '@adecore/shell/bridge';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf } from '../app-windows';
 import { electron } from '../electron';
-import { createTabDrag } from '../tab-drag';
+import { createTabDrag, type ScreenPoint } from '../tab-drag';
 import { createViewDrag } from '../view-drag';
 import type { DesktopIpc } from './ipc';
 
@@ -15,7 +15,7 @@ interface WindowChannelOptions {
 }
 
 /* What the next window `windows.open` creates takes along, handed to it in the same tick. */
-export interface Opening {
+interface Opening {
     view: string | null;
     inactive: boolean;
 }
@@ -55,7 +55,19 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
         }
     };
 
+    /* The pointer over the windows, as both drags follow it. */
+    const pointer = {
+        windowAt: (point: ScreenPoint, except: Electron.BrowserWindow) => windows.windowAt(point, except),
+        cursor: () => screen.getCursorScreenPoint(),
+        every: (tick: () => void) => {
+            const timer = setInterval(tick, 16);
+
+            return () => clearInterval(timer);
+        }
+    };
+
     const tabDrag = createTabDrag<Electron.BrowserWindow>({
+        ...pointer,
         detach: (window, key, at) => {
             openingInactive = true;
             try {
@@ -65,7 +77,6 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             }
         },
         transfer: (key, window) => windows.transfer(key, window),
-        windowAt: (point, except) => windows.windowAt(point, except),
         stripOf: (window) => tabStrips.get(window.id) ?? null,
         stripX: (window, point) => {
             const strip = tabStrips.get(window.id);
@@ -76,11 +87,6 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             const x = point.x - content.x;
             const y = point.y - content.y;
             return x >= strip.x && x < strip.x + strip.width && y >= strip.y && y < strip.y + strip.height ? x : null;
-        },
-        cursor: () => screen.getCursorScreenPoint(),
-        every: (tick) => {
-            const timer = setInterval(tick, 16);
-            return () => clearInterval(timer);
         },
         onFront: (window, listener) => {
             window.on('focus', listener);
@@ -140,6 +146,7 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
     const projectOf = (key: string | null): string | null => (key === null ? null : (splitAuxWindowKey(key)?.project ?? key));
 
     const viewDrag = createViewDrag<Electron.BrowserWindow>({
+        ...pointer,
         open: (key, at) => {
             // Without the focus, which stays with the window the drag came from until the drag ends.
             openingInactive = true;
@@ -149,13 +156,7 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
                 openingInactive = false;
             }
         },
-        windowAt: (point, except) => windows.windowAt(point, except),
-        takes: (window, key) => projectOf(windows.keyOf(window)) === projectOf(key),
-        cursor: () => screen.getCursorScreenPoint(),
-        every: (tick) => {
-            const timer = setInterval(tick, 16);
-            return () => clearInterval(timer);
-        }
+        takes: (window, key) => projectOf(windows.keyOf(window)) === projectOf(key)
     });
 
     // The page a view is dragged out of says when the drag left its window and how it ended.
