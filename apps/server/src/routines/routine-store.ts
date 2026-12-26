@@ -149,8 +149,9 @@ export class RoutineStore {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
             const { unreadable } = await this.takeOutsideEdits(projectId, state);
-            const inOwn = routinesOf(state.own).some((routine) => routine.id === routineId);
-            refuseUnreadable(unreadable.own || (unreadable.shared && !inOwn));
+            const has = (side: readonly RoutineFileEntry[]): boolean => routinesOf(side).some((routine) => routine.id === routineId);
+            // The shared one runs when both files hold the id, so only a routine that is in the private file alone does without the shared file.
+            refuseUnreadable(unreadable.own || (unreadable.shared && (has(state.shared) || !has(state.own))));
             return documentOf(state);
         });
     }

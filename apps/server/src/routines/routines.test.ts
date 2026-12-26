@@ -606,6 +606,16 @@ describe('the clock', () => {
         expect(started).toHaveLength(1);
     });
 
+    test('a routine in both files waits for the shared one, which is the one that runs', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, morning, true);
+        const own = join(folder, '.ruimte', 'private', 'routines.json');
+        await writeFile(own, JSON.stringify({ ...JSON.parse(await readFile(own, 'utf8')), routines: [{ ...morning, prompt: 'Mine' }] }));
+        await writeFile(join(folder, '.ruimte', 'routines.json'), '<<<<<<< HEAD\n');
+        await expect(routines.runNow(PROJECT, 'morning')).rejects.toMatchObject({ code: 'routines-invalid' });
+        expect(started).toEqual([]);
+    });
+
     test('two presses of Run now at once start the command once', async () => {
         const { routines } = await build();
         await routines.save(PROJECT, 0, nightly, false);
