@@ -103,6 +103,16 @@ import Testing
         #expect(model.problem != nil)
     }
 
+    @Test func aClipboardActionThatWorksClearsTheErrorBeforeIt() async {
+        let machine = ScriptedMachine([.deviceClipboard: { _ in .object(["text": .string("")]) }])
+        machine.refusals[.deviceAction] = "device-action-unavailable"
+        let model = DeviceToolsModel(client: machine, device: Self.device(tools: ["clipboard"]).deviceInfo)
+        await model.act("setAppearance", ["value": .string("dark")])
+        #expect(model.problem != nil)
+        await model.copyClipboard()
+        #expect(model.problem == nil)
+    }
+
     @Test func eraseStopsARunningSimulatorErasesItAndStartsItAgain() async {
         let machine = ToolsMachine(devices: [Self.device(tools: ["erase"])])
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)

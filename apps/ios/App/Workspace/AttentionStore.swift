@@ -262,6 +262,7 @@ final class AttentionStore {
             let unread = pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)
             await onUnread?(Set(unread))
         }
+        let known = Set(statuses.keys)
         do {
             let sessions = try await client.request(.sessionList, payload: .object([:]))
                 .decoded(as: SessionListResult.self)
@@ -274,7 +275,9 @@ final class AttentionStore {
             }
             let chats = try await client.request(.chatList, payload: .object([:])).decoded(as: ChatListResult.self)
             guard !Task.isCancelled else { return }
+            // One that started while the lists were on their way may be in neither, and only its event told of it.
             let ids = Set(sessions.sessions.map(\.sessionId) + chats.chats.map(\.chatId))
+                .union(Set(statuses.keys).subtracting(known))
             for chat in chats.chats {
                 receive(chat: chat.chatId, info: chat)
             }

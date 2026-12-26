@@ -150,6 +150,7 @@ final class DeviceToolsModel {
     @discardableResult private func clipboard(_ fields: [String: JSONValue]) async -> DeviceClipboardResult? {
         var payload = DeviceView.target(device)
         payload.merge(fields) { _, new in new }
+        problem = nil
         do {
             return try await client.request(.deviceClipboard, payload: .object(payload))
                 .decoded(as: DeviceClipboardResult.self)

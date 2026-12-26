@@ -172,6 +172,7 @@ struct CanvasStartGrid: View {
             defer { saving = false }
             do {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
+                catalog.problem = nil
                 var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
                 if let account { extra["account"] = .string(account) }
                 let outcome = await workspace.updateView(viewID) { view in
@@ -185,6 +186,7 @@ struct CanvasStartGrid: View {
                                     extra: extra)
                             ]))
                 }
+                if outcome == .saved { AppUsage.count(.chatStarted) }
                 if outcome.isKept {
                     chatProvider = nil
                     added()

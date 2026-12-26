@@ -88,6 +88,32 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertEqual(machine.chatLists, 1)
     }
 
+    @MainActor func testASessionThatStartsBetweenTheTwoListsKeepsItsStatus() async {
+        let machine = ScriptedMachine([
+            .sessionList: { _ in .object(["sessions": .array([])]) },
+            .chatList: { _ in .object(["chats": .array([])]) },
+        ])
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        store.update("gone", status: .running)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        machine.emit(
+            .sessionStatus,
+            .object([
+                "sessionId": .string("terminal"),
+                "agent": .object([
+                    "kind": .string("claude"), "agentSessionId": .string("agent"), "transcriptPath": .null,
+                    "status": .string("running"), "live": .bool(true), "updatedAt": .number(0),
+                ]),
+            ]))
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertEqual(store.statuses, ["terminal": .running])
+        XCTAssertEqual(store.knownShells, ["terminal"])
+    }
+
     @MainActor func testAnEqualStatusTellsNoReader() {
         let store = AttentionStore(client: AttentionMachine(snapshot: .object([:])))
         store.update("chat-1", status: .running)

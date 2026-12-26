@@ -164,7 +164,9 @@ import Testing
 
     @Test func anOpenGroupThatSpellsOutItsMembersHoldsThoseAlone() {
         let group = node("g", "group", w: 1000, h: 1000).setting("memberIds", .array([.string("far")]))
-        let canvas: JSONValue = .object(["nodes": .array([group, node("near", "chat", x: 10), node("far", "chat", x: 5000)])])
+        let canvas: JSONValue = .object([
+            "nodes": .array([group, node("near", "chat", x: 10), node("far", "chat", x: 5000)])
+        ])
         #expect(CanvasEditing.members(of: group, in: canvas).map(\.stableID) == ["far"])
     }
 
@@ -194,6 +196,56 @@ import Testing
         let canvas: JSONValue = .object(["nodes": .array([large, small])])
         #expect(CanvasEditing.members(of: large, in: canvas).map(\.stableID) == ["small"])
         #expect(CanvasEditing.members(of: small, in: canvas).isEmpty)
+    }
+
+    /// An outer group that reads its frame, holding a group that spells out a chat far away, a text and a drawn line.
+    private func nested(collapsed: Bool = false) -> JSONValue {
+        var outer = node("outer", "group", w: 1000, h: 1000)
+        if collapsed {
+            outer = outer.setting("collapsed", .bool(true)).setting("h", .number(39)).setting(
+                "expandedHeight", .number(1000)
+            ).setting("memberIds", .array(["inner", "label", "arrow"].map(JSONValue.string)))
+        }
+        let inner = node("inner", "group", x: 100, y: 100, w: 300, h: 300).setting(
+            "memberIds", .array([.string("far")]))
+        return .object([
+            "nodes": .array([outer, inner, node("far", "chat", x: 5000), node("beside", "note", x: 2000)]),
+            "texts": .array([.object(["id": .string("label"), "x": .number(20), "y": .number(60)])]),
+            "lines": .array([
+                .object([
+                    "id": .string("arrow"), "x": .number(500), "y": .number(500), "endX": .number(600),
+                    "endY": .number(700),
+                ])
+            ]),
+        ])
+    }
+
+    @Test func aCollapsedGroupHidesEverythingItWouldCarry() {
+        #expect(CanvasEditing.hiddenIDs(in: nested(collapsed: true)) == ["inner", "far", "label", "arrow"])
+        #expect(CanvasEditing.hiddenIDs(in: nested()).isEmpty)
+    }
+
+    @Test func movingAGroupTakesAlongWhatItCarriesAndResizingItDoesNot() {
+        let canvas = nested()
+        let moved = CanvasEditing.placing(canvas, id: "outer", at: CGRect(x: 50, y: -20, width: 1000, height: 1000))
+        #expect(moved.list("nodes").map { $0.number("x") } == [50, 150, 5050, 2000])
+        #expect(moved.list("nodes").map { $0.number("y") } == [-20, 80, -20, 0])
+        #expect(moved.list("texts")[0].number("x") == 70)
+        #expect(moved.list("lines")[0].number("x") == 550)
+        #expect(moved.list("lines")[0].number("endY") == 680)
+
+        let resized = CanvasEditing.placing(canvas, id: "outer", at: CGRect(x: 50, y: 0, width: 950, height: 1000))
+        #expect(resized.list("nodes")[0].number("w") == 950)
+        #expect(Array(resized.list("nodes").dropFirst()) == Array(canvas.list("nodes").dropFirst()))
+        #expect(resized.list("texts") == canvas.list("texts"))
+        #expect(CanvasEditing.carried(by: "far", in: canvas).isEmpty)
+    }
+
+    @Test func onlyANodeAPersonNamedIsMarkedAsTheirs() {
+        let unnamed = newCanvasNode(kind: "chat", title: "Claude", after: [])
+        #expect(unnamed.text("title") == "Claude")
+        #expect(unnamed["titleSource"] == nil)
+        #expect(newCanvasNode(kind: "chat", title: "Review", named: true, after: [])["titleSource"] == .string("user"))
     }
 
     @Test func aContextLinkIntoAnAgentIsLabeledAndRunsBothWaysBetweenAgents() {

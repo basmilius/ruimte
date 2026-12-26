@@ -299,6 +299,77 @@ final class SessionVisualTests: XCTestCase {
         window.close()
     }
 
+    @MainActor func testTheCanvasLeavesOutWhatACollapsedGroupHides() throws {
+        let canvas = CanvasScrollView()
+        let window = showing(canvas)
+        defer { window.close() }
+        let document = try twoChats()
+        canvas.update(document, camera: nil, fit: 0)
+        canvas.layoutIfNeeded()
+        XCTAssertEqual(canvas.visibleNodeCount, 2)
+        canvas.update(document, hidden: ["second"], camera: nil, fit: 0)
+        canvas.layoutIfNeeded()
+        XCTAssertEqual(canvas.visibleNodeCount, 1)
+    }
+
+    @MainActor func testTheSelectionStandsOutInLightAndDark() throws {
+        let canvas = CanvasScrollView()
+        let window = showing(canvas)
+        defer { window.close() }
+        canvas.update(try twoChats(), camera: nil, fit: 0)
+        canvas.setSelection(["first"])
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            window.overrideUserInterfaceStyle = style
+            window.layoutIfNeeded()
+            let text = MobileStyle.textColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).cgColor
+            XCTAssertTrue(strokes(in: canvas.layer).contains(text), "No outline in the text color of \(style.rawValue)")
+        }
+    }
+
+    @MainActor func testACanvasThatStandsAnewDoesNotGoBackToAnOldMinimapPoint() throws {
+        let canvas = CanvasScrollView()
+        let document = try twoChats()
+        let camera: JSONValue = .object([
+            "center": .object(["x": .number(100), "y": .number(100)]), "zoom": .number(1),
+        ])
+        let old = CanvasLook(center: CGPoint(x: 900, y: 900), count: 1)
+        canvas.update(document, camera: camera, fit: 0)
+        canvas.look(old)
+        let window = showing(canvas)
+        defer { window.close() }
+        let offset = canvas.contentOffset
+        canvas.look(old)
+        XCTAssertEqual(canvas.contentOffset, offset)
+        canvas.look(CanvasLook(center: old.center, count: 2))
+        XCTAssertNotEqual(canvas.contentOffset, offset)
+    }
+
+    @MainActor private func showing(_ canvas: CanvasScrollView) -> UIWindow {
+        let controller = UIViewController()
+        controller.view = canvas
+        return UIWindow.showing(controller, size: CGSize(width: 1024, height: 768))
+    }
+
+    private func twoChats() throws -> StoredCanvasView {
+        try ProjectWire.view(
+            .object([
+                "id": .string("canvas"), "kind": .string("canvas"),
+                "nodes": .array(
+                    [("first", 0.0), ("second", 560.0)].map { id, x in
+                        .object([
+                            "id": .string(id), "kind": .string("chat"), "title": .string(id), "x": .number(x),
+                            "y": .number(0), "w": .number(480), "h": .number(320),
+                        ])
+                    }),
+            ])
+        ).decoded(as: StoredCanvasView.self)
+    }
+
+    @MainActor private func strokes(in layer: CALayer) -> [CGColor] {
+        let own = (layer as? CAShapeLayer)?.strokeColor.map { [$0] } ?? []
+        return own + (layer.sublayers ?? []).flatMap(strokes)
+    }
+
     @MainActor private func assertLogoVisible(_ image: UIImage, name: String) {
         guard let source = image.cgImage else {
             XCTFail("Missing screenshot pixels: \(name)")

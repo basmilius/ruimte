@@ -133,7 +133,10 @@ struct CanvasAddSheet: View {
 
     /// Which agent a chat runs, as a row that opens the machine's agents.
     @ViewBuilder private var agentRow: some View {
-        if let agents {
+        if let agents, agents.isEmpty {
+            Text("No chat agent is installed on \(workspace.session.machine.name).")
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
+        } else if let agents {
             Menu {
                 Picker(String(localized: "Chat with"), selection: $agentKind) {
                     ForEach(agents, id: \.kind) { agent in
@@ -194,6 +197,7 @@ struct CanvasAddSheet: View {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
                 var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
                 if let account { extra["account"] = .string(account) }
+                catalog.problem = nil
                 choosingAccount = false
                 let outcome = await place(extra, title: AgentDirectory.shared.name(provider))
                 if outcome == .saved { AppUsage.count(.chatStarted) }
@@ -218,8 +222,8 @@ struct CanvasAddSheet: View {
         fields["id"] = .string(id)
         let outcome = await workspace.updateView(viewID) { [kind, center] view in
             let node = newCanvasNode(
-                kind: kind, title: typed.isEmpty ? title : typed, after: view.list("nodes"), extra: fields,
-                center: center)
+                kind: kind, title: typed.isEmpty ? title : typed, named: !typed.isEmpty, after: view.list("nodes"),
+                extra: fields, center: center)
             return view.setting("nodes", .array(view.list("nodes") + [node]))
         }
         // The node only stands on the canvas now; its session starts once a person opens it.

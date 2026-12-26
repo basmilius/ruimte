@@ -61,6 +61,7 @@ struct CanvasNodeList<Actions: View>: View {
         let attention = workspace.session.attention
         if attention.needsYou(id) && workspace.session.snoozes.until(id) == nil { return .waiting }
         if attention.statuses[id] == .running { return .working }
+        if attention.statuses[id] == .error { return .error }
         return attention.unseen.contains(id) ? .done : .idle
     }
 }

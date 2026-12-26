@@ -103,6 +103,8 @@ struct CanvasPage: View {
 
     private var canvas: JSONValue { workspace.view(viewID) }
     private var nodes: [JSONValue] { canvas.list("nodes") }
+    /// What the collapsed groups hold, which the canvas leaves out and the list does not.
+    private var hidden: Set<String> { CanvasEditing.hiddenIDs(in: canvas) }
     private var locks: CanvasLocks { workspace.locks(for: viewID) }
     private var status: CanvasStatus {
         let attention = workspace.session.attention
@@ -128,8 +130,8 @@ struct CanvasPage: View {
             } else if workspace.ready {
                 MobileScrollViewport { insets in
                     CanvasViewport(
-                        canvas: workspace.storedView(viewID)?.canvas, statuses: workspace.session.attention.statuses,
-                        tasks: tasks, faces: faces, previews: previews,
+                        canvas: workspace.storedView(viewID)?.canvas, hidden: hidden,
+                        statuses: workspace.session.attention.statuses, tasks: tasks, faces: faces, previews: previews,
                         unseen: workspace.session.attention.unseen,
                         needingYou: Set(status.needsYou), camera: workspace.camera(for: viewID), fit: fit,
                         locks: locks, viewportInsets: insets,
@@ -144,7 +146,10 @@ struct CanvasPage: View {
                             drawingLine = false
                             if ids.isEmpty { selectingMore = false }
                         },
-                        moved: move,
+                        carried: { CanvasEditing.carried(by: $0, in: canvas) },
+                        moved: { id, frame in
+                            Task { await workspace.updateView(viewID) { CanvasEditing.placing($0, id: id, at: frame) } }
+                        },
                         linked: link,
                         selectionMoved: { selectionFrame = $0 },
                         nodeMenu: nodeMenu,
@@ -184,7 +189,7 @@ struct CanvasPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { workspace.flushCameras() }
         }
-        .onChange(of: nodes.map(\.stableID)) { _, ids in
+        .onChange(of: Set(nodes.map(\.stableID)).subtracting(hidden)) { _, ids in
             selection = selection.filter(ids.contains)
             if selection.isEmpty {
                 selectingMore = false
@@ -196,7 +201,7 @@ struct CanvasPage: View {
                 CanvasDock(
                     status: status, locks: locks, layouts: CanvasEditing.layoutNames(canvas),
                     add: compose,
-                    fit: { fit += 1 },
+                    fit: fitCanvas,
                     openNext: { selectedID = status.next(after: selectedID) },
                     setLocks: { workspace.setLocks($0, viewID: viewID) },
                     applyLayout: { name in
@@ -238,7 +243,9 @@ struct CanvasPage: View {
             TextField("Title", text: $name)
             Button("Save") {
                 let id = renameID
+                let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 renameID = nil
+                guard !title.isEmpty else { return }
                 Task {
                     await workspace.updateView(viewID) { view in
                         view.setting(
@@ -246,7 +253,7 @@ struct CanvasPage: View {
                             .array(
                                 view.list("nodes").map {
                                     $0.stableID == id
-                                        ? $0.setting("title", .string(name)).setting("titleSource", .string("user"))
+                                        ? $0.setting("title", .string(title)).setting("titleSource", .string("user"))
                                         : $0
                                 }))
                     }
@@ -315,10 +322,7 @@ struct CanvasPage: View {
     private var canvasMenu: some View {
         Menu {
             Section {
-                Button(String(localized: "Fit canvas"), lucideIcon: "scan") {
-                    listed = false
-                    fit += 1
-                }
+                Button(String(localized: "Fit canvas"), lucideIcon: "scan", action: fitCanvas)
                 Button(
                     listed ? String(localized: "Show canvas") : String(localized: "Show as a list"),
                     lucideIcon: listed ? "layout-dashboard" : "list"
@@ -397,6 +401,13 @@ struct CanvasPage: View {
         workspace.camera(for: viewID)?["center"].map { CGPoint(x: $0.number("x"), y: $0.number("y")) }
     }
 
+    /// A canvas without a kept camera opens fitted, so one the list stood in for does too.
+    private func fitCanvas() {
+        workspace.setCamera(.null, viewID: viewID)
+        listed = false
+        fit += 1
+    }
+
     private func clearSelection() {
         selection = []
         selectingMore = false
@@ -446,21 +457,6 @@ struct CanvasPage: View {
             let items = ids.compactMap(workspace.item)
             let question = await SessionEnding.question(for: items, client: workspace.client)
             removal = NodeRemoval(ids: ids, question: question)
-        }
-    }
-    /// Writes where a dragged node stands now, its size too after a grip.
-    private func move(_ id: String, to frame: CGRect) {
-        Task {
-            await workspace.updateView(viewID) { view in
-                view.setting(
-                    "nodes",
-                    .array(
-                        view.list("nodes").map { node in
-                            guard node.stableID == id else { return node }
-                            return node.setting("x", .number(frame.minX)).setting("y", .number(frame.minY))
-                                .setting("w", .number(frame.width)).setting("h", .number(frame.height))
-                        }))
-            }
         }
     }
 
@@ -846,6 +842,7 @@ struct CanvasLook: Equatable {
 
 private struct CanvasViewport: UIViewRepresentable {
     let canvas: StoredCanvasView?
+    let hidden: Set<String>
     let statuses: [String: AgentStatus]
     let tasks: [String: AgentTask]
     let faces: [String: CanvasNodeFace]
@@ -863,6 +860,7 @@ private struct CanvasViewport: UIViewRepresentable {
     var drawingLine = false
     var line: CanvasLinePreset?
     var select: ([String]) -> Void = { _ in }
+    var carried: (String) -> Set<String> = { _ in [] }
     var moved: (String, CGRect) -> Void = { _, _ in }
     /// A line drawn from a port of the first node, on the side named last, to the second.
     var linked: (String, String, String) -> Void = { _, _, _ in }
@@ -881,6 +879,7 @@ private struct CanvasViewport: UIViewRepresentable {
         view.open = open
         view.cameraChanged = cameraChanged
         view.select = select
+        view.carried = carried
         view.moved = moved
         view.linked = linked
         view.selectionMoved = selectionMoved
@@ -891,7 +890,7 @@ private struct CanvasViewport: UIViewRepresentable {
         // Only gestures are refused; fitting from the dock moves the camera all the same.
         view.isScrollEnabled = !locks.pan
         view.pinchGestureRecognizer?.isEnabled = !locks.zoom
-        view.update(canvas, camera: camera, fit: fit)
+        view.update(canvas, hidden: hidden, camera: camera, fit: fit)
         if let look { view.look(look) }
         if let line, drawingLine { view.showLine(from: line.from, to: line.to) }
     }
@@ -903,17 +902,19 @@ private struct CanvasContent: Equatable {
     var texts: [StoredCanvasViewTextsItem] = []
     var edges: [StoredCanvasViewEdgesItem] = []
 
-    init(_ canvas: StoredCanvasView?) {
+    /// A line to a node in `hidden` goes with it, since a line is drawn only between two nodes that are.
+    init(_ canvas: StoredCanvasView?, hidden: Set<String>) {
         guard let canvas else { return }
-        nodes = canvas.nodes
-        texts = canvas.texts
+        nodes = canvas.nodes.filter { !hidden.contains($0.id) }
+        texts = canvas.texts.filter { !hidden.contains($0.id) }
         edges = canvas.edges
     }
 }
 
 /// What a drag on the canvas does once it began on the selection: edit the node's frame, or draw a line from a port.
 private enum CanvasDrag {
-    case edit(CanvasEdit)
+    /// With where everything a moved group carries stood when the drag began.
+    case edit(CanvasEdit, carrying: [String: CGRect])
     case line(from: String, side: CanvasSide)
 }
 
@@ -949,6 +950,8 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
     var open: (String) -> Void = { _ in }
     var cameraChanged: (JSONValue) -> Void = { _ in }
     var select: ([String]) -> Void = { _ in }
+    /// The ids of what a move of this node takes along.
+    var carried: (String) -> Set<String> = { _ in [] }
     /// A node dragged by its head or by a grip, with the frame it ends at.
     var moved: (String, CGRect) -> Void = { _, _ in }
     var linked: (String, String, String) -> Void = { _, _, _ in }
@@ -1030,29 +1033,34 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
 
     @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
         switch drag {
-        case .edit(let edit): dragEdit(edit, gesture)
+        case .edit(let edit, let carrying): dragEdit(edit, carrying: carrying, gesture)
         case .line(let source, let side): dragLine(from: source, side: side, gesture)
         case nil: break
         }
     }
 
-    private func dragEdit(_ edit: CanvasEdit, _ gesture: UIPanGestureRecognizer) {
+    private func dragEdit(_ edit: CanvasEdit, carrying: [String: CGRect], _ gesture: UIPanGestureRecognizer) {
         var frame = edit.frame(moving: gesture.translation(in: surface))
         if edit.corner == nil {
+            let moving = Set(carrying.keys).union([edit.id])
             let aligned = CanvasEditing.aligning(
-                frame, to: surface.frames(except: edit.id), tolerance: 8 / max(zoomScale, 0.1))
+                frame, to: surface.frames(except: moving), tolerance: 8 / max(zoomScale, 0.1))
             frame = aligned.frame
             surface.guides = gesture.state == .changed ? aligned.guides : []
         }
         switch gesture.state {
         case .changed:
-            surface.overrides[edit.id] = frame
+            var overrides = carrying.mapValues {
+                $0.offsetBy(dx: frame.minX - edit.start.minX, dy: frame.minY - edit.start.minY)
+            }
+            overrides[edit.id] = frame
+            surface.overrides = overrides
             reportSelection()
         case .ended:
             moved(edit.id, frame)
             drag = nil
         case .cancelled, .failed:
-            surface.overrides[edit.id] = nil
+            surface.overrides = [:]
             surface.guides = []
             drag = nil
             reportSelection()
@@ -1105,7 +1113,9 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
             let near = hypot(port.x - world.x, port.y - world.y) <= reach
             return near || frame.contains(world) ? .line(from: id, side: nearest) : nil
         }
-        return editStarting(id: id, frame: frame, world: world, reach: reach).map(CanvasDrag.edit)
+        return editStarting(id: id, frame: frame, world: world, reach: reach).map { edit in
+            .edit(edit, carrying: edit.corner == nil ? surface.frames(of: carried(id)) : [:])
+        }
     }
 
     /// The edit a drag that starts here makes: a grip outside a corner resizes, the head of the selected node moves it.
@@ -1125,8 +1135,8 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         return nil
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func update(_ canvas: StoredCanvasView?, camera: JSONValue?, fit: Int) {
-        let document = CanvasContent(canvas)
+    func update(_ canvas: StoredCanvasView?, hidden: Set<String> = [], camera: JSONValue?, fit: Int) {
+        let document = CanvasContent(canvas, hidden: hidden)
         if content != document {
             let center = worldCenter
             let hadContent = content != nil
@@ -1178,8 +1188,10 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
 
     /// Brings a point to the middle of the screen at the zoom the canvas has, as a tap or drag on the minimap asks.
     func look(_ look: CanvasLook) {
-        guard look.count != lookCount, restored else { return }
+        guard look.count != lookCount else { return }
         lookCount = look.count
+        // A view that stands anew is handed the last point again, which the one before it already looked at.
+        guard restored else { return }
         apply(center: look.center, zoom: zoomScale)
         changed()
     }
@@ -1329,7 +1341,9 @@ private final class CanvasSurface: UIView {
     private let drawing = CanvasDrawing()
     var open: (String) -> Void = { _ in }
     var statuses: [String: AgentStatus] = [:]
-    var tasks: [String: AgentTask] = [:]
+    var tasks: [String: AgentTask] = [:] {
+        didSet { if oldValue != tasks { updateAccessibility() } }
+    }
     var unseen = Set<String>()
     var needingYou = Set<String>()
     var faces: [String: CanvasNodeFace] = [:]
@@ -1358,7 +1372,7 @@ private final class CanvasSurface: UIView {
             x: node.x.clamped(), y: node.y.clamped(), width: max(1, node.w.clamped()), height: max(1, node.h.clamped()))
     }
 
-    /// A node dragged right now, at the frame the drag put it, until the saved canvas comes back.
+    /// What is dragged right now, at the frame the drag put it, until the saved canvas comes back.
     var overrides: [String: CGRect] = [:] {
         didSet {
             redraw()
@@ -1396,9 +1410,15 @@ private final class CanvasSurface: UIView {
         nodeMap[id].map(nodeRect)
     }
 
-    /// Every node's frame but the one dragged, for it to line up with.
-    func frames(except id: String) -> [CGRect] {
-        nodes.filter { $0.id != id }.map(nodeRect)
+    /// Every node's frame but the dragged ones, for a drag to line up with.
+    func frames(except ids: Set<String>) -> [CGRect] {
+        nodes.filter { !ids.contains($0.id) }.map(nodeRect)
+    }
+
+    /// Where these nodes and texts stand, by id; what the canvas does not draw is left out.
+    func frames(of ids: Set<String>) -> [String: CGRect] {
+        let placed = nodes.map { ($0.id, nodeRect($0)) } + texts.map { ($0.id, textRect($0)) }
+        return Dictionary(placed.filter { ids.contains($0.0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// An outline around each selected node. One node alone has its grips, or its ports while a line is drawn from
@@ -1433,8 +1453,8 @@ private final class CanvasSurface: UIView {
     }
 
     private func layoutDraft() {
+        draftLayer.strokeColor = MobileStyle.textColor.resolvedColor(with: traitCollection).cgColor
         if draftLayer.superlayer == nil {
-            draftLayer.strokeColor = UIColor.white.cgColor
             draftLayer.fillColor = nil
             draftLayer.lineWidth = 2
             draftLayer.lineDashPattern = [6, 5]
@@ -1458,8 +1478,9 @@ private final class CanvasSurface: UIView {
     }
 
     private func layoutGuides() {
+        guideLayer.strokeColor =
+            MobileStyle.textColor.resolvedColor(with: traitCollection).withAlphaComponent(0.6).cgColor
         if guideLayer.superlayer == nil {
-            guideLayer.strokeColor = UIColor.white.withAlphaComponent(0.6).cgColor
             guideLayer.lineWidth = 1.5
             guideLayer.lineDashPattern = [4, 4]
             guideLayer.zPosition = 9
@@ -1476,7 +1497,8 @@ private final class CanvasSurface: UIView {
         guideLayer.path = guides.isEmpty ? nil : path.cgPath
     }
     private func textRect(_ text: StoredCanvasViewTextsItem) -> CGRect {
-        CanvasTextGeometry.rect(
+        if let moving = overrides[text.id] { return moving }
+        return CanvasTextGeometry.rect(
             x: text.x.clamped(), y: text.y.clamped(), size: text.size, text: text.text, maxWidth: text.maxWidth)
     }
     fileprivate func configure(_ canvas: CanvasContent) {
@@ -1877,20 +1899,17 @@ private final class CanvasSelectionView: UIView {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         outline.fillColor = nil
-        outline.strokeColor = UIColor.white.cgColor
         outline.lineWidth = 2
         if style == .target { outline.lineDashPattern = [6, 5] }
         layer.addSublayer(outline)
         for grip in grips {
-            grip.backgroundColor = .white
-            grip.layer.borderColor = MobileStyle.canvasColor.cgColor
+            grip.backgroundColor = MobileStyle.textColor
             grip.layer.borderWidth = 2
             grip.layer.cornerRadius = 7
             addSubview(grip)
         }
         for port in ports {
             port.backgroundColor = MobileStyle.canvasColor
-            port.layer.borderColor = UIColor.white.cgColor
             port.layer.borderWidth = 2
             port.layer.cornerRadius = 7
             addSubview(port)
@@ -1903,6 +1922,12 @@ private final class CanvasSelectionView: UIView {
         super.layoutSubviews()
         outline.frame = bounds
         outline.path = UIBezierPath(roundedRect: bounds, cornerRadius: 14).cgPath
+        // A layer holds one resolved color. UIKit lays out again when a trait read here changes.
+        let ink = MobileStyle.textColor.resolvedColor(with: traitCollection).cgColor
+        let ground = MobileStyle.canvasColor.resolvedColor(with: traitCollection).cgColor
+        outline.strokeColor = ink
+        for grip in grips { grip.layer.borderColor = ground }
+        for port in ports { port.layer.borderColor = ink }
         let side: CGFloat = 14
         let corners = [
             CGPoint(x: 0, y: 0), CGPoint(x: bounds.width, y: 0), CGPoint(x: 0, y: bounds.height),
