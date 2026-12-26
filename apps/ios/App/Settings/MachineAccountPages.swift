@@ -124,12 +124,18 @@ struct MachineAccountPage: View {
     var body: some View {
         PageList {
             header
-            PageGroup {
-                PageRow(title: signedIn.title, subtitle: signedIn.detail) {
-                    if account?.state == "ready" {
-                        PageGlyph(icon: "circle-check", color: MobileStyle.statusIdle)
-                    } else {
-                        PageGlyph(icon: "circle-dashed", color: MobileStyle.faint)
+            if account == nil, model.state.problem != nil {
+                RemotePageStatus(state: model.state) { Task { await model.load() } }
+                    .padding(.horizontal, PageMetrics.margin)
+                    .pageListLoose()
+            } else {
+                PageGroup {
+                    PageRow(title: signedIn.title, subtitle: signedIn.detail) {
+                        if account?.state == "ready" {
+                            PageGlyph(icon: "circle-check", color: MobileStyle.statusIdle)
+                        } else {
+                            PageGlyph(icon: "circle-dashed", color: MobileStyle.faint)
+                        }
                     }
                 }
             }
@@ -170,7 +176,7 @@ struct MachineAccountPage: View {
             MachineUsagePage(client: session.rpc, machineName: session.machine.name, account: accountID)
         }
         .task {
-            if model.agents.isEmpty { await model.load() }
+            if account == nil { await model.load() }
         }
     }
 

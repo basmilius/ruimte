@@ -129,8 +129,10 @@ final class VoiceCoordinator {
     private(set) var route: String?
     /// Per machine, whether it holds an OpenAI key for Voice, as `voice.keyStatus` last said.
     private(set) var keys: [String: Bool] = [:]
-    /// Per machine, how Voice talks there as the machine last said; absent while it stores none or was not read.
+    /// Per machine, how Voice talks there, with a choice the machine has yet to answer; absent until it was read.
     private(set) var stored: [String: VoicePreferences] = [:]
+    /// The same without that choice, for when the machine refuses it.
+    @ObservationIgnored private var confirmed: [String: VoicePreferences] = [:]
 
     @ObservationIgnored private let makeMedia: @MainActor () -> any VoiceMedia
     @ObservationIgnored private let makeAudio: @MainActor () -> any VoiceAudio
@@ -230,6 +232,7 @@ final class VoiceCoordinator {
         preferenceWatches.removeValue(forKey: machineID)?()
         guard keepsPreferences(client: client) else {
             stored[machineID] = nil
+            confirmed[machineID] = nil
             return
         }
         preferenceWatches[machineID] = client.subscribe(.voicePreferences) { [weak self] state in
@@ -248,7 +251,6 @@ final class VoiceCoordinator {
 
     /// Stores a choice on the machine, shown at once and taken back when the machine refuses it.
     func setPreferences(_ chosen: VoicePreferences, machineID: String, client: any MachineRequesting) async {
-        let before = stored[machineID]
         stored[machineID] = chosen
         var payload: [String: JSONValue] = ["language": .string(chosen.language), "voice": .string(chosen.voice)]
         if let speechEagerness = chosen.speechEagerness { payload["speechEagerness"] = .string(speechEagerness) }
@@ -259,20 +261,24 @@ final class VoiceCoordinator {
                 )
                 .decoded(as: VoicePreferencesState.self), machineID: machineID)
         } catch {
-            stored[machineID] = before
+            stored[machineID] = confirmed[machineID]
         }
     }
 
     private func adopt(_ state: VoicePreferencesState, machineID: String) {
-        guard let preferences = state.preferences else {
-            stored[machineID] = VoicePreferences(
-                language: deviceLanguage(), voice: VoicePreferences.defaultVoice,
-                speechEagerness: state.supportsSpeechEagerness == true ? VoicePreferences.defaultSpeechEagerness : nil)
-            return
-        }
-        stored[machineID] = VoicePreferences(
-            language: preferences.language.rawValue, voice: preferences.voice.rawValue,
-            speechEagerness: preferences.speechEagerness?.rawValue)
+        let adopted =
+            if let preferences = state.preferences {
+                VoicePreferences(
+                    language: preferences.language.rawValue, voice: preferences.voice.rawValue,
+                    speechEagerness: preferences.speechEagerness?.rawValue)
+            } else {
+                VoicePreferences(
+                    language: deviceLanguage(), voice: VoicePreferences.defaultVoice,
+                    speechEagerness: state.supportsSpeechEagerness == true
+                        ? VoicePreferences.defaultSpeechEagerness : nil)
+            }
+        stored[machineID] = adopted
+        confirmed[machineID] = adopted
     }
 
     // MARK: Who holds it

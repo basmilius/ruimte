@@ -19,6 +19,7 @@ import XCTest
     var preferences: JSONValue = .null
     var supportsSpeechEagerness = true
     var refuseSet = false
+    var holdSet = false
     /// False for a confirmation the machine no longer holds.
     var acceptConfirm = true
     var holdStart = false
@@ -26,6 +27,8 @@ import XCTest
     var connected = true
     private var heldStart: CheckedContinuation<JSONValue, Error>?
     private let startArrival = NativeArrival()
+    private var heldSets: [CheckedContinuation<Void, Never>] = []
+    private let setArrivals = NativeArrival()
     private var heldScene = ""
     private var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
     private var connection: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
@@ -55,6 +58,12 @@ import XCTest
             if supportsSpeechEagerness { state["supportsSpeechEagerness"] = .bool(true) }
             return .object(state)
         case .voiceSetPreferences:
+            if holdSet {
+                await withCheckedContinuation {
+                    heldSets.append($0)
+                    setArrivals.record()
+                }
+            }
             guard !refuseSet else { throw MachineClientError.invalid(type.rawValue) }
             preferences = payload
             return .object(["preferences": payload])
@@ -69,6 +78,11 @@ import XCTest
     }
 
     func waitForStart() async { await startArrival.wait() }
+
+    /// Lets the set that waits longest go on.
+    func answerSet() { heldSets.removeFirst().resume() }
+
+    func waitForSets(_ count: Int) async { await setArrivals.wait(for: count) }
 
     private static func answer(scene: String) -> JSONValue {
         .object([

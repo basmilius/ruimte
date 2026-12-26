@@ -759,6 +759,30 @@ import Testing
         #expect(setup.voice.preferences(machineID: "machine") == chosen)
     }
 
+    @Test func twoRefusedChoicesFallBackToWhatTheMachineStores() async {
+        let setup = Self.setup()
+        setup.machine.preferences = .object(["language": .string("de"), "voice": .string("cedar")])
+        await setup.voice.refreshPreferences(machineID: "machine", client: setup.machine)
+        let stored = setup.voice.preferences(machineID: "machine")
+        setup.machine.refuseSet = true
+        setup.machine.holdSet = true
+        var choices: [Task<Void, Never>] = []
+        for (index, language) in ["fr", "es"].enumerated() {
+            choices.append(
+                Task {
+                    await setup.voice.setPreferences(
+                        VoicePreferences(language: language, voice: "marin"), machineID: "machine",
+                        client: setup.machine)
+                })
+            await setup.machine.waitForSets(index + 1)
+        }
+        for choice in choices {
+            setup.machine.answerSet()
+            await choice.value
+        }
+        #expect(setup.voice.preferences(machineID: "machine") == stored)
+    }
+
     @Test func aMachineThatKeepsNoPreferencesIsNeverAskedForThem() async {
         let setup = Self.setup()
         setup.machine.features.remove(.voicePreferences)
