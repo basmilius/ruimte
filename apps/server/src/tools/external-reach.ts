@@ -5,6 +5,11 @@ import { reachableLines, recentLines, type ReachableProject } from '../agent-cal
 import type { IndexedPlace } from '../projects/project-index.ts';
 import type { ToolCall } from './tool.ts';
 
+interface ScopedProjects {
+    open: ReachableProject[];
+    recent: ReachableProject[];
+}
+
 export function externalOf(call: ToolCall): NonNullable<ToolCall['external']> {
     if (call.external === undefined) {
         throw new ToolRefusal('not-external', 'This tool is for a client elsewhere');
@@ -18,7 +23,7 @@ function inScope(grant: ExternalGrant, projectId: string): boolean {
     return grant.projects === null || grant.projects.includes(projectId);
 }
 
-function reachOf(host: Pick<AgentHost, 'reach'>): NonNullable<AgentHost['reach']> {
+export function reachOf(host: Pick<AgentHost, 'reach'>): NonNullable<AgentHost['reach']> {
     if (host.reach === undefined) {
         throw new ToolRefusal('no-projects', 'This machine lists no projects');
     }
@@ -30,15 +35,20 @@ function reachOf(host: Pick<AgentHost, 'reach'>): NonNullable<AgentHost['reach']
  * The projects of this machine the credential reaches: the open ones and those under Recent, apart from Chats. It
  * replaces the switch `reachOpenProjects` of the agents, and is read at every call, so a narrower scope counts at once.
  */
-export async function scopedProjects(host: Pick<AgentHost, 'reach'>, grant: ExternalGrant): Promise<{ open: ReachableProject[]; recent: ReachableProject[] }> {
+export async function scopedProjects(host: Pick<AgentHost, 'reach'>, grant: ExternalGrant): Promise<ScopedProjects> {
     const reach = reachOf(host);
     const [open, recent] = await Promise.all([reach.open(), reach.recent()]);
 
     return { open: open.filter((project) => inScope(grant, project.projectId)), recent: recent.filter((project) => inScope(grant, project.projectId)) };
 }
 
-export function accepted(projects: { open: readonly ReachableProject[]; recent: readonly ReachableProject[] }): string[] {
+export function accepted(projects: ScopedProjects): string[] {
     return [...reachableLines(projects.open), ...recentLines(projects.recent)];
+}
+
+/* The refusal of an id that is neither open nor under Recent within the scope. */
+export function outOfScope(projectId: string, projects: ScopedProjects): ToolRefusal {
+    return new ToolRefusal('project-out-of-scope', `${projectId} is no project this credential reaches; project_list lists them`, accepted(projects));
 }
 
 /*
@@ -57,5 +67,5 @@ export async function externalPlace(host: Pick<AgentHost, 'reach'>, grant: Exter
         throw new ToolRefusal('project-closed', `${projectId} is under Recent; project_open opens it`, accepted(projects));
     }
 
-    throw new ToolRefusal('project-out-of-scope', `${projectId} is no project this credential reaches; project_list lists them`, accepted(projects));
+    throw outOfScope(projectId, projects);
 }

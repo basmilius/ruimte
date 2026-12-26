@@ -1,3 +1,4 @@
+import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
 import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
@@ -56,18 +57,8 @@ function saveFieldsOf(input: SaveInput) {
     };
 }
 
-interface SavedLaunch {
-    launchId: string;
-    name: string;
-    kind: string;
-    shared: boolean;
-    approval: 'saved' | 'kept' | 'held';
-    worktrees: boolean;
-    heldBecause: string | null;
-}
-
 /* Says whether the save approved the launch here and why, so the agent knows whether launch_control starts it or asks a person. */
-function savedLaunchLines(saved: SavedLaunch): string[] {
+function savedLaunchLines(saved: ActionOutput<'launch.create'>): string[] {
     const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
 
     if (saved.approval === 'saved') {
@@ -89,25 +80,13 @@ function savedLaunchLines(saved: SavedLaunch): string[] {
     ];
 }
 
-interface StartedLaunch {
-    launchId: string;
-    name: string;
-    members: string[];
-    waiting?: {
-        requestId: string;
-        card: 'yours' | 'another-chat' | 'project';
-        held: Array<{ launchId: string; command: string; cwd: string }>;
-        previous?: string;
-    };
-}
-
 const WHERE_THE_CARD_STANDS = {
     yours: 'a card in your chat asks the person to approve it as listed',
     'another-chat': 'a card under another chat that asked for it first asks the person to approve it as listed',
     project: "a card on the project's canvas asks the person to approve it as listed"
 } as const;
 
-function startedLines(word: string, output: StartedLaunch): string[] {
+function startedLines(word: string, output: ActionOutput<'launch.start'>): string[] {
     if (output.waiting !== undefined) {
         const { waiting } = output;
 

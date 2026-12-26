@@ -6,7 +6,7 @@ import { ProviderRegistry } from '../providers/registry.ts';
 import { agentRoutines } from '../routines/agent-host.ts';
 import { scheduleText } from '../routines/routine-words.ts';
 import type { Routines } from '../routines/routines.ts';
-import { parseSchedule, routineToolkit } from './routine-tools.ts';
+import { parseSchedule } from './routine-tools.ts';
 import { externalToolCall, launchReading, toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 const providers = new ProviderRegistry();
@@ -369,7 +369,10 @@ describe('the routine tools', () => {
         expect(calls).toEqual(['pause weekly-report', 'resume weekly-report', 'run weekly-report', 'run cleanup', 'run weekly-report']);
     });
 
-    test('no tool approves a routine', () => {
-        expect(routineToolkit.tools.some((tool) => tool.name.includes('approv'))).toBe(false);
+    test('a toggle approves nothing', async () => {
+        expect((await call('routine_toggle', { action: 'approve', routine: 'cleanup' }))[0]).toBe(
+            'refused\tbad-arguments\troutine_toggle needs action, one of pause, resume'
+        );
+        expect(calls).toEqual([]);
     });
 });

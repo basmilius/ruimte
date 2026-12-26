@@ -16,7 +16,7 @@ afterEach(async () => {
 describe('link list', () => {
     test('lists the lines of a canvas, id, from, to and label', async () => {
         await fx.invoke('link_new', { to: 'note-1', label: 'plan' });
-        await fx.invoke('link_new', { to: 'note-1', from: 'note-1' }).catch(() => null);
+        await fx.invoke('link_new', { to: 'note-1', from: 'note-1' });
         const { status, lines } = await fx.invoke('link_list', {});
         expect(status).toBe(200);
         const edges = (await fx.canvasOnDisk()).edges;

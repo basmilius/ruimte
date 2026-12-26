@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { CliVersion, RegistryAgent, UsageLimitsSnapshot } from '@ruimte/contracts';
 import type { AgentHost, NodeAccount } from '../agent-calls/host.ts';
-import { providerToolkit } from './provider-tools.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 const AGENTS: RegistryAgent[] = [
@@ -202,7 +201,7 @@ describe('provider_info', () => {
         expect(refreshed).toEqual([]);
     });
 
-    test('no tool installs or updates', () => {
-        expect(providerToolkit.tools.some((tool) => /install|update/.test(tool.name))).toBe(false);
+    test.each(['install', 'update', 'remove'])('no action of it can %s', async (action) => {
+        expect((await info({ action }))[0]).toBe('refused\tbad-arguments\tprovider_info needs action, one of catalog, versions, limits');
     });
 });

@@ -1,6 +1,7 @@
 import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
 import { field, orNote } from '../agent-calls/host.ts';
+import { PROBLEMS_LIMIT } from '../language/agent-language.ts';
 import { defineActionTool, jsonLines, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit, type ToolCall } from './tool.ts';
 
@@ -222,7 +223,9 @@ const languageProblems = defineActionTool('language', {
             ...answer.servers.map((server) => `server\t${server.kind}\t${server.process}`),
             ...(answer.pulled === false ? ['note\tNo whole-project check ran yet; a person starts one from the Problems panel'] : []),
             ...orNote(answer.diagnostics.map(diagnosticLine), 'The language servers find no problem in the project'),
-            ...(answer.truncated ? ['note\tOnly the first 500 problems are listed; language_file with action diagnostics reads one file whole'] : []),
+            ...(answer.truncated
+                ? [`note\tOnly the first ${PROBLEMS_LIMIT} problems are listed; language_file with action diagnostics reads one file whole`]
+                : []),
             ...(answer.withheld > 0 ? [`note\tWithheld from ${withheld} read against a connection turned off for agents`] : [])
         ];
     }

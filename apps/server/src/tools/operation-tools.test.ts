@@ -1,30 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatTurnItem, ProjectContent } from '@ruimte/contracts';
 import type { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { bootTestDaemon, releasedProject, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-other', kind: 'terminal', title: 'Other', x: 0, y: 700, w: 560, h: 360 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'term-other', kind: 'terminal', title: 'Other', x: 0, y: 700, w: 560, h: 360 }
+]);
 
 let root: string;
 let store: ProjectStore;
@@ -32,7 +16,7 @@ let daemon: TestDaemon;
 
 beforeEach(async () => {
     let home: string;
-    ({ root, home, store } = await releasedProject('ruimte-operations-', content()));
+    ({ root, home, store } = await releasedProject('ruimte-operations-', CONTENT));
     daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
 });
 
@@ -55,7 +39,7 @@ function firstTurnDone(chatId: string): boolean {
         daemon.chats
             .get(chatId)
             ?.thread.list()
-            .some((item): item is ChatTurnItem => item.kind === 'turn' && item.state === 'done') === true
+            .some((item) => item.kind === 'turn' && item.state === 'done') === true
     );
 }
 
