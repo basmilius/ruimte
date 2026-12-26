@@ -18,7 +18,6 @@ export function withSkillTitles(text: string): string {
 }
 
 export const SkillListSchema = z.object({ skills: z.array(SkillEntrySchema).max(100) });
-export type SkillList = z.infer<typeof SkillListSchema>;
 
 export const SKILL_REQUEST_SCHEMAS = {
     'skill.list': { payload: EmptySchema, result: SkillListSchema }

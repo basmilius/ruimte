@@ -14,7 +14,7 @@ function compile(pattern: string): RegExp | null {
     let source = '';
     let braces = 0;
     for (let index = 0; index < text.length; index++) {
-        const character = text[index]!;
+        const character = text[index];
         if (character === '*' && text[index + 1] === '*') {
             index++;
             if (text[index + 1] === '/') {

@@ -33,7 +33,7 @@ export const ExtensionManifestSchema = z.object({
 export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
 
 /* The picture of a theme, a file in its pack. */
-export const EXTENSION_THEME_THUMBNAIL = /^[^/.][^:]*\.(png|jpe?g|webp|svg)$/i;
+const EXTENSION_THEME_THUMBNAIL = /^[^/.][^:]*\.(png|jpe?g|webp|svg)$/i;
 export const MAX_THEME_THUMBNAIL_BYTES = 256 * 1024;
 
 // A URL parser drops control characters ahead of an address, and tabs and line breaks anywhere in it.

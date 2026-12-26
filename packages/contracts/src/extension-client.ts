@@ -119,7 +119,7 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
 ];
 
 export function extensionCallPermission(call: string): string | null {
-    return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? (EXTENSION_CLIENT_PERMISSIONS[call] ?? null) : null;
+    return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] : null;
 }
 
 /* A `Uint8Array` of another realm, such as a frame's, counts too, where `instanceof` would say no. */
@@ -300,7 +300,6 @@ export function pickFileProblem(options: unknown): string | null {
 }
 /* The formats `host.copy` puts on the clipboard in one entry. */
 export const EXTENSION_COPY_FORMATS = ['text', 'html', 'png'] as const;
-export type ExtensionCopyFormat = (typeof EXTENSION_COPY_FORMATS)[number];
 
 /* The most pixels of a picture `host.copy` decodes onto the clipboard or the render window captures: the one bound for both. */
 export const EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
@@ -383,13 +382,13 @@ export function copyContentRefusal(content: object): { code: 'unavailable' | 'li
     ] as const) {
         // A UTF-16 unit is at most three bytes of UTF-8, so only a long text is measured.
         if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
-            return { code: 'limit', message: `The ${format} to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+            return { code: 'limit', message: fileTooLargeMessage(`The ${format} to copy`) };
         }
     }
 
     if (png !== undefined) {
         if (png.length > EXTENSION_FILE_MAX_BYTES) {
-            return { code: 'limit', message: `The png to copy is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB` };
+            return { code: 'limit', message: fileTooLargeMessage('The png to copy') };
         }
 
         const size = pngSize(png);
@@ -444,7 +443,7 @@ const DIRECT_RENDER_FORMATS: readonly ExtensionRenderFormat[] = ['pdf', 'png', '
 
 // `Object.hasOwn`, so a kind such as `constructor` reads nothing from the prototype.
 function renderKindOf(kind: string): (typeof RENDER_KINDS)[string] | null {
-    return Object.hasOwn(RENDER_KINDS, kind) ? (RENDER_KINDS[kind] ?? null) : null;
+    return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] : null;
 }
 
 function isRenderFormat(format: string): format is ExtensionRenderFormat {
@@ -535,6 +534,10 @@ export function printProblem(target: unknown, options: unknown): string | null {
     return renderLayoutProblem(options, 'print');
 }
 
+function isRef(value: unknown): value is { id: string } {
+    return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string' && value.id !== '';
+}
+
 /* One target: a file by its path, a lazy component with its props, HTML, a node, some nodes of one canvas, or a view. */
 function renderTargetProblem(target: unknown, call: string): string | null {
     const named = typeof target === 'object' && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
@@ -568,12 +571,7 @@ function renderTargetProblem(target: unknown, call: string): string | null {
     if (named[0] === 'nodes') {
         const refs = (target as { nodes?: unknown }).nodes;
 
-        if (
-            !Array.isArray(refs) ||
-            refs.length === 0 ||
-            refs.length > RENDER_MAX_NODES ||
-            refs.some((ref) => typeof ref !== 'object' || ref === null || typeof (ref as { id?: unknown }).id !== 'string' || (ref as { id: string }).id === '')
-        ) {
+        if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || !refs.every(isRef)) {
             return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
         }
 
@@ -586,10 +584,7 @@ function renderTargetProblem(target: unknown, call: string): string | null {
         ['node', node],
         ['view', view]
     ] as const) {
-        if (
-            named[0] === key &&
-            (typeof ref !== 'object' || ref === null || typeof (ref as { id?: unknown }).id !== 'string' || (ref as { id: string }).id === '')
-        ) {
+        if (named[0] === key && !isRef(ref)) {
             return `${call}: ${key} is a ${key === 'node' ? 'NodeRef' : 'ViewRef'}, { id }`;
         }
     }
@@ -671,8 +666,9 @@ export function renderKindPermissions(kind: string): readonly string[] | null {
 
 /*
  * Why a render to `format` is unavailable for what it draws, or null when it renders: a format this Ruimte does not
- * know, or a node or a view by its kind, or null for a file, a component or HTML handed in directly. SVG is only for a
- * drawing or a diagram, which are vectors. A print asks for `pdf`, since the shell prints what it would put in one.
+ * know, or a node or a view by its kind, or null for a file, a component or HTML handed in directly. SVG is only for
+ * vectors: a drawing, a diagram or a canvas of those. A print asks for `pdf`, since the shell prints what it would put
+ * in one.
  */
 export function renderUnavailable(kind: string | null, format: string): string | null {
     if (!isRenderFormat(format)) {
@@ -680,7 +676,7 @@ export function renderUnavailable(kind: string | null, format: string): string |
     }
 
     if (kind === null) {
-        return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
+        return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing, a diagram or a canvas of those renders to ${format}`;
     }
 
     const renders = renderKindOf(kind);
