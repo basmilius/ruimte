@@ -7,7 +7,7 @@ function encodeJson(value: unknown): string {
     return toBase64Url(encoder.encode(JSON.stringify(value)));
 }
 
-export interface DecodedJwt {
+interface DecodedJwt {
     header: Record<string, unknown>;
     payload: Record<string, unknown>;
     signingInput: string;

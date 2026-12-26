@@ -30,13 +30,13 @@ export function countRequest(route: string, status: number, durationMs: number):
     metrics.distribution('pulsar.request.duration', durationMs, { unit: 'millisecond', attributes: { route, status: `${Math.floor(status / 100)}xx` } });
 }
 
-export type LoginOutcome = 'signed-in' | 'linked' | 'expired' | 'denied' | 'refused' | 'failed';
+type LoginOutcome = 'signed-in' | 'linked' | 'expired' | 'denied' | 'refused' | 'failed';
 
 export function countLogin(provider: string, outcome: LoginOutcome): void {
     metrics.count('pulsar.login', 1, { attributes: { provider, outcome } });
 }
 
-export type PushOutcome = 'delivered' | 'gone' | 'rejected' | 'too-large' | 'not-configured';
+type PushOutcome = 'delivered' | 'gone' | 'rejected' | 'too-large' | 'not-configured';
 
 /* An APNs answer as an outcome: 410 is a token iOS gave up, which the address book then forgets. */
 export function pushOutcomeOf(status: number, ok: boolean): Exclude<PushOutcome, 'too-large' | 'not-configured'> {

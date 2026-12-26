@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -27,6 +27,7 @@ import {
     type ProviderId,
     type SessionResult
 } from '@ruimte/pulsar';
+import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { Miniflare, type WorkerOptions } from 'miniflare';
 import { BENCHMARK_LABS } from './benchmark-labs.ts';
 import { MAX_PAGES } from './benchmarks.ts';
@@ -34,6 +35,7 @@ import { seedStatementsOf } from './catalog-seed.ts';
 import { BUNDLED_CATALOGS } from './catalog.ts';
 import { LIMITS, rateLimitBindingOf, type RateLimiter, type RateLimitValue } from './rate-window.ts';
 import { ROTATION_GRACE_MS } from './sessions.ts';
+import { errorCode, newPair as newKeyPair, signWith, type Pair as KeyPair } from './test/accounts.ts';
 
 /*
  * The Worker bundled the way wrangler would, in workerd through Miniflare, against an in-memory D1
@@ -50,29 +52,6 @@ function base64url(bytes: Buffer): string {
 }
 function sha256(text: string): string {
     return base64url(createHash('sha256').update(text).digest());
-}
-
-interface KeyPair {
-    publicKey: string;
-    privateKey: KeyObject;
-}
-
-function newKeyPair(): KeyPair {
-    const pair = generateKeyPairSync('ed25519');
-    return { publicKey: pair.publicKey.export({ format: 'jwk' }).x ?? '', privateKey: pair.privateKey };
-}
-
-function signWith(pair: KeyPair, message: string): string {
-    return base64url(sign(null, Buffer.from(message), pair.privateKey));
-}
-
-function verifies(publicKey: string, message: string, signature: string): boolean {
-    return verify(
-        null,
-        Buffer.from(message),
-        createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: publicKey }, format: 'jwk' }),
-        Buffer.from(signature, 'base64url')
-    );
 }
 
 // With the real secret in the environment the pinned key is checked too; without it a throwaway pair stands in.
@@ -148,21 +127,26 @@ function database(on: Miniflare): Database {
     };
 }
 
-// The Worker under test comes first, so every request outside the SQL path reaches it.
-// The limiters as deployed, so a limit that has no binding fails here and not in production.
-const DEPLOYED_RATE_LIMITS = Object.fromEntries(
-    (
-        Bun.JSONC.parse(readFileSync(join(APP_ROOT, 'wrangler.jsonc'), 'utf8')) as {
-            ratelimits: { name: string; namespace_id: string; simple: { limit: number; period: number } }[];
-        }
-    ).ratelimits.map(({ name, ...limiter }) => [name, limiter])
-);
+// The runtime rules and the limiters as deployed, so a limit that has no binding fails here and not in production.
+const DEPLOYED = Bun.JSONC.parse(readFileSync(join(APP_ROOT, 'wrangler.jsonc'), 'utf8')) as {
+    compatibility_date: string;
+    compatibility_flags: string[];
+    ratelimits: { name: string; namespace_id: string; simple: { limit: number; period: number } }[];
+};
+const DEPLOYED_RATE_LIMITS = Object.fromEntries(DEPLOYED.ratelimits.map(({ name, ...limiter }) => [name, limiter]));
 
-function miniflare(databaseId: string, options: Partial<Pick<WorkerOptions, 'bindings' | 'outboundService' | 'ratelimits'>>): Miniflare {
-    const shared = { modules: true, compatibilityDate: '2026-08-01', compatibilityFlags: ['nodejs_compat'], d1Databases: { DB: databaseId } };
+function miniflare(databaseId: string, options: Partial<Pick<WorkerOptions, 'bindings' | 'outboundService'>>): Miniflare {
+    const shared = {
+        modules: true,
+        compatibilityDate: DEPLOYED.compatibility_date,
+        compatibilityFlags: DEPLOYED.compatibility_flags,
+        d1Databases: { DB: databaseId }
+    };
+
     return new Miniflare({
+        // The Worker under test comes first, so every request outside the SQL path reaches it.
         workers: [
-            { name: 'pulsar', script, ...shared, ...options, ratelimits: { ...DEPLOYED_RATE_LIMITS, ...options.ratelimits } },
+            { name: 'pulsar', script, ...shared, ...options, ratelimits: DEPLOYED_RATE_LIMITS },
             { name: 'sql', script: SQL_WORKER, routes: [`*${SQL_PATH}`], ...shared }
         ]
     });
@@ -394,11 +378,22 @@ const AUTHORIZE_URLS: Record<ProviderId, string> = {
     apple: `${APPLE_ISSUER}/auth/authorize`
 };
 
+// The query of a start for a login nobody finishes, unless the overrides hold its state and challenge.
+function startQuery(overrides: Record<string, string> = {}): URLSearchParams {
+    return new URLSearchParams({
+        redirect_uri: REDIRECT_URI,
+        state: base64url(randomBytes(16)),
+        code_challenge: sha256('x'.repeat(43)),
+        code_challenge_method: 'S256',
+        ...overrides
+    });
+}
+
 async function startLogin(provider: ProviderId = 'github', options: { link?: string; on?: Miniflare } = {}): Promise<LoginStart> {
     const verifier = base64url(randomBytes(32));
     const appState = base64url(randomBytes(16));
     const ip = nextIp();
-    const query = new URLSearchParams({ redirect_uri: REDIRECT_URI, state: appState, code_challenge: sha256(verifier), code_challenge_method: 'S256' });
+    const query = startQuery({ state: appState, code_challenge: sha256(verifier) });
     if (options.link !== undefined) {
         query.set('link', options.link);
     }
@@ -458,21 +453,24 @@ interface SignedIn extends SessionResult {
     key: KeyPair;
 }
 
+async function openSession(code: string, start: LoginStart, key = newKeyPair()): Promise<SignedIn> {
+    const response = await dispatch('/v1/session', {
+        method: 'POST',
+        body: { code, codeVerifier: start.verifier, redirectUri: REDIRECT_URI, label: 'Test device', ...bindKey(code, key) },
+        ip: start.ip,
+        on: start.on
+    });
+    expect(response.status).toBe(200);
+    return { ...((await response.json()) as SessionResult), key };
+}
+
 async function signInWith(provider: ProviderId, subject: string, key = newKeyPair(), on?: Miniflare): Promise<SignedIn> {
     const start = await startLogin(provider, { on });
     const callback = await callbackFor(provider, start, subject);
     expect(callback.status).toBe(302);
     const back = new URL(callback.headers.get('location') ?? '');
     expect(back.searchParams.get('state')).toBe(start.appState);
-    const code = back.searchParams.get('code') ?? '';
-    const response = await dispatch('/v1/session', {
-        method: 'POST',
-        body: { code, codeVerifier: start.verifier, redirectUri: REDIRECT_URI, label: 'Test device', ...bindKey(code, key) },
-        ip: start.ip,
-        on
-    });
-    expect(response.status).toBe(200);
-    return { ...((await response.json()) as SessionResult), key };
+    return openSession(back.searchParams.get('code') ?? '', start, key);
 }
 
 function signIn(userId: number, key = newKeyPair(), on?: Miniflare): Promise<SignedIn> {
@@ -481,6 +479,36 @@ function signIn(userId: number, key = newKeyPair(), on?: Miniflare): Promise<Sig
 
 function signInWithApple(sub: string): Promise<SignedIn> {
     return signInWith('apple', sub);
+}
+
+async function startNativeApple(): Promise<NativeAppleStartResult & { verifier: string }> {
+    const verifier = base64url(randomBytes(32));
+    const response = await dispatch('/v1/apple/start', { method: 'POST', body: { codeChallenge: sha256(verifier) } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    const result = (await response.json()) as NativeAppleStartResult;
+    return { ...result, verifier };
+}
+
+function nativeAppleCredentials(attempt: NativeAppleStartResult, sub: string, changes: Partial<AppleCode> = {}) {
+    const authorizationCode = base64url(randomBytes(32));
+    appleCodes.set(authorizationCode, { native: true, sub, nonce: attempt.nonce, ...changes });
+    const identityToken = signRs256(
+        { iss: APPLE_ISSUER, aud: APPLE_NATIVE_CLIENT_ID, sub, nonce: attempt.nonce, exp: Math.floor(Date.now() / 1000) + 600 },
+        appleSigningKey.privateKey
+    );
+    return { attempt: attempt.attempt, identityToken, authorizationCode };
+}
+
+function completeNativeApple(body: ReturnType<typeof nativeAppleCredentials> & { displayName?: string }): Promise<Response> {
+    return dispatch('/v1/apple/complete', { method: 'POST', body });
+}
+
+function exchangeNativeApple(code: string, verifier: string, key = newKeyPair(), redirectUri = APP_REDIRECT_SCHEME_URI): Promise<Response> {
+    return dispatch('/v1/session', {
+        method: 'POST',
+        body: { code, codeVerifier: verifier, redirectUri, ...bindKey(code, key) }
+    });
 }
 
 async function requestLink(session: SessionResult, provider: ProviderId): Promise<string> {
@@ -513,6 +541,12 @@ async function accountOf(session: SessionResult): Promise<AccountResult> {
     return (await response.json()) as AccountResult;
 }
 
+async function machinesOf(session: SessionResult): Promise<MachineListResult> {
+    const response = await dispatch('/v1/machines', { headers: bearer(session) });
+    expect(response.status).toBe(200);
+    return (await response.json()) as MachineListResult;
+}
+
 function refreshBody(refreshToken: string, key: KeyPair, issuedAt = Date.now()) {
     return {
         refreshToken,
@@ -538,10 +572,6 @@ function registration(session: SessionResult, machine: KeyPair, id: string, acco
 function accessRequest(machineId: string, client: KeyPair, signer = client) {
     const nonce = base64url(randomBytes(16));
     return { machineId, clientPublicKey: client.publicKey, nonce, signature: signWith(signer, accessRequestMessage(machineId, client.publicKey, nonce)) };
-}
-
-async function errorCode(response: Response): Promise<string> {
-    return ((await response.json()) as AddressBookError).error.code;
 }
 
 /*
@@ -624,10 +654,7 @@ describe('login', () => {
     });
 
     test('refuses to send the browser anywhere but the app, the web client or the dev origin', async () => {
-        const startWith = (redirectUri: string) =>
-            dispatch(
-                `/auth/github/start?${new URLSearchParams({ redirect_uri: redirectUri, state: base64url(randomBytes(16)), code_challenge: sha256('x'.repeat(43)), code_challenge_method: 'S256' })}`
-            );
+        const startWith = (redirectUri: string) => dispatch(`/auth/github/start?${startQuery({ redirect_uri: redirectUri })}`);
         for (const refused of [
             'https://evil.example.com/pulsar/callback',
             'https://station.ruimte.app/elsewhere',
@@ -651,13 +678,7 @@ describe('login', () => {
     });
 
     test('refuses a start without S256', async () => {
-        const query = new URLSearchParams({
-            redirect_uri: REDIRECT_URI,
-            state: base64url(randomBytes(16)),
-            code_challenge: sha256('x'.repeat(43)),
-            code_challenge_method: 'plain'
-        });
-        expect((await dispatch(`/auth/github/start?${query}`)).status).toBe(400);
+        expect((await dispatch(`/auth/github/start?${startQuery({ code_challenge_method: 'plain' })}`)).status).toBe(400);
     });
 
     test('a callback with a state the address book never handed out is refused', async () => {
@@ -808,7 +829,7 @@ describe('machines', () => {
         const machine = newKeyPair();
         const registered = await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: registration(session, machine, 'studio') });
         expect(registered.status).toBe(200);
-        const list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const list = await machinesOf(session);
         expect(list.machines).toHaveLength(1);
         expect(list.machines[0]).toMatchObject({
             id: 'studio',
@@ -820,7 +841,7 @@ describe('machines', () => {
 
         expect((await dispatch('/v1/machines/studio', { method: 'DELETE', headers: bearer(session) })).status).toBe(204);
         expect((await dispatch('/v1/machines/studio', { method: 'DELETE', headers: bearer(session) })).status).toBe(404);
-        const empty = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const empty = await machinesOf(session);
         expect(empty.machines).toHaveLength(0);
         expect(empty.removedMachineIds).toEqual(['studio']);
     });
@@ -837,7 +858,7 @@ describe('machines', () => {
         const refused = await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: automatic() });
         expect(refused.status).toBe(409);
         expect(await errorCode(refused)).toBe('removed');
-        expect(((await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult).machines).toHaveLength(0);
+        expect((await machinesOf(session)).machines).toHaveLength(0);
 
         // A machine is on one account at a time: once it is on another, adding it again here is refused.
         const other = await signIn(3006);
@@ -851,7 +872,7 @@ describe('machines', () => {
         expect((await dispatch('/v1/machines/desk', { method: 'DELETE', headers: bearer(other) })).status).toBe(204);
 
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: registration(session, machine, 'desk') })).status).toBe(200);
-        const back = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const back = await machinesOf(session);
         expect(back.machines.map((entry) => entry.id)).toEqual(['desk']);
         expect(back.removedMachineIds).toEqual([]);
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: automatic() })).status).toBe(200);
@@ -862,12 +883,12 @@ describe('machines', () => {
         const machine = newKeyPair();
         const { brokerUrl: _dropped, ...withoutBroker } = registration(session, machine, 'quiet');
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: withoutBroker })).status).toBe(200);
-        let list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        let list = await machinesOf(session);
         expect(list.machines[0]?.brokerUrl).toBeNull();
 
         const withBroker = { ...registration(session, machine, 'quiet'), brokerUrl: 'ws://127.0.0.1:4420' };
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: withBroker })).status).toBe(200);
-        list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        list = await machinesOf(session);
         expect(list.machines.map((entry) => entry.brokerUrl)).toEqual(['ws://127.0.0.1:4420']);
     });
 
@@ -888,7 +909,7 @@ describe('machines', () => {
             automatic: true
         };
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: renamed })).status).toBe(200);
-        let list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        let list = await machinesOf(session);
         expect(list.machines).toEqual([
             expect.objectContaining({ id: 'laptop', name: 'Laptop', icon: { kind: 'lucide', value: 'laptop' }, brokerUrl: 'wss://other-broker.ruimte.test' })
         ]);
@@ -903,7 +924,7 @@ describe('machines', () => {
             expect(taken.status).toBe(403);
             expect(await errorCode(taken)).toBe('bad-signature');
         }
-        list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        list = await machinesOf(session);
         expect(list.machines).toEqual([expect.objectContaining({ name: 'Laptop', publicKey: machine.publicKey })]);
     });
 
@@ -925,7 +946,7 @@ describe('machines', () => {
         });
         expect(forAnotherAccount.status).toBe(403);
 
-        const list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const list = await machinesOf(session);
         expect(list.machines).toHaveLength(0);
     });
 
@@ -963,8 +984,8 @@ describe('statements', () => {
         expect(statement).toMatchObject({ machineId: 'studio', clientPublicKey: client.publicKey, nonce: request.nonce });
         expect(statement.expiresAt - statement.issuedAt).toBe(120_000);
         const message = accessStatementMessage(statement.machineId, statement.clientPublicKey, statement.nonce, statement.issuedAt, statement.expiresAt);
-        expect(verifies(statementPublicKey, message, statement.signature)).toBe(true);
-        expect(verifies(machine.publicKey, message, statement.signature)).toBe(false);
+        expect(verifySignature(statementPublicKey, message, statement.signature)).toBe(true);
+        expect(verifySignature(machine.publicKey, message, statement.signature)).toBe(false);
         expect(statement).toMatchObject({ machinePublicKey: machine.publicKey, accountId: session.account.id });
         const v2 = accessStatementV2Message(
             statement.machineId,
@@ -975,7 +996,7 @@ describe('statements', () => {
             statement.issuedAt,
             statement.expiresAt
         );
-        expect(verifies(statementPublicKey, v2, statement.accountSignature!)).toBe(true);
+        expect(verifySignature(statementPublicKey, v2, statement.accountSignature!)).toBe(true);
 
         const db = database(mf);
         const log = await db.all('SELECT machine_id, device_public_key FROM statement_log WHERE account_id = ?1', session.account.id);
@@ -1074,11 +1095,15 @@ describe('linking a machine with a code', () => {
     const byCode = (route: 'lookup' | 'approve' | 'deny', session: SessionResult | null, userCode: string): Promise<Response> =>
         dispatch(`/v1/device/${route}`, { method: 'POST', headers: session ? bearer(session) : {}, body: { userCode } });
 
-    const completion = (link: DeviceLinkStartResult, machine: KeyPair, id: string, accountId: string, issuedAt = Date.now()) => ({
-        deviceCode: link.deviceCode,
-        issuedAt,
-        signature: signWith(machine, machineRegistrationMessage(accountId, id, machine.publicKey, `Linked ${id}`, issuedAt))
-    });
+    const completion = (link: DeviceLinkStartResult, machine: KeyPair, id: string, accountId: string) => {
+        const issuedAt = Date.now();
+
+        return {
+            deviceCode: link.deviceCode,
+            issuedAt,
+            signature: signWith(machine, machineRegistrationMessage(accountId, id, machine.publicKey, `Linked ${id}`, issuedAt))
+        };
+    };
 
     test('a start with a signature from another key is refused', async () => {
         const response = await dispatch('/v1/device/start', { method: 'POST', body: linkStart(newKeyPair(), 'forged', newKeyPair()) });
@@ -1130,7 +1155,7 @@ describe('linking a machine with a code', () => {
         expect(result.account.login).toBe('user-5001');
         expect(result.machine.brokerUrl).toBe('wss://broker.ruimte.test');
 
-        const list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const list = await machinesOf(session);
         expect(list.machines.map((entry) => entry.id)).toEqual(['linked']);
 
         // The device code is spent, and so is the user code.
@@ -1204,7 +1229,7 @@ describe('linking a machine with a code', () => {
             }
         });
         expect(complete.status).toBe(200);
-        const list = (await (await dispatch('/v1/machines', { headers: bearer(session) })).json()) as MachineListResult;
+        const list = await machinesOf(session);
         expect(list.machines.map((entry) => entry.id)).toEqual(['returns']);
         expect(list.removedMachineIds).toEqual([]);
     });
@@ -1248,85 +1273,61 @@ describe('linking a machine with a code', () => {
 });
 
 describe('native sign in with Apple', () => {
-    const start = async (): Promise<NativeAppleStartResult & { verifier: string }> => {
-        const verifier = base64url(randomBytes(32));
-        const response = await dispatch('/v1/apple/start', { method: 'POST', body: { codeChallenge: sha256(verifier) } });
-        expect(response.status).toBe(200);
-        expect(response.headers.get('set-cookie')).toBeNull();
-        const result = (await response.json()) as NativeAppleStartResult;
-        return { ...result, verifier };
-    };
-    const credentials = (attempt: NativeAppleStartResult, sub: string, changes: Partial<AppleCode> = {}) => {
-        const authorizationCode = base64url(randomBytes(32));
-        appleCodes.set(authorizationCode, { native: true, sub, nonce: attempt.nonce, ...changes });
-        const identityToken = signRs256(
-            { iss: APPLE_ISSUER, aud: APPLE_NATIVE_CLIENT_ID, sub, nonce: attempt.nonce, exp: Math.floor(Date.now() / 1000) + 600 },
-            appleSigningKey.privateKey
-        );
-        return { attempt: attempt.attempt, identityToken, authorizationCode };
-    };
-    const complete = (body: ReturnType<typeof credentials>) => dispatch('/v1/apple/complete', { method: 'POST', body });
-    const exchange = (code: string, verifier: string, key = newKeyPair(), signer = key, redirectUri = APP_REDIRECT_SCHEME_URI) =>
-        dispatch('/v1/session', {
-            method: 'POST',
-            body: { code, codeVerifier: verifier, redirectUri, ...bindKey(code, key, signer) }
-        });
-
     test('native and web Apple logins resolve the same identity and exchange a code bound to PKCE and a signed key', async () => {
         const existing = await signInWithApple('native-shared-subject');
-        const attempt = await start();
+        const attempt = await startNativeApple();
         expect(attempt.attempt).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(attempt.nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(attempt.expiresAt).toBeGreaterThan(Date.now());
         const db = database(mf);
         expect(await db.first('SELECT attempt_hash FROM native_apple_login WHERE attempt_hash = ?1', sha256(attempt.attempt))).not.toBeNull();
-        const response = await complete(credentials(attempt, 'native-shared-subject'));
+        const response = await completeNativeApple(nativeAppleCredentials(attempt, 'native-shared-subject'));
         expect(response.status).toBe(200);
         expect(response.headers.get('location')).toBeNull();
         const { code } = (await response.json()) as { code: string };
         const key = newKeyPair();
-        const session = await exchange(code, attempt.verifier, key);
+        const session = await exchangeNativeApple(code, attempt.verifier, key);
         expect(session.status).toBe(200);
         const result = (await session.json()) as SessionResult;
         expect(result.account).toEqual(existing.account);
-        expect((await exchange(code, attempt.verifier, key)).status).toBe(401);
+        expect((await exchangeNativeApple(code, attempt.verifier, key)).status).toBe(401);
         expect((await dispatch('/v1/session/refresh', { method: 'POST', body: refreshBody(result.refreshToken, key) })).status).toBe(200);
     });
 
     test('only one concurrent completion spends an attempt', async () => {
-        const attempt = await start();
-        const body = credentials(attempt, 'native-concurrent');
-        const responses = await Promise.all([complete(body), complete(body)]);
+        const attempt = await startNativeApple();
+        const body = nativeAppleCredentials(attempt, 'native-concurrent');
+        const responses = await Promise.all([completeNativeApple(body), completeNativeApple(body)]);
         expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
-        expect((await complete(body)).status).toBe(401);
+        expect((await completeNativeApple(body)).status).toBe(401);
     });
 
     test('expired attempts are spent before Apple is called', async () => {
-        const attempt = await start();
-        const body = credentials(attempt, 'native-expired');
+        const attempt = await startNativeApple();
+        const body = nativeAppleCredentials(attempt, 'native-expired');
         const db = database(mf);
         await db.run('UPDATE native_apple_login SET expires_at = 0 WHERE attempt_hash = ?1', sha256(attempt.attempt));
-        expect((await complete(body)).status).toBe(401);
+        expect((await completeNativeApple(body)).status).toBe(401);
         expect(appleCodes.has(body.authorizationCode)).toBe(true);
         expect(await db.first('SELECT * FROM native_apple_login WHERE attempt_hash = ?1', sha256(attempt.attempt))).toBeNull();
     });
 
     test('a token from another attempt cannot be moved to a fresh nonce', async () => {
-        const first = await start();
-        const second = await start();
-        const body = credentials(first, 'native-swapped-attempt');
-        expect((await complete({ ...body, attempt: second.attempt })).status).toBe(401);
+        const first = await startNativeApple();
+        const second = await startNativeApple();
+        const body = nativeAppleCredentials(first, 'native-swapped-attempt');
+        expect((await completeNativeApple({ ...body, attempt: second.attempt })).status).toBe(401);
         expect(appleCodes.has(body.authorizationCode)).toBe(true);
-        expect((await complete(body)).status).toBe(200);
-        expect((await complete(credentials(second, 'native-swapped-attempt'))).status).toBe(401);
+        expect((await completeNativeApple(body)).status).toBe(200);
+        expect((await completeNativeApple(nativeAppleCredentials(second, 'native-swapped-attempt'))).status).toBe(401);
     });
 
     test('forged, wrong audience and nonce client tokens spend their attempts without exchanging the Apple code', async () => {
         const otherSigner = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
         const cases = [{ claims: { aud: [APPLE_NATIVE_CLIENT_ID, APPLE_CLIENT_ID] } }, { claims: { nonce: 'other' } }, { claims: {}, signer: otherSigner }];
         for (const invalid of cases) {
-            const attempt = await start();
-            const body = credentials(attempt, 'native-invalid-client');
+            const attempt = await startNativeApple();
+            const body = nativeAppleCredentials(attempt, 'native-invalid-client');
             const valid = body.identityToken;
             body.identityToken = signRs256(
                 {
@@ -1339,20 +1340,20 @@ describe('native sign in with Apple', () => {
                 },
                 invalid.signer ?? appleSigningKey.privateKey
             );
-            expect((await complete(body)).status).toBe(401);
+            expect((await completeNativeApple(body)).status).toBe(401);
             expect(appleCodes.has(body.authorizationCode)).toBe(true);
-            expect((await complete({ ...body, identityToken: valid })).status).toBe(401);
+            expect((await completeNativeApple({ ...body, identityToken: valid })).status).toBe(401);
         }
     });
 
     test('Apple must confirm the client subject and nonce with a valid native token', async () => {
         const changes: Partial<AppleCode>[] = [{ sub: 'another-subject' }, { nonce: 'another-nonce' }];
         for (const change of changes) {
-            const attempt = await start();
-            const body = credentials(attempt, 'native-invalid-exchange', change);
-            expect((await complete(body)).status).toBe(401);
+            const attempt = await startNativeApple();
+            const body = nativeAppleCredentials(attempt, 'native-invalid-exchange', change);
+            expect((await completeNativeApple(body)).status).toBe(401);
             expect(appleCodes.has(body.authorizationCode)).toBe(false);
-            expect((await complete(body)).status).toBe(401);
+            expect((await completeNativeApple(body)).status).toBe(401);
         }
         const db = database(mf);
         expect(await db.first("SELECT * FROM identity WHERE provider = 'apple' AND subject = 'native-invalid-exchange'")).toBeNull();
@@ -1360,8 +1361,8 @@ describe('native sign in with Apple', () => {
 
     test('native login codes refuse another redirect, and expire after a minute', async () => {
         for (const mode of ['redirect', 'expired']) {
-            const attempt = await start();
-            const response = await complete(credentials(attempt, 'native-code-guards'));
+            const attempt = await startNativeApple();
+            const response = await completeNativeApple(nativeAppleCredentials(attempt, 'native-code-guards'));
             expect(response.status).toBe(200);
             const { code } = (await response.json()) as { code: string };
             const db = database(mf);
@@ -1371,9 +1372,9 @@ describe('native sign in with Apple', () => {
                 await db.run('UPDATE login_code SET expires_at = 0 WHERE code_hash = ?1', sha256(code));
             }
             const key = newKeyPair();
-            const result = await exchange(code, attempt.verifier, key, key, mode === 'redirect' ? REDIRECT_URI : APP_REDIRECT_SCHEME_URI);
+            const result = await exchangeNativeApple(code, attempt.verifier, key, mode === 'redirect' ? REDIRECT_URI : APP_REDIRECT_SCHEME_URI);
             expect(result.status).toBe(401);
-            expect((await exchange(code, attempt.verifier, key)).status).toBe(401);
+            expect((await exchangeNativeApple(code, attempt.verifier, key)).status).toBe(401);
         }
     });
 
@@ -1401,9 +1402,7 @@ describe('sign in with Apple', () => {
 
     test('the start asks for a form post with a nonce and the name scope, with a cookie that survives a cross-site post', async () => {
         const start = await startLogin('apple');
-        const response = await dispatch(
-            `/auth/apple/start?${new URLSearchParams({ redirect_uri: REDIRECT_URI, state: base64url(randomBytes(16)), code_challenge: sha256('y'.repeat(43)), code_challenge_method: 'S256' })}`
-        );
+        const response = await dispatch(`/auth/apple/start?${startQuery()}`);
         const authorize = new URL(response.headers.get('location') ?? '');
         expect(authorize.searchParams.get('response_mode')).toBe('form_post');
         expect(authorize.searchParams.get('response_type')).toBe('code');
@@ -1500,22 +1499,14 @@ describe('identities', () => {
     test('a link token is spent by the first start, and only works for the provider it was asked for', async () => {
         const session = await signIn(7203);
         const token = await requestLink(session, 'apple');
-        const query = (link: string) =>
-            new URLSearchParams({
-                redirect_uri: REDIRECT_URI,
-                state: base64url(randomBytes(16)),
-                code_challenge: sha256('z'.repeat(43)),
-                code_challenge_method: 'S256',
-                link
-            });
-        const wrongProvider = await dispatch(`/auth/github/start?${query(token)}`);
+        const wrongProvider = await dispatch(`/auth/github/start?${startQuery({ link: token })}`);
         expect(wrongProvider.status).toBe(401);
-        expect((await dispatch(`/auth/apple/start?${query(token)}`)).status).toBe(401);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: token })}`)).status).toBe(401);
 
         const fresh = await requestLink(session, 'apple');
-        expect((await dispatch(`/auth/apple/start?${query(fresh)}`)).status).toBe(302);
-        expect((await dispatch(`/auth/apple/start?${query(fresh)}`)).status).toBe(401);
-        expect((await dispatch(`/auth/apple/start?${query(base64url(randomBytes(32)))}`)).status).toBe(401);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: fresh })}`)).status).toBe(302);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: fresh })}`)).status).toBe(401);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: base64url(randomBytes(32)) })}`)).status).toBe(401);
     });
 
     test('a link token past its lifetime, or from a session that signed out, starts nothing', async () => {
@@ -1523,19 +1514,11 @@ describe('identities', () => {
         const db = database(mf);
         const expired = await requestLink(session, 'apple');
         await db.run('UPDATE identity_link_request SET expires_at = 0 WHERE token_hash = ?1', sha256(expired));
-        const query = (link: string) =>
-            new URLSearchParams({
-                redirect_uri: REDIRECT_URI,
-                state: base64url(randomBytes(16)),
-                code_challenge: sha256('z'.repeat(43)),
-                code_challenge_method: 'S256',
-                link
-            });
-        expect((await dispatch(`/auth/apple/start?${query(expired)}`)).status).toBe(401);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: expired })}`)).status).toBe(401);
 
         const token = await requestLink(session, 'apple');
         expect((await dispatch('/v1/session', { method: 'DELETE', headers: bearer(session) })).status).toBe(204);
-        expect((await dispatch(`/auth/apple/start?${query(token)}`)).status).toBe(401);
+        expect((await dispatch(`/auth/apple/start?${startQuery({ link: token })}`)).status).toBe(401);
     });
 
     test('the code of a link belongs to the session that asked for it, with the verifier of that login', async () => {
@@ -1599,8 +1582,8 @@ describe('identities', () => {
 });
 
 describe('deleting an account', () => {
-    const remove = (session: SessionResult, confirmation: unknown, ip?: string): Promise<Response> =>
-        dispatch('/v1/account', { method: 'DELETE', headers: bearer(session), body: { confirmation }, ip });
+    const remove = (session: SessionResult, confirmation: unknown): Promise<Response> =>
+        dispatch('/v1/account', { method: 'DELETE', headers: bearer(session), body: { confirmation } });
 
     const ACCOUNT_TABLES = [
         'identity',
@@ -1729,7 +1712,7 @@ describe('deleting an account', () => {
             expect((await dispatch('/v1/account', { headers: bearer(signedIn) })).status).toBe(401);
             expect((await dispatch('/v1/session/refresh', { method: 'POST', body: refreshBody(signedIn.refreshToken, signedIn.key) })).status).toBe(401);
         }
-        const others = (await (await dispatch('/v1/machines', { headers: bearer(other) })).json()) as MachineListResult;
+        const others = await machinesOf(other);
         expect(others.machines.map((entry) => entry.publicKey)).toEqual([otherMachine.publicKey]);
 
         // Either identity opens an account of its own now, and the machine may go on another account.
@@ -1737,7 +1720,7 @@ describe('deleting an account', () => {
         expect(fresh.account.id).not.toBe(session.account.id);
         expect((await accountOf(fresh)).identities.map((identity) => identity.provider)).toEqual(['github']);
         expect((await signInWithApple('apple-9302')).account.id).not.toBe(fresh.account.id);
-        const empty = (await (await dispatch('/v1/machines', { headers: bearer(fresh) })).json()) as MachineListResult;
+        const empty = await machinesOf(fresh);
         expect(empty).toEqual({ machines: [], removedMachineIds: [] });
         expect((await dispatch('/v1/machines', { method: 'POST', headers: bearer(fresh), body: registration(fresh, machine, 'studio') })).status).toBe(200);
     });
@@ -1814,15 +1797,7 @@ describe('display names', () => {
 
     const signInWithAppleNamed = async (sub: string, user?: string): Promise<SignedIn> => {
         const start = await startLogin('apple');
-        const code = codeOf(await appleCallback(start, sub, { user }));
-        const key = newKeyPair();
-        const response = await dispatch('/v1/session', {
-            method: 'POST',
-            body: { code, codeVerifier: start.verifier, redirectUri: REDIRECT_URI, ...bindKey(code, key) },
-            ip: start.ip
-        });
-        expect(response.status).toBe(200);
-        return { ...((await response.json()) as SessionResult), key };
+        return openSession(codeOf(await appleCallback(start, sub, { user })), start);
     };
 
     test('a GitHub name comes with every sign-in, so a rename on GitHub follows', async () => {
@@ -1852,26 +1827,11 @@ describe('display names', () => {
     });
 
     test('native Apple takes the name the app read off the credential', async () => {
-        const verifier = base64url(randomBytes(32));
-        const start = await dispatch('/v1/apple/start', { method: 'POST', body: { codeChallenge: sha256(verifier) } });
-        const attempt = (await start.json()) as NativeAppleStartResult;
-        const authorizationCode = base64url(randomBytes(32));
-        appleCodes.set(authorizationCode, { native: true, sub: 'native-7304', nonce: attempt.nonce });
-        const identityToken = signRs256(
-            { iss: APPLE_ISSUER, aud: APPLE_NATIVE_CLIENT_ID, sub: 'native-7304', nonce: attempt.nonce, exp: Math.floor(Date.now() / 1000) + 600 },
-            appleSigningKey.privateKey
-        );
-        const complete = await dispatch('/v1/apple/complete', {
-            method: 'POST',
-            body: { attempt: attempt.attempt, identityToken, authorizationCode, displayName: 'Grace Hopper' }
-        });
+        const attempt = await startNativeApple();
+        const complete = await completeNativeApple({ ...nativeAppleCredentials(attempt, 'native-7304'), displayName: 'Grace Hopper' });
         expect(complete.status).toBe(200);
         const { code } = (await complete.json()) as { code: string };
-        const key = newKeyPair();
-        const session = await dispatch('/v1/session', {
-            method: 'POST',
-            body: { code, codeVerifier: verifier, redirectUri: APP_REDIRECT_SCHEME_URI, ...bindKey(code, key) }
-        });
+        const session = await exchangeNativeApple(code, attempt.verifier);
         expect(((await session.json()) as SessionResult).account.displayName).toBe('Grace Hopper');
     });
 
@@ -1978,7 +1938,7 @@ describe('model catalogs', () => {
         expect(v1.status).toBe(200);
         expect(Object.keys(((await v1.json()) as { catalogs: object }).catalogs)).toEqual(['claude', 'codex']);
         expect(v2.status).toBe(200);
-        expect(Object.keys(((await v2.json()) as { catalogs: object }).catalogs)).toEqual(expect.arrayContaining(['claude', 'codex']));
+        expect(Object.keys(((await v2.json()) as { catalogs: object }).catalogs)).toEqual(['claude', 'codex', 'grok', 'copilot', 'antigravity']);
     });
 });
 
@@ -2003,26 +1963,20 @@ describe('an address book nobody configured', () => {
     });
 
     test('says login is not configured instead of sending anyone to GitHub', async () => {
-        const query = new URLSearchParams({
-            redirect_uri: REDIRECT_URI,
-            state: base64url(randomBytes(16)),
-            code_challenge: sha256('x'.repeat(43)),
-            code_challenge_method: 'S256'
-        });
-        const response = (await bare.dispatchFetch(`${PUBLIC_ORIGIN}/auth/github/start?${query}`, { redirect: 'manual' })) as unknown as Response;
+        const response = await dispatch(`/auth/github/start?${startQuery()}`, { on: bare });
         expect(response.status).toBe(503);
         expect(((await response.json()) as AddressBookError).error).toEqual({
             code: 'not-configured',
             message: 'Signing in with GitHub is not configured on this address book yet'
         });
-        const health = (await bare.dispatchFetch(`${PUBLIC_ORIGIN}/health`)) as unknown as Response;
+        const health = await dispatch('/health', { on: bare });
         expect(await health.json()).toEqual({ ok: true, statementKey: null, providers: { github: false, apple: false } });
-        const providers = (await bare.dispatchFetch(`${PUBLIC_ORIGIN}/v1/providers`)) as unknown as Response;
+        const providers = await dispatch('/v1/providers', { on: bare });
         expect(await providers.json()).toEqual({ providers: [] });
     });
 
     test('says model benchmarks are not configured without the key', async () => {
-        const response = (await bare.dispatchFetch(`${PUBLIC_ORIGIN}/v1/models/benchmarks`)) as unknown as Response;
+        const response = await dispatch('/v1/models/benchmarks', { on: bare });
         expect(response.status).toBe(503);
         expect(await errorCode(response)).toBe('not-configured');
     });

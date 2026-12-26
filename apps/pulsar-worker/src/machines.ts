@@ -87,7 +87,7 @@ export async function registerMachine(request: Request, env: Env): Promise<Respo
     return 'response' in stored ? stored.response : json({ machine: stored.machine });
 }
 
-export interface SignedMachine {
+interface SignedMachine {
     id: string;
     name: string;
     icon: MachineIcon | null;
