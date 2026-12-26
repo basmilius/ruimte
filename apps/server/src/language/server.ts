@@ -1059,12 +1059,15 @@ export class LanguageServer {
         if (this.phase !== 'ready' || this.sidecarFailure !== undefined) {
             return null;
         }
-        const { folder, exists } = this.options;
+        const { folder, exists, ownTypescript } = this.options;
         const installDirectory = this.options.installDirectory();
         const context: LaunchContext = {
             installDirectory,
             projectFolder: folder,
-            typescriptLib: await resolveTypescriptLib(folder, installDirectory, exists, profile.sdkPackage),
+            typescriptLib:
+                ownTypescript === false
+                    ? pinnedTypescriptLib(installDirectory, profile.sdkPackage)
+                    : await resolveTypescriptLib(folder, installDirectory, exists, profile.sdkPackage),
             typescriptExecutable: ''
         };
         if (generation !== this.generation) {

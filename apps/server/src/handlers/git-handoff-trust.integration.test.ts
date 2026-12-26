@@ -36,6 +36,7 @@ async function machine(name: string): Promise<Machine> {
     const untrusted: Machine['untrusted'] = [];
     const worktrees = new Worktrees(home, NO_WORKTREE_AGENTS, Date.now, () => null, {
         branches: () => untrusted.flatMap((record) => (record.branch === undefined ? [] : [record.branch])),
+        folders: () => untrusted.map((record) => record.path),
         untrust: async (path, branch) => void untrusted.push({ path, branch })
     });
     const bundles = new BundleStore(home);

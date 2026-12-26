@@ -211,6 +211,46 @@ describe('Worktrees', () => {
         expect(await worktrees.agentWorktrees(root)).toBeNull();
     });
 
+    test('a branch cut without a base from a checkout of work another machine sent is untrusted, and one cut from the project is not', async () => {
+        const recorded = new Map<string, string>();
+        const guarded = new Worktrees(
+            home,
+            NO_WORKTREE_AGENTS,
+            () => 1,
+            () => null,
+            {
+                branches: () => [...recorded.values()],
+                folders: () => [...recorded.keys()],
+                untrust: async (path, branch) => void recorded.set(path, branch)
+            }
+        );
+        const sent = (await guarded.add(repo, 'ruimte/sent')).worktree;
+        recorded.set(sent.path, sent.branch);
+        await writeFile(join(sent.path, 'sent.md'), 'sent');
+        await gitIn(sent.path, ['add', '.']);
+        await gitIn(sent.path, ['commit', '-q', '-m', 'sent']);
+
+        const own = await guarded.addFresh(repo, 'own', { madeBy: 'verb' });
+        const fresh = await guarded.addFresh(sent.path, 'child', { madeBy: 'verb' });
+        const named = await guarded.add(sent.path, 'fork', { madeBy: 'fork', nodeId: 'chat-a' });
+        await gitIn(sent.path, ['checkout', '-q', '-b', 'elsewhere']);
+        await gitIn(sent.path, ['commit', '-q', '--allow-empty', '-m', 'on a branch nobody wrote down']);
+        const switched = await guarded.addFresh(sent.path, 'late', { madeBy: 'verb' });
+        expect([...recorded.keys()]).toEqual([sent.path, fresh.path, named.worktree.path, switched.path]);
+
+        // The person took the work in, so their own branch stands on the very commit the foreign one ends at.
+        await git(['merge', '-q', '--ff-only', 'ruimte/sent']);
+        await gitIn(own.path, ['merge', '-q', '--ff-only', 'main']);
+        const later = await guarded.addFresh(repo, 'later', { madeBy: 'verb' });
+        const nested = await guarded.addFresh(own.path, 'nested', { madeBy: 'verb' });
+        expect(recorded.has(later.path)).toBe(false);
+        expect(recorded.has(nested.path)).toBe(false);
+
+        await git(['checkout', '-q', '--detach']);
+        const detached = await guarded.addFresh(repo, 'detached', { madeBy: 'verb' });
+        expect(recorded.has(detached.path)).toBe(true);
+    });
+
     test('an existing branch gets a worktree without a new branch, and removing it leaves that branch alone', async () => {
         await git(['branch', 'existing']);
         const added = await worktrees.add(repo, 'existing');

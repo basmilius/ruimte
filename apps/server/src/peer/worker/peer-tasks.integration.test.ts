@@ -60,6 +60,7 @@ beforeEach(async () => {
     links = new PeerLinks(homeB);
     worktreesB = new Worktrees(homeB, NO_WORKTREE_AGENTS, Date.now, () => null, {
         branches: () => links.peerBranches(),
+        folders: () => links.worktreeFolders(),
         untrust: (path, branch) => links.untrustFolder(path, branch)
     });
     await links.bind(A, 'Studio', PROJECT);
