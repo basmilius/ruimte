@@ -9,11 +9,7 @@ import Testing
     /// Monday 26 October 2026, 14:20 UTC.
     private static let now = Date(timeIntervalSince1970: 1_793_024_400)
 
-    private static var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }
+    private static let calendar = Calendar.gregorian(in: "UTC")
 
     private static let english = FormatLocale(
         region: Locale(identifier: "en_GB"), language: Locale(identifier: "en"), timeZone: TimeZone(identifier: "UTC")!)
@@ -93,11 +89,11 @@ import Testing
     @Test func aScheduleReadsInWords() {
         func words(_ json: JSONValue) -> String { json.routineSchedule.words(timeZone: nil, in: Self.english) }
         let clock = "08:30"
-        #expect(words(weekly([1, 2, 3, 4, 5, 6, 7])) == String(localized: "Daily at \(clock)"))
-        #expect(words(weekly([1, 2, 3, 4, 5])) == String(localized: "Weekdays at \(clock)"))
-        #expect(words(weekly([7, 6])) == String(localized: "Weekends at \(clock)"))
+        #expect(words(RoutineWire.weekly([1, 2, 3, 4, 5, 6, 7])) == String(localized: "Daily at \(clock)"))
+        #expect(words(RoutineWire.weekly([1, 2, 3, 4, 5])) == String(localized: "Weekdays at \(clock)"))
+        #expect(words(RoutineWire.weekly([7, 6])) == String(localized: "Weekends at \(clock)"))
         let days = "Mon, Thu"
-        #expect(words(weekly([4, 1])) == String(localized: "\(days) at \(clock)"))
+        #expect(words(RoutineWire.weekly([4, 1])) == String(localized: "\(days) at \(clock)"))
         let day = "Mon 26 Oct"
         let time = "22:00"
         #expect(words(RoutineWire.once(date: "2026-10-26", time: "22:00")) == String(localized: "Once, \(day) \(time)"))
@@ -140,8 +136,6 @@ import Testing
         #expect(entry.runs.first?.chatId == nil)
         #expect(entry.waitingRun == nil)
     }
-
-    private func weekly(_ days: [Int]) -> JSONValue { RoutineWire.weekly(days) }
 
     private func input(_ entries: [RoutineEntry]) -> ScheduledMachineInput {
         ScheduledMachineInput(machineID: "mac", machineName: "Mac", answers: true, entries: entries)

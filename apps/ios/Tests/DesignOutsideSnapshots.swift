@@ -12,50 +12,37 @@ import UIKit
 /// routines and landing in the app from a notification, against machines that answer from the design's sample data.
 /// Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignOutsideSnapshots {
-    private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
-
-    @Test(.enabled(if: folder != nil)) func startAndInbox() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func startAndInbox() async throws {
         let domain = "DesignOutsideSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let design = DesignMachines(
-            order: ["MacBook Pro", "Mac mini"],
-            answers: [
-                "MacBook Pro": { request, payload in
-                    DesignOutsideSample.answer(request, payload) ?? DesignSample.macBook(request, payload)
-                },
-                "Mac mini": DesignSample.macMini,
-            ],
-            offline: [])
+        let design = DesignMachines.pair(DesignOutsideSample.answer)
         defer { design.shutdown() }
         let runtime = design.runtime
         let projects = UnifiedProjects(defaults: defaults)
         let now = NowModel()
         let router = PhoneRouter()
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
+        let window = UIWindow.overApp()
         window.rootViewController = UIHostingController(rootView: MobileStyle.surface.ignoresSafeArea())
         window.isHidden = false
         defer { window.isHidden = true }
 
         // The first run: the welcome, adding a machine and notifications.
         runtime.providers = [.apple, .github]
-        try await show(
+        try await window.saveDesign(
             NavigationStack { WelcomePage(runtime: runtime, window: window) }
-                .containerBackground(MobileStyle.surface, for: .navigation), in: window, name: "S1")
+                .containerBackground(MobileStyle.surface, for: .navigation), name: "S1")
         let onboarding = Onboarding(defaults: defaults)
-        try await show(MachineStepPage(runtime: runtime, onboarding: onboarding), in: window, name: "S2")
+        try await window.saveDesign(MachineStepPage(runtime: runtime, onboarding: onboarding), name: "S2")
         let pushDefaults = try #require(UserDefaults(suiteName: "\(domain).push"))
         defer { pushDefaults.removePersistentDomain(forName: "\(domain).push") }
         let notifications = NotificationCoordinator(
             runtime: runtime, defaults: pushDefaults, store: { try SharedPushStore() },
             api: PushAPI(baseURL: runtime.client.baseURL))
-        try await show(
+        try await window.saveDesign(
             NotificationStepPage(coordinator: notifications, onboarding: onboarding),
-            in: window, name: "S3")
+            name: "S3")
 
         window.rootViewController = UIHostingController(
             rootView: PhoneHome(
@@ -78,7 +65,7 @@ import UIKit
         try await Task.sleep(for: .milliseconds(2000))
         router.needsYou = true
         try await Task.sleep(for: .milliseconds(2000))
-        try save(window, name: "I2")
+        try window.saveDesign("I2")
         router.needsYou = false
         try await Task.sleep(for: .milliseconds(800))
         router.path = []
@@ -87,41 +74,40 @@ import UIKit
         try await Task.sleep(for: .milliseconds(2500))
         router.open(NotificationDestination(machineID: machineID, nodeID: "release-notes", target: "chat"), waits: true)
         try await Task.sleep(for: .milliseconds(2000))
-        try save(window, name: "O3")
+        try window.saveDesign("O3")
         router.needsYou = false
         try await Task.sleep(for: .milliseconds(800))
 
         // A project's routines, as its pill opens them, and a routine from there.
         router.showRoutines(RoutineFilter(machineID: machineID, projectID: "ruimte", name: "Ruimte"))
         try await Task.sleep(for: .milliseconds(2500))
-        try save(window, name: "I8")
+        try window.saveDesign("I8")
         router.show(.routine(RoutineTarget(machineID: machineID, projectID: "ruimte", routineID: "nightly-usage")))
         try await Task.sleep(for: .milliseconds(2000))
-        try save(window, name: "I3")
+        try window.saveDesign("I3")
 
         // New chat over the Inbox, and the accounts it picks from.
         router.path = []
         router.tab = .inbox
         try await Task.sleep(for: .milliseconds(1000))
-        try await show(
+        try await window.saveDesign(
             NowNewChatSheet(
                 runtime: runtime, now: now,
                 project: NowChatProject(machineID: machineID, projectID: "ruimte", name: "Ruimte"), opened: { _ in }),
-            in: window, name: "I4", sheet: true)
+            name: "I4", sheet: true)
         let session = try #require(runtime.session(machineID: machineID))
         let model = NowNewChatModel(machineID: machineID)
         model.projectID = "ruimte"
         await model.load(session)
-        try await show(
-            NavigationStack { NewChatAgentPage(model: model, project: nil, connected: true) }, in: window, name: "I5",
+        try await window.saveDesign(
+            NavigationStack { NewChatAgentPage(model: model, project: nil, connected: true) }, name: "I5",
             sheet: true)
-        print("design-unanswered \(design.unanswered.sorted())")
-        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+        design.report()
     }
 
     /// A routine that waits for a yes, from its top and at its card, the same one declined, the list that leads there and
     /// the `#` menu with the chats of a design.
-    @Test(.enabled(if: folder != nil)) func routineApproval() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func routineApproval() async throws {
         let entry = { (id: String, declined: Bool) in
             RoutineWire.entry(
                 id, title: "Dependency check", project: "ruimte", projectName: "Ruimte",
@@ -141,10 +127,7 @@ import UIKit
                 }
             ], offline: [])
         defer { design.shutdown() }
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
+        let window = UIWindow.overApp()
         window.isHidden = false
         defer { window.isHidden = true }
         let model = ScheduledModel()
@@ -159,7 +142,7 @@ import UIKit
         for id in ["waiting", "declined"] {
             window.rootViewController = UIHostingController(rootView: page(id))
             try await Task.sleep(for: .milliseconds(3000))
-            try save(window, name: "R-\(id)-top")
+            try window.saveDesign("R-\(id)-top")
             let list = try #require(Self.scrollView(in: window))
             for _ in 0..<3 {
                 list.setContentOffset(
@@ -167,15 +150,15 @@ import UIKit
                     animated: false)
                 try await Task.sleep(for: .milliseconds(400))
             }
-            try save(window, name: "R-\(id)-card")
+            try window.saveDesign("R-\(id)-card")
         }
         window.rootViewController = UIHostingController(
             rootView: NavigationStack {
                 ScheduledPage(
-                    runtime: design.runtime, now: NowModel(), model: model, open: { _ in }, addMachine: {})
+                    runtime: design.runtime, model: model, open: { _ in }, addMachine: {})
             })
         try await Task.sleep(for: .milliseconds(2000))
-        try save(window, name: "R-list")
+        try window.saveDesign("R-list")
 
         let views = ProjectWire.stored(
             try JSONDecoder().decode([JSONValue].self, from: Data(ChatReferenceTrailTests.designs.utf8)))
@@ -203,11 +186,8 @@ import UIKit
 
     /// What the app draws outside itself, on a ground like the system's: the Live Activity on the lock screen, the
     /// compact island, and the Needs you and Working widgets. The notification's banner is the system's own.
-    @Test(.enabled(if: folder != nil)) func outside() async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
+    @Test(.enabled(if: designSnapshotFolder != nil)) func outside() async throws {
+        let window = UIWindow.overApp()
         window.isHidden = false
         defer { window.isHidden = true }
         let started = Int64(Date.now.addingTimeInterval(-540).timeIntervalSince1970 * 1000)
@@ -284,30 +264,6 @@ import UIKit
     private func render(_ view: some View, in window: UIWindow, name: String) async throws {
         window.rootViewController = UIHostingController(rootView: view.ignoresSafeArea())
         try await Task.sleep(for: .milliseconds(1200))
-        try save(window, name: name)
-    }
-
-    private func show(_ page: some View, in window: UIWindow, name: String, sheet: Bool = false) async throws {
-        let host = UIHostingController(rootView: page.environment(\.colorScheme, .dark))
-        host.overrideUserInterfaceStyle = .dark
-        if sheet {
-            host.sheetPresentationController?.detents = [.large()]
-        } else {
-            host.modalPresentationStyle = .fullScreen
-        }
-        window.rootViewController?.present(host, animated: false)
-        try await Task.sleep(for: .milliseconds(2500))
-        try save(window, name: name)
-        host.dismiss(animated: false)
-        try await Task.sleep(for: .milliseconds(500))
-    }
-
-    private func save(_ window: UIWindow, name: String) throws {
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
+        try window.saveDesign(name)
     }
 }

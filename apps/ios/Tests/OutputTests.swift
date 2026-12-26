@@ -8,11 +8,7 @@ import Testing
 @Suite @MainActor struct OutputTests {
     private static let now = Date(timeIntervalSince1970: 1_792_000_000)
 
-    private static var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }
+    private static let calendar = Calendar.gregorian(in: "UTC")
 
     @Test func theListRunsNewestFirstUnderTodayThisWeekAndEarlier() {
         let today = Self.calendar.startOfDay(for: Self.now)
@@ -131,7 +127,9 @@ import Testing
             .object(["id": .string("chat-1"), "kind": .string("chat"), "name": .string("Release")]),
             .object([
                 "id": .string("canvas"), "kind": .string("canvas"),
-                "nodes": .array([.object(["id": .string("chat-2"), "kind": .string("chat"), "title": .string("Nightly")])]),
+                "nodes": .array([
+                    .object(["id": .string("chat-2"), "kind": .string("chat"), "title": .string("Nightly")])
+                ]),
             ]),
         ]
         #expect(OutputContext.chatName(ProjectWire.stored(views), chatID: "chat-1") == "Release")
