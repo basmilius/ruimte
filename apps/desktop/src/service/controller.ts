@@ -543,9 +543,9 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             if (manager?.linger) {
                 try {
                     manager.linger.enable();
-                    failure = null;
                 } catch (e) {
-                    failure = messageOf(e);
+                    // Only in this answer: `failure` says why the service does not run, which lingering does not change.
+                    return { ...state(), failure: messageOf(e) };
                 }
             }
             return state();

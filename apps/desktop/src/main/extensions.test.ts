@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -142,6 +142,19 @@ describe('the client extensions of the shell', () => {
 
         expect((await store.answer(`${first.base}client/index.js`, ORIGIN)).status).toBe(404);
         expect(await (await store.answer(`${second.base}client/index.js`, ORIGIN)).text()).toBe('export const two = 2;');
+    });
+
+    test('keep only the installed version on disk, also when the same pack is installed again', async () => {
+        const store = extensions();
+        const update = pack({ 'client/index.js': 'export const two = 2;' });
+
+        await store.install(pack({ 'client/index.js': 'export const one = 1;' }));
+        await store.install(update);
+
+        const { base } = await store.install(update);
+
+        expect(readdirSync(join(root, 'acme.builds'))).toEqual([base.split('/').at(-2)!]);
+        expect((await store.answer(`${base}client/index.js`, ORIGIN)).status).toBe(200);
     });
 
     test('never follow a symlink in a dev folder out of it', async () => {

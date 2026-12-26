@@ -58,10 +58,8 @@ export function fileSecretStore(path: string, cipher: StringCipher, { reportUnre
         write(secret) {
             return queues.run(path, async () => {
                 memory = secret;
-                if (!cipher.isEncryptionAvailable()) {
-                    return;
-                }
-                if (secret === null) {
+                // A secret kept in memory replaces the one on disk too, or the next start with a keychain reads the old one.
+                if (secret === null || !cipher.isEncryptionAvailable()) {
                     await rm(path, { force: true });
                     // Makes the removal itself survive a restart.
                     await syncDirectory(dirname(path)).catch((error: unknown) => {

@@ -954,6 +954,33 @@ describe('the setting', () => {
         expect(controller.setKeepRunning(true)).toMatchObject({ keepRunning: true, owner: 'app', failure: 'Bootstrap failed: 5' });
     });
 
+    test('lingering changes nothing about why the service failed, and says its own failure only in its answer', async () => {
+        const fake = fakeManager({ refuseStart: 'Bootstrap failed: 5' });
+        let lingering = false;
+        let refused: string | null = 'Not allowed';
+
+        fake.manager.linger = {
+            enabled: () => lingering,
+            enable: () => {
+                if (refused !== null) {
+                    throw new Error(refused);
+                }
+
+                lingering = true;
+            }
+        };
+
+        const { controller } = setup({ fake });
+
+        await controller.start();
+
+        expect(controller.enableLinger()).toMatchObject({ owner: 'app', failure: 'Not allowed', linger: false });
+
+        refused = null;
+
+        expect(controller.enableLinger()).toMatchObject({ owner: 'app', failure: 'Bootstrap failed: 5', linger: true });
+    });
+
     test('on while the service runs: quitting leaves it running', async () => {
         const { controller, fake } = setup({ fake: fakeManager({ installed: true, running: EXPECTED }) });
         await controller.start();

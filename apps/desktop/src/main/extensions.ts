@@ -223,15 +223,23 @@ export class ClientExtensions {
                 }
             }
 
+            const previous = entries.find((each) => each.id === manifest.id);
             const added = {
                 id: manifest.id,
                 hash,
-                enabled: entries.find((each) => each.id === manifest.id)?.enabled ?? true,
+                enabled: previous?.enabled ?? true,
                 ...(fromStore ? { fromStore: true } : {})
             };
 
             await this.writeIndex([...entries.filter((each) => each.id !== manifest.id), added]);
             touched();
+
+            if (previous !== undefined && previous.hash !== hash) {
+                // The new version is in place by now, so a folder that will not go only costs disk space.
+                await rm(join(this.root, manifest.id, previous.hash), { recursive: true, force: true }).catch((e: unknown) =>
+                    console.warn(`The previous version of ${manifest.id} stays on disk`, e)
+                );
+            }
 
             return added;
         });

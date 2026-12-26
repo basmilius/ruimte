@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
+import { get } from 'node:http';
 import { serveDevExtensionFiles } from './dev-extension-files';
 
 const server = serveDevExtensionFiles(
@@ -21,6 +22,22 @@ test('answers extension files for the dev origin, and nothing else', async () =>
     expect(file.headers.get('content-type')).toBe('text/javascript');
     expect(await file.text()).toBe('http://localhost:4212 /__extensions/a.b/dev-1/client/index.js');
     expect((await fetch(`http://127.0.0.1:${port}/src/main.tsx`)).status).toBe(404);
+});
+
+test('refuses a path that is no address', async () => {
+    if (!server.listening) {
+        await new Promise((resolve) => server.once('listening', resolve));
+    }
+
+    const { port } = server.address() as { port: number };
+    const status = await new Promise((resolve, reject) => {
+        get({ host: '127.0.0.1', port, path: '//' }, (response) => {
+            response.resume();
+            resolve(response.statusCode);
+        }).on('error', reject);
+    });
+
+    expect(status).toBe(400);
 });
 
 test("lets only Vite's page, and a sandboxed frame loading a part of itself, read a file across origins", async () => {

@@ -32,7 +32,13 @@ function allowedOrigin(asker: string | undefined, destination: string | undefine
 export function serveDevExtensionFiles(devUrl: string, extensions: Pick<ClientExtensions, 'answer'>, port = DEV_EXTENSION_FILES_PORT): Server {
     const { origin } = new URL(devUrl);
     const server = createServer((request, response) => {
-        const { pathname } = new URL(request.url ?? '/', origin);
+        const pathname = URL.parse(request.url ?? '/', origin)?.pathname;
+
+        if (pathname === undefined) {
+            response.writeHead(400).end();
+
+            return;
+        }
 
         if (!pathname.startsWith(EXTENSION_FILES_PATH)) {
             response.writeHead(404).end();

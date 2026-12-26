@@ -40,10 +40,8 @@ export function fileSessionStore(path: string, cipher: StringCipher): SessionSto
         },
         write: async (session) => {
             memory = session;
-            if (!cipher.isEncryptionAvailable()) {
-                return;
-            }
-            if (session === null) {
+            // A session this run keeps in memory replaces the one on disk too, or the next start signs in with the old one.
+            if (session === null || !cipher.isEncryptionAvailable()) {
                 await rm(path, { force: true });
                 return;
             }

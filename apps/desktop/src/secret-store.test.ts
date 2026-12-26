@@ -49,6 +49,17 @@ describe('fileSecretStore', () => {
         expect(await fileSecretStore(path, fakeCipher(false)).read()).toBeNull();
     });
 
+    test.each([null, 'sk-new-secret'])('writing %p without encryption removes the secret an earlier start left on disk', async (next) => {
+        await fileSecretStore(path, fakeCipher()).write('sk-old-secret');
+
+        const store = fileSecretStore(path, fakeCipher(false));
+
+        await store.write(next);
+
+        expect(await store.read()).toBe(next);
+        expect(await fileSecretStore(path, fakeCipher()).read()).toBeNull();
+    });
+
     test('treats an unreadable encrypted file as unset', async () => {
         await fileSecretStore(path, fakeCipher()).write('sk-test-secret');
         writeFileSync(path, 'not encrypted');

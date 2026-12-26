@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
+    AnswerTracker,
     ChunkedBody,
     forwardedHead,
     framingOf,
@@ -39,7 +40,8 @@ interface ProxyConnectionOptions {
     /*
      * How long the connection may take to send a whole request head that carries the secret, counted from
      * the connection and not from its first byte, so a process that drips bytes holds its slot no longer
-     * than one that sends none. Without it the connection waits as long as the page does.
+     * than one that sends none. Without it the connection waits as long as the page does. A refused connection
+     * gets as long again to read its answer and close.
      */
     headTimeoutMs?: number;
 }
@@ -104,25 +106,19 @@ export class ProxyConnection {
     private blocked = false;
     private remaining = 0;
     private chunks = new ChunkedBody();
+    private answers = new AnswerTracker();
     private responseHead: Buffer = Buffer.alloc(0);
     private over = false;
     private deadline: ReturnType<typeof setTimeout> | null = null;
 
     constructor(options: ProxyConnectionOptions) {
         this.options = options;
-
-        if (options.headTimeoutMs !== undefined) {
-            this.deadline = setTimeout(() => {
-                this.deadline = null;
-                this.over = true;
-                options.socket.destroy();
-            }, options.headTimeoutMs);
-        }
+        this.startDeadline();
     }
 
-    /* Between requests with a stream it no longer uses: the one to let go when the machine has no room for another. */
+    /* Between requests, the last one answered in full, with a stream it no longer uses: the one to let go when the machine has no room for another. */
     get idle(): boolean {
-        return !this.over && !this.opening && this.mode === 'head' && this.input.length === 0 && this.stream !== null;
+        return !this.over && !this.opening && this.mode === 'head' && this.input.length === 0 && this.stream !== null && !this.answers.waiting;
     }
 
     receive(chunk: Uint8Array): void {
@@ -140,6 +136,18 @@ export class ProxyConnection {
         this.stopDeadline();
         this.stream?.close();
         this.stream = null;
+    }
+
+    private startDeadline(): void {
+        if (this.options.headTimeoutMs === undefined) {
+            return;
+        }
+
+        this.deadline = setTimeout(() => {
+            this.deadline = null;
+            this.over = true;
+            this.options.socket.destroy();
+        }, this.options.headTimeoutMs);
     }
 
     private stopDeadline(): void {
@@ -281,7 +289,13 @@ export class ProxyConnection {
             if (upgrade) {
                 this.mode = 'upgrading';
                 this.responseHead = Buffer.alloc(0);
-            } else if (framing.kind === 'length') {
+
+                return;
+            }
+
+            this.answers.asked(head.method);
+
+            if (framing.kind === 'length') {
                 this.mode = 'length';
                 this.remaining = framing.bytes;
             } else if (framing.kind === 'chunked') {
@@ -316,6 +330,7 @@ export class ProxyConnection {
 
         this.stream?.close();
         this.stream = null;
+        this.answers = new AnswerTracker();
         this.opening = true;
         this.options.socket.pause();
 
@@ -402,7 +417,13 @@ export class ProxyConnection {
             return;
         }
 
-        this.options.socket.write(bytes, consumed);
+        const { answers } = this;
+
+        // Followed only once written, so a connection whose page still misses the end of an answer is not idle.
+        this.options.socket.write(bytes, () => {
+            answers.feed(bytes);
+            consumed();
+        });
     }
 
     private serviceEnded(reason: string | null): void {
@@ -416,10 +437,16 @@ export class ProxyConnection {
         this.over = true;
 
         if (reason === null) {
-            this.options.socket.end();
+            this.endSocket();
         } else {
             this.options.socket.destroy();
         }
+    }
+
+    private endSocket(): void {
+        this.options.socket.end();
+        // A paused socket never sees the page close its side, and stays open for good.
+        this.options.socket.resume();
     }
 
     /* Answers a request the proxy will not pass on and ends the connection: nothing after it can be trusted to line up. */
@@ -444,6 +471,7 @@ export class ProxyConnection {
         ];
 
         this.options.socket.write(Buffer.concat([Buffer.from(`${lines.join('\r\n')}\r\n\r\n`, 'latin1'), body]));
-        this.options.socket.end();
+        this.endSocket();
+        this.startDeadline();
     }
 }

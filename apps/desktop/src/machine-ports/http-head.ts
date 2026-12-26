@@ -189,6 +189,109 @@ export class ChunkedBody {
     }
 }
 
+/*
+ * Follows the answers on a stream to find where each one ends, without keeping or judging them. An answer that ends
+ * only with the stream, or one it cannot read, never ends here.
+ */
+export class AnswerTracker {
+    /* The method of every request whose answer has not ended yet, in the order they were sent. */
+    private readonly methods: string[] = [];
+    private head: Buffer = Buffer.alloc(0);
+    private chunks: ChunkedBody | null = null;
+    private remaining = 0;
+
+    get waiting(): boolean {
+        return this.methods.length > 0;
+    }
+
+    asked(method: string): void {
+        this.methods.push(method);
+    }
+
+    feed(bytes: Uint8Array): void {
+        let rest = bytes;
+
+        while (rest.length > 0 && this.waiting) {
+            if (this.chunks !== null) {
+                rest = rest.subarray(this.chunks.feed(rest));
+
+                if (this.chunks.error !== null) {
+                    this.chunks = null;
+                    this.remaining = Infinity;
+                } else if (this.chunks.done) {
+                    this.chunks = null;
+                    this.methods.shift();
+                }
+            } else if (this.remaining > 0) {
+                const take = Math.min(this.remaining, rest.length);
+
+                rest = rest.subarray(take);
+                this.remaining -= take;
+
+                if (this.remaining === 0) {
+                    this.methods.shift();
+                }
+            } else {
+                rest = this.readHead(rest);
+            }
+        }
+    }
+
+    /* The bytes after the head, none while it is not complete. */
+    private readHead(bytes: Uint8Array): Uint8Array {
+        const read = Buffer.concat([this.head, bytes]);
+        const end = read.indexOf(HEAD_END);
+
+        if (end === -1) {
+            this.head = read;
+            this.remaining = read.length > MAX_HEAD_BYTES ? Infinity : 0;
+
+            return new Uint8Array();
+        }
+
+        this.head = Buffer.alloc(0);
+        this.startBody(read.subarray(0, end + 2));
+
+        return read.subarray(end + HEAD_END.length);
+    }
+
+    private startBody(head: Buffer): void {
+        const status = statusOfResponse(head);
+
+        // An interim answer, with the real one still to come.
+        if (status !== null && status >= 100 && status < 200 && status !== 101) {
+            return;
+        }
+
+        if (status === 204 || status === 304 || (status !== null && this.methods[0] === 'HEAD')) {
+            this.methods.shift();
+
+            return;
+        }
+
+        const headers = head
+            .toString('latin1')
+            .split('\r\n')
+            .slice(1)
+            .map((line): [string, string] => {
+                const colon = line.indexOf(':');
+
+                return [line.slice(0, Math.max(colon, 0)), line.slice(colon + 1).trim()];
+            });
+        const framing = framingOf(headers);
+
+        if (framing.kind === 'chunked') {
+            this.chunks = new ChunkedBody();
+        } else if (framing.kind === 'length') {
+            this.remaining = framing.bytes;
+        } else if (framing.kind === 'none' && headerValues(headers, 'content-length').length > 0) {
+            this.methods.shift();
+        } else {
+            this.remaining = Infinity;
+        }
+    }
+}
+
 /* `localhost`, a name under it (`app.localhost`), `127.0.0.1` and `[::1]`: what a page may name, and nothing else of 127/8. */
 const ALIASES = /^((?:[a-z0-9-]{1,63}\.)*localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/i;
 

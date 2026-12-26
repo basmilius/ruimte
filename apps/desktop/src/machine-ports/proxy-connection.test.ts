@@ -145,6 +145,18 @@ describe('the head deadline', () => {
         expect(socket.destroyed).toBe(true);
     });
 
+    test('ends a refused connection whose other side never closes', () => {
+        connect({ headTimeoutMs: DEADLINE });
+        send('not a request\r\n\r\n');
+
+        expect(socket.text).toStartWith('HTTP/1.1 400');
+        expect(socket.destroyed).toBe(false);
+
+        jest.advanceTimersByTime(DEADLINE);
+
+        expect(socket.destroyed).toBe(true);
+    });
+
     test('lets a page that sent a whole head with the secret keep its connection as long as it likes', async () => {
         connect({ headTimeoutMs: DEADLINE });
         send(get('http://localhost:3000/'));
@@ -280,6 +292,8 @@ describe('a request', () => {
         expect(socket.text).toStartWith('HTTP/1.1 502');
         expect(socket.text).toContain('localhost:3000 did not open');
         expect(socket.text).toContain('This machine does not let your devices open its local servers');
+        // Reading again, or the page closing its side would go unnoticed.
+        expect(socket.paused).toBe(false);
     });
 
     test('writes what the machine said as text, never as markup', async () => {
@@ -337,11 +351,67 @@ describe('the answer', () => {
         expect(relay.streams[1]!.closed).toBe(true);
     });
 
+    function answer(text: string): void {
+        relay.streams.at(-1)!.events.data(Buffer.from(text, 'latin1'), () => undefined);
+        socket.flushes.splice(0).forEach((flushed) => flushed());
+    }
+
     test('marks a connection idle only between requests with a stream', async () => {
         expect(connection.idle).toBe(false);
 
         send(get('http://localhost:3000/'));
         await settle();
+
+        expect(connection.idle).toBe(false);
+
+        answer('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\no');
+
+        expect(connection.idle).toBe(false);
+
+        answer('k');
+
+        expect(connection.idle).toBe(true);
+
+        send(get('http://localhost:3000/next'));
+
+        expect(connection.idle).toBe(false);
+    });
+
+    test('is not idle while the end of an answer still has to reach the page', async () => {
+        send(get('http://localhost:3000/'));
+        await settle();
+        relay.streams[0]!.events.data(Buffer.from('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'), () => undefined);
+
+        expect(connection.idle).toBe(false);
+
+        socket.flushes[0]!();
+
+        expect(connection.idle).toBe(true);
+    });
+
+    test.each([
+        ['an event stream', 'GET', ['HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n', '6\r\ndata:1\r\n'], false],
+        ['a chunked answer to its last chunk', 'GET', ['HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0', '\r\n\r\n'], true],
+        ['an answer that ends with the connection', 'GET', ['HTTP/1.1 200 OK\r\n\r\nok'], false],
+        ['an answer that is not HTTP', 'GET', ['nonsense\r\n\r\n'], false],
+        ['an interim answer alone', 'GET', ['HTTP/1.1 103 Early Hints\r\n\r\n'], false],
+        ['an interim answer and the real one', 'GET', ['HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 304 Not Modified\r\n\r\n'], true],
+        ['an empty answer', 'GET', ['HTTP/1.1 302 Found\r\nContent-', 'Length: 0\r\n\r\n'], true],
+        ['the answer to a HEAD, whose length has no body', 'HEAD', ['HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n'], true]
+    ])('knows whether %s is over', async (_case, method, parts, idle) => {
+        send(get('http://localhost:3000/').replace('GET', method));
+        await settle();
+        parts.forEach(answer);
+
+        expect(connection.idle).toBe(idle);
+    });
+
+    test('waits for the answer of the service it asked last, not of the one it left', async () => {
+        send(get('http://localhost:3000/'));
+        await settle();
+        send(get('http://localhost:4000/'));
+        await settle();
+        answer('HTTP/1.1 204 No Content\r\n\r\n');
 
         expect(connection.idle).toBe(true);
     });

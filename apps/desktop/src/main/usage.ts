@@ -73,6 +73,8 @@ export function installUsage(ipc: DesktopIpc, options: UsageOptions): UsageHandl
                 return;
             }
             started = true;
+            // A count from before the machine was up can have found no switch, which would hold for this start too.
+            settingReadAt = Number.NEGATIVE_INFINITY;
             usage.started(options.mode);
             flush();
             setInterval(flush, FLUSH_MS).unref();

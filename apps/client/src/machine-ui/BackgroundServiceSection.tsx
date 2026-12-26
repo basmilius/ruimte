@@ -146,7 +146,16 @@ export function BackgroundServiceSection() {
                 title={t('backgroundService.confirmLinger.title')}
                 description={t('backgroundService.confirmLinger.description')}
                 confirmLabel={t('backgroundService.confirmLinger.action')}
-                onConfirm={async () => settle(await bridge.enableLinger())}
+                onConfirm={async () => {
+                    const next = await bridge.enableLinger();
+
+                    // The state can still carry why the service itself failed, which is no failure of this.
+                    if (next.linger === true) {
+                        setState(next);
+                    } else {
+                        settle(next);
+                    }
+                }}
             />
         </SettingsSection>
     );

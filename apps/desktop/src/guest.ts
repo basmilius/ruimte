@@ -70,6 +70,7 @@ function endCanvasPan(): void {
     const pointer = panPointer;
     panPointer = null;
     if (pointer !== null) {
+        window.removeEventListener('wheel', swallow, { capture: true });
         ipcRenderer.sendToHost('ruimte:canvas-pan', { phase: 'end' });
         if (document.documentElement.hasPointerCapture(pointer)) {
             document.documentElement.releasePointerCapture(pointer);
@@ -96,6 +97,8 @@ window.addEventListener(
         }
         swallow(event);
         panPointer = event.pointerId;
+        // Only during the pan: with a wheel listener that is not passive, a scroll waits for the page's main thread.
+        window.addEventListener('wheel', swallow, { capture: true, passive: false });
         document.documentElement.setPointerCapture(event.pointerId);
         ipcRenderer.sendToHost('ruimte:canvas-pan', { phase: 'start', x: event.screenX, y: event.screenY });
     },
@@ -126,16 +129,6 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const
         true
     );
 }
-
-window.addEventListener(
-    'wheel',
-    (event) => {
-        if (panPointer !== null) {
-            swallow(event);
-        }
-    },
-    { capture: true, passive: false }
-);
 
 window.addEventListener(
     'keydown',
