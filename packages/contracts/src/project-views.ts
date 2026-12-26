@@ -217,6 +217,9 @@ function copyOfCanvas(view: ProjectCanvasView, name: string, nextId: (prefix: st
     for (const text of view.texts) {
         renamed.set(text.id, nextId('text'));
     }
+    for (const line of view.lines ?? []) {
+        renamed.set(line.id, nextId('line'));
+    }
     const idOf = (id: string): string => renamed.get(id) ?? id;
     const remap = <T>(record: Record<string, T>): Record<string, T> =>
         Object.fromEntries(Object.entries(record).flatMap(([id, value]) => (left.has(id) ? [] : [[idOf(id), value]])));
@@ -225,18 +228,17 @@ function copyOfCanvas(view: ProjectCanvasView, name: string, nextId: (prefix: st
         kind: 'canvas',
         id: nextId('view'),
         name,
-        nodes: nodes.map((node) => ({
-            ...node,
-            id: idOf(node.id),
-            resume: undefined,
-            memberIds: node.memberIds?.filter((id) => !left.has(id)).map(idOf)
-        })),
+        nodes: nodes.map((node) => {
+            const copy = { ...node, id: idOf(node.id), resume: undefined };
+
+            return node.memberIds === undefined || !spellsOutMembers(node) ? copy : withMemberIds(copy, node.memberIds.filter((id) => !left.has(id)).map(idOf));
+        }),
         texts: view.texts.map((text) => ({ ...text, id: idOf(text.id) })),
         edges: view.edges
             .filter((edge) => !left.has(edge.from) && !left.has(edge.to))
             .map((edge) => ({ ...edge, id: nextId('edge'), from: idOf(edge.from), to: idOf(edge.to) })),
         layouts: view.layouts.map((layout) => ({ ...layout, nodes: remap(layout.nodes), texts: remap(layout.texts) })),
-        ...(view.lines ? { lines: view.lines.map((line) => ({ ...line, id: nextId('line') })) } : {})
+        ...(view.lines ? { lines: view.lines.map((line) => ({ ...line, id: idOf(line.id) })) } : {})
     };
 }
 
@@ -270,6 +272,7 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         return null;
     }
     const extras = extraFieldsOf(node, ProjectNodeSchema);
+    const named = { id: node.id, name: node.title, ...(node.titleSource ? { titleSource: node.titleSource } : {}) };
     let view: ProjectView;
     if (node.kind === 'design') {
         // Raw, so a later chat this version cannot read stays with its design.
@@ -277,20 +280,18 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         view = {
             ...extras,
             kind: 'design',
-            id: node.id,
-            name: node.title,
+            ...named,
             node: standaloneOf(node),
             path: node.path!,
             ...(chats.length > 0 ? { chats } : {})
         };
     } else if (node.kind === 'artifact') {
-        view = { kind: 'artifact', id: node.id, name: node.title, node: { ...extras, ...(node.artifact ? { artifact: node.artifact } : {}) } };
+        view = { kind: 'artifact', ...named, node: { ...extras, ...(node.artifact ? { artifact: node.artifact } : {}) } };
     } else if (node.kind === 'browser') {
         view = {
             ...extras,
             kind: 'browser',
-            id: node.id,
-            name: node.title,
+            ...named,
             url: node.url ?? '',
             ...(node.browserOwner ? { browserOwner: node.browserOwner } : {})
         };
@@ -298,12 +299,11 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         if (!node.device) {
             return null;
         }
-        view = { ...extras, kind: 'device', id: node.id, name: node.title, device: node.device };
+        view = { ...extras, kind: 'device', ...named, device: node.device };
     } else {
         view = {
             kind: node.kind,
-            id: node.id,
-            name: node.title,
+            ...named,
             node: {
                 ...extras,
                 cwd: node.cwd,
@@ -370,6 +370,7 @@ export function withViewAsNode(
         id: source.id,
         kind: source.kind,
         title: source.name,
+        ...(source.titleSource ? { titleSource: source.titleSource } : {}),
         ...at,
         ...nodeSizeOf(sizes, source.kind)
     };
@@ -589,18 +590,7 @@ export function withItemsOnView(
         return node.kind === 'group' ? withMemberIds(placed, groupMemberIds(node, items)) : placed;
     });
 
-    const stayingNodes = source.nodes
-        .filter((node) => !moving.has(node.id))
-        .map((node) => {
-            if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => moving.has(id))) {
-                return node;
-            }
-
-            return withMemberIds(
-                node,
-                (node.memberIds ?? []).filter((id) => !moving.has(id))
-            );
-        });
+    const stayingNodes = nodesWithout(source.nodes, moving);
 
     const movedTexts = goes.texts.map((text) => ({ ...text, x: text.x + shift.x, y: text.y + shift.y }));
     const movedLines = goes.lines.map((line) => ({ ...line, x: line.x + shift.x, y: line.y + shift.y, endX: line.endX + shift.x, endY: line.endY + shift.y }));
@@ -635,11 +625,27 @@ export function withItemsOnView(
     };
 }
 
+/* The nodes that stay when `gone` leaves, a group no longer naming what left it. */
+function nodesWithout(nodes: readonly ProjectNode[], gone: ReadonlySet<string>): ProjectNode[] {
+    return nodes
+        .filter((node) => !gone.has(node.id))
+        .map((node) => {
+            if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => gone.has(id))) {
+                return node;
+            }
+
+            return withMemberIds(
+                node,
+                (node.memberIds ?? []).filter((id) => !gone.has(id))
+            );
+        });
+}
+
 /* A canvas without one node and without the lines that ran to it: an edge lives on one canvas. */
 function withoutNode(view: ProjectCanvasView, nodeId: string): ProjectCanvasView {
     return {
         ...view,
-        nodes: view.nodes.filter((candidate) => candidate.id !== nodeId),
+        nodes: nodesWithout(view.nodes, new Set([nodeId])),
         edges: view.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId)
     };
 }

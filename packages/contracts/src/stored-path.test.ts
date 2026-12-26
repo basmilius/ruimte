@@ -25,6 +25,9 @@ describe('relativeTo and absoluteOf', () => {
         expect(relativeTo('/repo/', '/repo')).toBe('');
         expect(relativeTo('C:\\repo', 'C:\\repo')).toBe('');
         expect(absoluteOf('/repo', relativeTo('/repo', '/repo'))).toBe('/repo');
+        expect(absoluteOf('/', '')).toBe('/');
+        expect(absoluteOf('C:\\', '')).toBe('C:\\');
+        expect(absoluteOf('/', 'etc/hosts')).toBe('/etc/hosts');
     });
 
     test('a trailing separator on the root changes nothing', () => {
@@ -74,6 +77,9 @@ describe('isPathBelow', () => {
 
     test('leaves out the base itself and a sibling that only shares its start', () => {
         expect(isPathBelow('C:\\repo', 'C:\\repo')).toBe(false);
+        expect(isPathBelow('/', '/')).toBe(false);
+        expect(isPathBelow('/', '/etc')).toBe(true);
+        expect(isPathBelow('C:\\', 'C:\\')).toBe(false);
         expect(isPathBelow('C:\\repo', 'C:\\repo-old\\a.ts')).toBe(false);
         expect(isPathBelow('/repo', '/repo-old/a.ts')).toBe(false);
     });

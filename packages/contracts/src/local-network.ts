@@ -21,9 +21,9 @@ function isLocalIpv4(host: string): boolean {
     );
 }
 
-/* Loopback, unique-local `fc00::/7` and link-local `fe80::/10`. */
+/* Loopback, unique-local `fc00::/7`, link-local `fe80::/10`, and `::`, which reaches this computer as `0.0.0.0` does. */
 function isLocalIpv6(host: string): boolean {
-    return host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+    return host === '::1' || host === '::' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
 }
 
 /*

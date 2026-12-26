@@ -214,6 +214,24 @@ describe('duplicating', () => {
         expect(copy.lines![0]).toEqual({ ...line, id: expect.not.stringMatching(/^l1$/) });
     });
 
+    test('a copied group holds the copy of a free line it spelled out', () => {
+        const line = { id: 'l1', x: 0, y: 0, endX: 100, endY: 40, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: true } as const;
+        const group = { ...node('g1', 'group'), collapsed: true, memberIds: ['l1', 'n1'] };
+        const copy = withDuplicatedView([{ ...canvas('a', [node('n1'), group]), lines: [line] }], 'a', ids())!.views[1] as ProjectCanvasView;
+
+        expect(copy.nodes[1]!.memberIds).toEqual([copy.lines![0]!.id, copy.nodes[0]!.id]);
+    });
+
+    test('a copied group that only listed a design stays empty, and one read off its frame still is', () => {
+        const board = { ...node('board', 'design'), path: 'pricing' };
+        const listed = { ...node('g1', 'group'), memberIds: ['board'] };
+        const unlisted = { ...node('g2', 'group'), memberIds: [] };
+        const copy = withDuplicatedView([canvas('a', [node('n1'), board, listed, unlisted])], 'a', ids())!.views[1] as ProjectCanvasView;
+
+        expect(copy.nodes[1]).toMatchObject({ memberIds: [], membersListed: true });
+        expect(copy.nodes[2]!.membersListed).toBeUndefined();
+    });
+
     test('a copy carries the fields this version does not know', () => {
         const source = {
             ...canvas('a', [{ ...node('n1'), resume: 'session-1', location: { line: 3 } } as ProjectCanvasView['nodes'][number]]),
@@ -268,6 +286,31 @@ describe('a node and a view of its own', () => {
         expect(left.nodes.map((each) => each.id)).toEqual(['n2']);
         expect(left.edges).toEqual([]);
         expect(left.texts).toHaveLength(1);
+    });
+
+    test('a name keeps its source both ways, so a session renames neither over a name a person typed', () => {
+        const nodes: ProjectCanvasView['nodes'] = [
+            { ...node('chat', 'chat'), titleSource: 'user' },
+            { ...node('page', 'browser'), url: 'https://example.com', titleSource: 'user' },
+            { ...node('phone', 'device'), device: { platform: 'ios', kind: 'simulator', name: 'iPhone 18 Pro', runtime: 'iOS 27.0' }, titleSource: 'user' },
+            { ...node('board', 'design'), path: 'pricing', titleSource: 'auto' },
+            { ...node('out', 'artifact'), artifact: { id: 'art-1', version: 'ver-3' }, titleSource: 'user' }
+        ];
+
+        for (const each of nodes) {
+            const promoted = withNodeAsView([canvas('a', nodes)], each.id)!;
+
+            expect(promoted.view).toMatchObject({ name: each.title, titleSource: each.titleSource });
+            expect(withViewAsNode(promoted.views, each.id, 'a', { x: 0, y: 0 })!.node.titleSource).toBe(each.titleSource);
+        }
+    });
+
+    test('a promoted node leaves the group that listed it, so put back it stands on its own', () => {
+        const group = { ...node('g1', 'group'), collapsed: true, memberIds: ['n1', 'n2'] };
+        const promoted = withNodeAsView([canvas('a', [node('n1'), node('n2'), group])], 'n1')!;
+        const back = withViewAsNode(promoted.views, 'n1', 'a', { x: 9000, y: 0 })!;
+
+        expect((back.views[0] as ProjectCanvasView).nodes.find((each) => each.id === 'g1')!.memberIds).toEqual(['n2']);
     });
 
     test('a design node becomes a design view and back with its folder and every chat, under the same ids', () => {

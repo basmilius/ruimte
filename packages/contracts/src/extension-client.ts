@@ -264,7 +264,7 @@ export function saveFileProblem(file: unknown, isOwnToast: (toast: unknown) => b
         return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
     }
 
-    if (!(bytes instanceof Uint8Array)) {
+    if (!isUint8Array(bytes)) {
         return 'saveFile: bytes is a Uint8Array';
     }
 
@@ -735,5 +735,5 @@ export function extensionWord(words: ExtensionWords, language: string, key: stri
     const plural = typeof count === 'number' ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
     const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
 
-    return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+    return text.replaceAll(/\{\{([^{}]+)\}\}/g, (placeholder, name: string) => (Object.hasOwn(values, name) ? String(values[name]) : placeholder));
 }

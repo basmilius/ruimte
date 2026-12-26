@@ -35,11 +35,28 @@ export type DesignFiles = {
     readAsset(path: string): Promise<{ url: string; size: number }>;
 };
 
+/*
+ * What a page left out because it is framed in it, and what it frames, however deep. A copy built in one place
+ * stands in another only where the same pages are left out.
+ */
+type Frames = {
+    readonly cut: Set<string>;
+    readonly held: Set<string>;
+};
+
+type PageCopy = Frames & { readonly url: string | null };
+
 type Inlining = {
     readonly files: DesignFiles;
     total: number;
-    readonly pages: Map<string, Promise<string | null>>;
+    readonly texts: Map<string, string>;
+    readonly copies: Map<string, readonly PageCopy[]>;
 };
+
+/* Pages that all frame each other have a copy for every way in, which doubles with each page; past this the first copy stands in. */
+const MAX_COPIES_PER_PAGE = 8;
+
+const FRAME_REFERENCE = /\bsrc\s*=\s*(["'])([^"']*)\1/gi;
 
 /*
  * One page as a file that stands on its own: the frame writes a page from a string, so every file of the
@@ -55,9 +72,9 @@ type Inlining = {
  */
 export async function inlineDesignPage(files: DesignFiles, file: string): Promise<string> {
     const page = await files.readPage(file);
-    const inlining: Inlining = { files, total: page.size, pages: new Map() };
+    const inlining: Inlining = { files, total: page.size, texts: new Map(), copies: new Map() };
 
-    return inlinePage(inlining, file, page.text, [file]);
+    return inlinePage(inlining, file, page.text, [file], { cut: new Set(), held: new Set() });
 }
 
 /* What the scripts a page may carry weigh, which a page keeps room for whether it ends up with them or not. */
@@ -81,8 +98,9 @@ function suffixOf(reference: string): string {
     return cut === -1 ? '' : reference.slice(cut);
 }
 
-async function inlinePage(inlining: Inlining, file: string, text: string, chain: readonly string[]): Promise<string> {
+async function inlinePage(inlining: Inlining, file: string, text: string, chain: readonly string[], frames: Frames): Promise<string> {
     const from = folderOf(file);
+    const framing = new Set([...text.matchAll(FRAME_REFERENCE)].map((match) => match[2]!));
     const inline = new Map<string, string>();
     const scripted = /<script\b/i.test(text);
     const required = byteLength(text) + (scripted ? byteLength(runtimeAssetsElement(from)) : 0);
@@ -102,7 +120,7 @@ async function inlinePage(inlining: Inlining, file: string, text: string, chain:
         }
 
         if (isPagePath(path)) {
-            const url = await pageUrl(inlining, path, chain);
+            const url = await pageUrl(inlining, path, chain, framing.has(reference) ? frames : null);
 
             if (url !== null) {
                 inline.set(reference, `${url}${suffixOf(reference)}`);
@@ -129,7 +147,7 @@ async function inlinePage(inlining: Inlining, file: string, text: string, chain:
 
     for (const mention of pageMentions(text)) {
         const path = assetPathOf(mention, from);
-        const url = path === null ? null : await pageUrl(inlining, path, chain);
+        const url = path === null ? null : await pageUrl(inlining, path, chain, null);
 
         if (path !== null && url !== null) {
             named.set(path, url);
@@ -144,33 +162,71 @@ async function inlinePage(inlining: Inlining, file: string, text: string, chain:
     return scripted || framed.size > 0 ? withRuntimeAssets(page, from) : page;
 }
 
-function pageUrl(inlining: Inlining, path: string, chain: readonly string[]): Promise<string | null> {
+/* The address of a page another one names; `frames` is what the naming page frames, or null when it only mentions this one. */
+async function pageUrl(inlining: Inlining, path: string, chain: readonly string[], frames: Frames | null): Promise<string | null> {
     if (chain.includes(path)) {
-        return Promise.resolve(null);
-    }
+        frames?.cut.add(path);
 
-    let url = inlining.pages.get(path);
-
-    if (url === undefined) {
-        url = framedPageUrl(inlining, path, [...chain, path]);
-        inlining.pages.set(path, url);
-    }
-
-    return url;
-}
-
-async function framedPageUrl(inlining: Inlining, path: string, chain: readonly string[]): Promise<string | null> {
-    try {
-        const page = await inlining.files.readPage(path);
-
-        if (inlining.total + page.size > DESIGN_PAGE_MAX_BYTES) {
-            return null;
-        }
-
-        inlining.total += page.size;
-
-        return pageDataUrl(await inlinePage(inlining, path, page.text, chain));
-    } catch {
         return null;
     }
+
+    const copies = inlining.copies.get(path) ?? [];
+    let copy = copies.find(({ cut, held }) => [...cut].every((page) => chain.includes(page)) && !chain.some((page) => held.has(page)));
+
+    if (copy === undefined && (frames === null || copies.length >= MAX_COPIES_PER_PAGE)) {
+        copy = copies[0];
+    }
+
+    if (copy === undefined) {
+        copy = await framedPage(inlining, path, [...chain, path]);
+        inlining.copies.set(path, [...copies, copy]);
+    }
+
+    if (frames !== null) {
+        frames.held.add(path);
+        copy.held.forEach((page) => frames.held.add(page));
+        copy.cut.forEach((page) => frames.cut.add(page));
+    }
+
+    return copy.url;
+}
+
+async function framedPage(inlining: Inlining, path: string, chain: readonly string[]): Promise<PageCopy> {
+    const frames: Frames = { cut: new Set(), held: new Set() };
+    let url: string | null = null;
+
+    try {
+        const text = await pageText(inlining, path);
+
+        if (text !== null) {
+            url = pageDataUrl(await inlinePage(inlining, path, text, chain, frames));
+        }
+    } catch {
+        // Stays the path it was in the page that frames it.
+    }
+
+    // A page leaves itself out wherever it stands, so that says nothing about where this copy fits.
+    frames.cut.delete(path);
+
+    return { url, ...frames };
+}
+
+/* The text of a framed page, read and counted once, or null when it is past the bounds. */
+async function pageText(inlining: Inlining, path: string): Promise<string | null> {
+    const known = inlining.texts.get(path);
+
+    if (known !== undefined) {
+        return known;
+    }
+
+    const page = await inlining.files.readPage(path);
+
+    if (inlining.total + page.size > DESIGN_PAGE_MAX_BYTES) {
+        return null;
+    }
+
+    inlining.total += page.size;
+    inlining.texts.set(path, page.text);
+
+    return page.text;
 }

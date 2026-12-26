@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { BYTES_READ_MAX_BYTES } from './bytes.ts';
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
@@ -154,6 +155,13 @@ describe('a file an extension saves or picks', () => {
     test('saves under a file name with a MIME type, bytes of any size', () => {
         expect(saveFileProblem({ name: 'report.pdf', bytes, mime: 'application/pdf' })).toBeNull();
         expect(saveFileProblem({ name: 'image (1).svg', bytes: new Uint8Array(), mime: 'image/svg+xml' })).toBeNull();
+    });
+
+    test('takes the bytes of another realm, as a frame hands them over', () => {
+        const foreign: unknown = runInNewContext('new Uint8Array([1, 2, 3])');
+
+        expect(foreign).not.toBeInstanceOf(Uint8Array);
+        expect(saveFileProblem({ name: 'report.pdf', bytes: foreign, mime: 'application/pdf' })).toBeNull();
     });
 
     test('announces a save only on a toast the caller knows', () => {
@@ -373,6 +381,12 @@ describe('the words of an extension', () => {
         expect(extensionWord(english, 'en', 'pets.frames', { count: 1 })).toBe('1 frame');
         expect(extensionWord(english, 'en', 'pets.frames', { count: 4 })).toBe('4 frames');
         expect(extensionWord(english, 'en', 'pets.use', { name: 'Nox' })).toBe('Use Nox');
+    });
+
+    test('take a value as it is, whatever it looks like', () => {
+        const words = { saved: 'Saved {{name}} as {{kind}} {{other}}' };
+
+        expect(extensionWord(words, 'en', 'saved', { name: 'US$$ $& {{kind}}', kind: 'PDF' })).toBe('Saved US$$ $& {{kind}} as PDF {{other}}');
     });
 
     test('keep the English of a word another language lacks, and read an unknown key as itself', () => {
