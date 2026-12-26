@@ -695,11 +695,16 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 }
             };
         },
-        'worktree.remove': async ({ path, force, stopAgent }) => {
+        'worktree.remove': async ({ path, branch, force, stopAgent }) => {
             const worktree = (await worktreesOf(false)).find((candidate) => candidate.path === path);
 
             if (!worktree) {
                 throw new ActionRefusal('unknown-worktree', `${path} is not a worktree of this project.`);
+            }
+
+            // What the person agreed to lose was the work on that branch, and `force` would take whatever is there now.
+            if (worktree.branch !== branch) {
+                throw new ActionRefusal('worktree-changed', `${path} is on ${worktree.branch} now, not on ${branch}.`);
             }
 
             const result = await ask('git.worktree-remove', {

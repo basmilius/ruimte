@@ -95,6 +95,7 @@ export function RemoveWorktreeDialog() {
             for (const worktree of shown.worktrees) {
                 const result = await perform('worktree.remove', {
                     path: worktree.path,
+                    branch: worktree.branch,
                     force: question.force,
                     stopAgent: stopping
                 }).catch((error: unknown) => {

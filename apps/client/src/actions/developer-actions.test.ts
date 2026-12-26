@@ -177,9 +177,18 @@ describe('git actions for a person', () => {
             'git.worktree-list': () => ({ worktrees: [{ ...worktree('lexer'), path: '/elsewhere/lexer' }, worktree('lexer')] }),
             'git.worktree-remove': () => ({ branchDeleted: true, branchCommit: 'def' })
         });
-        const result = await registry.execute('worktree.remove', { path: '/home/.ruimte/worktrees/lexer', force: false }, PERSON_ACTION_CALL);
+        const result = await registry.execute('worktree.remove', { path: '/home/.ruimte/worktrees/lexer', branch: 'lexer', force: false }, PERSON_ACTION_CALL);
         expect(of('git.worktree-remove')).toEqual([{ repo: FOLDER, path: '/home/.ruimte/worktrees/lexer' }]);
         expect(result).toMatchObject({ status: 'completed', output: { branch: 'lexer', branchDeleted: true, branchCommit: 'def' } });
+    });
+
+    test('worktree remove leaves a worktree that is on another branch than the person was asked about', async () => {
+        const { registry, of } = fake({
+            'git.worktree-list': () => ({ worktrees: [{ ...worktree('parser'), path: '/home/.ruimte/worktrees/lexer' }] })
+        });
+        const result = await registry.execute('worktree.remove', { path: '/home/.ruimte/worktrees/lexer', branch: 'lexer', force: true }, PERSON_ACTION_CALL);
+        expect(result).toMatchObject({ status: 'failed', error: { code: 'worktree-changed' } });
+        expect(of('git.worktree-remove')).toEqual([]);
     });
 });
 
@@ -329,7 +338,7 @@ describe('git actions for Voice', () => {
             ['git.rebase', { repository: 'atlas', onto: 'main' }],
             ['git.resolveConflict', { repository: 'atlas', path: 'a.ts', content: null, take: 'ours', hash: null }],
             ['git.proposeResolution', { repository: 'atlas', path: 'a.ts' }],
-            ['worktree.remove', { path: '/home/.ruimte/worktrees/lexer' }]
+            ['worktree.remove', { path: '/home/.ruimte/worktrees/lexer', branch: 'lexer' }]
         ] as const) {
             expect(await registry.execute(name, input, VOICE_ACTION_CALL)).toMatchObject({ status: 'failed', error: { code: 'forbidden-action' } });
         }

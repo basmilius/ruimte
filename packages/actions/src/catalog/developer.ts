@@ -583,8 +583,9 @@ export const DEVELOPER_ACTIONS = {
         // Nothing removes a worktree on its own, and Voice is not a person's hand there.
         actors: PERSON,
         input: z.object({
-            // Not the branch, since every detached worktree is listed under the same name.
+            // The branch alone does not name one, since every detached worktree is listed under the same name.
             path: z.string().min(1).describe('The folder of the worktree'),
+            branch: z.string().min(1).describe('The branch it was on when the person was asked; refused when that changed'),
             force: forActors(PERSON, z.boolean()).describe('Removes a worktree that holds work, and a branch with commits the target lacks'),
             stopAgent: forActors(PERSON, z.boolean()).describe('Stops the agents working in the worktree first instead of refusing')
         }),
