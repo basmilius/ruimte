@@ -1,5 +1,5 @@
 /*
- * What the scenes of `EmptyScenes.tsx` play on the 8 second loop of `EmptyScene`, each a real action
+ * What the scenes of `EmptyScenes.tsx` play in the 8 second round of `EmptyScene`, each a real action
  * of its place. Outside the media query stands where the action ends: a drawing at rest, and what
  * reduced motion shows.
  */
@@ -803,9 +803,16 @@
     }
 }
 
+/* A scene stops in its third round, 83% in, and stays as it stands there. Between 82% and 84% every scene
+   is complete and none has begun to fade out, in the shared classes of `@adecore/ui/theme.css` too. */
+.scene * {
+    animation-iteration-count: 2.83;
+    animation-fill-mode: forwards;
+}
+
 /* On a canvas only the node a person works in plays a scene drawn as one SVG, and the others show
-   theirs at rest. Such a scene moves on the main thread, so the window draws at the display's rate
-   while it plays and every one of those frames composes the whole canvas again. The empty chat's
+   theirs at rest. Such a scene moves on the main thread, so until it stops the window draws at the
+   display's rate and every one of those frames composes the whole canvas again. The empty chat's
    scene is no `.scene`: its pieces move on the compositor, so it plays in every node. */
 [data-node-id]:not([data-node-active]) [data-node-body] .scene * {
     animation: none;
