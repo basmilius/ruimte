@@ -4,11 +4,8 @@ import type { ProjectCanvasView, ProjectDocument } from '@ruimte/contracts';
 import { focusedCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
+import { canvasOf } from '../../testing/project-fixtures';
 import { backOffer, goOffer, SHOW_TOAST_ID, showMoveToast } from './show-toast';
-
-function view(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
 
 function document(views: ProjectCanvasView[]): ProjectDocument {
     return { version: 3, rev: 1, name: 'p', color: '#000', views };
@@ -36,7 +33,7 @@ beforeEach(() => {
     jest.useFakeTimers();
     useToasts.setState({ toasts: [] });
     focusedCanvas().getState().setViewport({ w: 800, h: 600 });
-    useDocument.getState().load(document([view('a'), view('b')]), { activeViewId: 'a', views: {} });
+    useDocument.getState().load(document([canvasOf('a'), canvasOf('b')]), { activeViewId: 'a', views: {} });
 });
 
 afterEach(() => {
@@ -118,7 +115,7 @@ describe('the toast a show leaves', () => {
         expect(card()).toBeNull();
 
         asks('a');
-        useDocument.getState().load(document([view('c')]), { activeViewId: 'c', views: {} });
+        useDocument.getState().load(document([canvasOf('c')]), { activeViewId: 'c', views: {} });
         expect(card()).toBeNull();
     });
 });

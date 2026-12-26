@@ -14,10 +14,10 @@ import { useDocument } from '@/state/document';
 /*
  * Under this a node is a few dozen pixels tall, a shape on the canvas rather than something anyone is
  * reading, so it does not count as seen. Fixed on purpose: the render distance a person sets is about
- * what their machine can draw and moves only further out than this (`canvas/render-distance.ts`), so
+ * what their machine can draw and moves only further out than this (`canvas-model/render-distance.ts`), so
  * a node that counts as seen is always drawn live, and a faster machine never marks more as read.
  */
-export const SEEN_ZOOM = 0.4;
+const SEEN_ZOOM = 0.4;
 
 export interface CanvasSight {
     camera: Camera;

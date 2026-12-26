@@ -98,7 +98,7 @@ export const chatExportKind: ExportKindDefinition = {
  */
 export const canvasExportKind: ExportKindDefinition = {
     id: 'canvas',
-    onStage: (format) => format !== 'svg',
+    onStage: true,
     async export(request) {
         return (await import('./canvas-export')).exportCanvas(request);
     }

@@ -17,7 +17,7 @@ import {
     unlockPlanStepsAction,
     usePlanViewPrefs
 } from '@/plan/plan-actions';
-import { closePlanPanel, drawnPlanWidth, MIN_GRID_WIDTH, pickPlan, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
+import { closePlanPanel, drawnPlanWidth, pickPlan, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
 import { resultsText, type PlanFilter } from '@/plan/plan-view';
 import { PlanList } from '@/plan/PlanList';
 import { useChatPlans } from '@/plan/plans';
@@ -27,7 +27,7 @@ import { useShownPanel, useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
 import { usePanelGap } from '@/surface/panel-layout';
 import { useInstantWidth } from '@/surface/useInstantWidth';
-import { useWindowWidth } from '@/surface/useWindowWidth';
+import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
 
 /* Only the ids; the words a person reads are `planPanel.filters.<id>`, read inside the menu. */
 const FILTERS: readonly PlanFilter[] = ['all', 'open', 'issues'];
@@ -62,7 +62,9 @@ export function PlanPanel() {
         max: (): number => {
             const column = ref.current;
             const grid = column?.closest('.ade-workspace')?.querySelector('.ade-workspace-center');
-            return grid instanceof HTMLElement && column ? grid.clientWidth + column.clientWidth - gap - MIN_GRID_WIDTH : window.innerWidth - MIN_GRID_WIDTH;
+            return grid instanceof HTMLElement && column
+                ? grid.clientWidth + column.clientWidth - gap - MIN_CANVAS_WIDTH
+                : window.innerWidth - MIN_CANVAS_WIDTH;
         }
     };
     const width = drawnPlanWidth(stored, useWindowWidth());
