@@ -65,6 +65,19 @@ describe('the reach check', () => {
         expect(state.probed.length).toBeGreaterThan(0);
     });
 
+    test('a refusal is logged with what each server answered, and without the credentials', async () => {
+        const lines: string[] = [];
+        const { reach } = checker({
+            iceServers: () => [{ urls: ['turn:turn.example.com:3478?transport=udp'], username: 'some-user', credential: 'some-credential' }],
+            probe: async ({ kind, url, transport }) => ({ kind, url, transport, outcome: 'refused', error: 'Allocate answered 486 Allocation Quota Reached' }),
+            log: { log: (line: string) => lines.push(line), warn: () => undefined }
+        });
+        await reach.check();
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toEndWith('Refused: turn:turn.example.com:3478?transport=udp over udp (Allocate answered 486 Allocation Quota Reached).');
+        expect(lines[0]).not.toContain('some-');
+    });
+
     test('without the broker no server is asked', async () => {
         const { reach, state } = checker();
         state.connected = false;

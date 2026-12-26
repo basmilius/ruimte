@@ -12,6 +12,7 @@ import {
     decodeMessage,
     encodeRequest,
     errorCodeOf,
+    errorReasonOf,
     lifetime,
     longTermKey,
     messageLength,
@@ -213,9 +214,15 @@ function textOf(value: Uint8Array | null): string | null {
 
 type Outcome = Pick<ReachProbe, 'outcome' | 'error'>;
 
+function refusal(request: string, answer: StunMessage): Outcome {
+    const reason = errorReasonOf(answer);
+
+    return { outcome: 'refused', error: `${request} answered ${errorCodeOf(answer)}${reason === '' ? '' : ` ${reason}`}` };
+}
+
 async function bind(exchange: StunExchange): Promise<Outcome> {
     const answer = await ask(exchange, STUN_METHOD.binding, []);
-    return answer.kind === 'success' ? { outcome: 'ok' } : { outcome: 'refused', error: `Binding answered ${errorCodeOf(answer)}` };
+    return answer.kind === 'success' ? { outcome: 'ok' } : refusal('Binding', answer);
 }
 
 /*
@@ -230,7 +237,7 @@ async function allocate(exchange: StunExchange, target: IceTarget): Promise<Outc
         return { outcome: 'ok' };
     }
     if (errorCodeOf(answer) !== 401) {
-        return { outcome: 'refused', error: `Allocate answered ${errorCodeOf(answer)}` };
+        return refusal('Allocate', answer);
     }
     if (target.username === undefined || target.credential === undefined) {
         return { outcome: 'refused', error: 'The server wants credentials the broker did not give' };
@@ -253,7 +260,7 @@ async function allocate(exchange: StunExchange, target: IceTarget): Promise<Outc
             break;
         }
     }
-    return { outcome: 'refused', error: `Allocate answered ${errorCodeOf(answer)}` };
+    return refusal('Allocate', answer);
 }
 
 /* Asks one server what it is for: a binding of a STUN server, an allocation of a TURN server. */
