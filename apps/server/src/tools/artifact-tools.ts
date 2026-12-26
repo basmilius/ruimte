@@ -117,5 +117,4 @@ const artifactRead = defineActionTool('artifact', {
     }
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const artifactToolkit = defineToolkit('artifact', [artifactPublish, artifactList, artifactRead]);

@@ -2,7 +2,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionResult } from '@ruimte/actions';
 import { z } from 'zod';
 import { externalActionCall, serverActionCall } from '../actions/context.ts';
-import { field } from '../agent-calls/host.ts';
+import { field, requiredField } from '../agent-calls/host.ts';
 import { linesOf } from './action-tool.ts';
 import { defineTool, defineToolkit, PROJECT_INPUT, VIEW_INPUT, type ToolCall } from './tool.ts';
 
@@ -158,10 +158,7 @@ const contextRead = defineTool('context', {
     annotations: { readOnly: true },
     counter: 'read',
     input: z.object({
-        id: z
-            .string({ error: 'context_read needs id, a source from context_list' })
-            .min(1, 'context_read needs id, a source from context_list')
-            .describe('From context_list, an opened agent or a # reference'),
+        id: requiredField('context_read needs id, a source from context_list').describe('From context_list, an opened agent or a # reference'),
         tail: z.number({ error: TAIL_MESSAGE }).int(TAIL_MESSAGE).min(1, TAIL_MESSAGE).optional(),
         from: z.number({ error: FROM_MESSAGE }).int(FROM_MESSAGE).min(0, FROM_MESSAGE).optional(),
         view: VIEW_INPUT.describe('In a chat view, its canvas'),

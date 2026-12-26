@@ -3,12 +3,13 @@ import {
     defineToolkit as defineCoreToolkit,
     parseToolInput,
     REVISION_FIELD,
+    ToolRefusal,
     type Tool as CoreTool,
     type ToolSpec as CoreToolSpec
 } from '@adecore/agents/context';
 import { z } from 'zod';
 import type { ServerActions } from '../actions/server-actions.ts';
-import type { AgentCall, AgentHost } from '../agent-calls/host.ts';
+import { lengthOf, type AgentCall, type AgentHost } from '../agent-calls/host.ts';
 import { reachedPlace } from '../agent-calls/reach.ts';
 import type { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
@@ -60,13 +61,12 @@ export interface GuideTopic {
     lines: readonly string[] | ((host: AgentHost) => readonly string[]);
 }
 
-/* The lines a topic prints for a caller on this host. */
 export function guideLines(topic: GuideTopic, host: AgentHost): readonly string[] {
     return typeof topic.lines === 'function' ? topic.lines(host) : topic.lines;
 }
 
 export interface Toolkit {
-    /* The area, such as `node`, which is also the counter a call of its tools adds to. */
+    /* The area, such as `node`, which is also the counter a call of its tools adds to, by which the usage report and the client know it. */
     readonly name: string;
     readonly tools: readonly Tool[];
     readonly guides: readonly GuideTopic[];
@@ -81,10 +81,8 @@ export const PROJECT_INPUT = z
 /* The `revision` field of a tool that writes the project file; `runTool` hands it on as the revision the write was decided on. */
 export const REVISION_INPUT = z.number({ error: 'revision is the whole number a list printed last' }).int('revision is a whole number').optional();
 
-/* The `view` field of a tool that works on a canvas. */
 export const VIEW_INPUT = z.string({ error: 'view needs the id of a canvas' }).min(1, 'view needs the id of a canvas').optional();
 
-/* The `tail` field of a tool that prints the last lines of something. */
 export const TAIL_INPUT = z
     .number({ error: 'tail needs a positive whole number' })
     .int('tail needs a positive whole number')
@@ -94,7 +92,35 @@ export const TAIL_INPUT = z
 export function textInput(tool: string, name: string, max: number, what: string): z.ZodString {
     const needs = `${tool} needs ${name}, ${what}`;
 
-    return z.string({ error: needs }).trim().min(1, needs).max(max, `${name} is at most ${max} characters`);
+    return z
+        .string({ error: needs })
+        .trim()
+        .min(1, needs)
+        .max(max, { error: (issue) => `${name} is ${lengthOf(issue.input)} characters and at most ${max} fit` });
+}
+
+/* `unit` is what the number counts, which the refusal of anything else names. */
+export function wholeInput(name: string, min: number, max: number, unit?: string): z.ZodNumber {
+    const takes = `${name} takes a whole number${unit === undefined ? '' : ` of ${unit}`}`;
+    const range = `${name} is between ${min} and ${max}`;
+
+    return z.number({ error: takes }).int(takes).min(min, range).max(max, range);
+}
+
+/* Refuses the fields that belong to another action of a tool; `shared` are the ones every action takes. */
+export function refuseStray<Action extends string>(
+    tool: string,
+    action: Action,
+    fieldsOf: Readonly<Record<Action, readonly string[]>>,
+    shared: readonly string[],
+    input: Readonly<Record<string, unknown>>
+): void {
+    const own = fieldsOf[action];
+    const stray = [...new Set(Object.values<readonly string[]>(fieldsOf).flat())].filter((name) => !own.includes(name) && input[name] !== undefined);
+
+    if (stray.length > 0) {
+        throw new ToolRefusal('bad-arguments', `${tool} ${action} takes no ${stray.join(', ')}`, [`fields\t${[...shared, ...own].join('\t')}`]);
+    }
 }
 
 export function defineTool<Input extends z.ZodObject>(toolkit: string, spec: ToolSpec<Input>): Tool<Input> {

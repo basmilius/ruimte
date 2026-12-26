@@ -1,42 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import type { ExternalGrant, ProjectContent, RuntimeMode } from '@ruimte/contracts';
-import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import type { ExternalGrant, RuntimeMode } from '@ruimte/contracts';
 import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
-import type { AgentHost } from '../agent-calls/host.ts';
-import { catalog } from '../mcp/catalog-test-helpers.ts';
+import { callTool, catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleExternalTools } from '../mcp/external-catalog.ts';
-import { callExternalTool } from '../mcp/external-route.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { approvalTools, commandDigest, type ApprovalPorts } from './approval-tools.ts';
+import { TWO_PROJECTS_HOST as host } from './tool-test-helpers.ts';
 
-const content = {
-    name: 'repo',
-    color: '#123456',
-    views: [
-        {
-            kind: 'canvas',
-            id: 'main',
-            name: 'Canvas',
-            nodes: [
-                { id: 'chat-1', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                { id: 'term-1', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360, provider: 'claude', runtimeMode: 'full-access' }
-            ],
-            texts: [],
-            edges: [],
-            layouts: []
-        }
-    ]
-} as unknown as ProjectContent;
-
-const host = {
-    reach: {
-        enabled: () => false,
-        open: async () => [
-            { projectId: 'p1', name: 'repo', folder: '/nowhere/repo' },
-            { projectId: 'p2', name: 'other', folder: '/nowhere/other' }
-        ],
-        recent: async () => []
-    }
-} as unknown as AgentHost;
+const content = canvasContent([
+    { id: 'chat-1', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'term-1', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360, provider: 'claude', runtimeMode: 'full-access' }
+]);
 
 interface Calls {
     chat: string[];
@@ -118,15 +92,7 @@ async function run(
     input: Record<string, unknown>,
     given = ports()
 ): Promise<{ text: string; refused: boolean; calls: Calls }> {
-    const extraTools = approvalTools(given.ports);
-    const result = await callExternalTool(visibleExternalTools(who, host, catalog(), extraTools), who, name, input, {
-        host,
-        actions: serverActions,
-        tools: catalog(),
-        extraTools
-    });
-
-    return { text: result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n'), refused: result.isError === true, calls: given.calls };
+    return { ...(await callTool(who, host, name, input, approvalTools(given.ports))), calls: given.calls };
 }
 
 function idOf(text: string, kind: string, project = 'p1'): string {

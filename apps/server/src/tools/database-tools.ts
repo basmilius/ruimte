@@ -4,8 +4,7 @@ import { DATABASE_QUERY_MAX_ROWS, DATABASE_QUERY_ROWS } from '@ruimte/actions';
 import { VISUAL_LIMITS } from '@ruimte/contracts';
 import { z } from 'zod';
 import { visualRow } from '../actions/visual-actions.ts';
-import { field, orNote } from '../agent-calls/host.ts';
-import { binarySize } from '../database/table-visual.ts';
+import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineToolkit } from './tool.ts';
 import { SHOWN_LINE } from './visual-tools.ts';
@@ -14,9 +13,7 @@ const ESCAPES: Readonly<Record<string, string>> = { '\\': '\\\\', '\t': '\\t', '
 
 const LIMIT_MESSAGE = `limit takes a whole number from 1 to ${DATABASE_QUERY_MAX_ROWS}`;
 
-const CONNECTION_INPUT = z
-    .string({ error: 'connection needs the id or the name of a connection; database_list names them' })
-    .min(1, 'connection needs the id or the name of a connection; database_list names them');
+const CONNECTION_INPUT = requiredField('connection needs the id or the name of a connection; database_list names them');
 
 const SCHEMA_INPUT = z.string().min(1, 'schema needs the name of a schema').optional();
 
@@ -39,7 +36,7 @@ function cellText(cell: Cell): string {
     }
 
     if (cell.kind === 'binary') {
-        return `[${binarySize(cell)} bytes of binary]`;
+        return `[${cell.length} bytes of binary]`;
     }
 
     return `${escapedText(cell.preview)}… [${cell.length} characters]`;
@@ -115,9 +112,7 @@ const databaseDescribe = defineActionTool('database', {
     audience: 'database',
     input: z.object({
         connection: CONNECTION_INPUT,
-        table: z
-            .string({ error: 'table needs the name of a table; database_tables lists them' })
-            .min(1, 'table needs the name of a table; database_tables lists them'),
+        table: requiredField('table needs the name of a table; database_tables lists them'),
         schema: SCHEMA_INPUT
     }),
     async run(input, call) {

@@ -1,3 +1,5 @@
+import { NODE_SIZE_MAX } from '@ruimte/contracts';
+
 // A node title, a group label, the word on a line. Past this it is a paragraph in every header that prints it.
 export const MAX_TITLE_LENGTH = 120;
 
@@ -23,6 +25,11 @@ export const MAX_OPENED_PER_CALLER = 16;
 export const MAX_TYPED_LENGTH = 500;
 export const MAX_KEY_COMBOS = 50;
 
+export const MAX_ALERT_LENGTH = 500;
+
+/* An id an agent picks for a start, so a retry lands once. */
+export const START_REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
 // The most lines `terminal.read` hands back, which is also all a window keeps of a terminal out of sight.
 export const MAX_TERMINAL_READ_LINES = 200;
 
@@ -30,4 +37,4 @@ export const MAX_TERMINAL_READ_LINES = 200;
 export const MAX_PER_CALL = 100;
 
 // The widest room a layout leaves between two nodes, the longest side a node itself may have.
-export const LAYOUT_GAP_MAX = 4000;
+export const LAYOUT_GAP_MAX = NODE_SIZE_MAX;

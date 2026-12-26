@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { ToolRefusal } from '@adecore/agents/context';
-import { isCanvasView, nodeChats, viewChats, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
+import type { ProjectContent, RuntimeMode } from '@ruimte/contracts';
 import { z } from 'zod';
 import { field } from '../agent-calls/host.ts';
 import { modeRank } from '../agent-calls/mode.ts';
+import { chatsOfViews } from '../chat/project-search.ts';
+import { terminalsOf } from '../sessions/command-approvals.ts';
 import { externalOf, scopedProjects } from './external-reach.ts';
 import { defineTool, type Tool } from './tool.ts';
 
@@ -39,51 +41,28 @@ export interface ApprovalPorts {
     approveMode(folder: string, nodeId: string, mode: RuntimeMode): Promise<void>;
 }
 
-/* The chats of a project, wherever they stand: on a canvas, as a view of their own, or inside a design. */
-function chatIdsOf(content: ProjectContent): Array<{ id: string; name: string }> {
-    return content.views.flatMap((view) =>
-        [...viewChats(view), ...(isCanvasView(view) ? view.nodes.flatMap(nodeChats) : [])].map((chat) => ({ id: chat.id, name: chat.name }))
-    );
-}
-
-/* The terminal agents whose saved mode a person has not approved yet. */
-function modeNodes(content: ProjectContent): Array<{ id: string; mode: RuntimeMode }> {
-    return content.views.flatMap((view) => {
-        const terminals = isCanvasView(view)
-            ? view.nodes.filter((node) => node.kind === 'terminal')
-            : view.kind === 'terminal'
-              ? [{ ...view.node, id: view.id }]
-              : [];
-
-        return terminals.flatMap((node) => (node.provider && node.runtimeMode ? [{ id: node.id, mode: node.runtimeMode }] : []));
-    });
-}
-
-export async function pendingApprovals(ports: ApprovalPorts, projectId: string): Promise<ApprovalItem[]> {
+async function pendingApprovals(ports: ApprovalPorts, projectId: string): Promise<ApprovalItem[]> {
     const content = await ports.content(projectId);
     const folder = ports.folderOf(projectId);
     const items: ApprovalItem[] = [];
 
-    for (const chat of chatIdsOf(content)) {
-        for (const request of ports.chatApprovals(chat.id)) {
+    for (const chat of chatsOfViews(content.views, true)) {
+        for (const request of ports.chatApprovals(chat.chatId)) {
             items.push({
                 kind: 'chat',
                 projectId,
-                subject: chat.id,
+                subject: chat.chatId,
                 key: request.requestId,
-                text: `${chat.name} asks to use ${request.toolName}${request.description === null ? '' : `: ${request.description}`}`
+                text: `${chat.title} asks to use ${request.toolName}${request.description === null ? '' : `: ${request.description}`}`
             });
         }
     }
 
-    const terminals = new Set(
-        content.views.flatMap((view) =>
-            isCanvasView(view) ? view.nodes.filter((node) => node.kind === 'terminal').map((node) => node.id) : view.kind === 'terminal' ? [view.id] : []
-        )
-    );
+    const terminals = terminalsOf(content.views);
+    const terminalIds = new Set(terminals.map((terminal) => terminal.id));
 
     for (const held of ports.heldCommands()) {
-        if (terminals.has(held.sessionId)) {
+        if (terminalIds.has(held.sessionId)) {
             // The key is a digest of the command, so an id from the list names this command and no other that lands in the terminal later.
             items.push({
                 kind: 'command',
@@ -110,9 +89,9 @@ export async function pendingApprovals(ports: ApprovalPorts, projectId: string):
     }
 
     if (folder !== null) {
-        for (const node of modeNodes(content)) {
-            if (ports.approvedMode(folder, node.id) !== node.mode) {
-                items.push({ kind: 'mode', projectId, subject: node.id, key: node.mode, text: `A terminal agent is saved to run in ${node.mode}` });
+        for (const { id, node } of terminals) {
+            if (node.provider && node.runtimeMode && ports.approvedMode(folder, id) !== node.runtimeMode) {
+                items.push({ kind: 'mode', projectId, subject: id, key: node.runtimeMode, text: `A terminal agent is saved to run in ${node.runtimeMode}` });
             }
         }
     }
@@ -131,7 +110,8 @@ function idOf(item: ApprovalItem): string {
     return [item.kind, item.projectId, item.subject, item.key].map((part) => encodeURIComponent(part).replaceAll('~', '%7E')).join('~');
 }
 
-function itemOf(id: string): ApprovalItem | null {
+/* The project an id names, or null for an id no list printed. */
+function projectIdOf(id: string): string | null {
     let parts: string[];
 
     try {
@@ -140,9 +120,7 @@ function itemOf(id: string): ApprovalItem | null {
         return null;
     }
 
-    return parts.length === 4 && ['chat', 'command', 'launch', 'routine', 'mode'].includes(parts[0]!)
-        ? { kind: parts[0] as ApprovalKind, projectId: parts[1]!, subject: parts[2]!, key: parts[3]!, text: '' }
-        : null;
+    return parts.length === 4 ? parts[1]! : null;
 }
 
 /*
@@ -176,16 +154,15 @@ export function approvalTools(ports: ApprovalPorts): Tool[] {
         }),
         async run(input, call) {
             const external = externalOf(call);
-            const wanted = itemOf(input.id);
+            const projectId = projectIdOf(input.id);
             const projects = await scopedProjects(call.host, external.grant);
-            const known = wanted === null ? null : projects.open.find((project) => project.projectId === wanted.projectId);
 
-            if (wanted === null || known === undefined || known === null) {
+            if (projectId === null || !projects.open.some((project) => project.projectId === projectId)) {
                 throw new ToolRefusal('unknown-approval', `${input.id} is nothing this credential may approve; approval_list lists what it may`);
             }
 
             // Only what still waits: an id from a list is checked against the list again.
-            const waiting = (await pendingApprovals(ports, wanted.projectId)).find((item) => idOf(item) === input.id);
+            const waiting = (await pendingApprovals(ports, projectId)).find((item) => idOf(item) === input.id);
 
             if (waiting === undefined) {
                 throw new ToolRefusal('not-waiting', `${input.id} no longer waits for approval; approval_list shows what does`);
