@@ -1,5 +1,6 @@
-import { isRecentProject, type ProjectAgentAskEvent, type ProjectAgentFolderEvent, type ProjectClosingResult, type ProjectSummary } from '@ruimte/contracts';
+import { isRecentProject, type ProjectAgentAskEvent, type ProjectAgentFolderEvent, type ProjectSummary } from '@ruimte/contracts';
 import i18next from 'i18next';
+import type { ClosingAnswer } from '@/clients/project/project-sessions';
 import { useAgentCloseAsk, useAgentFolderAsk } from '@/project/agent-asks';
 import { closingProject, isOpenHere, openProject } from '@/project/open';
 import type { SwitchOutcome } from '@/project/project-switch';
@@ -16,7 +17,7 @@ export interface AgentProjectDeps {
     listed(endpointId: string, projectId: string): ProjectSummary | null;
     follow(): boolean;
     open(endpointId: string, projectId: string): Promise<SwitchOutcome>;
-    closing(endpointId: string, summary: ProjectSummary): Promise<ProjectClosingResult | null>;
+    closing(endpointId: string, summary: ProjectSummary): Promise<ClosingAnswer | null>;
 }
 
 const LIVE: AgentProjectDeps = {

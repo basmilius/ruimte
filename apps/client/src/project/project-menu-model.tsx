@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { chatsProjects, menuProjects, openableRows, type ProjectMenuRow } from '@/clients/project/list';
-import { closeWarning, sessionNodesOf } from '@/clients/project/project-sessions';
+import { closeWarning, sessionNodesOf, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { useOffersNewChat } from '@/project/new-chat';
 import { closingProject } from '@/project/open';
@@ -38,7 +38,7 @@ export function useProjectMenu() {
     const endpoints = listedEndpoints(stored);
     const activeId = useEndpoints((s) => s.activeId);
     const connected = useOpenEndpoints();
-    const [closing, setClosing] = useState<{ row: ProjectMenuRow; name: string; sessions: number; otherClients: number } | null>(null);
+    const [closing, setClosing] = useState<(ClosingAnswer & { row: ProjectMenuRow; name: string }) | null>(null);
     const currentKey = current !== null && currentEndpointId !== null ? `${currentEndpointId}:${current.projectId}` : null;
     const lists = menuProjects(rows, endpoints, connected);
     const open = openableRows(lists.open, currentKey);
@@ -117,10 +117,10 @@ export function useProjectMenu() {
             <PromptDialog
                 open={closing !== null}
                 title={t('projectMenu.closeTitle', { name: closing?.name ?? '' })}
-                description={closeWarning(closing?.sessions ?? 0, closing?.otherClients ?? 0)}
+                description={closing === null ? '' : closeWarning(closing.sessions, closing.otherClients)}
                 confirmLabel={t('common:action.close')}
                 confirmIcon={X}
-                danger={closing !== null && closing.otherClients === 0 && closing.sessions > 0}
+                danger={closing !== null && closing.otherClients === 0 && closing.sessions !== 0}
                 onConfirm={() => void close()}
                 onOpenChange={() => setClosing(null)}
             />

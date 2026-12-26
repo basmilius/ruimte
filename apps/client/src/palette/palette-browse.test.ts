@@ -31,6 +31,10 @@ describe('folderPresence', () => {
         expect(folderPresence('~/nope/', { entries: [], exists: false }, '/')).toBe('missing');
     });
 
+    test('a bare tilde is home itself, which is listed as a whole', () => {
+        expect(folderPresence('~', listing, '/')).toBe('there');
+    });
+
     test('without a separator the last segment has to be a name that came back, exactly', () => {
         expect(folderPresence('~/projects', listing, '/')).toBe('there');
         expect(folderPresence('~/pro', listing, '/')).toBe('missing');

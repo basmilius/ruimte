@@ -15,6 +15,7 @@ import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { transportFor } from '@/transport';
 import { TransportError, fireAndForget } from '@/transport-api/transport';
+import { workspaceIsLive } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 import { useWindow, windowWorkspace, workspaceOf } from '@/workspace/window';
 
@@ -58,7 +59,7 @@ export function useOffersNewChat(): boolean {
  * hands the chat on to the shell when the claim found the project in another window, which then comes to the front.
  */
 export async function showChatIn(endpointId: string, projectId: string, viewId: string): Promise<void> {
-    if (isOpenHere(endpointId, projectId)) {
+    if (isOpenHere(endpointId, projectId) && workspaceIsLive()) {
         showViewOnceThere(viewId);
         return;
     }

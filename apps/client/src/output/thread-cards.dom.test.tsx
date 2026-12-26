@@ -209,6 +209,20 @@ describe('what a chat saved to Output', () => {
         expect(useArtifactSelection.getState().versions['artifact:shot']).toBe('shot-v1');
     });
 
+    test('a version removed from Output leaves the thread, also when one version is left', async () => {
+        const first = version(1, 1_761_400_000_000);
+        const second = version(2, 1_761_400_100_000);
+        saved = [{ ...artifact('shot', 'settings.png', 'image'), latest: second, versionCount: 2 }];
+        machine.answer('artifact.get', () => ({ artifact: saved[0]!, versions: [second, first], chatPresent: true }));
+        await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
+        await until(() => cards().length === 2);
+
+        saved = [{ ...saved[0]!, latest: first, versionCount: 1 }];
+        await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
+        await until(() => cards().length === 1);
+        expect(cards()[0]!.textContent).not.toContain('Version 2');
+    });
+
     test('a row dragged onto the sidebar becomes a view of the project', async () => {
         saved = [artifact('shot', 'settings.png', 'image')];
         machine.answer('project.save', ({ baseRev }) => ({ rev: baseRev + 1 }) as never);

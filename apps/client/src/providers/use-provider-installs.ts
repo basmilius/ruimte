@@ -2,16 +2,19 @@ import { messageOf } from '@adecore/ui';
 import type { AgentKind, CliVersion, RegistryAgent, RegistryCatalog } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { fireAndForget } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
 
+/* Never rejects: what a person did before it stands either way, and the list is read again when the link comes back. */
 export async function listProvidersAgain(endpointId: string): Promise<void> {
-    const link = transportFor(endpointId);
-    if (link) {
-        const { providers } = await link.request('provider.list', {});
-        setMachineProviders(endpointId, providers);
-    }
+    await fireAndForget(
+        'provider.list',
+        transportFor(endpointId)
+            ?.request('provider.list', {})
+            .then(({ providers }) => setMachineProviders(endpointId, providers))
+    );
 }
 
 export interface RegistryCatalogState {
@@ -44,6 +47,7 @@ export function useRegistryCatalog(endpointId: string): RegistryCatalogState {
             (result) => {
                 if (live) {
                     setCatalog(result.catalog);
+                    setError(null);
                     setLoading(false);
                 }
             },

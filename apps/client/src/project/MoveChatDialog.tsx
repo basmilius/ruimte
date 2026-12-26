@@ -18,7 +18,7 @@ import { formatMoment } from '@adecore/ui/format';
 import { ActionRefusal } from '@ruimte/actions';
 import type { ChatMoveInfoResult, ChatMoveRefusal, ProjectSummary } from '@ruimte/contracts';
 import { AtSign, Folder, FolderInput, FolderOpen, FolderPlus, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { desktop } from '@/desktop/bridge';
@@ -43,6 +43,7 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
 import { useViewNodes } from '@/state/view-nodes';
+import { submitOnEnter } from '@/surface/submit-on-enter';
 import { useTransport } from '@/workspace/context';
 
 type OwnFiles = 'move' | 'leave';
@@ -205,12 +206,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
         }
     };
 
-    const submitOnEnter = (e: KeyboardEvent): void => {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-            void submit();
-        }
-    };
+    const fieldKeys = submitOnEnter(() => void submit());
 
     const chooseFolder = async (): Promise<void> => {
         const chosen = await pickFolder?.(form.chosenPath === '' ? undefined : form.chosenPath);
@@ -297,7 +293,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                         disabled={locked}
                         onChange={(e) => update({ name: e.target.value })}
                         onBlur={() => form.folder === 'new' && setQueryPath(folderText)}
-                        onKeyDown={submitOnEnter}
+                        onKeyDown={fieldKeys}
                     />
                 </>
             )}
@@ -337,7 +333,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                                             update({ newPath: e.target.value });
                                         }}
                                         onBlur={() => setQueryPath(folderText)}
-                                        onKeyDown={submitOnEnter}
+                                        onKeyDown={fieldKeys}
                                     />
                                     <div className="flex items-center justify-between gap-3">
                                         <span className="text-sm text-text">{t('moveChat.initGit')}</span>
@@ -360,7 +356,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                                             disabled={locked}
                                             onChange={(e) => update({ chosenPath: e.target.value })}
                                             onBlur={() => setQueryPath(form.chosenPath)}
-                                            onKeyDown={submitOnEnter}
+                                            onKeyDown={fieldKeys}
                                         />
                                     </div>
                                 ) : (

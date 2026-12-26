@@ -183,11 +183,12 @@ export function toggledState(state: PlanStepState): PlanStepState {
 /* Product names, the same word in every language. */
 const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', copilot: 'Copilot', grok: 'Grok' };
 
-export function agentName(provider: AgentKind | string | null | undefined): string {
+/* `listed` is what the machine calls the provider, for a kind without a short name here. */
+export function agentName(provider: AgentKind | string | null | undefined, listed?: string): string {
     if (!provider) {
         return i18next.t('plan:agent.unknown');
     }
-    return AGENT_NAMES[provider] ?? provider.charAt(0).toUpperCase() + provider.slice(1);
+    return AGENT_NAMES[provider] ?? listed ?? provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 /*

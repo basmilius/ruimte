@@ -8,7 +8,7 @@ import { FileActionsContext } from '@/files/file-actions';
 import { FileMarkdown } from '@/files/FileMarkdown';
 import { PdfPreview } from '@/files/PdfPreview';
 import { useArtifactText, type ArtifactFileRef } from '@/output/artifact-bytes';
-import { useOpenArtifact } from '@/output/artifact-opener';
+import { useOpenArtifact, useOutputMachineId } from '@/output/artifact-opener';
 import { ArtifactPage } from '@/output/ArtifactFileBody';
 import { artifactBinaryRead, artifactSource, languageOfName } from '@/output/file-view';
 import type { SavedPreviewOf } from '@/output/saved-preview';
@@ -160,6 +160,7 @@ function ImagesPreview({ endpointId, entry }: { endpointId: string; entry: Saved
 function SavedImage({ endpointId, entry, reference, file }: { endpointId: string; entry: Saved; reference: ArtifactFileRef; file: ArtifactFile }) {
     const bytes = useMachineUrl({ kind: 'artifact', ...reference }, endpointId);
     const open = useOpenArtifact();
+    const machineId = useOutputMachineId(endpointId);
     if (bytes.url === null) {
         return null;
     }
@@ -167,7 +168,9 @@ function SavedImage({ endpointId, entry, reference, file }: { endpointId: string
         <button
             type="button"
             className="overflow-hidden rounded-lg"
-            onClick={() => open(entry.artifact.artifactId, entry.artifact.title, entry.latest ? null : entry.version.versionId, entry.version.versionId)}
+            onClick={() =>
+                open(entry.artifact.artifactId, entry.artifact.title, entry.latest ? null : entry.version.versionId, entry.version.versionId, machineId)
+            }
         >
             <img src={bytes.url} alt={file.name} className="block max-h-80 max-w-full object-contain" />
         </button>

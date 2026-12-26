@@ -426,7 +426,11 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
             dropClients(connection);
             return;
         }
-        if (windowWorkspace()?.connection !== connection) {
+        const shown = windowWorkspace()?.connection;
+        if (shown && shown !== connection && shown.endpointId === connection.endpointId && !disposed.has(shown)) {
+            // An earlier open on the same machine took the window meanwhile, so the rows are that project's.
+            dropClients(connection);
+        } else if (shown !== connection) {
             disposeConnection(connection);
         }
         throw e;
@@ -447,6 +451,13 @@ export async function leaveWorkspace(): Promise<void> {
     // Nothing is open under the views on screen now; a drawing client built for the next project must not open theirs.
     stores.project.getState().setSwitching(true);
     disposeConnection(workspace.connection);
+}
+
+/* False for a window without a project, and for one that still shows the project it left. */
+export function workspaceIsLive(): boolean {
+    const workspace = windowWorkspace();
+
+    return workspace !== null && !disposed.has(workspace.connection);
 }
 
 /* The start screen, with nothing of the workspace left: no clients, no hold, empty stores, and no project this window keeps from another. */

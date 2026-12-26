@@ -24,7 +24,7 @@ export function AgentCloseDialog() {
             description={ask === null ? '' : `${t('project:askClose.asked', { agent: ask.agent })} ${closeWarning(ask.sessions, ask.otherClients)}`}
             confirmLabel={t('common:action.close')}
             confirmIcon={X}
-            danger={ask !== null && ask.otherClients === 0 && ask.sessions > 0}
+            danger={ask !== null && ask.otherClients === 0 && ask.sessions !== 0}
             onConfirm={() => void close()}
             onOpenChange={() => useAgentCloseAsk.setState({ ask: null })}
         />

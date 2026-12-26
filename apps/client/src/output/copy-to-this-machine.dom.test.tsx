@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import type { ArtifactGetResult, ArtifactSummary, ArtifactVersion, RemoteLink } from '@ruimte/contracts';
+import type { ArtifactGetResult, ArtifactSummary, ArtifactVersion, ChatItem, ProjectNode, RemoteLink } from '@ruimte/contracts';
 import { act } from 'react';
+import { linksChanged } from '@/output/linked-machines';
 import { openArtifact } from '@/output/open';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
-import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
+import { chatInfoOf } from '../../testing/chat-info';
+import { clickOn, layOutChat, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
 
@@ -161,6 +164,27 @@ describe('Output on a linked machine', () => {
         expect(items.map((item) => item.textContent?.trim())).toEqual(['Open', 'Copy to this machine']);
     });
 
+    test('a link made while the panel is open is read, and the links are read again when this machine comes back', async () => {
+        links = [];
+        await act(async () => useUi.getState().setPanel({ open: true, kind: 'output' }));
+        await until(() => text().includes('Nothing saved yet'));
+        await clickOn(document.querySelector('button[aria-label="Filters"]'));
+        await openSubmenu('Project');
+        await clickOn(
+            ([...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[]).find((item) => item.textContent?.includes('All projects')) ?? null
+        );
+        expect(text()).not.toContain('On MacBook Pro');
+
+        links = [LINK];
+        await act(async () => linksChanged());
+        await until(() => text().includes('On MacBook Pro'));
+
+        links = [];
+        await act(async () => here.drop());
+        await act(async () => here.reopen());
+        await until(() => !text().includes('On MacBook Pro'));
+    });
+
     test('a refusal says what went wrong in plain words', async () => {
         here.answer('artifact.importFrom', () => {
             throw new TransportError('machine-unreachable', 'The other machine did not answer');
@@ -178,5 +202,38 @@ describe('Output on a linked machine', () => {
         await until(() => barButton('Versions') !== null);
         expect(barButton('More')).toBeNull();
         expect(here.requests('artifact.importFrom')).toHaveLength(0);
+    });
+});
+
+describe('a chat node that runs on a linked machine', () => {
+    const CHAT: ProjectNode = { id: 'remote-chat', kind: 'chat', title: 'Chat there', x: 0, y: 0, w: 560, h: 480, machine: REMOTE, provider: 'claude' };
+    const MESSAGE = { id: 'hello', kind: 'message', role: 'user', text: 'Write the notes', createdAt: 1, turnId: null } as unknown as ChatItem;
+    let restoreLayout: () => void;
+
+    beforeEach(async () => {
+        await page.unmount();
+        workspace.close();
+        restoreLayout = layOutChat();
+        there.answer('provider.list', () => ({ providers: [claudeProvider({ chat: true })] }));
+        there.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [MESSAGE], seq: 1 }) as never);
+        there.answer('artifact.list', ({ chatId }) => ({
+            artifacts: chatId === CHAT.id ? [{ ...SUMMARY, latest: { ...VERSION, provenance: { ...VERSION.provenance, chatId } } }] : []
+        }));
+        workspace = await openFakeWorkspace(here, { views: [{ ...MAIN, nodes: [CHAT] }] }, { activeViewId: MAIN.id, views: {} });
+        page = mount();
+        await page.renderApp();
+    });
+
+    afterEach(() => restoreLayout());
+
+    test('opens what it saved from that machine, and its row is not dragged into this project', async () => {
+        const row = (): HTMLElement | null => barButton('Release notes, Saved to Output');
+        await until(() => row() !== null);
+        expect(row()!.getAttribute('draggable')).toBe('false');
+
+        await clickOn(row());
+        await until(() => barButton('Versions') !== null);
+        expect(there.requests('artifact.get')).toEqual([{ artifactId: 'art-remote' }]);
+        expect(here.requests('artifact.get')).toEqual([]);
     });
 });

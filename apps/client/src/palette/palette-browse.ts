@@ -12,7 +12,7 @@ export interface BrowseAnswer {
 type FolderPresence = 'there' | 'missing' | 'unknown';
 
 /*
- * A path ending in a separator was listed itself, so its `exists` decides; otherwise its parent was
+ * A path ending in a separator, or a bare tilde, was listed itself, so its `exists` decides; otherwise its parent was
  * listed and the last segment has to be among the names. Case-sensitive even on a file system that is
  * not, because the folder that gets created should be the one that was typed.
  */
@@ -23,7 +23,7 @@ export function folderPresence(path: string, result: BrowseAnswer | null, sep: s
     if (!result.exists) {
         return 'missing';
     }
-    if (endsWithSeparator(path)) {
+    if (endsWithSeparator(path) || path.trim() === '~') {
         return 'there';
     }
     const last = lastSegment(path, sep);

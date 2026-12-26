@@ -19,22 +19,27 @@ function describeRequest(request: OpenRequest): string {
 function spyDeps(start: Whereabouts | null, over: Partial<SwitchDeps> = {}): { deps: SwitchDeps; steps: string[]; here: () => Whereabouts | null } {
     const steps: string[] = [];
     let current = start;
+    let live = start !== null;
     const deps: SwitchDeps = {
         ensure: async (endpointId) => {
             steps.push(`ensure:${endpointId}`);
             return endpointId;
         },
         current: () => current,
+        live: () => live,
         leave: async () => {
             steps.push('leave');
+            live = false;
         },
         enter: async (endpointId, request) => {
             steps.push(`enter:${endpointId}:${describeRequest(request)}`);
             current = { endpointId, projectId: 'projectId' in request ? request.projectId : 'opened' };
+            live = true;
         },
         toStart: () => {
             steps.push('start');
             current = null;
+            live = false;
         },
         claim: async () => true,
         ...over
@@ -168,6 +173,50 @@ describe('opening a project', () => {
         steps.length = 0;
         await handle.back();
         expect(steps).toEqual(['leave', 'start']);
+    });
+});
+
+describe('after a switch that left the open project and then failed', () => {
+    const gone = { kind: 'project', endpointId: 'daemon-b', projectId: 'q1' } as const;
+
+    async function failed(over: Partial<SwitchDeps> = {}): Promise<ReturnType<typeof spyDeps>> {
+        const spied = spyDeps(HERE, over);
+        const enter = spied.deps.enter;
+        spied.deps.enter = async (endpointId, request) => {
+            if ('projectId' in request && request.projectId === gone.projectId) {
+                throw new Error('That project is gone');
+            }
+            await enter(endpointId, request);
+        };
+        await expect(run(gone, spied.deps).done).rejects.toThrow('That project is gone');
+        spied.steps.length = 0;
+        return spied;
+    }
+
+    test('picking the project still on screen opens it again', async () => {
+        const claims: string[] = [];
+        const { deps, steps } = await failed(claiming(claims));
+        await run({ kind: 'project', ...HERE }, deps).done;
+        expect(claims).toEqual(['claim:daemon-b:q1', 'claim:local:p0']);
+        expect(steps).toEqual(['ensure:local', 'leave', 'enter:local:project:p0']);
+        expect(deps.live()).toBe(true);
+    });
+
+    test('picking one another window has opens the project still on screen again', async () => {
+        const { deps, steps, here } = await failed(claiming([], ['daemon-c:r1']));
+        await run({ kind: 'project', endpointId: 'daemon-c', projectId: 'r1' }, deps).done;
+        expect(steps).toEqual(['ensure:daemon-c', 'ensure:local', 'enter:local:project:p0']);
+        expect(here()).toEqual(HERE);
+    });
+
+    test('going back from a machine that does not answer opens the project still on screen again', async () => {
+        const { deps, steps } = await failed();
+        const ensure = deps.ensure;
+        deps.ensure = (endpointId, signal) => (endpointId === 'daemon-c' ? Promise.reject(new Error('No answer')) : ensure(endpointId, signal));
+        const { handle, done } = run({ kind: 'project', endpointId: 'daemon-c', projectId: 'r1' }, deps);
+        await expect(done).rejects.toThrow('No answer');
+        await handle.back();
+        expect(steps).toEqual(['ensure:local', 'enter:local:project:p0']);
     });
 });
 

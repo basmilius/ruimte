@@ -232,10 +232,11 @@ function addMachine(id: string, label: string): void {
 
 describe('browsing the folders of a machine', () => {
     const FOLDERS: Record<string, string[]> = { '~/': ['alpha', 'beta', 'gamma'], '~/gamma/': ['x', 'y', 'z'] };
+    let machine: FakeMachine;
     let disconnect: () => void;
 
     beforeEach(async () => {
-        const machine = new FakeMachine();
+        machine = new FakeMachine();
         machine.answer('fs.browse', ({ partialPath }) => ({
             parentPath: partialPath,
             exists: true,
@@ -265,6 +266,37 @@ describe('browsing the folders of a machine', () => {
         await until(() => labels().join() === '..,x,y,z');
         expect(field()!.value).toBe('~/gamma/');
         expectFieldHoldsTheKeys(rows()[0]!);
+    });
+
+    test('a listing that lands after a person went back leaves them where they are', async () => {
+        const answers: (() => void)[] = [];
+        machine.answer(
+            'fs.browse',
+            ({ partialPath }) =>
+                new Promise((resolve) => {
+                    answers.push(() => resolve({ parentPath: partialPath, exists: true, entries: [] }));
+                })
+        );
+        await pressKey(field()!, 'Enter');
+        await until(() => answers.length === 1);
+        await type('');
+        await pressKey(field()!, 'Backspace');
+        await until(() => !labels().includes('alpha'));
+        const after = labels();
+        await act(async () => answers[0]!());
+
+        expect(field()!.value).toBe('');
+        expect(labels()).toEqual(after);
+    });
+
+    test('a path typed while picking a file stays a file search', async () => {
+        await act(async () => useUi.getState().openFilePicker({ kind: 'view' }));
+        await until(() => field()!.placeholder === 'Pick a file from this folder');
+        await type('/work/atlas/src/a.ts');
+
+        expect(document.body.textContent).not.toContain('Create and open');
+        expect(labels()).toEqual([]);
+        expect(machine.requests('fs.browse').some((request) => request.partialPath.startsWith('/work'))).toBe(false);
     });
 });
 

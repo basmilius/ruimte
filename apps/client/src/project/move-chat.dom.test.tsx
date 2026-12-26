@@ -6,7 +6,7 @@ import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -130,6 +130,13 @@ describe('making a project of a chat, or moving it into one', () => {
         expect(text).toContain('2 files: notes.md, sketch.png');
         expect(nameField().value).toBe('Vinyl notes');
         expect(machine.requests('chat.moveInfo')[0]).toEqual({ chatId: CHAT.id });
+    });
+
+    test('Escape in the name field closes it', async () => {
+        await open();
+        await ask('make');
+        await pressKey(nameField(), 'Escape');
+        await until(() => moveChatDialog.get() === null);
     });
 
     test('says why a chat cannot move, turns the fields off and keeps the window in Chats', async () => {

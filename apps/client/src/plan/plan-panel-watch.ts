@@ -1,3 +1,4 @@
+import { clampColumnSize } from '@adecore/ui';
 import { PlanPanelRules, type PlanClock, type PlanPanelIo } from '@/plan/panel-rules';
 import { findPlan, subscribePlanCreated, usePlans } from '@/plan/plans';
 import { subscribeCanvases } from '@/state/canvas';
@@ -8,7 +9,14 @@ import { endpointKey } from '@/state/keys';
 import { useUi } from '@/state/ui';
 
 export const PLAN_MIN_WIDTH = 320;
-export const PLAN_DEFAULT_WIDTH = 360;
+const PLAN_DEFAULT_WIDTH = 360;
+// The grid beside the panel keeps at least this much, whatever the drag asks for.
+export const MIN_GRID_WIDTH = 360;
+
+/* The project may have been on a wider window than this one, so its stored width is clamped on the way in. */
+export function drawnPlanWidth(stored: number | null, windowWidth: number): number {
+    return clampColumnSize({ min: PLAN_MIN_WIDTH, max: () => windowWidth - MIN_GRID_WIDTH }, stored ?? PLAN_DEFAULT_WIDTH);
+}
 
 const windowClock: PlanClock = {
     setTimeout: (run, ms) => window.setTimeout(run, ms),
@@ -55,7 +63,7 @@ export function startPlanPanelWatch(clock: PlanClock = windowClock): () => void 
 
     const pass = (): void => {
         const ui = useUi.getState();
-        const planWidth = ui.planOpen ? Math.max(PLAN_MIN_WIDTH, ui.planWidth ?? PLAN_DEFAULT_WIDTH) : 0;
+        const planWidth = ui.planOpen ? drawnPlanWidth(ui.planWidth, window.innerWidth) : 0;
         own.sight(chatsInSight(liveSight(), { planWidth }));
         const { planAnchor, planOpen } = useUi.getState();
         if (planAnchor === null) {

@@ -1,17 +1,5 @@
 import { allSteps, effectiveChecks } from '@adecore/plan';
-import {
-    clampColumnSize,
-    ErrorBoundary,
-    CloseButton,
-    Icon,
-    Menu,
-    Tooltip,
-    SlidingColumn,
-    ButtonGroup,
-    IconButton,
-    PanelHeader,
-    SectionLabel
-} from '@adecore/ui';
+import { ErrorBoundary, CloseButton, Icon, Menu, Tooltip, SlidingColumn, ButtonGroup, IconButton, PanelHeader, SectionLabel } from '@adecore/ui';
 import type { Plan } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Copy, LockOpen, MoreHorizontal, Send } from 'lucide-react';
@@ -29,7 +17,7 @@ import {
     unlockPlanStepsAction,
     usePlanViewPrefs
 } from '@/plan/plan-actions';
-import { closePlanPanel, pickPlan, PLAN_DEFAULT_WIDTH, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
+import { closePlanPanel, drawnPlanWidth, MIN_GRID_WIDTH, pickPlan, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
 import { resultsText, type PlanFilter } from '@/plan/plan-view';
 import { PlanList } from '@/plan/PlanList';
 import { useChatPlans } from '@/plan/plans';
@@ -40,9 +28,6 @@ import { useViewNodes } from '@/state/view-nodes';
 import { usePanelGap } from '@/surface/panel-layout';
 import { useInstantWidth } from '@/surface/useInstantWidth';
 import { useWindowWidth } from '@/surface/useWindowWidth';
-
-// The grid beside the panel keeps at least this much, whatever the drag asks for.
-const MIN_GRID_WIDTH = 360;
 
 /* Only the ids; the words a person reads are `planPanel.filters.<id>`, read inside the menu. */
 const FILTERS: readonly PlanFilter[] = ['all', 'open', 'issues'];
@@ -80,9 +65,7 @@ export function PlanPanel() {
             return grid instanceof HTMLElement && column ? grid.clientWidth + column.clientWidth - gap - MIN_GRID_WIDTH : window.innerWidth - MIN_GRID_WIDTH;
         }
     };
-    // The project may have been on a wider window than this one, so its width is clamped on the way in.
-    const windowWidth = useWindowWidth();
-    const width = clampColumnSize({ min: PLAN_MIN_WIDTH, max: () => windowWidth - MIN_GRID_WIDTH }, stored ?? PLAN_DEFAULT_WIDTH);
+    const width = drawnPlanWidth(stored, useWindowWidth());
     const instant = useInstantWidth();
 
     return (
@@ -148,7 +131,8 @@ function PlanHeader({ endpointId, chatId, plans, plan, inset }: { endpointId: st
                 </Menu.Root>
             )}
             <ButtonGroup className="ml-auto shrink-0">
-                <ActiveStepButton chatId={chatId} plan={plan} planKey={planKey} />
+                {/* Keyed, or the step it holds on to of one plan is offered for the next. */}
+                <ActiveStepButton key={planKey} chatId={chatId} plan={plan} planKey={planKey} />
                 <Menu.Root>
                     <IconButton icon={MoreHorizontal} label={t('planPanel.actions')} render={<Menu.Trigger />} />
                     <Menu.Popup align="end" className="min-w-56">

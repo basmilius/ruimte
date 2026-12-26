@@ -63,7 +63,7 @@ function PaletteBody({ browseSeen, onClosed }: { browseSeen: number; onClosed():
     const close = (): void => setOpen(false);
     const context: PaletteContext = { open, query, setQuery, close };
 
-    const browse = usePaletteBrowse(context, grepping || chatting);
+    const browse = usePaletteBrowse(context, grepping || chatting || picking);
     const browsing = browse.browsing;
     const files = usePaletteFiles(context, { skip: grepping || browsing, picking });
     const grep = usePaletteGrep(context, { enabled: grepping, folder: files.folder, openFile: files.openFile });

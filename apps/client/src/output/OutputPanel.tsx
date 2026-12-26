@@ -81,10 +81,16 @@ function filtersFor(asked: string, projectId: string | null): OutputFilters {
  * view, where its versions are. Filters beyond a project are the client's.
  */
 export function OutputPanel() {
-    const { t } = useTranslation('output');
     const endpointId = useEndpointId();
-    const answers = useMachineAnswers(endpointId, 'artifact.list');
     const projectId = useProject((s) => s.current?.projectId ?? null);
+
+    // The shell and its panel stay mounted across a project switch, and filters and a selection are about one project.
+    return <ProjectOutput key={`${endpointId}\n${projectId ?? ''}`} endpointId={endpointId} projectId={projectId} />;
+}
+
+function ProjectOutput({ endpointId, projectId }: { endpointId: string; projectId: string | null }) {
+    const { t } = useTranslation('output');
+    const answers = useMachineAnswers(endpointId, 'artifact.list');
     const list = useArtifactList(endpointId, {}, answers);
     const request = useOutputRequest((s) => s.project);
     const [filters, setFilters] = useState<OutputFilters>(() => (request === null ? defaultFilters(projectId) : filtersFor(request.projectId, projectId)));

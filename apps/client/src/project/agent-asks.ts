@@ -1,8 +1,8 @@
-import type { ProjectClosingResult } from '@ruimte/contracts';
 import { create } from 'zustand';
+import type { ClosingAnswer } from '@/clients/project/project-sessions';
 
 /* The confirmation an agent's `project_close` raised, with what the machine said closing would end. */
-interface AgentCloseAsk extends ProjectClosingResult {
+interface AgentCloseAsk extends ClosingAnswer {
     endpointId: string;
     projectId: string;
     name: string;

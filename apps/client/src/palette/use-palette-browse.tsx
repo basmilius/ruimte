@@ -294,6 +294,13 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
         };
     }, [waiting]);
 
+    // Folders asked for before a person went back must not land over the step they went to.
+    useEffect(() => {
+        if (browse === null || browse.machines) {
+            generation.current += 1;
+        }
+    }, [browse]);
+
     /* The machine whose folders are up keeps its link for as long as they are, however long a person browses. */
     const heldId = browse !== null && !browse.machines ? browse.endpointId : null;
     const heldRow = useEndpoints((s) => (heldId === null ? null : (s.endpoints.find((entry) => entry.id === heldId) ?? null)));

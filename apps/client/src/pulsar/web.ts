@@ -84,6 +84,13 @@ export async function beginWebLogin(
     });
 }
 
+/* Whether the login the page comes back from was started in the account section; to be asked before `completeWebLogin` spends it. */
+export function startedInAccountSection(storage: LoginStorage): boolean {
+    const pending = storedPendingLogin.read(storage);
+
+    return pending?.link === true || pending?.confirm === true;
+}
+
 /*
  * The code and the verifier, when the query this page came back with belongs to the login it started.
  * The pending login is spent whatever the answer, so a reload of the callback address tries nothing twice.

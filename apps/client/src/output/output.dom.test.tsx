@@ -17,6 +17,7 @@ import { artifactTabKey, useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
+import { enterWorkspace } from '@/workspace/connections';
 import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -232,6 +233,26 @@ describe('the Output panel', () => {
         expect(text()).toContain('3 shown');
         await clickOn(buttonWithText('Reset'));
         await until(() => !text().includes('Beacon build'));
+        expect(buttonWithText('Reset')).toBeNull();
+    });
+
+    test('a switch to another project shows the output of that project, with nothing selected', async () => {
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickWith(panelRow('Dependency report'), { metaKey: true });
+        await until(() => text().includes('1 selected'));
+
+        const { current } = useProject.getState();
+        machine.answer('project.open', () => ({
+            summary: { ...current!, projectId: 'project-beacon', name: 'Beacon' },
+            document: { version: 3 as const, rev: 1, name: 'Beacon', color: '#000', views: [MAIN] },
+            local: { activeViewId: MAIN.id, views: {}, panels: { panel: { open: true, kind: 'files' as const }, outputPanel: true } }
+        }));
+        await act(async () => enterWorkspace('fake-machine', { projectId: 'project-beacon' }));
+        await until(() => useProject.getState().current?.projectId === 'project-beacon' && text().includes('Beacon build'));
+
+        expect(text()).not.toContain('Dependency report');
+        expect(text()).toContain('1 shown');
         expect(buttonWithText('Reset')).toBeNull();
     });
 

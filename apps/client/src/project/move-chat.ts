@@ -1,4 +1,5 @@
 import type { ChatMovePayload, ChatMoveResult } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { listProjects } from '@/clients/project/list';
 import { showChatIn } from '@/project/new-chat';
 import { transportFor } from '@/transport';
@@ -13,7 +14,7 @@ export async function moveChatOn(endpointId: string, payload: ChatMovePayload): 
     const id = await ensureMachine(endpointId);
     const transport = transportFor(id);
     if (!transport) {
-        throw new TransportError('not-connected', 'This machine cannot be reached');
+        throw new TransportError('not-connected', i18next.t('project:error.machineDisconnected'));
     }
     const result = await transport.request('chat.move', payload);
     void fireAndForget('listProjects', listProjects(id));
