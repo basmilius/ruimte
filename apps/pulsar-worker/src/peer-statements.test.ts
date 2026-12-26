@@ -203,7 +203,9 @@ describe('a peer statement', () => {
 
         const response = await issuePeerStatement(post(token, request(newPair(), namesake, 'studio', 'laptop')), env);
         expect(response.status).toBe(403);
-        expect(await errorCode(response)).toBe('bad-signature');
+        expect(await response.json()).toEqual({
+            error: { code: 'bad-signature', message: 'The machine did not sign this request with the key this account has for it' }
+        });
     });
 
     test('is refused without a session, and rate limited per account', async () => {

@@ -147,7 +147,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         if (request.method === 'OPTIONS') {
             return new Response(null, { status: 204, headers: cors });
         }
-        const response = await api(request, env, ctx, path);
+        // Caught before the headers are set, or a browser hides the failure from the page.
+        const response = await api(request, env, ctx, path).catch(unexpected);
         const headers = new Headers(response.headers);
         for (const [name, value] of Object.entries(cors)) {
             headers.set(name, value);
@@ -157,21 +158,17 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return failure('not-found', 'No such route');
 }
 
-async function answer(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    try {
-        return await route(request, env, ctx);
-    } catch (error) {
-        console.error('unhandled', error);
-        // The route answers a 500 instead of throwing, so the SDK never sees the error unless it is handed over.
-        captureException(error);
-        return failure('internal', 'Something went wrong in the address book');
-    }
+function unexpected(error: unknown): Response {
+    console.error('unhandled', error);
+    // The Worker answers a 500 instead of throwing, so the SDK never sees the error unless it is handed over.
+    captureException(error);
+    return failure('internal', 'Something went wrong in the address book');
 }
 
 const handler = {
     async fetch(request, env, ctx) {
         const started = Date.now();
-        const response = await answer(request, env, ctx);
+        const response = await route(request, env, ctx).catch(unexpected);
         countRequest(routeOf(new URL(request.url).pathname, KNOWN_PATHS), response.status, Date.now() - started);
         return response;
     },

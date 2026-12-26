@@ -2026,6 +2026,15 @@ describe('an address book nobody configured', () => {
         expect(response.status).toBe(503);
         expect(await errorCode(response)).toBe('not-configured');
     });
+
+    test('a page may read the answer of a route that failed unexpectedly', async () => {
+        // This database stops at the first migration, so the query for the session has no identity table to read.
+        const headers = { origin: 'http://127.0.0.1:4210', authorization: `Bearer ${base64url(randomBytes(32))}` };
+        const response = await dispatch('/v1/account', { headers, on: bare });
+        expect(response.status).toBe(500);
+        expect(await errorCode(response)).toBe('internal');
+        expect(response.headers.get('access-control-allow-origin')).toBe('http://127.0.0.1:4210');
+    });
 });
 
 describe('model benchmarks', () => {
