@@ -185,6 +185,20 @@ describe('a file that moves and is edited while it has an unsaved draft', () => 
         expect(drafts.isUnsaved('local', '/work/moved/new.php')).toBe(false);
     });
 
+    test('catches a change of the file that came with the move, before anything read it there', async () => {
+        const { transport, drafts, file } = fakeMachine({ path: '/work/moved/old.php', text: 'disk', mtime: 10 });
+        drafts.stage('local', '/work/moved/old.php', { text: 'disk', mtime: 10 }, 'draft');
+        const files = draftFiles('local', transport, 'p1', drafts);
+        const read = (await files.read('/work/moved/old.php'))!;
+        transport.answers.set('fs.rename', ((payload: { to: string }) => {
+            Object.assign(file(), { path: payload.to, text: 'someone else', mtime: file().mtime + 5 });
+            return {};
+        }) as never);
+        expect(await files.rename!('/work/moved/old.php', '/work/moved/new.php')).toBeNull();
+        expect(await files.save!([{ path: '/work/moved/new.php', disk: read, text: 'mine' }])).not.toBeNull();
+        expect(file().text).toBe('someone else');
+    });
+
     test('still catches a change of the file that came after the move', async () => {
         const { transport, drafts, file } = fakeMachine({ path: '/work/moved/old.php', text: 'disk', mtime: 10 });
         drafts.stage('local', '/work/moved/old.php', { text: 'disk', mtime: 10 }, 'draft');

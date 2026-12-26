@@ -95,6 +95,7 @@ export class TextDrafts {
     private readonly pending = new Map<string, Pending>();
     private readonly preparers = new Map<string, Set<() => void>>();
     private readonly participants = new Map<string, Set<SaveParticipant>>();
+    private readonly writeListeners = new Set<(endpointId: string, path: string, disk: DiskText) => void>();
 
     constructor(linkFor: (endpointId: string) => DraftLink | null = () => null) {
         this.linkFor = linkFor;
@@ -110,6 +111,15 @@ export class TextDrafts {
 
     isUnsaved(endpointId: string, path: string): boolean {
         return isUnsavedDraft(this.draft(endpointId, path));
+    }
+
+    /* Hears what every save left on disk, which a read afterwards cannot tell from what somebody else wrote since. */
+    onWritten(listener: (endpointId: string, path: string, disk: DiskText) => void): () => void {
+        this.writeListeners.add(listener);
+
+        return () => {
+            this.writeListeners.delete(listener);
+        };
     }
 
     /* A surface drawing the file; the release lets a clean draft go once nothing draws it. */
@@ -471,6 +481,11 @@ export class TextDrafts {
                 saved = true;
             } catch (error: unknown) {
                 problem = error instanceof TransportError && error.code === 'stale' ? { kind: 'stale' } : { kind: 'error', message: messageOf(error) };
+            }
+        }
+        if (written !== null) {
+            for (const listener of this.writeListeners) {
+                listener(endpointId, path, { text, mtime: written });
             }
         }
         const pending = this.pendingOf(key);
