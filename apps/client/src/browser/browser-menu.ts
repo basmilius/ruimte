@@ -1,16 +1,15 @@
-import { clipText } from '@ruimte/contracts';
+import { selectionLabel, webSearchUrl } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { ArrowLeft, ArrowRight, Camera, Code, Copy, Download, ExternalLink, Globe, Image, Link, RotateCw, Scan, Search, Type, Video } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import type { PageCaptureKind } from '@/browser/page-capture';
 import type { BrowserContextParams } from '@/desktop/bridge';
-
-const SEARCH_URL = 'https://www.google.com/search?q=';
 
 export interface BrowserMenuInput extends BrowserContextParams {
     canGoBack: boolean;
     canGoForward: boolean;
-    /* What this window can take of the page: a screenshot, a recording, each on its own. Absent offers neither. */
-    capture?: { screenshot: boolean; video: boolean };
+    /* What this window can take of the page: a screenshot, a recording, each on its own. */
+    capture: Record<PageCaptureKind, boolean>;
 }
 
 /*
@@ -30,7 +29,7 @@ export type BrowserMenuAction =
     | { kind: 'copy-image' }
     | { kind: 'save-image'; url: string }
     | { kind: 'inspect' }
-    | { kind: 'capture'; capture: 'screenshot' | 'video' };
+    | { kind: 'capture'; capture: PageCaptureKind };
 
 export interface BrowserMenuItem {
     id: string;
@@ -38,11 +37,6 @@ export interface BrowserMenuItem {
     icon: LucideIcon;
     action: BrowserMenuAction;
     disabled?: boolean;
-}
-
-function asLabel(text: string): string {
-    const line = text.trim().replace(/\s+/g, ' ');
-    return line.length > 24 ? `${clipText(line, 24)}…` : line;
 }
 
 // http(s) only, matching the window open handler's rule. A link the page carries itself (file:,
@@ -56,12 +50,6 @@ function isWebUrl(url: string): boolean {
  * purpose, since what the click landed on decides the whole menu, and that is what the test drives.
  */
 export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
-    // The shell keeps an editable click and pops a native menu over it, so macOS can hang AutoFill,
-    // Look Up and Services off it. A shell old enough to still forward one gets no menu at all.
-    if (input.isEditable) {
-        return [];
-    }
-
     const groups: BrowserMenuItem[][] = [
         [
             { id: 'back', label: i18next.t('browser:menu.back'), icon: ArrowLeft, disabled: !input.canGoBack, action: { kind: 'back' } },
@@ -117,9 +105,9 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
                 ? [
                       {
                           id: 'search',
-                          label: i18next.t('browser:menu.selection.search', { text: asLabel(input.selectionText) }),
+                          label: i18next.t('browser:menu.selection.search', { text: selectionLabel(input.selectionText) }),
                           icon: Search,
-                          action: { kind: 'open-external', url: `${SEARCH_URL}${encodeURIComponent(input.selectionText)}` }
+                          action: { kind: 'open-external', url: webSearchUrl(input.selectionText) }
                       } satisfies BrowserMenuItem
                   ]
                 : [])
@@ -129,7 +117,7 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
     // Each opens the picker with this page already chosen.
     const capture: BrowserMenuItem[] = [];
 
-    if (input.capture?.screenshot === true) {
+    if (input.capture.screenshot) {
         capture.push({
             id: 'capture-screenshot',
             label: i18next.t('browser:menu.capture.screenshot'),
@@ -138,7 +126,7 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
         });
     }
 
-    if (input.capture?.video === true) {
+    if (input.capture.video) {
         capture.push({
             id: 'capture-record',
             label: i18next.t('browser:menu.capture.record'),
@@ -160,10 +148,6 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
  * it may leave for the network, so it only copies, selects and hands a web link to a browser node.
  */
 export function buildPreviewMenu(input: BrowserContextParams): BrowserMenuItem[][] {
-    if (input.isEditable) {
-        return [];
-    }
-
     const groups: BrowserMenuItem[][] = [];
 
     if (input.linkURL !== '') {

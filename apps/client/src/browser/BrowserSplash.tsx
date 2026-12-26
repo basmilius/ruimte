@@ -1,4 +1,4 @@
-import { Icon, IconButton, ScrollArea, SectionLabel, Tile } from '@adecore/ui';
+import { copyText, Icon, IconButton, ScrollArea, SectionLabel, Tile } from '@adecore/ui';
 import type { DevServer } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Cable, Globe, Link2 } from 'lucide-react';
@@ -66,7 +66,7 @@ export function BrowserSplash({ id, className }: { id: string; className?: strin
         const address = publicAddressOf(tunnelRows, tile.port);
 
         return address !== null ? (
-            <IconButton icon={Link2} size="sm" label={t('splash.tunnel.copyPublic', { address })} onClick={() => void navigator.clipboard.writeText(address)} />
+            <IconButton icon={Link2} size="sm" label={t('splash.tunnel.copyPublic', { address })} onClick={() => copyText(address)} />
         ) : (
             <IconButton
                 icon={Cable}

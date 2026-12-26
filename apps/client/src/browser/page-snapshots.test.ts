@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { EVERY_VIEW, HIDE_DEADLINE_MS, LIVE_DEADLINE_MS, MAX_CAPTURES, PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
+import { EVERY_VIEW, HIDE_DEADLINE_MS, LIVE_DEADLINE_MS, PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
+import { ManualTimers } from '../../testing/manual-timers';
+import { settleAll } from '../../testing/settle';
 
 interface Pending {
     key: string;
@@ -8,31 +10,13 @@ interface Pending {
 }
 
 let captures: Pending[];
-let timers: Map<number, { run: () => void; at: number }>;
-let clock: number;
+let timers: ManualTimers;
 let revoked: string[];
 let made: number;
 let snapshots: PageSnapshots;
 let drawnFrames: number;
 
 const PNG = new Uint8Array([1, 2, 3]);
-
-function tick(ms: number): void {
-    clock += ms;
-    for (const [id, timer] of [...timers]) {
-        if (timer.at <= clock) {
-            timers.delete(id);
-            timer.run();
-        }
-    }
-}
-
-/* Lets every promise the controller chains settle. */
-async function settleAll(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
 
 /* Pages in a window macOS does not draw, so no frame ever comes. */
 function inCoveredWindow(): PageSnapshots {
@@ -41,13 +25,7 @@ function inCoveredWindow(): PageSnapshots {
         shrink: async () => new Blob(['webp']),
         createUrl: () => 'blob:1',
         revokeUrl: () => undefined,
-        setTimer: (run, ms) => {
-            timers.set(timers.size + 100, { run, at: clock + ms });
-
-            return timers.size + 99;
-        },
-        clearTimer: (timer) => timers.delete(timer as number),
-        now: () => clock,
+        timers,
         drawn: () => new Promise(() => undefined)
     });
 }
@@ -55,11 +33,9 @@ function inCoveredWindow(): PageSnapshots {
 beforeEach(() => {
     usePageSnapshots.setState({ byKey: {} });
     captures = [];
-    timers = new Map();
-    clock = 0;
+    timers = new ManualTimers();
     revoked = [];
     made = 0;
-    let nextTimer = 0;
     snapshots = new PageSnapshots({
         capture: (key) =>
             new Promise((resolve) => {
@@ -68,13 +44,7 @@ beforeEach(() => {
         shrink: async () => new Blob(['webp']),
         createUrl: () => `blob:${++made}`,
         revokeUrl: (url) => revoked.push(url),
-        setTimer: (run, ms) => {
-            nextTimer += 1;
-            timers.set(nextTimer, { run, at: clock + ms });
-            return nextTimer;
-        },
-        clearTimer: (timer) => timers.delete(timer as number),
-        now: () => clock,
+        timers,
         drawn: async () => {
             drawnFrames += 1;
         }
@@ -89,13 +59,13 @@ describe('a page on its way past the render distance', () => {
 
         captures[0]!.resolve(PNG);
         await settleAll();
-        expect(snapshots.of('a')).toMatchObject({ far: true, imageUrl: 'blob:1', takenAt: 0 });
+        expect(snapshots.of('a')).toMatchObject({ far: true, imageUrl: 'blob:1' });
         expect(snapshots.settle('a', true, 200)).toBe(true);
     });
 
     test('whose picture is under way at the deadline stays drawn until it is in, so the shell is never left waiting', async () => {
         snapshots.settle('a', true, 200);
-        tick(HIDE_DEADLINE_MS);
+        timers.tick(HIDE_DEADLINE_MS);
         expect(snapshots.of('a').far).toBe(false);
 
         captures[0]!.resolve(PNG);
@@ -117,7 +87,7 @@ describe('a page on its way past the render distance', () => {
         captures[0]!.resolve(PNG);
         await settleAll();
         expect(snapshots.of('a')).toMatchObject({ far: false, imageUrl: null });
-        tick(HIDE_DEADLINE_MS);
+        timers.tick(HIDE_DEADLINE_MS);
         expect(snapshots.of('a').far).toBe(false);
     });
 
@@ -142,10 +112,9 @@ describe('pictures over many pages', () => {
             snapshots.settle(key, true, 200);
         }
         expect(captures.map((capture) => capture.key)).toEqual(['a', 'b']);
-        expect(MAX_CAPTURES).toBe(2);
 
         // At the deadline the page still in line goes; the two being photographed go once their pictures are in.
-        tick(HIDE_DEADLINE_MS);
+        timers.tick(HIDE_DEADLINE_MS);
         expect(['a', 'b', 'c'].map((key) => snapshots.of(key).far)).toEqual([false, false, true]);
 
         captures[0]!.resolve(PNG);
@@ -248,7 +217,7 @@ describe('a picture an agent asks for', () => {
         void stalled.photograph('a').then((image) => {
             shot = image;
         });
-        tick(LIVE_DEADLINE_MS);
+        timers.tick(LIVE_DEADLINE_MS);
         await settleAll();
         expect(shot).toBe(PNG as never);
         expect(stalled.of('a').revealing).toBe(0);
@@ -317,11 +286,11 @@ describe('a page a recording starts on', () => {
 
         // Folded, say: the layer passes but has nothing to draw.
         snapshots.placed('a', null);
-        tick(LIVE_DEADLINE_MS - 1);
+        timers.tick(LIVE_DEADLINE_MS - 1);
         await settleAll();
         expect(failure).toBeNull();
 
-        tick(1);
+        timers.tick(1);
         await settleAll();
         expect(String(failure)).toContain('page-not-drawn');
         expect(snapshots.recording('a', 'canvas', true)).toBe(false);
@@ -341,7 +310,7 @@ describe('a page a recording starts on', () => {
         await settleAll();
         expect(ready).toBe(false);
 
-        tick(LIVE_DEADLINE_MS);
+        timers.tick(LIVE_DEADLINE_MS);
         await settleAll();
         expect(ready).toBe(true);
         expect(stalled.recording('a', 'canvas', false)).toBe(true);

@@ -38,7 +38,6 @@ export function BrowserContextMenu() {
                 const rect = element.getBoundingClientRect();
                 // The camera's zoom, read back from what the host was drawn at.
                 const zoom = element.offsetWidth > 0 ? rect.width / element.offsetWidth : 1;
-                const point = menuPointFor(params, rect, zoom);
                 const built = preview
                     ? buildPreviewMenu(params)
                     : buildBrowserMenu({
@@ -50,8 +49,8 @@ export function BrowserContextMenu() {
                 if (built.length === 0) {
                     return;
                 }
-                target.current = { webContentsId: params.webContentsId, key, guest: point.guest };
-                at.current = point.window;
+                target.current = { webContentsId: params.webContentsId, key, guest: menuPointFor(params, rect, zoom) };
+                at.current = { x: params.x, y: params.y };
                 setGroups(built);
             }),
         []

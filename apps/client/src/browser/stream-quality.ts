@@ -9,7 +9,7 @@ function normalizedScale(value: number): number {
 }
 
 export function browserStreamScaleLimit(): number {
-    return normalizedScale(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+    return normalizedScale(window.devicePixelRatio);
 }
 
 export function clampBrowserStreamScale(scale: number, limit: number): number {

@@ -1,4 +1,6 @@
 import { create } from 'zustand';
+import { CaptureQueue } from '@/browser/capture-queue';
+import { atMost, liveTimers, type Timers } from '@/browser/timers';
 import { guestDrawn } from '@/clients/browser/preview-guests';
 import { browserRegistry } from '@/clients/browser/registry';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -17,7 +19,6 @@ import { orNull } from '@/transport-api/transport';
 interface PageSnapshot {
     far: boolean;
     imageUrl: string | null;
-    takenAt: number | null;
     /* New on every turn between near and far and never used twice, so a picture that comes back too late,
        even for an earlier page under the same key, is thrown away. */
     generation: number;
@@ -39,22 +40,20 @@ export function usePageFar(id: string): boolean {
     return usePageSnapshots((s) => s.byKey[key]?.far === true);
 }
 
-const EMPTY: PageSnapshot = { far: false, imageUrl: null, takenAt: null, generation: 0, revealing: 0, life: 0 };
+const EMPTY: PageSnapshot = { far: false, imageUrl: null, generation: 0, revealing: 0, life: 0 };
 
 /* How long a page waits for its picture before it lets go of the screen anyway, counted from the moment it was asked to go. */
 export const HIDE_DEADLINE_MS = 300;
-/* Pictures taken at once over every page, so zooming out over thirty pages is no spike of thirty. */
-export const MAX_CAPTURES = 2;
 /* How long a recording, or a picture an agent asked for, waits for a page to be drawn. */
 export const LIVE_DEADLINE_MS = 1500;
 
 /* A page as laid out in its node or cell, in CSS pixels before any canvas zoom. */
-export interface PageSize {
+interface PageSize {
     width: number;
     height: number;
 }
 
-/* Every page of a view, or of every view in the window, while a recording of it runs. */
+/* The id that holds the pages of every view, for a recording of the whole window. */
 export const EVERY_VIEW = '*';
 
 interface SnapshotDeps {
@@ -63,9 +62,7 @@ interface SnapshotDeps {
     shrink(png: Uint8Array, width: number): Promise<Blob | null>;
     createUrl(blob: Blob): string;
     revokeUrl(url: string): void;
-    setTimer(run: () => void, ms: number): unknown;
-    clearTimer(timer: unknown): void;
-    now(): number;
+    timers: Timers;
     /* Resolves once a page the layer just drew again is on screen and can be photographed. */
     drawn(): Promise<void>;
 }
@@ -85,9 +82,7 @@ export class PageSnapshots {
     private readonly deps: SnapshotDeps;
     private readonly leaving = new Map<string, Leaving>();
     private readonly widths = new Map<string, number>();
-    private readonly busy = new Set<string>();
-    private queue: Job[] = [];
-    private running = 0;
+    private readonly captures = new CaptureQueue<Job>((job) => this.run(job));
     private generations = 0;
     private lives = 0;
     /* Asked again before a page goes: what made it go may have passed while its picture was taken. */
@@ -141,15 +136,15 @@ export class PageSnapshots {
         if (!this.leaving.has(key)) {
             const generation = ++this.generations;
             this.patch(key, { generation });
-            const timer = this.deps.setTimer(() => {
+            const timer = this.deps.timers.set(() => {
                 // A picture already under way is of a drawn page and in within tens of milliseconds; hiding the
                 // page under it would leave the shell waiting for good, so that picture ends the wait instead.
-                if (!this.busy.has(key)) {
+                if (!this.captures.isBusy(key)) {
                     this.go(key, generation);
                 }
             }, HIDE_DEADLINE_MS);
             this.leaving.set(key, { generation, timer });
-            this.enqueue({ key, generation, width });
+            this.captures.add({ key, generation, width });
         }
         return false;
     }
@@ -159,7 +154,7 @@ export class PageSnapshots {
         const current = this.of(key);
         const width = this.widths.get(key);
         if (current.far && width !== undefined) {
-            this.enqueue({ key, generation: current.generation, width });
+            this.captures.add({ key, generation: current.generation, width });
         }
     }
 
@@ -169,7 +164,7 @@ export class PageSnapshots {
      * waits for the answer, so unlike a picture for the plate it does not wait for a covered window to come back.
      */
     photograph(key: string): Promise<Uint8Array | null> {
-        return this.revealed(key, () => this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS));
+        return this.revealed(key, () => atMost(this.deps.drawn(), LIVE_DEADLINE_MS, this.deps.timers));
     }
 
     /*
@@ -240,7 +235,7 @@ export class PageSnapshots {
         try {
             await this.untilDrawn(key, signal);
             // A window macOS does not draw (behind others, on another Space) runs no frame at all, so this is bounded too.
-            await this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS);
+            await atMost(this.deps.drawn(), LIVE_DEADLINE_MS, this.deps.timers);
 
             if (signal.aborted) {
                 throw signal.reason ?? new Error('aborted');
@@ -264,7 +259,7 @@ export class PageSnapshots {
         }
         this.endLeaving(key);
         this.widths.delete(key);
-        this.queue = this.queue.filter((job) => job.key !== key);
+        this.captures.drop(key);
         const current = usePageSnapshots.getState().byKey[key];
         if (current === undefined) {
             return;
@@ -323,17 +318,6 @@ export class PageSnapshots {
         }
     }
 
-    private atMost(wait: Promise<void>, ms: number): Promise<void> {
-        return new Promise((resolve) => {
-            const timer = this.deps.setTimer(resolve, ms);
-
-            void wait.finally(() => {
-                this.deps.clearTimer(timer);
-                resolve();
-            });
-        });
-    }
-
     private untilDrawn(key: string, signal: AbortSignal): Promise<void> {
         return new Promise((resolve, reject) => {
             let timer: unknown = null;
@@ -343,7 +327,7 @@ export class PageSnapshots {
                 signal.removeEventListener('abort', aborted);
 
                 if (timer !== null) {
-                    this.deps.clearTimer(timer);
+                    this.deps.timers.clear(timer);
                 }
 
                 if (error === null) {
@@ -370,7 +354,7 @@ export class PageSnapshots {
 
             signal.addEventListener('abort', aborted);
 
-            timer = this.deps.setTimer(() => {
+            timer = this.deps.timers.set(() => {
                 timer = null;
                 finish(new Error('page-not-drawn'));
             }, LIVE_DEADLINE_MS);
@@ -393,31 +377,8 @@ export class PageSnapshots {
     private endLeaving(key: string): void {
         const leaving = this.leaving.get(key);
         if (leaving !== undefined) {
-            this.deps.clearTimer(leaving.timer);
+            this.deps.timers.clear(leaving.timer);
             this.leaving.delete(key);
-        }
-    }
-
-    private enqueue(job: Job): void {
-        // One picture per page at a time: a newer ask replaces one that has not started.
-        this.queue = [...this.queue.filter((queued) => queued.key !== job.key), job];
-        this.next();
-    }
-
-    private next(): void {
-        while (this.running < MAX_CAPTURES) {
-            const index = this.queue.findIndex((job) => !this.busy.has(job.key));
-            if (index === -1) {
-                return;
-            }
-            const [job] = this.queue.splice(index, 1);
-            this.running += 1;
-            this.busy.add(job!.key);
-            void this.run(job!).finally(() => {
-                this.running -= 1;
-                this.busy.delete(job!.key);
-                this.next();
-            });
         }
     }
 
@@ -433,7 +394,7 @@ export class PageSnapshots {
             if (current.imageUrl !== null) {
                 this.deps.revokeUrl(current.imageUrl);
             }
-            this.patch(job.key, { imageUrl: this.deps.createUrl(blob), takenAt: this.deps.now() });
+            this.patch(job.key, { imageUrl: this.deps.createUrl(blob) });
         }
         this.go(job.key, job.generation);
     }
@@ -450,7 +411,7 @@ export class PageSnapshots {
             return alive() ? await this.deps.capture(key) : null;
         } finally {
             if (alive()) {
-                this.patch(key, { revealing: Math.max(0, this.of(key).revealing - 1) });
+                this.patch(key, { revealing: this.of(key).revealing - 1 });
             }
         }
     }
@@ -483,8 +444,6 @@ export const pageSnapshots = new PageSnapshots({
     shrink: shrinkToWebp,
     createUrl: (blob) => URL.createObjectURL(blob),
     revokeUrl: (url) => URL.revokeObjectURL(url),
-    setTimer: (run, ms) => setTimeout(run, ms),
-    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    now: () => Date.now(),
+    timers: liveTimers,
     drawn: guestDrawn
 });
