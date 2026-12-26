@@ -82,6 +82,16 @@ async function typeFilter(text: string): Promise<void> {
     });
 }
 
+/* happy-dom hands React no event from inside the shadow root, so the right click lands on the host with the path of its row. */
+async function rightClick(path: string): Promise<void> {
+    const host = page.host.querySelector<HTMLElement>('.adecore-file-tree-host')!;
+    host.dataset.itemPath = path;
+    await act(async () => {
+        host.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 40, clientY: 40, button: 2 }));
+    });
+    delete host.dataset.itemPath;
+}
+
 beforeEach(async () => {
     localStorage.clear();
     machine = new FakeMachine();
@@ -129,6 +139,48 @@ describe('the files panel', () => {
         await until(() => row('Makefile') !== null);
         expect(chip('2 repos')).not.toBeNull();
         expect(buttonWithText('Project')).toBeNull();
+    });
+
+    test('a listing of the folder that arrives after a worktree was picked leaves the tree of the worktree alone', async () => {
+        const late = Promise.withResolvers<void>();
+        machine.answer('fs.list', async ({ path }) => {
+            if (path === FOLDER) {
+                await late.promise;
+            }
+            return { path, entries: path === FOLDER ? [file(`${FOLDER}/new.ts`)] : (LISTINGS[path] ?? []), truncated: false };
+        });
+        await act(async () => machine.emit('fs.changed', { root: FOLDER, paths: [FOLDER] }));
+        await clickOn(chip('2 repos'));
+        await until(() => menuItem('lexer') !== null);
+        await clickOn(menuItem('lexer'));
+        await until(() => row('lexer.ts') !== null);
+
+        await act(async () => late.resolve());
+        expect(row('lexer.ts')).not.toBeNull();
+    });
+
+    test('the menu of a filtered file leaves out what was selected in the tree before', async () => {
+        await clickOn(row('web/'));
+        await act(async () => row('Makefile')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, metaKey: true, ctrlKey: true })));
+        await rightClick('Makefile');
+        await until(() => menuItem('Move 2 items to trash…') !== null);
+        await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+        await until(() => menuItem('Move 2 items to trash…') === null);
+
+        machine.answer('fs.search', () => ({ files: ['Makefile'], truncated: false }));
+        await typeFilter('Make');
+        await until(() => row('Makefile') !== null && row('web/') === null);
+        await rightClick('Makefile');
+        await until(() => menuItem('Open') !== null);
+        expect(menuItem('Move 2 items to trash…')).toBeNull();
+        await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+        await until(() => menuItem('Open') === null);
+    });
+
+    test('the menu of a folder offers no Open, which only a file has', async () => {
+        await rightClick('web/');
+        await until(() => menuItem('Rename…') !== null);
+        expect(menuItem('Open')).toBeNull();
     });
 
     test('a filter says how many files match and hands its words on to find in files', async () => {

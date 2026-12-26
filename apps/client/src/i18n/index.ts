@@ -88,6 +88,10 @@ async function applyLanguage(): Promise<void> {
         return;
     }
     await ensure(language);
+    // Another language was picked while this one loaded, and that pick already did what it had to.
+    if (activeLanguage() !== language) {
+        return;
+    }
     await i18next.changeLanguage(language);
     markDocument(language);
 }

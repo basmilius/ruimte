@@ -157,6 +157,33 @@ describe('the git panel over a folder of two repositories', () => {
         expect(machine.requests('git.capabilities')).toHaveLength(before + 2);
     });
 
+    test('an amend starts from the whole message of the last commit, and from nothing on a machine that gives only its subject', async () => {
+        const amend = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="checkbox"][aria-label="Amend"]');
+        const message = (): string => document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!.value;
+        const last = { hash: 'a1', shortHash: 'a1', subject: 'feat: api work', author: 'Bas', at: COMMITTED_AT, refs: [] };
+        machine.answer('git.capabilities', () => ({ gh: false, messageProvider: null, amend: true }));
+        machine.answer('git.status', ({ cwd }) => ({
+            ...status('main'),
+            files: cwd === API ? [{ path: 'README.md', state: 'staged' as const, status: 'M', added: 1, deleted: 0, binary: false }] : []
+        }));
+        await refreshPanel();
+        // The machine is asked again what it can do once its writer changes.
+        const identity = { label: 'Mac', nameSource: 'default' as const, icon: null, agentsDeleteAnyView: false };
+        await act(async () => useServers.getState().setIdentity('fake-machine', { ...identity, textModel: { provider: 'codex', model: null } }));
+        await until(() => amend() !== null);
+
+        machine.answer('git.log', () => ({ commits: [last], cursor: null }));
+        await clickOn(amend()!.closest('label'));
+        expect(machine.requests('git.log').at(-1)).toEqual({ cwd: API, limit: 1, withBody: true });
+        expect(message()).toBe('');
+        await clickOn(amend()!.closest('label'));
+
+        machine.answer('git.log', () => ({ commits: [{ ...last, body: 'Why it changed.\n\nRefs: #1' }], cursor: null }));
+        await clickOn(amend()!.closest('label'));
+        await until(() => message() !== '');
+        expect(message()).toBe('feat: api work\n\nWhy it changed.\n\nRefs: #1');
+    });
+
     test('rebasing a repository waits for the person to confirm and cancel leaves it alone', async () => {
         machine.answer('git.refs', () => ({
             refs: [

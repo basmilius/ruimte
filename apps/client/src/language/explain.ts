@@ -105,6 +105,12 @@ export class ExplainFeature {
         const signature = info.text.signatures[0]?.code;
         const definition = info.definition;
         const text = definition === null ? null : await this.language.project.readText(definition.uri);
+
+        // The card closed or gave way to another while the definition was read.
+        if (this.language.popups.slot('hover').get()?.subject !== hover.subject) {
+            return;
+        }
+
         const source = text === null || definition === null ? '' : functionSourceAt(text, definition.range.start.line);
         const place = definition === null ? this.language.uri : definition.uri;
         await this.run(hover.subject, {

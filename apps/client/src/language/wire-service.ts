@@ -93,8 +93,6 @@ interface Origin {
     version: number;
 }
 
-const RESYNC_ATTEMPTS = 3;
-
 /* The daemon's copy of the document is not the one this side counts on, so it is opened again. */
 function isOutOfStep(error: unknown): boolean {
     return error instanceof TransportError && (error.code === LANGUAGE_ERROR_CODES.staleDocument || error.code === LANGUAGE_ERROR_CODES.documentNotOpen);
@@ -595,18 +593,16 @@ export class WireLanguageService implements LanguageService {
     private resync(document: OpenDocument): Promise<void> {
         document.resyncing ??= (async () => {
             try {
-                for (let attempt = 0; attempt < RESYNC_ATTEMPTS; attempt++) {
-                    const text = this.textOf(document);
-                    if (text === undefined || this.documents.get(document.uri) !== document) {
-                        return;
-                    }
+                let text = this.textOf(document);
+                let sent: string | undefined;
+                // Changes made meanwhile were not sent, so stopping before the texts match would leave the daemon an older one for good.
+                while (text !== undefined && text !== sent && this.documents.get(document.uri) === document) {
                     const reply = await this.openOnDaemon(document, text);
                     document.version = reply.version;
                     document.servers = reply.servers;
                     this.setProviders(document, reply.providers);
-                    if (this.textOf(document) === text) {
-                        return;
-                    }
+                    sent = text;
+                    text = this.textOf(document);
                 }
             } catch {
                 // A link that is down says so through its status, and the reconnect does this again.

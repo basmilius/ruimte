@@ -60,23 +60,6 @@ function describeFailure(description: string): string {
     return description.replace(/^ERR_/, '').replaceAll('_', ' ').toLowerCase();
 }
 
-/* Scripts cannot satisfy the parent app's CSP in `srcDoc`; the sandbox remains the security boundary if this cleanup misses malformed markup. */
-function staticPreviewDocument(html: string): string {
-    const parsed = new DOMParser().parseFromString(html, 'text/html');
-    parsed.querySelectorAll('script, meta[http-equiv="refresh" i]').forEach((element) => element.remove());
-    for (const element of parsed.querySelectorAll('*')) {
-        for (const attribute of [...element.attributes]) {
-            if (
-                /^on/i.test(attribute.name) ||
-                (/^(?:href|src|xlink:href|action|formaction)$/i.test(attribute.name) && /^\s*(?:javascript|vbscript):/i.test(attribute.value))
-            ) {
-                element.removeAttribute(attribute.name);
-            }
-        }
-    }
-    return htmlPreviewDocument(`<!doctype html>${parsed.documentElement.outerHTML}`);
-}
-
 /* Native clients keep the full file-backed webview; other clients preview the text they already received in an inert iframe. */
 export function HtmlFile({ path, name, read }: { path: string; name: string; read: FsReadText }) {
     const { t } = useTranslation('panels');
@@ -245,7 +228,7 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
                         style={{ opacity: 0 }}
                         onLoad={(event) => void revealPage(event.currentTarget)}
                         sandbox=""
-                        srcDoc={staticPreviewDocument(read.text)}
+                        srcDoc={htmlPreviewDocument(read.text)}
                         onFocus={() => {
                             if (cell !== null) {
                                 focusCellOfView(cell);

@@ -266,7 +266,9 @@ export const GitCommitSchema = z.object({
     // A daemon from before these leaves them out.
     authorEmail: z.string().optional(),
     // The names in `refs` that are remote-tracking branches, such as `origin/main`.
-    remoteRefs: z.array(z.string()).optional()
+    remoteRefs: z.array(z.string()).optional(),
+    // The message after the subject, empty when there is none. Only a log asked for `withBody` carries it.
+    body: z.string().optional()
 });
 export type GitCommit = z.infer<typeof GitCommitSchema>;
 
@@ -416,7 +418,9 @@ export const GitLogPayloadSchema = z.object({
     cwd: z.string().min(1),
     limit: z.number().int().positive().max(200).optional(),
     // What a previous answer handed back; opaque to the client, it names where the next page starts.
-    cursor: z.string().optional()
+    cursor: z.string().optional(),
+    // Adds the `body` of each commit, which a list of commits does not draw.
+    withBody: z.boolean().optional()
 });
 
 export const GitLogResultSchema = z.object({

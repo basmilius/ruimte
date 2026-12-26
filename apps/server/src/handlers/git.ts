@@ -98,6 +98,8 @@ export function gitArea(deps: GitDeps): Area {
         name: 'git',
         sources: [statuses, worktrees],
         holders: [statuses],
+        // A transfer that broke off starts over on a new bundle, so nobody reads the old one again.
+        closed: (clientId) => deps.bundles.letGo(clientId),
         handlers: (dispatcher) => registerRequests(dispatcher, deps)
     };
 }
@@ -272,6 +274,9 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
             throw error;
         });
         await bundles.keep(made.bundleId, client.id);
+        if (client.closed) {
+            await bundles.letGo(client.id);
+        }
         return untrusted(payload.path) ? { ...made, untrusted: true } : made;
     });
 
@@ -316,7 +321,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.log', async (payload) => {
         await refuse(payload.cwd);
-        return await readLog(payload.cwd, payload.limit, payload.cursor);
+        return await readLog(payload.cwd, payload.limit, payload.cursor, payload.withBody);
     });
 
     dispatcher.register('git.authors', async (payload) => {

@@ -177,7 +177,7 @@ export function FilesPanel() {
     const expandedRef = useRef<ReadonlySet<string>>(new Set());
     const directoriesRef = useRef<ReadonlySet<string>>(new Set());
     const resettingRef = useRef(false);
-    const selectionRef = useRef<readonly string[]>([]);
+    const rootRef = useRef(root);
     const [menuPath, setMenuPath] = useState<string | null>(null);
     /* The rows the open context menu acts on: one, or the whole selection when the row is part of one. */
     const [menuTargets, setMenuTargets] = useState<string[]>([]);
@@ -211,9 +211,6 @@ export function FilesPanel() {
         dragAndDrop: { canDrag: () => true, canDrop: () => true, onDropComplete: (event) => dropRef.current(event) },
         flattenEmptyDirectories: false,
         initialExpansion: 'closed',
-        onSelectionChange: (paths) => {
-            selectionRef.current = paths;
-        },
         sort: compareRows,
         unsafeCSS: FILES_TREE_CSS
     });
@@ -224,9 +221,6 @@ export function FilesPanel() {
         paths: [],
         dragAndDrop: { canDrag: () => true, canDrop: () => false },
         initialExpansion: 'open',
-        onSelectionChange: (paths) => {
-            selectionRef.current = paths;
-        },
         sort: compareRows,
         unsafeCSS: FILES_TREE_CSS
     });
@@ -277,6 +271,10 @@ export function FilesPanel() {
             try {
                 // Always with the hidden entries: the eye button then rebuilds from the cache alone.
                 const result = await perform('file.list', { path: dir, hidden: true });
+                // The tree went to another root while this folder was read, whose listings it would replace.
+                if (rootRef.current !== root) {
+                    return;
+                }
                 setListed((current) => {
                     const before = current.root === root ? current.byDir.get(dir) : undefined;
                     if (before !== undefined && sameEntries(before, result.entries)) {
@@ -293,7 +291,8 @@ export function FilesPanel() {
 
     useEffect(() => {
         cacheRef.current = cache;
-    }, [cache]);
+        rootRef.current = root;
+    }, [cache, root]);
 
     useEffect(() => {
         // What the project remembered is where the tree starts, and what it has to fetch to get there.
@@ -311,8 +310,16 @@ export function FilesPanel() {
         // Listed at once and again when the watch is sure of every write, so one that fell in between still shows.
         const watch = folderWatches.watch(endpointId, root, loadAll);
         loadAll();
-        void watch.ready.then(loadAll);
-        return watch.release;
+        let released = false;
+        void watch.ready.then(() => {
+            if (!released) {
+                loadAll();
+            }
+        });
+        return () => {
+            released = true;
+            watch.release();
+        };
     }, [endpointId, root, load]);
 
     useEffect(() => {
@@ -482,8 +489,8 @@ export function FilesPanel() {
         useFiles.setState({ createRequest: null });
         // The ask is another surface's, and it can wait on the first listing, so it is answered here and not where it was made.
         // oxlint-disable-next-line react/set-state-in-effect
-        startCreate(createRequest.kind, creationParentOf(selectionRef.current[0] ?? null));
-    }, [cache, createRequest, root, startCreate]);
+        startCreate(createRequest.kind, creationParentOf(activeModel.getSelectedPaths()[0] ?? null));
+    }, [activeModel, cache, createRequest, root, startCreate]);
 
     useEffect(() => {
         const flow = search.current;
@@ -811,7 +818,7 @@ export function FilesPanel() {
                 scene={<FilesScene />}
                 title={t('files.emptyTitle')}
                 action={
-                    <Button size="sm" variant="secondary" onClick={() => startCreate('file', creationParentOf(selectionRef.current[0] ?? null))}>
+                    <Button size="sm" variant="secondary" onClick={() => startCreate('file', creationParentOf(activeModel.getSelectedPaths()[0] ?? null))}>
                         <Icon icon={FilePlus} size={14} /> {t('files.create.file')}
                     </Button>
                 }
@@ -853,12 +860,12 @@ export function FilesPanel() {
                         <IconButton
                             icon={FilePlus}
                             label={t('files.create.file')}
-                            onClick={() => startCreate('file', creationParentOf(selectionRef.current[0] ?? null))}
+                            onClick={() => startCreate('file', creationParentOf(activeModel.getSelectedPaths()[0] ?? null))}
                         />
                         <IconButton
                             icon={FolderPlus}
                             label={t('files.create.folder')}
-                            onClick={() => startCreate('directory', creationParentOf(selectionRef.current[0] ?? null))}
+                            onClick={() => startCreate('directory', creationParentOf(activeModel.getSelectedPaths()[0] ?? null))}
                         />
                     </ButtonGroup>
                     <Menu.Root key="more">
@@ -943,10 +950,11 @@ export function FilesPanel() {
                                     setMenuTargets([]);
                                     return;
                                 }
-                                const targets = menuTargetsOf(path, selectionRef.current);
-                                if (targets.length === 1 && !selectionRef.current.includes(path)) {
+                                const selection = activeModel.getSelectedPaths();
+                                const targets = menuTargetsOf(path, selection);
+                                if (!selection.includes(path)) {
                                     // A right click outside the selection acts on its own row, so the selection lets go first.
-                                    for (const selected of activeModel.getSelectedPaths()) {
+                                    for (const selected of selection) {
                                         activeModel.getItem(selected)?.deselect();
                                     }
                                     activeModel.getItem(path)?.select();
@@ -999,15 +1007,19 @@ export function FilesPanel() {
                                 <>
                                     {menuPath !== null && (
                                         <>
-                                            <ContextMenu.Item onClick={onMenuPath((_absolute, treePath) => openPath(treePath))}>
-                                                <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
-                                            </ContextMenu.Item>
-                                            {changedFile !== null && (
-                                                <ContextMenu.Item onClick={openChanges}>
-                                                    <Icon icon={FileDiff} size={14} /> {t('git.list.openChanges')}
-                                                </ContextMenu.Item>
+                                            {!isDirectoryPath(menuPath) && (
+                                                <>
+                                                    <ContextMenu.Item onClick={onMenuPath((_absolute, treePath) => openPath(treePath))}>
+                                                        <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
+                                                    </ContextMenu.Item>
+                                                    {changedFile !== null && (
+                                                        <ContextMenu.Item onClick={openChanges}>
+                                                            <Icon icon={FileDiff} size={14} /> {t('git.list.openChanges')}
+                                                        </ContextMenu.Item>
+                                                    )}
+                                                    <ContextMenu.Separator />
+                                                </>
                                             )}
-                                            <ContextMenu.Separator />
                                             <ContextMenu.Item
                                                 onClick={onMenuPath((absolute, treePath) =>
                                                     setRenaming({ absolute: absolute.replace(/\/+$/, ''), directory: isDirectoryPath(treePath) })

@@ -141,14 +141,14 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     return (
         <ScrollArea className="grow" viewportClassName="px-2 py-1">
             {sections.map((section, index) => (
-                <section key={section.label}>
+                <section key={rowKeyOf(section.commits[0]!)}>
                     <header className={GIT_GROUP}>
                         <SectionLabel>{section.label}</SectionLabel>
                         {index === 0 && filter}
                     </header>
                     {section.commits.map((commit) => (
                         <CommitRow
-                            key={`${commit.cwd}\u0000${commit.hash}`}
+                            key={rowKeyOf(commit)}
                             commit={commit}
                             picture={githubPicture(commit.authorEmail, accounts)}
                             selected={commit.hash === reading}
@@ -167,6 +167,10 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
             )}
         </ScrollArea>
     );
+}
+
+function rowKeyOf(commit: LogRow): string {
+    return `${commit.cwd}\u0000${commit.hash}`;
 }
 
 interface RepoFilterProps {

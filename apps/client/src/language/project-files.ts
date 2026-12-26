@@ -91,10 +91,6 @@ export function draftFiles(endpointId: string, transport: Transport, projectId: 
             try {
                 const unsaved = draftPathsUnder(endpointId, from, true);
                 await moveFile(transport, endpointId, projectId, from, to, { edits: false, focus: true, overwrite: options?.overwrite }, drafts);
-                if (options?.overwrite) {
-                    // The replaced file went to the trash, so what is open on it must not keep its text or write it back.
-                    forgetDeleted(endpointId, to, drafts);
-                }
                 await Promise.all(
                     unsaved.map(async (path) => {
                         const moved = to + path.slice(from.length);

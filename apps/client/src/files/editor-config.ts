@@ -120,6 +120,15 @@ export function globToRegExp(glob: string): RegExp {
     return new RegExp(`^${source}$`);
 }
 
+/* A glob that makes no pattern, such as one with the range `[z-a]`, matches nothing, so its section is skipped. */
+function matchesGlob(glob: string, path: string): boolean {
+    try {
+        return globToRegExp(glob).test(path);
+    } catch {
+        return false;
+    }
+}
+
 function escapeSet(text: string): string {
     return text.replace(/[\]\\^]/g, '\\$&');
 }
@@ -190,7 +199,7 @@ function resolveProperties(files: readonly EditorConfigFile[], path: string): Re
             continue;
         }
         for (const section of file.config.sections) {
-            if (globToRegExp(section.glob).test(relative)) {
+            if (matchesGlob(section.glob, relative)) {
                 Object.assign(properties, section.properties);
             }
         }

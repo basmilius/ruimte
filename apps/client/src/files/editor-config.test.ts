@@ -136,6 +136,11 @@ describe('loading', () => {
         expect(asked).toEqual(['/repo/a/.editorconfig']);
     });
 
+    test('skips a section whose glob makes no pattern and keeps the others', async () => {
+        const { read } = reader({ '/repo/.editorconfig': '[*]\nindent_size = 2\n[[z-a]*.ts]\nindent_size = 8' });
+        expect((await editorStyleFor('/repo/a.ts', roots, read)).indentation).toEqual({ tabSize: 2, insertSpaces: true });
+    });
+
     test('falls back to the default without a file and merges what a file says', async () => {
         expect(await editorStyleFor('/repo/a.ts', roots, reader({}).read)).toEqual({
             indentation: { tabSize: 4, insertSpaces: true },

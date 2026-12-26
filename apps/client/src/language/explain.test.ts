@@ -145,6 +145,17 @@ describe('explain in the hover card', () => {
         expect(language.app.explain.store.getState()).toMatchObject({ phase: 'idle', text: '', offered: false });
     });
 
+    test('asks nothing for a card that closed while its definition was read', async () => {
+        const { language, model } = await setup();
+        showCard(language, infoOf('function f(): void'));
+        await settle();
+        const asked = language.app.explain.explainCard();
+        language.popups.slot('hover').set(null);
+        await asked;
+        expect(model.requests).toEqual([]);
+        expect(language.app.explain.store.getState().phase).toBe('idle');
+    });
+
     test('says why when the model fails', async () => {
         const { language, transport } = await setup();
         transport.answers.set('editor.generate', () => {

@@ -99,6 +99,23 @@ describe('documents', () => {
         expect(transport.documents.get('src/a.ts')?.text).toBe('three');
     });
 
+    test('keeps opening again for as long as the view moves, so the daemon ends with its text', async () => {
+        const { transport, language, texts } = await opened();
+        transport.documents.get('src/a.ts')!.version = 7;
+        const change = language.changeDocument(uri, [{ text: 'let a = 1;' }]);
+
+        for (let i = 0; i < 5; i++) {
+            transport.holdNextReply();
+            await settle();
+            texts[uri] += 'x';
+            transport.release();
+        }
+
+        await change;
+
+        expect(transport.documents.get('src/a.ts')).toEqual({ text: 'let a = 1;xxxxx', version: language.versionOf(uri)!, languageId: 'typescript' });
+    });
+
     test('opens every document again when the link comes back', async () => {
         const { transport } = await opened();
         transport.documents.clear();

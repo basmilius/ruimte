@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { diffCommit } from './diff.ts';
+import { diffCommit, fileChange } from './diff.ts';
 import { readCommit, readLog } from './log.ts';
 import { gitIn } from './test-repo.ts';
 
@@ -46,6 +46,32 @@ describe('the log', () => {
         expect(last.cursor).toBeNull();
     });
 
+    test('the pages after the first go on from where it started, whatever HEAD does meanwhile', async () => {
+        const moving = join(root, 'moving');
+        await mkdir(moving);
+        await run(['init', '--quiet', '--initial-branch=main'], moving);
+        for (const subject of ['one', 'two', 'three']) {
+            await run(['commit', '--quiet', '--allow-empty', '--message', subject], moving);
+        }
+        const first = await readLog(moving, 1);
+        await run(['commit', '--quiet', '--allow-empty', '--message', 'four'], moving);
+        const second = await readLog(moving, 1, first.cursor!);
+        await run(['reset', '--quiet', '--hard', 'HEAD~3'], moving);
+        const third = await readLog(moving, 1, second.cursor!);
+        expect([first, second, third].map((page) => page.commits[0]?.subject)).toEqual(['three', 'two', 'one']);
+        expect(third.cursor).toBeNull();
+    });
+
+    test('a commit carries the rest of its message only when it is asked for', async () => {
+        const told = join(root, 'told');
+        await mkdir(told);
+        await run(['init', '--quiet', '--initial-branch=main'], told);
+        await run(['commit', '--quiet', '--allow-empty', '--message', 'one', '--message', 'Why.', '--message', 'Refs: #1'], told);
+        await run(['commit', '--quiet', '--allow-empty', '--message', 'two'], told);
+        expect((await readLog(told, 5, undefined, true)).commits.map((commit) => commit.body)).toEqual(['', 'Why.\n\nRefs: #1']);
+        expect((await readLog(told, 1)).commits[0]).not.toHaveProperty('body');
+    });
+
     test('a repository without a commit has an empty log', async () => {
         const empty = join(root, 'empty');
         await mkdir(empty);
@@ -81,6 +107,10 @@ describe('a commit as a diff', () => {
         const diff = await diffCommit(repo, first);
         expect(diff.files?.map((file) => file.path)).toEqual(['file-1.txt']);
         expect(await readCommit(repo, first)).not.toBeNull();
+
+        const file = await fileChange(repo, 'file-1.txt', { to: first, staged: false, ignoreWhitespace: false });
+        expect(file).toMatchObject({ added: 1, deleted: 0, diff: expect.stringContaining('+body 1') });
+        expect(file.omitted).toBeUndefined();
     });
 
     test('a file larger than a turn would store still shows its diff', async () => {

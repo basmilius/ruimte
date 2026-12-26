@@ -56,7 +56,7 @@ export class SelectionChatFeature {
     /* A new chat with this agent about one problem: its lines and what the server said. */
     askAboutProblem(problem: Problem, provider: AgentKind): void {
         const { diagnostic } = problem;
-        const offer = this.offerFor(diagnostic.range);
+        const offer = this.offerFor(this.wholeLines(diagnostic.range));
         const code = diagnostic.code === undefined ? '' : ` (${diagnostic.source === undefined ? '' : `${diagnostic.source} `}${diagnostic.code})`;
         const message = i18next.t('chat:selection.problem', { message: `${diagnostic.message}${code}` });
         void startLinkedChatOrTell({ ...offer, block: `${offer.block}\n\n${message}` }, provider);
@@ -69,8 +69,13 @@ export class SelectionChatFeature {
         if (selection.start.line !== selection.end.line || selection.start.character !== selection.end.character) {
             return selection;
         }
-        const { line } = selection.start;
-        return { start: { line, character: 0 }, end: { line, character: editor.getText().split('\n')[line]?.length ?? 0 } };
+        return this.wholeLines(selection);
+    }
+
+    private wholeLines({ start, end }: EditorRange): EditorRange {
+        // A range that ends at the start of a line did not take that line.
+        const last = end.character === 0 && end.line > start.line ? end.line - 1 : end.line;
+        return { start: { line: start.line, character: 0 }, end: { line: last, character: this.language.editor.getText().split('\n')[last]?.length ?? 0 } };
     }
 
     private offerFor(range: EditorRange): SelectionOffer {
