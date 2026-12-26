@@ -3,13 +3,14 @@ import type { Rect } from '@adecore/utils/geometry';
 import type { DrawingElement, DrawingFont } from '@ruimte/contracts';
 import { fontOfElement, linesOn } from '@/canvas-model/drawing-measure';
 import { readEdge, readFontStacks, readPalette, readPaper, type DrawingPalette } from '@/canvas-model/drawing-palette';
+import type { Camera } from '@/canvas-model/math';
 
 interface PaintOptions {
     palette: DrawingPalette;
-    /* The sheets a note may be written on; without them a note is painted on its stroke color. */
-    paper?: DrawingPalette;
+    /* The sheets a note may be written on. */
+    paper: DrawingPalette;
     /* The edge of those sheets, which is the paper a step deeper into its own color. */
-    edge?: DrawingPalette;
+    edge: DrawingPalette;
     fonts: Record<DrawingFont, string>;
     /* Elements the eraser is over: they fade before the drag lets go of them. */
     fading?: ReadonlySet<string>;
@@ -99,8 +100,8 @@ function paintElement(ctx: CanvasRenderingContext2D, element: DrawingElement, op
     ctx.lineCap = 'round';
     // A note is filled with its paper and edged with that paper's own darker shade, never with ink.
     const note = element.kind === 'note';
-    const fills = note ? (options.paper ?? options.palette) : options.palette;
-    const edges = note ? (options.edge ?? options.palette) : options.palette;
+    const fills = note ? options.paper : options.palette;
+    const edges = note ? options.edge : options.palette;
     for (const path of pathsOf(element)) {
         if (path.role === 'ink') {
             ctx.fillStyle = options.palette[element.stroke];
@@ -150,6 +151,6 @@ export function paintOptions(scope?: Element): Pick<PaintOptions, 'palette' | 'p
  * Puts the camera on a context: world units in, device pixels out, so every element paints in the
  * coordinates it is stored in.
  */
-export function applyCamera(ctx: CanvasRenderingContext2D, camera: { x: number; y: number; zoom: number }, dpr: number): void {
+export function applyCamera(ctx: CanvasRenderingContext2D, camera: Camera, dpr: number): void {
     ctx.setTransform(camera.zoom * dpr, 0, 0, camera.zoom * dpr, camera.x * dpr, camera.y * dpr);
 }

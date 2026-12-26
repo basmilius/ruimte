@@ -1,5 +1,5 @@
 import { toSvg, type DiagramLayout } from '@adecore/diagram';
-import { absoluteOf, type DiagramContent } from '@ruimte/contracts';
+import { absoluteOf, DIAGRAMS_DIR, PRIVATE_DIR, PROJECT_DIR, type DiagramContent } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { readCanvasBackground, readFontStacks, readPalette, readPaper } from '@/canvas-model/drawing-palette';
 import type { DiagramState } from '@/state/diagram';
@@ -93,7 +93,7 @@ export function diagramJsonPath(viewId: string): string | null {
         return null;
     }
 
-    const home = useDocument.getState().shared.includes(viewId) ? '.ruimte' : '.ruimte/private';
+    const home = useDocument.getState().shared.includes(viewId) ? PROJECT_DIR : `${PROJECT_DIR}/${PRIVATE_DIR}`;
 
-    return absoluteOf(folder, `${home}/diagrams/${encodeURIComponent(viewId)}.json`);
+    return absoluteOf(folder, `${home}/${DIAGRAMS_DIR}/${encodeURIComponent(viewId)}.json`);
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import type { DrawingElement } from '@ruimte/contracts';
-import { CLIPBOARD_TYPE, drawingSvg, exportFileName, paintDrawingPng, paintDrawingSvg, readDrawingElements } from './export';
+import { CLIPBOARD_TYPE, exportFileName, paintDrawingPng, paintDrawingSvg, readDrawingElements } from './export';
 
 describe('the clipboard', () => {
     test('elements of this app come back, anything else does not', () => {
@@ -34,7 +34,6 @@ describe('the name of an export', () => {
 
 describe('the SVG of a drawing', () => {
     const scope = globalThis as Record<string, unknown>;
-    const store = { getState: () => ({ exportBackground: false }) } as unknown as Parameters<typeof drawingSvg>[0];
 
     /* A page whose every token resolves to its own name, so the SVG says which token it read. */
     beforeEach(() => {
@@ -62,7 +61,7 @@ describe('the SVG of a drawing', () => {
             text: 'buy milk',
             size: 20
         };
-        expect(drawingSvg(store, [note])).toContain('stroke="var(--draw-edge-yellow)"');
+        expect(paintDrawingSvg({ elements: [note], background: false })).toContain('stroke="var(--draw-edge-yellow)"');
     });
 
     test('names the interface font the person picked, in which its lines are measured', () => {
@@ -83,7 +82,7 @@ describe('the SVG of a drawing', () => {
             font: 'sans'
         };
 
-        expect(drawingSvg(store, [text])).toContain('font-family="&quot;Inter Variable&quot;, sans-serif"');
+        expect(paintDrawingSvg({ elements: [text], background: false })).toContain('font-family="&quot;Inter Variable&quot;, sans-serif"');
     });
 
     test('rotates a translated element around its own center', () => {
@@ -100,7 +99,7 @@ describe('the SVG of a drawing', () => {
             roughness: 0,
             seed: 1
         };
-        expect(drawingSvg(store, [element])).toContain('transform="translate(120 80) rotate(90 50 20)"');
+        expect(paintDrawingSvg({ elements: [element], background: false })).toContain('transform="translate(120 80) rotate(90 50 20)"');
     });
 });
 

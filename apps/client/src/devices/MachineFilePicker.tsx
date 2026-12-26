@@ -1,5 +1,5 @@
 import { Button, Checkbox, CloseButton, FormError, Icon, IconButton, MiddleTruncate, messageOf, ScrollArea } from '@adecore/ui';
-import type { FsEntry, FsListResult } from '@ruimte/contracts';
+import { DEVICE_ADD_MEDIA_MAX, type FsEntry, type FsListResult } from '@ruimte/contracts';
 import { CornerLeftUp, File, Folder } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,8 @@ export function MachineFilePicker({
     start: string | null;
     pickable: (path: string) => boolean;
     multiple?: boolean;
-    confirmLabel: string;
+    /* The button that takes the chosen files, which only `multiple` shows. */
+    confirmLabel?: string;
     onPick(paths: string[]): void;
     onCancel(): void;
 }) {
@@ -78,7 +79,9 @@ export function MachineFilePicker({
             onPick([entry.path]);
             return;
         }
-        setChosen((previous) => (previous.includes(entry.path) ? previous.filter((path) => path !== entry.path) : [...previous, entry.path].slice(0, 20)));
+        setChosen((previous) =>
+            previous.includes(entry.path) ? previous.filter((path) => path !== entry.path) : [...previous, entry.path].slice(0, DEVICE_ADD_MEDIA_MAX)
+        );
     };
     return (
         <div className="flex flex-col gap-1.5">

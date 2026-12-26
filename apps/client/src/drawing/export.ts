@@ -4,7 +4,6 @@ import type { DrawingElement } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { measureLineIn } from '@/canvas-model/drawing-measure';
 import { readCanvasBackground } from '@/canvas-model/drawing-palette';
-import { saveBlob } from '@/download';
 import { paintElements, paintOptions, paintedBounds } from '@/drawing/paint';
 import type { DrawingState } from '@/state/drawing';
 
@@ -39,8 +38,8 @@ export function exportTargets(store: DrawingSource): DrawingElement[] {
 }
 
 /* The theme as the painter reads it, so the file and a PNG of the same drawing wear the same colors. */
-export function drawingSvg(store: DrawingSource, elements: readonly DrawingElement[] = exportTargets(store)): string {
-    return paintDrawingSvg({ elements, background: store.getState().exportBackground });
+export function drawingSvg(store: DrawingSource): string {
+    return paintDrawingSvg({ elements: exportTargets(store), background: store.getState().exportBackground });
 }
 
 function groundOf({ background, scope }: DrawingPicture): string | null {
@@ -66,8 +65,8 @@ export function paintDrawingSvg(picture: DrawingPicture): string {
 }
 
 /* The same painter the screen uses, on a canvas of its own, at the size the file is written in. */
-export function drawingPng(store: DrawingSource, elements: readonly DrawingElement[] = exportTargets(store)): Promise<Blob | null> {
-    return paintDrawingPng({ elements, background: store.getState().exportBackground });
+export function drawingPng(store: DrawingSource): Promise<Blob | null> {
+    return paintDrawingPng({ elements: exportTargets(store), background: store.getState().exportBackground });
 }
 
 /* Null for a drawing with nothing in it, or a canvas the page would not give. */
@@ -97,10 +96,6 @@ export async function paintDrawingPng(picture: DrawingPicture): Promise<Blob | n
     ctx.setTransform(scale, 0, 0, scale, (DEFAULT_SVG_MARGIN - bounds.x) * scale, (DEFAULT_SVG_MARGIN - bounds.y) * scale);
     paintElements(ctx, elements, paintOptions(picture.scope));
     return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-}
-
-export function download(blob: Blob, name: string, mime: string): Promise<void> {
-    return saveBlob(blob, name, mime);
 }
 
 /* Where an export lands unless the person names it otherwise: what it is and the day it was made. */

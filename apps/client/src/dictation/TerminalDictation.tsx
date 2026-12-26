@@ -2,9 +2,10 @@ import { Button, ErrorBoundary, ScrollArea, TextArea } from '@adecore/ui';
 import { useEffect, useId, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useEndpointId } from '@/state/current-endpoint';
+import { endpointKey } from '@/state/keys';
 import { observeSpeech, registerDictationTarget, useDictation } from './controller';
 import { terminalDictationText } from './terminal';
-import { registerTerminalDictationTarget, terminalTargetKey } from './terminal-targets';
+import { registerTerminalDictationTarget } from './terminal-targets';
 
 /* The words of a dictation behind the draft a person did not paste yet. */
 function addedToDraft(draft: string | null, words: string): string {
@@ -45,7 +46,7 @@ function TerminalControl({
             capture: () => ({ insert: (text: string) => setDraft((current) => addedToDraft(current, terminalDictationText(text))) })
         };
         const unregister = registerDictationTarget(target);
-        const unregisterTerminal = registerTerminalDictationTarget(terminalTargetKey(endpointId, terminalId), target);
+        const unregisterTerminal = registerTerminalDictationTarget(endpointKey(endpointId, terminalId), target);
         return () => {
             unregisterTerminal();
             unregister();

@@ -11,9 +11,12 @@ export function EraseDeviceDialog() {
     const close = (): void => useDevices.getState().askErase(null);
     const name = request?.device.name ?? '';
     const confirm = async (): Promise<void> => {
-        const client = request === null ? null : deviceClientFor(request.endpointId);
-        if (request === null || client === null) {
+        if (request === null) {
             return;
+        }
+        const client = deviceClientFor(request.endpointId);
+        if (client === null) {
+            throw new Error(t('connection.unknownMachine'));
         }
         await eraseDevice(client, request.device);
         close();

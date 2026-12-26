@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test';
+import { endpointKey } from '@/state/keys';
 import type { DictationTarget } from './controller';
-import { registerTerminalDictationTarget, terminalTargetKey, useTerminalDictationTargets } from './terminal-targets';
+import { registerTerminalDictationTarget, useTerminalDictationTargets } from './terminal-targets';
 
 function target(id: string): DictationTarget {
     return { id, element: {} as HTMLElement, capture: () => null };
 }
 
 test('terminal controls resolve only a target on their own endpoint', () => {
-    const local = terminalTargetKey('local', 'terminal');
-    const remote = terminalTargetKey('remote', 'terminal');
+    const local = endpointKey('local', 'terminal');
+    const remote = endpointKey('remote', 'terminal');
     const first = target('local-target');
     const second = target('remote-target');
     const removeLocal = registerTerminalDictationTarget(local, first);
@@ -22,7 +23,7 @@ test('terminal controls resolve only a target on their own endpoint', () => {
 });
 
 test('cleanup of a replaced terminal cannot remove its new target', () => {
-    const key = terminalTargetKey('local', 'restarted');
+    const key = endpointKey('local', 'restarted');
     const old = registerTerminalDictationTarget(key, target('old'));
     const fresh = target('new');
     const cleanup = registerTerminalDictationTarget(key, fresh);

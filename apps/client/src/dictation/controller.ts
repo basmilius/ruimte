@@ -105,7 +105,7 @@ function discardDictation(): void {
 
 export function observeSpeech(): () => void {
     const bridge = desktop()?.speech;
-    if (!bridge?.state) {
+    if (!bridge) {
         return () => undefined;
     }
     if (observers++ === 0) {

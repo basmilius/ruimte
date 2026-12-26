@@ -1,4 +1,4 @@
-import type { DeviceCaptureResult, DeviceInfo } from '@ruimte/contracts';
+import { DEVICE_IMPORT_CAPTURE_MAX_BYTES, type DeviceCaptureResult, type DeviceInfo } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { createViewAction, placeViewOnCanvasAction } from '@/action-port/person-actions';
 import { base64Of } from '@/base64';
@@ -15,8 +15,6 @@ import { windowWorkspace } from '@/workspace/window';
 
 const SCREENSHOT_MAX_BYTES = 64 * 1024 * 1024;
 const RECORDING_MAX_BYTES = 1024 * 1024 * 1024;
-// What one `device.importCapture` frame carries once in base64, which is the size of a device's live frame.
-const IMPORT_MAX_BYTES = 8 * 1024 * 1024;
 
 type Device = Pick<DeviceInfo, 'backendId' | 'platform' | 'deviceId' | 'name'>;
 
@@ -40,9 +38,9 @@ export async function copyScreenshot(endpointId: string, device: Device): Promis
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
 }
 
-export async function saveScreenshot(endpointId: string, device: Device, now: () => Date = () => new Date()): Promise<void> {
+export async function saveScreenshot(endpointId: string, device: Device): Promise<void> {
     const capture = await requireClient(endpointId).capture(device);
-    downloadBlob(await readCapture(endpointId, capture.path, SCREENSHOT_MAX_BYTES, 'image/png'), captureFileName(device.name, now(), 'png'));
+    downloadBlob(await readCapture(endpointId, capture.path, SCREENSHOT_MAX_BYTES, 'image/png'), captureFileName(device.name, new Date(), 'png'));
 }
 
 /* False when no canvas is in reach to put it on. */
@@ -77,17 +75,14 @@ async function onWorkspaceMachine(endpointId: string, device: Device, capture: D
         }
         throw new Error(i18next.t('machines:device.tools.capture.placeUnsupported'));
     }
-    const bytes = new Uint8Array(await readMachineFile(endpointId, { path: capture.path, mtime: 0, size: 0 }, IMPORT_MAX_BYTES));
-    if (bytes.byteLength > IMPORT_MAX_BYTES) {
-        throw new Error(i18next.t('machines:device.tools.capture.placeTooLarge'));
-    }
+    const bytes = new Uint8Array(await readMachineFile(endpointId, { path: capture.path, mtime: 0, size: 0 }, DEVICE_IMPORT_CAPTURE_MAX_BYTES));
     const kept = await transport.request('device.importCapture', { deviceId: device.deviceId, data: base64Of(bytes) });
     return kept.path;
 }
 
-export async function startRecording(endpointId: string, device: Device, now: () => number = Date.now): Promise<void> {
+export async function startRecording(endpointId: string, device: Device): Promise<void> {
     await requireClient(endpointId).record(device, 'start');
-    useDevices.getState().markRecording(recordingKey(endpointId, device), now());
+    useDevices.getState().markRecording(recordingKey(endpointId, device), Date.now());
 }
 
 /* Ends the recording and hands the video to the browser's download at once. */

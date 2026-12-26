@@ -1,6 +1,4 @@
-import { deviceTools, type DeviceInfo } from '@ruimte/contracts';
-
-const MEDIA = ['.png', '.jpg', '.jpeg', '.heic', '.gif', '.mp4', '.mov'];
+import { DEVICE_ADD_MEDIA_MAX, DEVICE_MEDIA_IMAGES, DEVICE_MEDIA_VIDEOS, deviceTools, type DeviceInfo } from '@ruimte/contracts';
 
 type Device = Pick<DeviceInfo, 'platform' | 'kind' | 'capabilities'>;
 
@@ -23,7 +21,7 @@ export function isInstallable(device: Pick<DeviceInfo, 'platform' | 'kind'>, pat
 }
 
 export function isMedia(path: string): boolean {
-    return MEDIA.includes(extensionOf(path));
+    return [...DEVICE_MEDIA_IMAGES, ...DEVICE_MEDIA_VIDEOS].includes(extensionOf(path));
 }
 
 /* What a drop of these machine paths on a device asks of it, or null when the device takes none of them that way. */
@@ -32,7 +30,7 @@ export function dropAction(device: Device, paths: readonly string[]): DropAction
     if (paths.length === 1 && tools.includes('installApp') && isInstallable(device, paths[0]!)) {
         return { action: 'installApp', path: paths[0]! };
     }
-    if (paths.length > 0 && paths.length <= 20 && tools.includes('addMedia') && paths.every(isMedia)) {
+    if (paths.length > 0 && paths.length <= DEVICE_ADD_MEDIA_MAX && tools.includes('addMedia') && paths.every(isMedia)) {
         return { action: 'addMedia', paths: [...paths] };
     }
     return null;

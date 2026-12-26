@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { readFontStacks } from '@/canvas-model/drawing-palette';
+import type { Camera } from '@/canvas-model/math';
 import { isWritten, useDrawing, useDrawingStore } from '@/state/drawing';
 import { HANDLE_HIT_SIZE } from './handle-hit';
 
@@ -22,12 +23,6 @@ const CURSOR: Record<string, string> = {
     sw: 'nesw-resize',
     w: 'ew-resize'
 };
-
-interface Camera {
-    x: number;
-    y: number;
-    zoom: number;
-}
 
 function toScreen(camera: Camera, x: number, y: number): { left: number; top: number } {
     return {

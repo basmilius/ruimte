@@ -18,7 +18,7 @@ export class DictationError extends Error {
 
 export interface DictationOptions {
     language: string;
-    deviceId?: string;
+    deviceId: string;
 }
 
 export interface DictationHandlers {

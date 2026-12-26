@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { button, buttonWithText } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { typeInto } from '../../testing/dom-helpers';
-import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { button, buttonWithText, typeInto } from '../../testing/dom-helpers';
+import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
-const PIXEL: ProjectView = { kind: 'device', id: 'pixel', name: FAKE_EMULATOR.name, device: referenceOf(FAKE_EMULATOR) };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
+const PIXEL: ProjectView = { kind: 'device', id: 'pixel', name: FAKE_EMULATOR.name, device: deviceReferenceOf(FAKE_EMULATOR) };
 
 let machine: FakeMachine;
 let devices: FakeDevices;
@@ -114,11 +113,7 @@ describe('the status bar, biometrics and permissions of a device', () => {
         await until(() => machine.requests('device.action').length === 2);
         const permissions = [...document.body.querySelectorAll('section')].find((section) => section.querySelector('h3')?.textContent === 'Permissions')!;
         const appField = permissions.querySelector<HTMLInputElement>('input')!;
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(appField, 'com.example.app');
-            appField.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(appField, 'com.example.app');
         await clickOn(buttonWithText('Grant all'));
         await until(() => machine.requests('device.action').length === 3);
 
@@ -204,11 +199,7 @@ describe('the camera of a simulator', () => {
         const camera = [...document.body.querySelectorAll('section')].find((section) => section.querySelector('h3')?.textContent === 'Camera')!;
         expect(camera.querySelector<HTMLButtonElement>('button')?.disabled).toBe(true);
         const appField = camera.querySelector<HTMLInputElement>('input')!;
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(appField, 'com.example.scan');
-            appField.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(appField, 'com.example.scan');
 
         await clickOn(buttonWithText('Test pattern'));
         await until(() => machine.requests('device.action').length === 1);

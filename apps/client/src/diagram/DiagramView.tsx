@@ -175,8 +175,8 @@ function EmptyDiagram({ viewId }: { viewId: string }) {
 
 /*
  * SVG in the DOM rather than a canvas: a few dozen boxes with text, where the DOM gives text rendering
- * and selection for nothing. A person only moves, renames and tones nodes; the graph itself is written
- * in its file, by hand or by an agent.
+ * for nothing. A person only moves, renames and tones nodes; the graph itself is written in its file,
+ * by hand or by an agent.
  */
 export function DiagramView({ id }: { id: string }) {
     const { t } = useTranslation('drawing');

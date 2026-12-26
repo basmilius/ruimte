@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DeviceInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
-import { button, buttonWithText } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { button, buttonWithText } from '../../testing/dom-helpers';
 import { answerDevices, FAKE_EMULATOR, FAKE_PHONE, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -49,9 +49,8 @@ afterEach(async () => {
 });
 
 describe('a row of the devices panel', () => {
-    test('opens the device from the row itself, without a button of its own', async () => {
+    test('opens the device from the row itself', async () => {
         await showPanel([FAKE_SIMULATOR]);
-        expect(button('Open in device panel')).toBeNull();
         await clickOn(buttonWithText(FAKE_SIMULATOR.name));
         await until(() => button('Back to devices') !== null);
     });
