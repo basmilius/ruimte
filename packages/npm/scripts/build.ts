@@ -85,9 +85,7 @@ for (const target of targets) {
     await copyNative(source, dir, helperFileName(target.os), ['adecore-database.LICENSE'], true);
 
     // An artifact download drops the mode, and npm packs the mode it finds.
-    for (const name of files.filter((file) => file !== 'ruimte.build')) {
-        await chmod(join(dir, 'bin', name), 0o755);
-    }
+    await chmod(join(dir, 'bin', binary), 0o755);
 
     await writeJson(join(dir, 'package.json'), platformManifest(target, version));
     await copyFile(join(repoRoot, 'LICENSE'), join(dir, 'LICENSE'));
