@@ -1,6 +1,5 @@
 import i18next from 'i18next';
-import { aimIsPage } from '@/capture/aims';
-import { canCapture, canScreenshot } from '@/capture/availability';
+import { canCapture } from '@/capture/availability';
 import { useCapturePicker } from '@/capture/picker-state';
 import { captureServices, type CaptureOutput } from '@/capture/ports';
 import { captureErrorText, problemText } from '@/capture/problems';
@@ -17,7 +16,7 @@ import { useToasts } from '@/state/toasts';
 export function recordingSettings(): RecordingSettings {
     const settings = useSettings.getState();
 
-    return { fps: settings.captureFps, pointer: settings.capturePointer, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
+    return { fps: settings.captureFps, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
 }
 
 /* The recording last said, so a save the recorder reports and the result of its stop say one file once. */
@@ -57,7 +56,7 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
 async function takeScreenshot(aim: CaptureAim): Promise<void> {
     const services = captureServices();
 
-    if (services === null || !canScreenshot(aim, aimIsPage(aim))) {
+    if (services === null) {
         return;
     }
 

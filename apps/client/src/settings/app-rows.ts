@@ -81,7 +81,6 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('views.capture.opensOn', () => canRecord() && canTakeScreenshots()),
     row('views.capture.folder', () => desktop()?.captureFiles !== undefined),
     row('views.capture.fps', canRecord),
-    row('views.capture.pointer', canRecord),
     row('views.capture.scale', canRecord),
     row('views.capture.copyAfter', () => canRecord() || canTakeScreenshots()),
     row('files.files.openFiles'),

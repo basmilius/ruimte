@@ -122,6 +122,7 @@
         "ends_other": "Dat beëindigt {{count}} draaiende terminals en agents.",
         "pendingLine": "Ruimte is bijgewerkt. Deze machine draait nog de oude versie en herstart zodra hij vrij is.",
         "restartNow": "Nu herstarten",
+        "restartFailed": "Kon deze machine niet herstarten",
         "whenIdle": "Zodra het stil is"
     },
     "breakReminder": {
@@ -332,6 +333,7 @@
         "noFolder": "Een design heeft de map van het project op deze machine nodig.",
         "failed": "Het design kon niet worden getoond.",
         "failedAction": "Het design kon dat niet doen",
+        "addFailed": "Het design kon niet worden toegevoegd",
         "listFailed": "De pagina's konden niet worden gelezen. {{reason}}",
         "pageTooLarge": "Het bestand is {{size}}, en een pagina mag hooguit {{limit}} zijn.",
         "pageNotText": "{{name}} is geen tekstbestand.",
@@ -1500,6 +1502,9 @@
         "saved": "{{name}} opgeslagen",
         "showIn": "Toon in {{app}}",
         "newView": "Nieuwe {{name}}-weergave",
+        "addNode": "{{name}} toevoegen",
+        "showSlots": "Extensieslots tonen",
+        "hideSlots": "Extensieslots verbergen",
         "nodeNeeds": "Hiervoor is een extensie nodig",
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",
@@ -1517,6 +1522,10 @@
             "stop": "Opname stoppen",
             "unsaved": "Opname niet opgeslagen",
             "recording": "Opname van {{label}}, {{time}}"
+        },
+        "controls": {
+            "nearLimit": "Stopt zo",
+            "fallingBehind": "Kan haperen"
         },
         "picker": {
             "label": "Kies wat je vastlegt",

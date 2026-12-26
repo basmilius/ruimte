@@ -4,6 +4,7 @@ import { useChats } from '@adecore/agents-react/state';
 import { isApplePlatform, shortcut } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectNode, ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
+import { CHAT_HOST } from '@/chat/host';
 import { runBehavior } from '@/commands/behavior';
 import { focusedCanvas } from '@/state/canvas';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
@@ -116,6 +117,15 @@ afterEach(async () => {
     disconnectThere();
     useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
     useEndpoints.getState().remove(REMOTE);
+});
+
+test('a choice in a reply goes to the machine the chat runs on', async () => {
+    there.answer('chat.uiChoice', () => ({ queued: false, turnId: 'turn-3' }));
+    const payload = { chatId: LEAD.id, itemId: 'reply', blockId: 'block', revision: 'revision', choiceId: 'choice', values: {} };
+
+    expect(await CHAT_HOST.intelligentUi!.sendChoice!(REMOTE, payload)).toBe('sent');
+    expect(there.requests('chat.uiChoice')).toEqual([payload]);
+    expect(here.requests('chat.uiChoice')).toEqual([]);
 });
 
 describe('the commands that act on a focused chat that runs on another machine', () => {

@@ -17,6 +17,8 @@ import { gitIdentity, idleChatInfo, projectSummary } from '../../testing/project
 
 const REMOTE = 'machine-b';
 const LEAD: ProjectNode = { id: 'chat-lead', kind: 'chat', title: 'Lexer', machine: REMOTE, x: 0, y: 0, w: 560, h: 640, provider: 'claude' };
+// 40 px to the right of the lead, at the same height.
+const BESIDE_LEAD = { x: 600, y: 0 };
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [LEAD], texts: [], edges: [], layouts: [] };
 
 const CLAUDE = claudeProvider({
@@ -161,6 +163,7 @@ describe('forking a chat that runs on another machine', () => {
             .find((node) => node.kind === 'chat' && node.id !== LEAD.id)!;
         expect(made).toMatchObject({ title: 'Lexer (fork)', provider: 'claude' });
         expect(made.machine).toBeUndefined();
+        expect(made).toMatchObject(BESIDE_LEAD);
         expect(readDraft(made.id).text).toBe('HANDOFF TEXT');
     });
 
@@ -177,6 +180,7 @@ describe('forking a chat that runs on another machine', () => {
         expect(there.requests('chat.handoff')[0]).toEqual({ chatId: LEAD.id, turnId: 'turn-1', remote: { machine: 'MacBook Pro', cwd: '/Users/b/ruimte' } });
         const saved = here.requests('project.save').at(-1)!.content.views[0] as ProjectCanvasView;
         const made = saved.nodes.find((node) => node.machine === REMOTE && node.id !== LEAD.id)!;
+        expect(made).toMatchObject(BESIDE_LEAD);
         expect(readDraft(made.id).text).toBe('HANDOFF TEXT');
     });
 });

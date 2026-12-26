@@ -452,7 +452,7 @@ enum RuimteCommandLook {
         "ui": VerbLook(name: "Help", from: 0),
         "worktree": VerbLook(name: "Worktree", from: 1),
         "operation": VerbLook(name: "Task", from: 1),
-        "tool": VerbLook(name: "Using an extension tool", from: 2),
+        "tool": VerbLook(name: "Extension tools", from: 2),
         "launches": VerbLook(name: "Launches", from: 1),
         "routine": VerbLook(name: "Routines", from: 1),
         "secret": VerbLook(name: "Secrets", from: 1),

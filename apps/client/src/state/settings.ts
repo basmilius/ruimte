@@ -325,7 +325,6 @@ export interface Settings {
     canvasMinimap: boolean;
     /* What a recording of Ruimte uses. Copying when done holds for a screenshot too. */
     captureFps: CaptureFpsChoice;
-    capturePointer: boolean;
     captureScale: CaptureScaleChoice;
     captureCopyAfter: boolean;
     captureOpensOn: CaptureOpensOn;
@@ -447,7 +446,6 @@ const DEFAULT_SETTINGS: Settings = {
     browserSwipe: true,
     canvasMinimap: false,
     captureFps: 60,
-    capturePointer: true,
     captureScale: 'screen',
     captureCopyAfter: true,
     captureOpensOn: 'last',
@@ -579,7 +577,6 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         browserSwipe: stored.browserSwipe !== false,
         canvasMinimap: stored.canvasMinimap === true,
         captureFps: CAPTURE_FPS_CHOICES.find((fps) => fps === stored.captureFps) ?? DEFAULT_SETTINGS.captureFps,
-        capturePointer: stored.capturePointer !== false,
         captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,
         captureCopyAfter: stored.captureCopyAfter !== false,
         captureOpensOn: CAPTURE_OPENS_ON.find((kind) => kind === stored.captureOpensOn) ?? DEFAULT_SETTINGS.captureOpensOn,

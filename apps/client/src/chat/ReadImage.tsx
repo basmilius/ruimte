@@ -9,7 +9,7 @@ import { saveToOutput, useOutputProject } from '@/output/save';
 import { useEndpointId } from '@/state/current-endpoint';
 import { fileManagerName, useServer } from '@/state/server';
 import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, readOnEveryOpen } from '@/transport-api/transport';
 import { useMachineUrl } from '@/transport/machine-url';
 import { useTransport } from '@/workspace/context';
 
@@ -65,24 +65,30 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
 
     useEffect(() => {
         let cancelled = false;
-        transport
-            .request('fs.read', { path })
-            .then((result) => {
-                if (cancelled) {
-                    return;
-                }
-                if (result.kind === 'binary') {
-                    rememberRead(readKey, result);
-                }
-                setRead(result);
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setFailed(true);
-                }
-            });
+        const stop = readOnEveryOpen(transport, () => {
+            transport
+                .request('fs.read', { path })
+                .then((result) => {
+                    if (cancelled) {
+                        return;
+                    }
+                    if (result.kind === 'binary') {
+                        rememberRead(readKey, result);
+                    }
+                    setFailed(false);
+                    setRead(result);
+                })
+                .catch(() => {
+                    // A link that dropped says nothing about the file, and the next open asks again.
+                    if (!cancelled && transport.status === 'open') {
+                        setFailed(true);
+                    }
+                });
+        });
+
         return () => {
             cancelled = true;
+            stop();
         };
     }, [transport, path, readKey]);
 

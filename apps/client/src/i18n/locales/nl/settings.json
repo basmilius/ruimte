@@ -780,10 +780,6 @@
                 "label": "Beelden per seconde",
                 "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
             },
-            "pointer": {
-                "label": "Aanwijzer tonen",
-                "description": "Tekent de muisaanwijzer in een opname."
-            },
             "scale": {
                 "label": "Formaat",
                 "description": "Schermpixels zijn zo scherp als je scherm. Standaard geeft kleinere bestanden, die zachter ogen op een scherm met hoge resolutie.",

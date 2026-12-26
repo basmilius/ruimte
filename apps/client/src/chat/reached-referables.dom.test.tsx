@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EditorView } from '@codemirror/view';
 import type { EndpointInfo, ProjectSummary, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { useReachedReferables } from '@/chat/reached-referables';
+import { openReference } from '@/chat/referables';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
+import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { startServerInfo } from '@/workspace/server-info';
 import { chatInfoOf } from '../../testing/chat-info';
@@ -14,6 +19,7 @@ const MACHINE = 'fake-machine';
 
 // Named apart from the other chat tests, so no draft of theirs is in this composer.
 const LEAD: ProjectView = { kind: 'chat', id: 'chat-reached-lead', name: 'Lead', node: { provider: 'claude' } };
+const BOARD: ProjectView = { kind: 'canvas', id: 'main', name: 'Board', nodes: [], texts: [], edges: [], layouts: [] };
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, attachments: true, mentions: true, slashCommands: true });
 
 const BEACON: ProjectSummary = {
@@ -56,7 +62,7 @@ afterEach(async () => {
 });
 
 /* The lead chat with its thread drawn, on a machine that does or does not let agents reach its other open projects. */
-async function open(reachOpenProjects: boolean): Promise<void> {
+async function open(reachOpenProjects: boolean, beside: readonly ProjectView[] = []): Promise<void> {
     machine = new FakeMachine();
     const info: EndpointInfo = {
         id: MACHINE,
@@ -74,7 +80,7 @@ async function open(reachOpenProjects: boolean): Promise<void> {
     machine.answer('project.referables', () => ({
         projects: [{ project: BEACON, items: offered.map((name) => ({ id: `chat-beacon-${name.toLowerCase()}`, name, kind: 'chat' })) }]
     }));
-    workspace = await openFakeWorkspace(machine, { views: [LEAD] } as never, { activeViewId: LEAD.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [LEAD, ...beside] } as never, { activeViewId: LEAD.id, views: {} });
     stopInfo = startServerInfo();
     page = mount();
     await page.renderApp();
@@ -98,6 +104,24 @@ async function type(words: string): Promise<void> {
 function option(name: string): Element | null {
     return [...page.host.querySelectorAll('[role="option"]')].find((candidate) => candidate.textContent?.includes(name)) ?? null;
 }
+
+test('a chip for an id that also stands in another open project opens it in the project on screen', async () => {
+    await open(true, [BOARD]);
+    const canvas = { id: BOARD.id, name: BOARD.name, kind: 'canvas' as const };
+    machine.answer('project.referables', () => ({
+        projects: [
+            { project: BEACON, items: [canvas] },
+            { project: { ...BEACON, projectId: useProject.getState().current!.projectId }, items: [canvas] }
+        ]
+    }));
+    await act(async () => machine.emit('project.summary', { summary: BEACON }));
+    await until(() => useReachedReferables.getState().byEndpoint[currentEndpointId()]?.length === 2);
+
+    await act(async () => openReference(currentEndpointId(), BOARD.id));
+
+    expect(useDocument.getState().activeViewId).toBe(BOARD.id);
+    expect(machine.requests('project.open').filter(({ projectId }) => projectId === BEACON.projectId)).toEqual([]);
+});
 
 describe('the other open projects of a machine, after # in the composer', () => {
     test('are asked for once, however many messages the chat draws, and offer their views', async () => {

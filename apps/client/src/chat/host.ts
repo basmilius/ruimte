@@ -222,10 +222,7 @@ export const CHAT_HOST: ChatHostLayer = {
             };
         },
         query: async (endpointId, payload) => requireTransport(endpointId).request('ui.query', payload),
-        sendChoice: async (endpointId, payload) => {
-            if (endpointId !== currentEndpointId()) {
-                throw new Error(i18next.t('chat:offline'));
-            }
+        sendChoice: async (_endpointId, payload) => {
             const result = await perform('chat.uiChoice', payload);
             return result.queued ? 'queued' : 'sent';
         }

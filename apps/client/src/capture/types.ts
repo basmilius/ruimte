@@ -18,7 +18,6 @@ export type CaptureScale = 'screen' | 'standard';
 
 export interface RecordingSettings {
     fps: CaptureFps;
-    pointer: boolean;
     scale: CaptureScale;
 
     /* Puts the finished file on the clipboard. */

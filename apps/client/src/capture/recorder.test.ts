@@ -8,7 +8,7 @@ import type { FromWorker, ToWorker } from './recorder-worker';
 import type { CaptureAim, FinishedCapture, OpenedSource, RecordingSettings, SourceEndReason, SourcePointer } from './types';
 
 const AIM: CaptureAim = { kind: 'view', viewId: 'view-1' };
-const SETTINGS: RecordingSettings = { fps: 60, pointer: true, scale: 'screen', copyAfter: true };
+const SETTINGS: RecordingSettings = { fps: 60, scale: 'screen', copyAfter: true };
 // 17 December 2026, 14:03:22 local time.
 const START = new Date(2026, 11, 17, 14, 3, 22).getTime();
 
@@ -381,13 +381,6 @@ describe('Recorder pointer', () => {
     test('never asks for a second pointer when the frames show one', async () => {
         const run = setup();
         const source = await run.recording(fakeSource({ pointerInFrames: true }));
-        expect(run.worker().received[0]).toMatchObject({ drawPointer: false });
-        expect(source.pointerListeners.size).toBe(0);
-    });
-
-    test('draws no pointer when the setting is off', async () => {
-        const run = setup();
-        const source = await run.recording(fakeSource(), { ...SETTINGS, pointer: false });
         expect(run.worker().received[0]).toMatchObject({ drawPointer: false });
         expect(source.pointerListeners.size).toBe(0);
     });

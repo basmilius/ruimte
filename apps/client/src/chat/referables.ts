@@ -321,11 +321,13 @@ function openHere(id: string): void {
     revealNode(id);
 }
 
-/* A reference in another project opens that project first. */
+/* A reference in another project opens that project first. Two projects can hold one id, such as the `main` canvas, and then the one on screen wins. */
 export function openReference(endpointId: string, id: string): void {
-    const elsewhere = useReachedReferables.getState().byEndpoint[endpointId]?.find(({ items }) => items.some((item) => item.id === id));
+    const holders = (useReachedReferables.getState().byEndpoint[endpointId] ?? []).filter(({ items }) => items.some((item) => item.id === id));
+    const own = useProject.getState().current?.projectId;
+    const elsewhere = holders[0];
 
-    if (elsewhere === undefined) {
+    if (elsewhere === undefined || holders.some(({ project }) => project.projectId === own)) {
         openHere(id);
         return;
     }

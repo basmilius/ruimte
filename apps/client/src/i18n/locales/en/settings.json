@@ -780,10 +780,6 @@
                 "label": "Frames per second",
                 "description": "60 shows motion as it happened. 24 and 30 make smaller files."
             },
-            "pointer": {
-                "label": "Show the pointer",
-                "description": "Draws the mouse pointer into a recording."
-            },
             "scale": {
                 "label": "Size",
                 "description": "Screen pixels are as sharp as your screen. Standard makes smaller files that look softer on a high resolution screen.",

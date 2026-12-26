@@ -4,6 +4,7 @@ import type {
     CaptureAim,
     CaptureProblem,
     CaptureRecorder,
+    CaptureWarning,
     FinishedCapture,
     RecordingSettings,
     RecordingState,
@@ -42,6 +43,12 @@ export class FakeRecorder implements CaptureRecorder {
     begin(startedAt: number): void {
         if (this.state !== null) {
             this.set({ ...this.state, phase: 'recording', startedAt });
+        }
+    }
+
+    warn(warning: CaptureWarning): void {
+        if (this.state !== null) {
+            this.set({ ...this.state, warning });
         }
     }
 

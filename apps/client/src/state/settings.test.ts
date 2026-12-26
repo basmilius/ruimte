@@ -17,7 +17,6 @@ test.each([
     ['keepAwakeOnBattery', false],
     ['onboardingSeen', false],
     ['onboardingIntroSeen', false],
-    ['capturePointer', true],
     ['captureCopyAfter', true]
 ] as const)('%s is %p until a person flips it, and nothing but a boolean flips it', (key, fallback) => {
     expect(settingsFrom({ accent: 'blue' })[key]).toBe(fallback);
@@ -366,15 +365,16 @@ describe('the colors of code', () => {
 test('a setting another window changed is read again, and every surface that reads the version sees it moved', () => {
     const items = new Map<string, string>([['ruimte.settings', JSON.stringify({ keepAwake: 'always', agentsShowViews: true })]]);
     const before = globalThis.localStorage;
+    const previous = useSettings.getState();
     globalThis.localStorage = { getItem: (key: string) => items.get(key) ?? null } as Storage;
     try {
-        const version = useSettings.getState().version;
         useSettings.getState().reload();
         expect(useSettings.getState().keepAwake).toBe('always');
         expect(useSettings.getState().agentsShowViews).toBe(true);
-        expect(useSettings.getState().version).toBe(version + 1);
+        expect(useSettings.getState().version).toBe(previous.version + 1);
     } finally {
         globalThis.localStorage = before;
+        useSettings.setState(previous);
     }
 });
 

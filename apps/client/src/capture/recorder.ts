@@ -212,7 +212,7 @@ export class Recorder implements CaptureRecorder {
         const worker = this.deps.createWorker();
         session.worker = worker;
         worker.listen((message) => this.onWorker(session, message));
-        const drawPointer = settings.pointer && !source.pointerInFrames && source.onPointer !== undefined;
+        const drawPointer = !source.pointerInFrames && source.onPointer !== undefined;
         worker.post({ type: 'start', frames, size, cssWidth: source.cssWidth, fps: settings.fps, drawPointer }, [frames]);
 
         if (drawPointer && source.onPointer) {

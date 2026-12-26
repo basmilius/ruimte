@@ -136,7 +136,7 @@ describe('the capture button in the rail', () => {
         expect(picker()).toBeNull();
         expect(capture.recorder.starts[0]!.aim).toEqual(NOTE_AIM);
         expect(capture.recorder.starts[0]!.label).toBe('Node note-1');
-        expect(capture.recorder.starts[0]!.settings).toEqual({ fps: 30, pointer: true, scale: 'screen', copyAfter: true });
+        expect(capture.recorder.starts[0]!.settings).toEqual({ fps: 30, scale: 'screen', copyAfter: true });
 
         await until(() => railButton('Starting recording') !== null);
 
@@ -251,6 +251,21 @@ describe('the capture button in the rail', () => {
         await act(async () => shell.answerHold('save'));
         await until(() => everything().includes('Recording copied'));
         expect(shell.holds.at(-1)).toBeNull();
+    });
+
+    test('the floating controls say it before a limit ends the recording', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        expect(shell.controls.at(-1)).toEqual({ startedAt: NOW.getTime(), label: 'Ruimte' });
+
+        await act(async () => capture.recorder.warn('falling-behind'));
+        expect(shell.controls.at(-1)).toEqual({ startedAt: NOW.getTime(), label: 'May stutter' });
+
+        await act(async () => capture.recorder.warn('near-limit'));
+        expect(shell.controls.at(-1)).toEqual({ startedAt: NOW.getTime(), label: 'Stops soon' });
     });
 
     test('a recording that ended on its own says why, with the file to show', async () => {
@@ -379,7 +394,11 @@ describe('a screenshot', () => {
         expect(everything()).not.toContain('UnknownVizError');
     });
 
-    test('a shell that only takes screenshots of pages offers no recording', async () => {
+    test('a shell that only takes screenshots of pages offers no recording, and says so when it cannot take the window', async () => {
+        capture.services.sources.screenshotOf = async () => {
+            throw new Error('screenshot-unsupported');
+        };
+
         removeDesktop();
         installDesktop({ platform: 'linux', capturePage: async () => new Uint8Array([1]) });
         await open();
@@ -387,6 +406,10 @@ describe('a screenshot', () => {
         expect(buttonWithText('Take screenshot')).not.toBeNull();
         expect(buttonWithText('Start recording')).toBeNull();
         expect(everything()).toContain('Recording needs a newer version of the desktop app.');
+
+        await pressKey(picker()!, 'Enter');
+        await until(() => everything().includes('Could not take the screenshot'));
+        expect(everything()).toContain('This version of the desktop app cannot do this.');
     });
 });
 

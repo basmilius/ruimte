@@ -194,6 +194,13 @@ describe('captureOutput', () => {
         expect(run.saveFiles).toHaveLength(1);
     });
 
+    test('Save as has a screenshot a desktop without captureFiles saved the old way', async () => {
+        const run = output({});
+        const saved = await run.value.saveScreenshot(png, 'Plan', false);
+        await run.value.saveAs!(saved);
+        expect(run.saveFiles).toEqual([{ name: 'Plan 2026-12-17 at 14.03.22.png', bytes: png, mime: 'image/png' }]);
+    });
+
     test('fails a screenshot that was neither saved nor copied', async () => {
         const run = output({ captureFiles: fakeFiles({ failBegin: true }) }, 'fails');
         await expect(run.value.saveScreenshot(png, 'Plan', true)).rejects.toBeInstanceOf(ScreenshotNotKept);

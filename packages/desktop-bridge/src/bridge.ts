@@ -160,7 +160,7 @@ export interface CaptureControlsState {
     /* When the first usable frame came, in epoch milliseconds, so the timer counts from there. */
     startedAt: number;
 
-    /* What is being recorded, as the picker named it. */
+    /* What is being recorded, as the picker named it, or a warning about the recording. */
     label: string;
 }
 

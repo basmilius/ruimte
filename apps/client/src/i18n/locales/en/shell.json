@@ -122,6 +122,7 @@
         "ends_other": "This ends {{count}} running terminals and agents.",
         "pendingLine": "Ruimte was updated. This machine still runs the old version and restarts once idle.",
         "restartNow": "Restart now",
+        "restartFailed": "Could not restart this machine",
         "whenIdle": "When idle"
     },
     "breakReminder": {
@@ -332,6 +333,7 @@
         "noFolder": "A design needs the project's folder on this machine.",
         "failed": "The design could not be shown.",
         "failedAction": "The design could not do that",
+        "addFailed": "The design could not be added",
         "listFailed": "The pages could not be read. {{reason}}",
         "pageTooLarge": "It is {{size}}, and a page holds at most {{limit}}.",
         "pageNotText": "{{name}} is not a text file.",
@@ -1500,6 +1502,9 @@
         "saved": "Saved {{name}}",
         "showIn": "Show in {{app}}",
         "newView": "New {{name}}",
+        "addNode": "Add {{name}}",
+        "showSlots": "Show extension slots",
+        "hideSlots": "Hide extension slots",
         "nodeNeeds": "This needs an extension",
         "removeNodes": {
             "title_one": "Remove {{count}} node?",
@@ -1517,6 +1522,10 @@
             "stop": "Stop recording",
             "unsaved": "Recording not saved",
             "recording": "Recording {{label}}, {{time}}"
+        },
+        "controls": {
+            "nearLimit": "Stops soon",
+            "fallingBehind": "May stutter"
         },
         "picker": {
             "label": "Choose what to capture",

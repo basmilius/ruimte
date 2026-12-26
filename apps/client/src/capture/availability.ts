@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { captureServices, subscribeCaptureServices } from '@/capture/ports';
-import type { CaptureAim, CaptureKind } from '@/capture/types';
+import type { CaptureKind } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
 import { IS_STATION } from '@/station';
 
@@ -20,15 +20,6 @@ function shellCapturesPages(): boolean {
 
 export function canTakeScreenshots(): boolean {
     return captureServices() !== null && (shellCapturesWindow() || shellCapturesPages());
-}
-
-/* A page of a browser node is captured through its guest; anything else through the window. */
-export function canScreenshot(aim: CaptureAim, isPage: boolean): boolean {
-    if (captureServices() === null) {
-        return false;
-    }
-
-    return shellCapturesWindow() || (aim.kind === 'node' && isPage && shellCapturesPages());
 }
 
 export function canRecord(): boolean {
