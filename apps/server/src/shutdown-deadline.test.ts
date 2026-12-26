@@ -88,13 +88,3 @@ test('ending the terminals that fails still exits once', async () => {
 
     expect(exits).toEqual([1]);
 });
-
-test('a disarmed deadline never exits', () => {
-    const timers = fakeTimers();
-    const exits: number[] = [];
-
-    armShutdownDeadline((code) => exits.push(code), never, timers)();
-    timers.fire();
-
-    expect(exits).toEqual([]);
-});

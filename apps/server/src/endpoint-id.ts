@@ -11,7 +11,6 @@ import {
     type EndpointChangedEvent,
     type EndpointInfo,
     type EndpointNameSource,
-    type KeepAwakeMode,
     type MachineSettingValues,
     type NodeKind,
     type NodeSize,
@@ -62,13 +61,6 @@ interface IdentityOptions {
     icon: ProjectIconChoice | null;
     settings: MachineSettingValues;
     ports: () => SettingPorts;
-}
-
-export interface KeepAwakeSetting {
-    mode: KeepAwakeMode;
-    onBattery: boolean;
-    display: boolean;
-    lidClosed: boolean;
 }
 
 /* What a person changes of the machine, which goes in the file beside its id and key pair. */
@@ -124,7 +116,7 @@ export class EndpointIdentity extends SettingReaders {
         return this.chosen.icon;
     }
 
-    get keepAwakeSetting(): KeepAwakeSetting {
+    get keepAwakeSetting() {
         return {
             mode: this.chosen.values.keepAwake,
             onBattery: this.chosen.values.keepAwakeOnBattery,

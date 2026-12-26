@@ -312,10 +312,8 @@ describe('readOrCreateEndpointIdentity', () => {
 
     test('a broker setting that will not read falls back to the default', async () => {
         const identity = await readOrCreateEndpointIdentity(home, 'the-hostname');
-        await identity.persist();
-        const path = join(home, 'endpoint.json');
-        const file = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
-        await writeFile(path, JSON.stringify({ ...file, broker: { mode: 'custom', url: 'http://nope' } }));
+        const written = await readWritten();
+        await writeFile(join(home, 'endpoint.json'), JSON.stringify({ ...written, broker: { mode: 'custom', url: 'http://nope' } }));
         const again = await readOrCreateEndpointIdentity(home, 'the-hostname');
         expect(again.id).toBe(identity.id);
         expect(again.broker).toEqual({ mode: 'default' });

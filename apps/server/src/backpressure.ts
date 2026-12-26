@@ -19,7 +19,7 @@ export interface BackpressuredSocket {
     getBufferedAmount(): number;
 }
 
-export type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
+type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
 
 /* A stream of whole pictures: a device that sends no video, or a page. */
 export type PictureStream = DeviceStream | { browserId: string };
@@ -54,8 +54,6 @@ interface OutputGateOptions {
     requestKeyFrame?(stream: DeviceStream): void;
     /* A picture stream sends only what changed, so the picture this client lost is asked for again. */
     resendPicture?(stream: PictureStream): void;
-    highWaterMark?: number;
-    lowWaterMark?: number;
     /* Without one, every frame goes to the socket in the order it was sent. */
     share?: OutputShare;
 }
@@ -115,8 +113,6 @@ export class OutputGate {
     private readonly screenOf: OutputGateOptions['screenOf'];
     private readonly requestKeyFrame: OutputGateOptions['requestKeyFrame'] | null;
     private readonly resendPicture: OutputGateOptions['resendPicture'] | null;
-    private readonly highWaterMark: number;
-    private readonly lowWaterMark: number;
     private paused = false;
     private resyncing = false;
     // Sessions whose stream has a hole in it; each needs a screen before its output may flow again.
@@ -134,8 +130,6 @@ export class OutputGate {
         this.screenOf = options.screenOf;
         this.requestKeyFrame = options.requestKeyFrame ?? null;
         this.resendPicture = options.resendPicture ?? null;
-        this.highWaterMark = options.highWaterMark ?? HIGH_WATER_MARK;
-        this.lowWaterMark = options.lowWaterMark ?? LOW_WATER_MARK;
         this.share = options.share ?? null;
     }
 
@@ -207,7 +201,7 @@ export class OutputGate {
     /* Bun's `drain`: the socket has room again, so the sessions that lost output get their screen. */
     onDrain(): void {
         if (this.paused) {
-            if (this.socket.getBufferedAmount() > this.lowWaterMark) {
+            if (this.socket.getBufferedAmount() > LOW_WATER_MARK) {
                 return;
             }
             this.paused = false;
@@ -223,7 +217,7 @@ export class OutputGate {
     }
 
     private behind(): boolean {
-        return this.paused || this.socket.getBufferedAmount() > this.highWaterMark;
+        return this.paused || this.socket.getBufferedAmount() > HIGH_WATER_MARK;
     }
 
     // A picture stands in for the one before it; a video frame without `keyFrame` cannot be skipped to.
@@ -377,7 +371,7 @@ export class OutputGate {
             // Dropped rather than queued, so this session has a hole again whatever the queue does next.
             this.markStale(sessionId);
         }
-        if (status <= 0 || this.socket.getBufferedAmount() > this.highWaterMark) {
+        if (status <= 0 || this.socket.getBufferedAmount() > HIGH_WATER_MARK) {
             this.paused = true;
         }
         return status;
@@ -385,7 +379,7 @@ export class OutputGate {
 }
 
 /* What a turn needs of a client: how much its channel holds, and when it has room again. */
-export interface TurnClient {
+interface TurnClient {
     readonly id: string;
     readonly closed?: boolean;
     bufferedAmount?(): number;

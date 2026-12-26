@@ -60,7 +60,6 @@ interface WireInput {
 
 /* The daemon wired, not yet answering anyone: its bundles, its requests and the steps that bring it up and take it down. */
 interface WiredDaemon {
-    readonly runtime: DaemonRuntime;
     readonly bundles: DaemonBundles;
     readonly areas: readonly Area[];
     readonly dispatcher: Dispatcher;
@@ -242,84 +241,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         })
     );
 
-    const areas = daemonAreas(
-        {
-            runtime,
-            machineModel: await machineModel,
-            sessionFs: await seams.machine.sessionFs(),
-            machine,
-            stores,
-            stats,
-            providers,
-            computer,
-            agents,
-            projects,
-            templates,
-            artifacts,
-            databases,
-            remote,
-            work,
-            launches,
-            secrets,
-            routines,
-            git,
-            devices,
-            usage,
-            processes,
-            maintenance,
-            chatMover: mover,
-            language,
-            push,
-            voice,
-            power,
-            network,
-            settingPorts,
-            actions: later.actions(),
-            agentHost,
-            extensions,
-            connected,
-            tunnels,
-            ports
-        },
-        later
-    );
-    const dispatcher = new Dispatcher();
-    dispatcher.observe({
-        started: (type) => noteActivity(`request ${type}`),
-        answered: (type, ms, counts) => {
-            recordRequestDuration(type, ms);
-            countUsages(counts);
-        }
-    });
-    for (const area of areas) {
-        area.handlers?.(dispatcher);
-    }
-
-    const clients = provide(
-        'clients',
-        wireClients(machine.handshake, {
-            dispatcher,
-            areas,
-            screenOf: (clientId, sessionId, deliver) => {
-                const session = sessions.get(sessionId);
-                if (!session?.isAttached(clientId)) {
-                    return false;
-                }
-                session.snapshotFor(clientId, deliver);
-                return true;
-            },
-            requestKeyFrame: (backendId, deviceId) => devices.devices.requestKeyFrame(backendId, deviceId),
-            resendPicture: (clientId, stream) => {
-                if ('browserId' in stream) {
-                    devices.browsers.resendFrame(stream.browserId, clientId);
-                } else {
-                    devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
-                }
-            }
-        })
-    );
-
-    const bundles: DaemonBundles = {
+    const wired: Omit<DaemonBundles, 'clients'> = {
         machine,
         stores,
         stats,
@@ -347,7 +269,6 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         power,
         network,
         settingPorts,
-        clients,
         actions: later.actions(),
         agentHost,
         extensions,
@@ -356,9 +277,38 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         ports
     };
 
+    const areas = daemonAreas({ ...wired, runtime, machineModel: await machineModel, sessionFs: await seams.machine.sessionFs() }, later);
+    const dispatcher = new Dispatcher();
+    dispatcher.observe({
+        started: (type) => noteActivity(`request ${type}`),
+        answered: (type, ms, counts) => {
+            recordRequestDuration(type, ms);
+            countUsages(counts);
+        }
+    });
+    for (const area of areas) {
+        area.handlers?.(dispatcher);
+    }
+
+    const clients = provide(
+        'clients',
+        wireClients(machine.handshake, {
+            dispatcher,
+            areas,
+            screenOf: (clientId, sessionId, deliver) => sessions.screenFor(clientId, sessionId, deliver),
+            requestKeyFrame: (backendId, deviceId) => devices.devices.requestKeyFrame(backendId, deviceId),
+            resendPicture: (clientId, stream) => {
+                if ('browserId' in stream) {
+                    devices.browsers.resendFrame(stream.browserId, clientId);
+                } else {
+                    devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
+                }
+            }
+        })
+    );
+
     return {
-        runtime,
-        bundles,
+        bundles: { ...wired, clients },
         areas,
         dispatcher,
         start: async ({ port, requestStop, serve }) => {
@@ -417,7 +367,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             // Beside the daemon answering: a turn a restart interrupted is taken up again without waiting for a client.
             void chats.recoverInterrupted().catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)));
 
-            void network.brokerSwitch.publish({ host: config.host, port });
+            void network.brokerSwitch.publish();
             // After the API answers, so the deny list of the tunnels knows its port.
             await tunnels.service.resume().catch((e: unknown) => console.error('Bringing the tunnels back failed:', errorText(e)));
             processes.selfUpdate.start();
