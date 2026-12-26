@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import type { WakeParentEntry } from '../outbox/outbox.ts';
+import type { OutboxEntry } from '../outbox/outbox.ts';
 import { parkedNote } from './parked-note.ts';
 
-const entry: WakeParentEntry = {
+const entry: Extract<OutboxEntry, { kind: 'wake-parent' }> = {
     kind: 'wake-parent',
     payload: { taskId: 'a' },
     id: 'wake-parent-1',

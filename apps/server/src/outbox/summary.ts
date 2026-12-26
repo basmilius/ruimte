@@ -50,7 +50,7 @@ interface SummarizeDeps {
     source(chatId: string): Promise<{ info: ChatInfo; items: ChatItem[] } | null>;
     locate(id: string): IndexedPlace | null;
     titleFor(id: string): string | null;
-    relocating?(chatId: string): boolean;
+    relocating(chatId: string): boolean;
     /* Opens the turn in the fork, loading it when nobody has; null while a turn is in the way. */
     openTurn(chatId: string, wake: { text: string; label: string; note: string; summaryFor: string }): Promise<string | null>;
 }
@@ -60,7 +60,7 @@ interface SummarizeDeps {
  * stop. The turn carries the chat it is for; the coordinator takes its last answer from there.
  */
 async function summarizeFork(deps: SummarizeDeps, chatId: string): Promise<ChatSummarizeResult> {
-    if (deps.relocating?.(chatId) === true) {
+    if (deps.relocating(chatId)) {
         throw new ChatError('chat-busy', 'The fork is being moved to a project; ask for the summary once that is done');
     }
     const fork = await deps.source(chatId);
@@ -97,7 +97,6 @@ interface SummaryCoordinatorDeps {
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
     /* A warning in a chat's thread, never before the caller is done. */
     note(chatId: string, text: string): Promise<void>;
-    log?(message: string): void;
 }
 
 const ORIGINAL_GONE = 'The summary could not be delivered: the chat it was for is no longer in the project.';
@@ -144,7 +143,7 @@ class SummaryCoordinator {
             projectId === null
                 ? this.deps.note(chatId, ORIGINAL_GONE)
                 : this.deps.enqueue(projectId, turn.summaryFor, { kind: 'deliver-summary', payload: { forkId: chatId, turnId: turn.id, text } });
-        void said.catch((e: unknown) => (this.deps.log ?? console.error)(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
+        void said.catch((e: unknown) => console.error(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
     }
 }
 
