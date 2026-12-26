@@ -341,14 +341,15 @@ struct PlanDocument: Identifiable, Equatable, Sendable {
     /// The plan as a GFM task list, as `planToMarkdown` in `@adecore/plan` writes it: ids, who set a state and the
     /// locks stay out.
     var markdown: String {
-        var blocks = ["# \(title)"]
+        var blocks = ["# \(PlanCopyText.oneLine(title))"]
         if let summary { blocks.append(PlanCopyText.escapeText(summary)) }
         func stepLines(_ step: PlanStep, depth: Int) -> [String] {
             let indent = String(repeating: "    ", count: depth)
             let inner = indent + "    "
-            var lines = ["\(indent)- \(step.state.marker) \(step.title)"]
-            for line in step.description?.components(separatedBy: "\n") ?? [] {
-                lines.append(line.isEmpty ? "" : inner + PlanCopyText.escapeLine(line))
+            var lines = ["\(indent)- \(step.state.marker) \(PlanCopyText.oneLine(step.title))"]
+            if let description = step.description, !description.isEmpty {
+                lines += PlanCopyText.escapeText(description).components(separatedBy: "\n")
+                    .map { $0.isEmpty ? "" : inner + $0 }
             }
             lines += PlanCopyText.noteLines(step, indent: inner)
             return lines + step.steps.flatMap { stepLines($0, depth: depth + 1) }
@@ -364,9 +365,14 @@ struct PlanDocument: Identifiable, Equatable, Sendable {
                     if !list.isEmpty { result.append(list.joined(separator: "\n")) }
                     list = []
                     var lines = (text.description ?? "").components(separatedBy: "\n")
-                    let first = lines.removeFirst()
+                    // The reader trims what follows the title, so an indented first line goes under it.
+                    let indented = lines[0].unicodeScalars.first.map(JSText.isSpace) == true
+                    let first = indented ? "" : lines.removeFirst()
                     result.append(
-                        (["> **\(PlanCopyText.escapeBold(text.title))**" + (first.isEmpty ? "" : " \(first)")]
+                        ([
+                            "> **\(PlanCopyText.escapeBold(PlanCopyText.oneLine(text.title)))**"
+                                + (first.isEmpty ? "" : " \(first)")
+                        ]
                             + lines.map { "> \(PlanCopyText.escapeQuoted($0))" })
                             .joined(separator: "\n"))
                 }
@@ -377,7 +383,7 @@ struct PlanDocument: Identifiable, Equatable, Sendable {
         var inSection = false
         for group in groups {
             if let sectionTitle = group.title {
-                blocks.append("## \(sectionTitle)")
+                blocks.append("## \(PlanCopyText.oneLine(sectionTitle))")
                 if let description = group.description, !description.isEmpty {
                     blocks.append(PlanCopyText.escapeText(description))
                 }
@@ -437,7 +443,7 @@ enum PlanCopyText {
 
     /// A heading, a rule, a list item, a quote or the escape itself at the start of a line.
     private static func isMarkup(_ line: String) -> Bool {
-        let scalars = trimmedStart(line)
+        let scalars = JSText.trimmed(line).unicodeScalars
         guard let first = scalars.first else { return false }
         if first == ">" || first == "\\" { return true }
         let next = scalars.dropFirst().first
@@ -452,8 +458,22 @@ enum PlanCopyText {
 
     static func escapeLine(_ line: String) -> String { isMarkup(line) ? "\\" + line : line }
 
+    /// The reader takes the indent of the first line as that of the whole text, so an indented first line is escaped
+    /// too.
     static func escapeText(_ text: String) -> String {
-        text.components(separatedBy: "\n").map(escapeLine).joined(separator: "\n")
+        var scalars = text.components(separatedBy: "\n").map(escapeLine).joined(separator: "\n").unicodeScalars
+        let content = scalars.firstIndex { !JSText.isSpace($0) } ?? scalars.endIndex
+        let lineStart = scalars[..<content].lastIndex(of: "\n").map(scalars.index(after:)) ?? scalars.startIndex
+        let indent = scalars[lineStart..<content]
+        if content < scalars.endIndex, !indent.isEmpty, indent.allSatisfy({ $0 == " " || $0 == "\t" }) {
+            scalars.insert("\\", at: lineStart)
+        }
+        return String(scalars)
+    }
+
+    /// Every break in a title and the space around it, as one space.
+    static func oneLine(_ text: String) -> String {
+        text.replacing(#/\s*[\r\n]\s*/#.matchingSemantics(.unicodeScalar), with: " ")
     }
 
     static func escapeBold(_ title: String) -> String {
@@ -480,7 +500,8 @@ enum PlanCopyText {
     static func stepLine(_ step: PlanStep, describe: (PlanStepState) -> String) -> String {
         let state = step.state
         let label = state == .open || state == .done ? "" : " (\(describe(state)))"
-        return (["- \(state == .done ? "[x]" : "[ ]") \(step.title)\(label)"] + noteLines(step, indent: "    "))
+        return
+            (["- \(state == .done ? "[x]" : "[ ]") \(oneLine(step.title))\(label)"] + noteLines(step, indent: "    "))
             .joined(separator: "\n")
     }
 }

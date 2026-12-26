@@ -25772,10 +25772,6 @@
         "type": "string",
         "minLength": 1
       },
-      "messageId": {
-        "type": "string",
-        "minLength": 1
-      },
       "text": {
         "type": "string"
       },
@@ -25839,12 +25835,16 @@
           "type": "string",
           "minLength": 1
         }
+      },
+      "messageId": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
       "chatId",
-      "messageId",
-      "text"
+      "text",
+      "messageId"
     ],
     "x-refinements": [
       {

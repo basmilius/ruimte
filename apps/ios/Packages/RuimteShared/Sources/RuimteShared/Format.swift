@@ -59,7 +59,7 @@ public enum Format {
     ) -> String {
         var style = FloatingPointFormatStyle<Double>.Currency(code: currency, locale: locale.region)
             .presentation(.narrow).rounded(rule: .toNearestOrAwayFromZero)
-        if let maximumFractionDigits, maximumFractionDigits > 0 {
+        if let maximumFractionDigits {
             style = style.precision(
                 .fractionLength(min(defaultFractionDigits(currency), maximumFractionDigits)...maximumFractionDigits))
         }
@@ -77,7 +77,8 @@ public enum Format {
     /// `1.2M`, `412K`, `640`: a token count is read as a size, not counted.
     public static func tokens(_ value: Double, in locale: FormatLocale = .current) -> String {
         let whole = (value + 0.5).rounded(.down)
-        if whole >= 1_000_000 {
+        // From half a thousand below, or it would round to `1,000K`.
+        if whole >= 999_500 {
             let millions = whole >= 10_000_000 ? (whole / 1_000_000).rounded() : whole / 1_000_000
             return "\(decimal(millions, in: locale))M"
         }
@@ -95,7 +96,8 @@ public enum Format {
     public static func bytes(_ bytes: Double, whole: Bool = false, in locale: FormatLocale = .current) -> String {
         var value = max(0, bytes)
         var unit = 0
-        while value >= 1024, unit < byteUnits.count - 1 {
+        // Rounded as it is written, or just under a megabyte would read `1,024 KB`.
+        while (value + 0.5).rounded(.down) >= 1024, unit < byteUnits.count - 1 {
             value /= 1024
             unit += 1
         }

@@ -63,9 +63,9 @@ describe('DatabaseService', () => {
         expect(await service.handle(sample(path), 'agent:chat-1')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await service.handle(sample(path), 'client-2', true)).toMatchObject({ ok: true });
 
-        await service.handle(sqlite(join(root, 'shop.sqlite')), 'client-2', true);
+        const opened = await service.handle(sqlite(join(root, 'shop.sqlite')), 'client-2', true);
         const exported = request('export', {
-            session: 's1',
+            session: (opened as { result: { session: string } }).result.session,
             source: { kind: 'table', schema: 'main', table: 'orders' },
             format: 'csv',
             path: join(root, 'orders.csv')

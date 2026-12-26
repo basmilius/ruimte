@@ -30,8 +30,20 @@ struct ChatShellCommand: Equatable {
 /// The simple commands of a shell line, as `shellCommands` in `chat/logic/embedded-code.ts` of `@adecore/agents-react`
 /// splits them: enough to tell which programs a line runs, not a parser.
 enum ChatShell {
-    // Programs that run the next word as the command; their own options are skipped along with them.
-    private static let wrappers: Set<String> = ["sudo", "env", "exec", "nohup", "time", "command", "nice"]
+    // Programs that run the next word as the command, each with its options that take the word after them as a value.
+    private static let wrappers: [String: Set<String>] = [
+        "sudo": [
+            "-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t",
+            "--user", "--group", "--host", "--prompt", "--close-from", "--chdir", "--chroot", "--command-timeout",
+            "--other-user", "--role", "--type",
+        ],
+        "env": ["-u", "-C", "-P", "--unset", "--chdir"],
+        "exec": ["-a"],
+        "nohup": [],
+        "time": ["-f", "-o", "--format", "--output"],
+        "command": [],
+        "nice": ["-n", "--adjustment"],
+    ]
     // Tools that run a program of a project's environment as `<tool> run <program>`.
     private static let runners: Set<String> = ["uv", "poetry", "pipenv"]
 
@@ -51,9 +63,11 @@ enum ChatShell {
             let program = String(text.split(separator: "/", omittingEmptySubsequences: false).last ?? "")
             if text.firstMatch(of: /^[A-Za-z_][A-Za-z0-9_]*=/) != nil {
                 index += 1
-            } else if wrappers.contains(program) {
+            } else if let takesValue = wrappers[program] {
                 index += 1
-                while index < words.count && words[index].text.hasPrefix("-") { index += 1 }
+                while index < words.count && words[index].text.hasPrefix("-") {
+                    index += takesValue.contains(words[index].text) ? 2 : 1
+                }
             } else if runners.contains(program) && index + 1 < words.count && words[index + 1].text == "run" {
                 index += 2
             } else {
@@ -92,7 +106,10 @@ private struct ChatShellParser {
                 index += 1
                 for heredoc in pending {
                     let (bodyEnd, next) = heredocEnd(from: index, delimiter: heredoc.delimiter, strip: heredoc.strip)
-                    let body = String(String.UnicodeScalarView(source[index..<bodyEnd]))
+                    let lines = String(String.UnicodeScalarView(source[index..<bodyEnd]))
+                    // `<<-` feeds the program each line without the tabs it starts with.
+                    let tabs = #/(^|\n)\t+/#.matchingSemantics(.unicodeScalar)
+                    let body = heredoc.strip ? lines.replacing(tabs) { String($0.output.1) } : lines
                     let filled = !heredoc.literal && body.contains { "$`\\".contains($0) }
                     markHeredoc(heredoc.serial, text: filled ? nil : body)
                     index = next
