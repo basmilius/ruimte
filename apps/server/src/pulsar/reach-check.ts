@@ -94,7 +94,7 @@ export class ReachChecker {
         const check: ReachCheck = { checkedAt: this.now(), ...verdict, facts };
         if (this.last?.cause !== check.cause) {
             const { problem, fix } = reachAdvice(check.cause, facts);
-            (this.options.log ?? console).log(fix === null ? problem : `${problem} ${fix}`);
+            (this.options.log ?? console).log([problem, fix, refusals(probes)].filter((part) => part !== null).join(' '));
         }
         this.last = check;
         this.lastNetwork = network;
@@ -108,6 +108,17 @@ export class ReachChecker {
     private now(): number {
         return (this.options.now ?? Date.now)();
     }
+}
+
+/* What each server that refused said, since one cause covers wrong credentials and a relay that is full. */
+function refusals(probes: readonly ReachProbe[]): string | null {
+    const refused = probes.filter((probe) => probe.outcome === 'refused');
+
+    if (refused.length === 0) {
+        return null;
+    }
+
+    return `Refused: ${refused.map((probe) => `${probe.url} over ${probe.transport} (${probe.error ?? 'no reason'})`).join(', ')}.`;
 }
 
 function dedupe(targets: IceTarget[]): IceTarget[] {

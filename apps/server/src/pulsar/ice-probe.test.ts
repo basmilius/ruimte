@@ -3,15 +3,18 @@ import { createHmac } from 'node:crypto';
 import { parseIceUrl, probeTarget, type IceTarget, type OpenExchange, type StunExchange } from './ice-probe.ts';
 import { STUN_ATTRIBUTE, STUN_METHOD, attributeOf, decodeMessage, longTermKey, type StunMessage } from './stun.ts';
 
-function answer(request: StunMessage, kind: 'success' | 'error', code?: number, extra: Array<[number, string]> = []): StunMessage {
+function answer(request: StunMessage, kind: 'success' | 'error', code?: number, extra: Array<[number, string]> = [], reason = ''): StunMessage {
     const attributes = extra.map(([type, text]) => ({ type, value: new TextEncoder().encode(text) }));
     if (code !== undefined) {
-        attributes.push({ type: STUN_ATTRIBUTE.errorCode, value: new Uint8Array([0, 0, Math.floor(code / 100), code % 100]) });
+        attributes.push({
+            type: STUN_ATTRIBUTE.errorCode,
+            value: new Uint8Array([0, 0, Math.floor(code / 100), code % 100, ...new TextEncoder().encode(reason)])
+        });
     }
     return { method: request.method, kind, transactionId: request.transactionId, attributes };
 }
 
-function fakeTurn(options: { staleOnce?: boolean } = {}): { open: OpenExchange; asked: string[] } {
+function fakeTurn(options: { staleOnce?: boolean; full?: string } = {}): { open: OpenExchange; asked: string[] } {
     const asked: string[] = [];
     let stale = options.staleOnce === true;
     const key = longTermKey('user', 'ruimte', 'pass');
@@ -33,6 +36,9 @@ function fakeTurn(options: { staleOnce?: boolean } = {}): { open: OpenExchange; 
             const covered = bytes.slice(0, bytes.length - 24);
             if (createHmac('sha1', key).update(covered).digest('hex') !== Buffer.from(integrity).toString('hex')) {
                 return answer(request, 'error', 401, [[STUN_ATTRIBUTE.realm, 'ruimte']]);
+            }
+            if (options.full !== undefined) {
+                return answer(request, 'error', 486, [], options.full);
             }
             if (stale) {
                 stale = false;
@@ -89,6 +95,11 @@ describe('probing a server', () => {
         const probe = await probeTarget({ ...TURN, credential: 'wrong' }, open);
         expect(probe.outcome).toBe('refused');
         expect(probe.error).toBe('Allocate answered 401');
+    });
+
+    test('a relay that is full says so in its own words, on one line', async () => {
+        const { open } = fakeTurn({ full: 'Allocation Bandwidth\r\n Quota Reached' });
+        expect(await probeTarget(TURN, open)).toMatchObject({ outcome: 'refused', error: 'Allocate answered 486 Allocation Bandwidth Quota Reached' });
     });
 
     test('a STUN server is asked for a binding', async () => {

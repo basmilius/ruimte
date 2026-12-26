@@ -24,6 +24,9 @@ export const STUN_ATTRIBUTE = {
     requestedTransport: 0x0019
 } as const;
 
+// RFC 8489, 14.8 keeps a reason phrase under 128 characters.
+const MAX_REASON_LENGTH = 127;
+
 // The protocol number of UDP, the one transport a TURN allocation is asked for here.
 const UDP_PROTOCOL = 17;
 
@@ -132,6 +135,22 @@ export function errorCodeOf(message: StunMessage): number {
         return 0;
     }
     return (value[2]! & 0x07) * 100 + value[3]!;
+}
+
+/* The reason phrase beside the code, which tells apart refusals that share one, such as the two quotas behind a 486. */
+export function errorReasonOf(message: StunMessage): string {
+    const value = attributeOf(message, STUN_ATTRIBUTE.errorCode);
+
+    if (value === null) {
+        return '';
+    }
+
+    // The text is the server's own, so nothing in it may break a line of the log.
+    return new TextDecoder()
+        .decode(value.subarray(4))
+        .replace(/[^\x20-\x7e]/g, '')
+        .slice(0, MAX_REASON_LENGTH)
+        .trim();
 }
 
 export function textAttribute(type: number, text: string): StunAttribute {
