@@ -8,7 +8,7 @@ import XCTest
 
 final class SessionScreenTests: XCTestCase {
     @MainActor func testChatDeltasAppendToTextAndToolProgressWithoutLosingOrder() {
-        let model = ChatModel(client: SessionClientFake(), chatID: UUID().uuidString)
+        let model = ChatModel(client: ScriptedMachine(), chatID: UUID().uuidString)
         model.attached(
             .object([
                 "info": ChatWire.info(),
@@ -36,7 +36,7 @@ final class SessionScreenTests: XCTestCase {
     }
 
     @MainActor func testResetRemovesOldDeltaTargetsAndPendingApproval() {
-        let model = ChatModel(client: SessionClientFake(), chatID: UUID().uuidString)
+        let model = ChatModel(client: ScriptedMachine(), chatID: UUID().uuidString)
         model.attached(
             .object([
                 "info": ChatWire.info(),
@@ -53,8 +53,7 @@ final class SessionScreenTests: XCTestCase {
     }
 
     @MainActor func testSendFailureKeepsDraftAndAttachments() async {
-        let client = SessionClientFake()
-        client.failure = true
+        let client = ScriptedMachine([.chatSend: { _ in throw MachineClientError.disconnected }])
         let id = UUID().uuidString
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -76,37 +75,38 @@ final class SessionScreenTests: XCTestCase {
     }
 
     @MainActor func testInputIsSerializedAndNeverResizesRemoteTerminal() async {
-        let client = SessionClientFake()
-        client.holdWrites = true
+        let client = ScriptedMachine()
+        client.hold(.sessionWrite)
         let model = TerminalModel(client: client, sessionID: "terminal")
         model.connected = true
         model.write("a")
-        await client.waitForRequest(.sessionWrite, count: 1)
+        await client.waitForRequest(.sessionWrite)
         model.write("b")
         model.write("c")
-        XCTAssertEqual(client.requests.filter { $0.0 == .sessionWrite }.count, 1)
-        client.finishWrite()
+        XCTAssertEqual(client.requests, [.sessionWrite])
+        client.release(.sessionWrite)
         await client.waitForRequest(.sessionWrite, count: 2)
-        XCTAssertEqual(
-            client.requests.filter { $0.0 == .sessionWrite }.map { $0.1["data"]?.stringValue }, ["a", "bc"])
-        XCTAssertFalse(client.requests.contains { $0.0 == .sessionResize })
-        client.finishWrite()
+        XCTAssertEqual(client.requests, [.sessionWrite, .sessionWrite])
+        XCTAssertEqual(client.sent.map { $0.payload["data"]?.stringValue }, ["a", "bc"])
     }
 
     @MainActor func testTerminalFollowAttachAndResyncReplaceBufferedOutput() async {
-        let client = SessionClientFake()
-        client.responses[.sessionAttach] = .object([
-            "screen": .string("snapshot"), "cols": .number(132), "rows": .number(48), "exited": .bool(false),
+        let client = ScriptedMachine([
+            .sessionAttach: { _ in
+                .object([
+                    "screen": .string("snapshot"), "cols": .number(132), "rows": .number(48), "exited": .bool(false),
+                ])
+            },
+            .sessionList: { _ in .object(["sessions": .array([])]) },
         ])
-        client.responses[.sessionList] = .object(["sessions": .array([])])
         let model = TerminalModel(client: client, sessionID: "terminal")
         var displayed: [(String, Bool)] = []
         model.render = { text, reset in
             displayed.append((text, reset))
         }
         model.start()
-        await client.waitForRequest(.sessionList, count: 1)
-        let attach = client.requests.first { $0.0 == .sessionAttach }!.1
+        await client.waitForRequest(.sessionList)
+        let attach = client.sent.first { $0.type == .sessionAttach }!.payload
         XCTAssertEqual(attach["follow"], .bool(true))
         XCTAssertNil(attach["cols"])
         XCTAssertEqual(model.cols, 132)
@@ -122,7 +122,7 @@ final class SessionScreenTests: XCTestCase {
         XCTAssertEqual(resized, [100, 30])
         XCTAssertEqual(model.cols, 100)
         model.stop()
-        XCTAssertTrue(client.handlers.values.allSatisfy(\.isEmpty))
+        XCTAssertEqual(client.listeners, 0)
     }
 
     @MainActor func testARequestThatEndsWithTheLinkShowsNoError() async {
@@ -148,7 +148,7 @@ final class SessionScreenTests: XCTestCase {
     /// The terminal view flushes output from its update. While SwiftUI tracked the buffer, every flush invalidated the
     /// update it ran in, which ran again without end and froze the app as soon as a terminal opened.
     @MainActor func testFlushingOutputNeverInvalidatesTheViewThatFlushedIt() {
-        let model = TerminalModel(client: SessionClientFake(), sessionID: "terminal")
+        let model = TerminalModel(client: ScriptedMachine(), sessionID: "terminal")
         var displayed: [String] = []
         model.render = { text, _ in displayed.append(text) }
         let invalidated = InvalidationFlag()
@@ -165,7 +165,7 @@ final class SessionScreenTests: XCTestCase {
     }
 
     @MainActor func testAttentionMarksOnlyUnseenCompletionsAndClearsOnFocus() {
-        let store = AttentionStore(client: SessionClientFake())
+        let store = AttentionStore(client: ScriptedMachine())
         store.update("terminal", status: .idle)
         XCTAssertFalse(store.unseen.contains("terminal"))
         store.update("terminal", status: .running)
@@ -196,44 +196,5 @@ final class InvalidationFlag: Sendable {
     var raised: Bool {
         get { state.withLock { $0 } }
         set { state.withLock { $0 = newValue } }
-    }
-}
-
-@MainActor private final class SessionClientFake: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    var responses: [WireRequest: JSONValue] = [:]
-    var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
-    var failure = false
-    var holdWrites = false
-    private var writeContinuation: CheckedContinuation<JSONValue, any Error>?
-    private var waiters: [(WireRequest, Int, CheckedContinuation<Void, Never>)] = []
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        let ready = waiters.filter { target, count, _ in requests.filter { $0.0 == target }.count >= count }
-        waiters.removeAll { target, count, _ in requests.filter { $0.0 == target }.count >= count }
-        ready.forEach { $0.2.resume() }
-        if failure { throw MachineClientError.disconnected }
-        if holdWrites && type == .sessionWrite {
-            return try await withCheckedThrowingContinuation { writeContinuation = $0 }
-        }
-        return responses[type] ?? .object([:])
-    }
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        let id = UUID()
-        handlers[event, default: [:]][id] = handler
-        return { [weak self] in self?.handlers[event]?[id] = nil }
-    }
-    func emit(_ event: WireEvent, _ value: JSONValue) {
-        for handler in handlers[event, default: [:]].values { handler(value) }
-    }
-    func finishWrite() {
-        let continuation = writeContinuation
-        writeContinuation = nil
-        continuation?.resume(returning: .object([:]))
-    }
-    func waitForRequest(_ type: WireRequest, count: Int) async {
-        if requests.filter({ $0.0 == type }).count >= count { return }
-        await withCheckedContinuation { waiters.append((type, count, $0)) }
     }
 }
