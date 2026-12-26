@@ -110,9 +110,8 @@ private final class Posted {
 struct PacedTests {
     @Test func postsEveryStepInOrder() async {
         let posted = Posted()
-        let sent = await Paced.run([1, 2, 3], gap: .zero) { posted.steps.append($0) }
+        await Paced.run([1, 2, 3], gap: .zero) { posted.steps.append($0) }
         #expect(posted.steps == [1, 2, 3])
-        #expect(sent == 3)
     }
 
     @Test func sendsNothingPastTheStepUnderWayOnceCancelled() async {
@@ -124,7 +123,7 @@ struct PacedTests {
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
-        #expect(await task.value == 1)
+        await task.value
         #expect(posted.steps == [1])
     }
 }

@@ -1,4 +1,4 @@
-import Foundation
+import CoreGraphics
 
 /// A key combination with Command as a menu shows it, so a combo can be matched to the menu item it stands for.
 /// Keys posted to an app behind the person's work reach its views but never its menu's key equivalents, so such a
@@ -11,24 +11,15 @@ public enum MenuShortcut {
         guard let key = KeyCombo.character(of: parts.key) else {
             return nil
         }
-        var modifiers = Set<String>()
-        for part in parts.modifiers {
-            switch part {
-            case "cmd", "command":
-                modifiers.insert("cmd")
-            case "shift":
-                modifiers.insert("shift")
-            case "alt", "option", "opt":
-                modifiers.insert("option")
-            case "ctrl", "control":
-                modifiers.insert("ctrl")
-            default:
-                return nil
-            }
-        }
-        guard modifiers.contains("cmd") else {
+        // The written modifiers, not the flags of the parsed combo: `plus` adds Shift there, which a menu does not list.
+        guard let flags = try? KeyCombo.flags(of: parts.modifiers, in: combo), flags.contains(.maskCommand),
+            !flags.contains(.maskSecondaryFn)
+        else {
             return nil
         }
-        return (["ctrl", "option", "shift", "cmd"].filter(modifiers.contains) + [key]).joined(separator: "+")
+        let names: [(CGEventFlags, String)] = [
+            (.maskControl, "ctrl"), (.maskAlternate, "option"), (.maskShift, "shift"), (.maskCommand, "cmd"),
+        ]
+        return (names.filter { flags.contains($0.0) }.map(\.1) + [key]).joined(separator: "+")
     }
 }

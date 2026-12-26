@@ -163,12 +163,6 @@ public protocol MotionHost {
 }
 
 public extension MotionHost {
-    func run(_ tracks: [Track], on layer: CALayer) {
-        for track in tracks {
-            run(track, on: layer)
-        }
-    }
-
     /// A loop or a one-shot that only decorates: gone under Reduce Motion.
     func play(_ track: Track, on layer: CALayer) {
         if moves {

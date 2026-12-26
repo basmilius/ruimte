@@ -141,36 +141,8 @@ public struct PhantomOutline: Equatable, Sendable {
     }
 }
 
-public struct CubicSegment: Equatable, Sendable {
-    public var control1: CGPoint
-    public var control2: CGPoint
-    public var end: CGPoint
-}
-
-/// A closed outline of cubic segments, as the design writes the arrow and the finger.
-public struct PhantomPath: Equatable, Sendable {
-    public var start: CGPoint
-    public var segments: [CubicSegment]
-
-    public init(start: CGPoint, segments: [CubicSegment]) {
-        self.start = start
-        self.segments = segments
-    }
-
-    public var cgPath: CGPath {
-        let path = CGMutablePath()
-        path.move(to: start)
-        for segment in segments {
-            path.addCurve(to: segment.end, control1: segment.control1, control2: segment.control2)
-        }
-        path.closeSubpath()
-        return path
-    }
-}
-
 public enum PhantomForm: String, CaseIterable, Sendable {
     case arrow
-    case finger
     /// The closed hand of dragging, with the middle of its palm on the hotspot as the system's grab cursor.
     case hand
     /// The text cursor of typing, 16 tall and centered on the hotspot.
@@ -188,8 +160,6 @@ public enum PhantomForm: String, CaseIterable, Sendable {
         switch self {
         case .arrow:
             return PhantomGeometry.rounded([CGPoint(x: 4, y: 3.5), CGPoint(x: 20.5, y: 10.5), CGPoint(x: 13.5, y: 13.5), CGPoint(x: 10.5, y: 20.5)], cut: PhantomGeometry.arrowCut)
-        case .finger:
-            return PhantomGeometry.oval(center: CGPoint(x: 4, y: 3.5), radiusX: 10, radiusY: 10).cgPath
         case .hand:
             return PhantomGeometry.hand
         case .beam:
@@ -198,8 +168,7 @@ public enum PhantomForm: String, CaseIterable, Sendable {
     }
 }
 
-/// The path math of the design, in its 24 × 24 box with y down. Every coordinate is rounded to hundredths as the
-/// design's path strings are, so a form here is the very outline the design draws.
+/// The path math of the design, in its 24 × 24 box with y down.
 public enum PhantomGeometry {
     /// The design draws the hand around (4.4, 5.6) and moves it onto the hotspot.
     static let handShift = CGPoint(x: -4.4, y: -5.6)
@@ -257,28 +226,6 @@ public enum PhantomGeometry {
         return path
     }
 
-    /// Half up, as the design's rounding does, also for negative values.
-    static func round(_ value: CGFloat) -> CGFloat {
-        (value * 100 + 0.5).rounded(.down) / 100
-    }
-
-    static func round(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: round(point.x), y: round(point.y))
-    }
-
-    /// A straight side as a cubic, with its handles on the thirds.
-    static func line(_ from: CGPoint, _ to: CGPoint) -> CubicSegment {
-        CubicSegment(
-            control1: round(CGPoint(x: from.x + (to.x - from.x) / 3, y: from.y + (to.y - from.y) / 3)),
-            control2: round(CGPoint(x: from.x + 2 * (to.x - from.x) / 3, y: from.y + 2 * (to.y - from.y) / 3)),
-            end: round(to)
-        )
-    }
-
-    public static func poly(_ corners: [CGPoint]) -> PhantomPath {
-        PhantomPath(start: round(corners[0]), segments: corners.indices.map { line(corners[$0], corners[($0 + 1) % corners.count]) })
-    }
-
     /// How far along each side a corner of the arrow starts to bend: rounder than the design, by Bas's choice (2026-11-09).
     static let arrowCut: CGFloat = 1.4
 
@@ -304,22 +251,5 @@ public enum PhantomGeometry {
         }
         path.closeSubpath()
         return path
-    }
-
-    /// An ellipse from four quarter arcs, starting at the upper left.
-    public static func oval(center: CGPoint, radiusX: CGFloat, radiusY: CGFloat) -> PhantomPath {
-        let angles: [CGFloat] = [225, 315, 45, 135].map { $0 * .pi / 180 }
-        let points = angles.map { CGPoint(x: center.x + radiusX * cos($0), y: center.y + radiusY * sin($0)) }
-        let tangents = angles.map { CGPoint(x: -radiusX * sin($0), y: radiusY * cos($0)) }
-        let handle: CGFloat = 0.5523
-        let segments = (0..<4).map { i -> CubicSegment in
-            let next = (i + 1) % 4
-            return CubicSegment(
-                control1: round(CGPoint(x: points[i].x + handle * tangents[i].x, y: points[i].y + handle * tangents[i].y)),
-                control2: round(CGPoint(x: points[next].x - handle * tangents[next].x, y: points[next].y - handle * tangents[next].y)),
-                end: round(points[next])
-            )
-        }
-        return PhantomPath(start: round(points[0]), segments: segments)
     }
 }

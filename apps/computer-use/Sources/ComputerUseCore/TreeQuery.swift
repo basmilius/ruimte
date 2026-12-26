@@ -137,15 +137,12 @@ public enum DragPath {
 /// Synthesized input that goes out a step at a time, such as the wheel events of a scroll.
 public enum Paced {
     /// Posts each step with `gap` after it and stops before the next once the task is cancelled, so a pause, a
-    /// take-over or a stop lets at most the step under way go out. Answers how many went out.
-    @MainActor @discardableResult
-    public static func run<Step>(_ steps: [Step], gap: Duration, post: (Step) throws -> Void) async rethrows -> Int {
-        var sent = 0
+    /// take-over or a stop lets at most the step under way go out.
+    @MainActor
+    public static func run<Step>(_ steps: [Step], gap: Duration, post: (Step) throws -> Void) async rethrows {
         for step in steps where !Task.isCancelled {
             try post(step)
-            sent += 1
             try? await Task.sleep(for: gap)
         }
-        return sent
     }
 }

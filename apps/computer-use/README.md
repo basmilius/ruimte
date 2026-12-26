@@ -59,10 +59,10 @@ The daemon writes the overlay's words to `overlay.json`, reread at every action;
 The daemon tells the helper what it cannot see itself:
 
 ```json
-{ "command": "presence", "state": "think", "label": "Reading the inbox", "step": "Step 12 · Reading the inbox", "secret": "..." }
+{ "command": "presence", "state": "think", "step": "Step 12 · Reading the inbox", "secret": "..." }
 ```
 
-`state` is `think`, `waiting`, `permission`, `error`, `done` or `end`. Optional `step` replaces the menu's step line. `label` is still accepted and no longer shown, since the cursor carries no words. The reply is `{"session": true, "shown": "<state on screen>", "mode": "running|paused|takenOver"}`.
+`state` is `think`, `waiting`, `permission`, `error`, `done` or `end`. Optional `step` replaces the menu's step line. The reply is `{"session": true, "shown": "<state on screen>", "mode": "running|paused|takenOver"}`.
 
 `think`, `waiting`, `permission` and `error` start a session when none runs and are refused after a stop. `done` ends the session once its cursor faded; `"ends": true` makes any state do that after three seconds. `end` ends it at once, also paused or taken over, without the checkmark. Without a session, `done` and `end` answer `{"session": false, "shown": null}`.
 
@@ -98,8 +98,7 @@ cu wait <app> (--for T | --gone T | --element N --value V) [--timeout S]
                                          read the app until the condition holds (10 s, at most 110 s)
 cu menu <app>                            list the menu bar with indices
 cu menu <app> <index | "File > Save">    run a menu item
-cu presence <state> [--label T] [--step T]
-                                         think, waiting, permission, error, done or end
+cu presence <state> [--step T]           think, waiting, permission, error, done or end
 cu pause | resume | stop                 what the items of the menu bar item do
 cu quit                                  stop the agent
 cu render sheet|<state>                  development: the overlay as PNGs, see below

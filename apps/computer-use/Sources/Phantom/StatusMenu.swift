@@ -89,7 +89,7 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
             dot.frame = CGRect(x: rect.minX + MenuBarLook.dotLead, y: rect.midY - size / 2, width: size, height: size)
             dot.pulse(!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
-        head.update(title: content.title, line: "\(content.step) · \(content.time)", state: content.state)
+        head.update(title: content.title, line: "\(content.step) · \(content.time)")
     }
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
@@ -136,13 +136,13 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
 
 /// The sizes and images of the menu bar item and its head.
 @MainActor
-public enum MenuBarLook {
-    public static let mark: CGFloat = 14
-    public static let dot: CGFloat = 7
-    public static let pulse: Double = 2.4
-    public static let tile: CGFloat = 28
-    public static let tileRadius: CGFloat = 8
-    public static let tileMark: CGFloat = 16
+enum MenuBarLook {
+    static let mark: CGFloat = 14
+    static let dot: CGFloat = 7
+    static let pulse: Double = 2.4
+    static let tile: CGFloat = 28
+    static let tileRadius: CGFloat = 8
+    static let tileMark: CGFloat = 16
     /// The button pads its image already: the arrow starts at its tip, and the dot keeps a little more from the words.
     static let markTrail: CGFloat = 1
     static let dotLead: CGFloat = 0
@@ -150,7 +150,7 @@ public enum MenuBarLook {
 
     /// The arrow as a template image, so it takes the color of the menu bar, cut to start at its tip so the
     /// highlight has as much room on the left as on the right.
-    public static let arrow: NSImage = {
+    static let arrow: NSImage = {
         let scale = mark / OverlayStyle.Cursor.box
         let tip = OverlayStyle.Cursor.hotspot.x
         let image = form(.arrow, size: mark, color: .black, lead: -tip * scale, trail: markTrail - (OverlayStyle.Cursor.box - 20.5) * scale)
@@ -162,13 +162,13 @@ public enum MenuBarLook {
     static let placeholder = NSImage(size: NSSize(width: dotLead + dot + dotTrail, height: dot), flipped: false) { _ in true }
 
     /// A darker amber on a light menu bar, as the design has it, so the words stay legible.
-    public static func needsText(dark: Bool) -> NSColor {
+    static func needsText(dark: Bool) -> NSColor {
         NSColor(cgColor: dark ? OverlayStyle.color(.needs) : .hex(0xB45309)) ?? .systemOrange
     }
 
     /// A form of the cursor filled with one color, in a square of `size` points as its 24-point box, with room
     /// beside it.
-    public static func form(_ form: PhantomForm, size: CGFloat, color: NSColor, lead: CGFloat = 0, trail: CGFloat = 0) -> NSImage {
+    static func form(_ form: PhantomForm, size: CGFloat, color: NSColor, lead: CGFloat = 0, trail: CGFloat = 0) -> NSImage {
         NSImage(size: NSSize(width: lead + size + trail, height: size), flipped: true) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else {
                 return false
@@ -185,7 +185,7 @@ public enum MenuBarLook {
 
 /// The head of the menu, which nothing chooses: a graphite tile with the cursor in white, the title and the step with the time.
 @MainActor
-public final class MenuHeadView: NSView {
+final class MenuHeadView: NSView {
     private let tile = NSImageView()
     private let title = NSTextField(labelWithString: "")
     private let line = NSTextField(labelWithString: "")
@@ -193,7 +193,7 @@ public final class MenuHeadView: NSView {
     private static let gap: CGFloat = 10
     private static let minimumWidth: CGFloat = 260
 
-    public init() {
+    init() {
         super.init(frame: .zero)
         let size = NSFont.menuFont(ofSize: 0).pointSize
         title.font = .systemFont(ofSize: size, weight: .semibold)
@@ -203,6 +203,7 @@ public final class MenuHeadView: NSView {
         tile.layer?.backgroundColor = OverlayStyle.Ink.fill
         tile.layer?.cornerRadius = MenuBarLook.tileRadius
         tile.imageScaling = .scaleNone
+        tile.image = MenuBarLook.form(.arrow, size: MenuBarLook.tileMark, color: .white)
         for view in [tile, title, line] {
             addSubview(view)
         }
@@ -213,9 +214,7 @@ public final class MenuHeadView: NSView {
         fatalError("init(coder:) is not used")
     }
 
-    public func update(title text: String, line lineText: String, state: PhantomState) {
-        let form = PhantomLook.of(PhantomLook.markState(state)).form
-        tile.image = MenuBarLook.form(form, size: MenuBarLook.tileMark, color: .white)
+    func update(title text: String, line lineText: String) {
         title.stringValue = text
         line.stringValue = lineText
         layoutContent()

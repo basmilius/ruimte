@@ -28,15 +28,14 @@ usage: cu <command> [arguments]
                                         value V, 10 s by default and 110 s at most, then answer with a state
   menu <app>                            list the menu bar with indices
   menu <app> <index | "File > Save">    run a menu item
-  presence <state> [--label T] [--step T]
-                                        show what the agent is doing: think, waiting, permission,
+  presence <state> [--step T]           show what the agent is doing: think, waiting, permission,
                                         error or done; end ends the session at once
   pause | resume | stop                  what the items of the menu bar item do
   quit                                  stop the agent
 
 Development only, drawn in this process without the agent:
   render sheet|<state>                  PNGs of the overlay: every state, or one state
-      [--theme light|dark|both] [--scale 1|2|3|all] [--at SECONDS] [--working dots|arc]
+      [--theme light|dark|both] [--scale 1|2|3|all] [--at SECONDS]
       [--direction up|down|left|right] [--reduce-motion] [--out DIR]
   preview                               a window with every state live, the travel between buttons,
                                         and the menu bar item with its menu
@@ -58,7 +57,7 @@ Output is JSON on stdout. On failure the exit code is 1, stdout holds {"error": 
 and stderr repeats the message. Put `--` before text that starts with `--`.
 """
 
-let flagNames: Set<String> = ["text", "no-prompt", "no-screenshot", "state", "front", "help", "held", "reduce-motion"]
+let flagNames: Set<String> = ["text", "no-prompt", "no-screenshot", "state", "front", "help", "reduce-motion"]
 
 struct Arguments {
     var positionals: [String] = []
@@ -66,14 +65,9 @@ struct Arguments {
     var flags: Set<String> = []
 }
 
-/// Pretty JSON prints `{}` for what cannot be encoded, compact JSON nothing.
 func printJSON(_ object: Any, pretty: Bool = true) {
     let options: JSONSerialization.WritingOptions = pretty ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
-    guard JSONSerialization.isValidJSONObject(object),
-          let data = try? JSONSerialization.data(withJSONObject: object, options: options) else {
-        if pretty {
-            print("{}")
-        }
+    guard let data = try? JSONSerialization.data(withJSONObject: object, options: options) else {
         return
     }
     FileHandle.standardOutput.write(data + Data("\n".utf8))
@@ -243,7 +237,6 @@ func makeRequest(_ command: String, _ arguments: Arguments) -> Request {
             fail("`cu presence` needs a state: \(PresenceRequest.names.joined(separator: ", "))")
         }
         request.state = state
-        request.label = arguments.options["label"]
         request.step = arguments.options["step"]
     default:
         fail("unknown command \"\(command)\"; run `cu help`")
@@ -358,7 +351,8 @@ func render(_ arguments: Arguments) {
     guard let what = arguments.positionals.first else {
         fail("`cu render` needs sheet or a state: \(PhantomState.allCases.map(\.rawValue).joined(separator: ", "))")
     }
-    if what != "sheet" && PhantomState(rawValue: what) == nil {
+    let state = PhantomState(rawValue: what)
+    if what != "sheet" && state == nil {
         fail("unknown state \"\(what)\"")
     }
     let scales: [CGFloat]
@@ -390,13 +384,14 @@ func render(_ arguments: Arguments) {
             options.theme = theme
             options.scale = scale
             options.time = doubleOption(arguments, "at")
-            options.working = choice(arguments, "working", WorkingStyle.self) ?? .dots
             options.scrollDirection = choice(arguments, "direction", ScrollDirection.self) ?? .down
             options.reduceMotion = arguments.flags.contains("reduce-motion")
             let name = "phantom-\(what)"
-            let image = what == "sheet"
-                ? PhantomSnapshot.sheet(options: options)
-                : PhantomSnapshot.state(PhantomState(rawValue: what) ?? .idle, options: options)
+            let image = if let state {
+                PhantomSnapshot.state(state, options: options)
+            } else {
+                PhantomSnapshot.sheet(options: options)
+            }
             guard let image else {
                 fail("could not draw \(what)")
             }

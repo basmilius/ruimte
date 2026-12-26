@@ -24,7 +24,7 @@ public enum ActivationUndo {
     }
 
     /// How recent the person's own click or key has to be to count as theirs.
-    public static let personWindow: TimeInterval = 0.5
+    private static let personWindow: TimeInterval = 0.5
 
     public static func shouldUndo(now: TimeInterval, keepUntil: TimeInterval?, sinceMouseDown: TimeInterval, sinceKey: TimeInterval) -> Bool {
         guard let keepUntil, now < keepUntil else {

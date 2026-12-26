@@ -30,7 +30,7 @@ struct DesktopSessionTests {
             #expect(request.desktopToken != session.token)
             #expect(refusal { try session.check(request, hasSnapshot: false) } == (session.unavailable ? "desktop-unavailable" : "desktop-changed"))
         }
-        try session.check("apps")
+        try session.check(Request(command: "apps"), hasSnapshot: true)
     }
 
     @Test func aDelayedRequestIsRejectedEvenAfterAnotherFreshState() throws {
@@ -87,19 +87,19 @@ struct DesktopSessionTests {
 
     @Test func unlockRequiresARealReadingBeforeAnyInput() throws {
         var session = DesktopSession()
-        try session.check("type")
+        try session.check(Request(command: "type"), hasSnapshot: true)
         session.receive(.locked)
         session.receive(.locked)
-        #expect(throws: AgentError.self) { try session.check("state") }
-        #expect(throws: AgentError.self) { try session.check("open") }
+        #expect(throws: AgentError.self) { try session.check(Request(command: "state"), hasSnapshot: true) }
+        #expect(throws: AgentError.self) { try session.check(Request(command: "open"), hasSnapshot: true) }
         session.inspected()
         session.receive(.unlocked)
-        try session.check("state")
+        try session.check(Request(command: "state"), hasSnapshot: true)
         for command in ["read", "wait", "click", "type", "sequence-step", "sequence-state", "key", "menu", "set-value"] {
-            #expect(throws: AgentError.self) { try session.check(command) }
+            #expect(throws: AgentError.self) { try session.check(Request(command: command), hasSnapshot: true) }
         }
         session.inspected()
-        try session.check("type")
+        try session.check(Request(command: "type"), hasSnapshot: true)
     }
 
     @Test func returningToTheConsoleIsIndependentOfUnlocking() throws {
@@ -107,13 +107,13 @@ struct DesktopSessionTests {
         session.receive(.leftConsole)
         session.receive(.locked)
         session.receive(.returnedToConsole)
-        #expect(throws: AgentError.self) { try session.check("state") }
+        #expect(throws: AgentError.self) { try session.check(Request(command: "state"), hasSnapshot: true) }
         session.receive(.leftConsole)
         session.receive(.unlocked)
-        #expect(throws: AgentError.self) { try session.check("state") }
+        #expect(throws: AgentError.self) { try session.check(Request(command: "state"), hasSnapshot: true) }
         session.receive(.returnedToConsole)
-        try session.check("state")
-        #expect(throws: AgentError.self) { try session.check("key") }
+        try session.check(Request(command: "state"), hasSnapshot: true)
+        #expect(throws: AgentError.self) { try session.check(Request(command: "key"), hasSnapshot: true) }
     }
 
     @Test func anUnlockWithoutALockStillInvalidatesOldInput() {
@@ -121,7 +121,7 @@ struct DesktopSessionTests {
         let generation = session.generation
         session.receive(.unlocked)
         #expect(generation != session.generation)
-        #expect(throws: AgentError.self) { try session.check("type") }
+        #expect(throws: AgentError.self) { try session.check(Request(command: "type"), hasSnapshot: true) }
     }
 
     @Test func aFreshInspectionCannotReviveAnInterruptedCall() throws {
@@ -130,7 +130,7 @@ struct DesktopSessionTests {
         session.receive(.locked)
         session.receive(.unlocked)
         session.inspected()
-        try session.check("type")
+        try session.check(Request(command: "type"), hasSnapshot: true)
         #expect(generation != session.generation)
     }
 }

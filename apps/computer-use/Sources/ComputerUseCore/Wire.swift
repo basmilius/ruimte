@@ -49,8 +49,6 @@ public struct Request: Codable, Sendable {
     public var timeout: Double?
     /// The `presence` state: one of `PhantomState.presenceStates`.
     public var state: String?
-    /// Words beside the cursor for a `presence` state, instead of the default for it.
-    public var label: String?
     /// The step line of the menu bar item for a `presence` state.
     public var step: String?
     /// For a `presence` state: show it for a moment, then end the session the way `done` does.

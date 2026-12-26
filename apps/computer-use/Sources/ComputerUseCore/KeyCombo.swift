@@ -74,12 +74,7 @@ public struct KeyCombo: Sendable {
         return keys.first { $0.value == code && $0.key.count == 1 }?.key
     }
 
-    public static func parse(_ text: String) throws -> KeyCombo {
-        let (modifiers, keyName) = split(text)
-        guard !keyName.isEmpty else {
-            throw AgentError("\"\(text)\" has no key; write it like cmd+n, shift+tab or return")
-        }
-
+    static func flags(of modifiers: [String], in text: String) throws -> CGEventFlags {
         var flags: CGEventFlags = []
         for modifier in modifiers {
             switch modifier {
@@ -97,6 +92,16 @@ public struct KeyCombo: Sendable {
                 throw AgentError("unknown modifier \"\(modifier)\" in \"\(text)\"; use cmd, shift, option, ctrl or fn")
             }
         }
+        return flags
+    }
+
+    public static func parse(_ text: String) throws -> KeyCombo {
+        let (modifiers, keyName) = split(text)
+        guard !keyName.isEmpty else {
+            throw AgentError("\"\(text)\" has no key; write it like cmd+n, shift+tab or return")
+        }
+
+        var flags = try flags(of: modifiers, in: text)
 
         let code: CGKeyCode
         if keyName == "plus" {

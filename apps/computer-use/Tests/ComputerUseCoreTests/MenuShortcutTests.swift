@@ -23,5 +23,6 @@ struct MenuShortcutTests {
         #expect(MenuShortcut.canonical("cmd+return") == nil)
         #expect(MenuShortcut.canonical("cmd+") == nil)
         #expect(MenuShortcut.canonical("cmd+hyper+k") == nil)
+        #expect(MenuShortcut.canonical("fn+cmd+k") == nil)
     }
 }

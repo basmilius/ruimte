@@ -1,17 +1,6 @@
 import ComputerUseCore
 import CoreGraphics
 
-/// How "working" looks: three dots in the drop, or a turning arc.
-public enum WorkingStyle: String, CaseIterable, Sendable {
-    case dots
-    case arc
-}
-
-/// What sits inside the form.
-public enum PhantomGlyph: Sendable {
-    case handLines
-}
-
 /// A sign beside the arrow, grown out of its notch.
 public enum PhantomMark: Hashable, Sendable {
     /// Four white rounded corners that focus from outside in.
@@ -25,8 +14,6 @@ public enum PhantomMark: Hashable, Sendable {
 public enum PhantomDisc: String, Sendable {
     /// Ruimte's blue, with white dots that wave.
     case dots
-    /// Ruimte's blue, with a white arc that turns.
-    case arc
     /// Amber, with a white dot that pulses.
     case waiting
     /// Amber, with a white question mark.
@@ -48,12 +35,11 @@ public enum PhantomBeat: Sendable {
     case fade
 }
 
-/// The state table of the design (8a): form, sign color, glyph, mark, ring and motion of every state.
+/// The state table of the design (8a): form, mark, ring and motion of every state.
 public struct PhantomLook: Sendable {
     public var form: PhantomForm
-    /// The color of the glyph or mark; nil is white.
-    public var tone: PhantomTone?
-    public var glyph: PhantomGlyph?
+    /// The lines between the fingers and along the thumb of the hand.
+    public var handLines = false
     public var mark: PhantomMark?
     /// The radius of the white ring around the hotspot.
     public var ring: CGFloat?
@@ -63,10 +49,9 @@ public struct PhantomLook: Sendable {
     /// Hollow and a little smaller: present, but it touches nothing.
     public var ghost = false
     public var scale: CGFloat = 1
-    public var fillOpacity: CGFloat = 1
     public var rimWidth = OverlayStyle.Cursor.rimWidth
 
-    public static func of(_ state: PhantomState, working: WorkingStyle = .dots) -> PhantomLook {
+    public static func of(_ state: PhantomState) -> PhantomLook {
         let style = OverlayStyle.Cursor.self
         switch state {
         case .idle, .move:
@@ -76,7 +61,7 @@ public struct PhantomLook: Sendable {
         case .click:
             return PhantomLook(form: .arrow, ring: style.clickRing, beat: .press)
         case .drag:
-            return PhantomLook(form: .hand, glyph: .handLines, drift: true, rimWidth: style.handRimWidth)
+            return PhantomLook(form: .hand, handLines: true,drift: true, rimWidth: style.handRimWidth)
         case .type:
             return PhantomLook(form: .beam, beat: .typing, rimWidth: style.beamRimWidth)
         case .scroll:
@@ -84,31 +69,19 @@ public struct PhantomLook: Sendable {
         case .look:
             return PhantomLook(form: .arrow, mark: .look)
         case .think:
-            return PhantomLook(form: .arrow, tone: .working, mark: .disc(working == .arc ? .arc : .dots))
+            return PhantomLook(form: .arrow, mark: .disc(.dots))
         case .waiting:
-            return PhantomLook(form: .arrow, tone: .needs, mark: .disc(.waiting))
+            return PhantomLook(form: .arrow, mark: .disc(.waiting))
         case .permission:
-            return PhantomLook(form: .arrow, tone: .needs, mark: .disc(.permission))
+            return PhantomLook(form: .arrow, mark: .disc(.permission))
         case .error:
-            return PhantomLook(form: .arrow, tone: .error, mark: .disc(.alert), beat: .nudge)
+            return PhantomLook(form: .arrow, mark: .disc(.alert), beat: .nudge)
         case .done:
-            return PhantomLook(form: .arrow, tone: .done, mark: .disc(.done), beat: .fade)
+            return PhantomLook(form: .arrow, mark: .disc(.done), beat: .fade)
         case .takeover:
             return PhantomLook(form: .arrow, ghost: true, scale: style.takeoverScale, rimWidth: style.rimWidth * style.ghostRimScale)
         case .paused:
-            return PhantomLook(form: .arrow, tone: .paused, mark: .disc(.paused))
-        case .tap:
-            return PhantomLook(form: .finger, ring: style.tapRing, fillOpacity: style.tapFillOpacity)
-        }
-    }
-
-    /// The cursor in the menu's head shows what the agent is, not each action it takes.
-    public static func markState(_ state: PhantomState) -> PhantomState {
-        switch state {
-        case .move, .hover, .click, .drag, .type, .scroll, .look, .error:
-            return .idle
-        default:
-            return state
+            return PhantomLook(form: .arrow, mark: .disc(.paused))
         }
     }
 }

@@ -51,14 +51,12 @@ public enum OverlayStyle {
         public static let beamRimWidth: CGFloat = 3.2
         public static let strokeWidth: CGFloat = 1
         public static let ghostRimScale: CGFloat = 0.7
-        public static let tapFillOpacity: CGFloat = 0.45
         public static let hoverScale: CGFloat = 1.08
         public static let takeoverScale: CGFloat = 0.86
         /// `drop-shadow(0 .5px .8px rgb(0 0 0 / .35))`; a CSS blur is twice the radius Core Animation takes.
         public static let shadow = ShadowStep(y: 0.5, blur: 0.8, alpha: 0.35)
-        /// Radii of the white ring around the hotspot.
+        /// Radius of the white ring around the hotspot.
         public static let clickRing: CGFloat = 13
-        public static let tapRing: CGFloat = 19
         public static let ringLine: CGFloat = 1.6
         public static let handLine: CGFloat = 0.75
         public static let handLineOpacity: CGFloat = 0.85
@@ -103,8 +101,8 @@ public enum OverlayStyle {
         /// The scale of hover and take over.
         public static let pose = Timing(duration: 0.22, easing: .cubic(0.2, 0, 0, 1))
         public static let color = Timing(duration: 0.2, easing: .ease)
-        public static let glyphIn = Timing(duration: 0.18, easing: .ease)
-        public static let glyphInDelay: Double = 0.15
+        public static let handLinesIn = Timing(duration: 0.18, easing: .ease)
+        public static let handLinesInDelay: Double = 0.15
         public static let press: Double = 0.5
         public static let pressScale: CGFloat = 0.9
         public static let ring: Double = 0.6
@@ -123,7 +121,6 @@ public enum OverlayStyle {
         public static let wheel: Double = 2.2
         public static let wave: Double = 2
         public static let waveStagger: Double = 0.2
-        public static let arc: Double = 1.6
         public static let pulse: Double = 2.8
         public static let draw = Timing(duration: 0.32, easing: .easeOut)
         public static let drawDelay: Double = 0.26
@@ -151,7 +148,7 @@ public enum PhantomTheme: String, CaseIterable, Sendable {
 
 /// The colors of the signs: Ruimte's blue while it thinks, needs you (waiting and permission), error, done and
 /// paused. Paused is gray, so it never reads as working or as a call for the person.
-public enum PhantomTone: String, Sendable {
+public enum PhantomTone: Sendable {
     case working
     case needs
     case error
