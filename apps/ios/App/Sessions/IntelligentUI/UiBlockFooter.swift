@@ -154,7 +154,7 @@ private struct UiLivePart: View {
     }
 
     private var words: String {
-        let source = live.source ?? live.sources.first ?? ""
+        let source = live.source ?? ""
         switch live.state {
         case .failed: return String(localized: "Could not read \(source)")
         case .refused: return String(localized: "Not allowed to read \(source)")

@@ -21,14 +21,9 @@ struct SubagentCrumb: Hashable, Identifiable {
     }
 }
 
-struct SubagentListRoute: Hashable, Identifiable {
-    let chatID: String
-    var id: String { chatID }
-}
-
 /// The state a sub-agent's entry shows in front of its title: the words of the wire, plus the cancelled and the paused
 /// that only a task's own record still tells apart from a failure and a run.
-enum SubagentStatusWord: String, CaseIterable {
+enum SubagentStatusWord: String {
     case running, paused, done, failed, cancelled
 
     /// Every word the wire has, so a status added to `ChatSubagentStatusSchema` stops compiling here.
@@ -47,6 +42,16 @@ enum SubagentStatusWord: String, CaseIterable {
         case .done: String(localized: "Done")
         case .failed: String(localized: "Failed")
         case .cancelled: String(localized: "Canceled")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .running: "loader-circle"
+        case .paused: "circle-pause"
+        case .done: "circle-check"
+        case .failed: "circle-x"
+        case .cancelled: "circle-slash"
         }
     }
 

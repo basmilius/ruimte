@@ -137,8 +137,17 @@ struct UiLinkFace {
     }
 }
 
+extension View {
+    /// Says in a popover why a link stayed text or did not open.
+    func uiReason(_ reason: Binding<String?>) -> some View {
+        popover(isPresented: reason.isPresent()) {
+            Text(reason.wrappedValue ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 /// A run of prose with the tags and links that stand in it, as one text that wraps like a paragraph. Links the agent
-/// wrote open only HTTP(S), through the host; anything else stays text.
+/// wrote open only HTTP(S); anything else stays text.
 struct UiInlineRun: View {
     let nodes: [UiNode]
     let parent: String
@@ -164,9 +173,7 @@ struct UiInlineRun: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.openURL, OpenURLAction(handler: handle))
-                .popover(isPresented: $reason.isPresent()) {
-                    Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-                }
+                .uiReason($reason)
                 .modifier(UiBrowserSheet(url: $browsing))
         }
     }
@@ -248,11 +255,7 @@ struct UiInlineRun: View {
             return .handled
         }
         guard let external = UiLinkDestination.externalURL(url.absoluteString) else { return .discarded }
-        if let open = context.host.openURL {
-            open(external)
-        } else {
-            browsing = external
-        }
+        browsing = external
         return .handled
     }
 }
@@ -337,9 +340,7 @@ struct UiLinkChip: View {
                 }
             }
         }
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 }
 
@@ -367,8 +368,7 @@ struct UiLinkRow: View {
     }
 }
 
-/// An address the agent wrote, in an in-app browser when the host has no way of its own to open it. Nothing loads
-/// before the tap.
+/// An address the agent wrote, in an in-app browser. Nothing loads before the tap.
 struct UiBrowserSheet: ViewModifier {
     @Binding var url: URL?
 

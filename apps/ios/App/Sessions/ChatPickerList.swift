@@ -37,7 +37,7 @@ struct ChatPickerList: View {
         } label: {
             PageRow(title: suggestion.title, subtitle: Self.subtitle(suggestion), indented: depth > 0) {
                 if let provider = suggestion.provider {
-                    ChatProviderMark(provider: provider, size: 18).foregroundStyle(MobileStyle.muted)
+                    ProviderMark(provider: provider, size: 18)
                 } else if suggestion.ruimte {
                     Image("RuimteMark").resizable().frame(width: 18, height: 18)
                         .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)

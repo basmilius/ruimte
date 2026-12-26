@@ -17,22 +17,18 @@ struct ChatVisual: Equatable, Identifiable {
     let maxHeight: Double
     /// Measured at publish in CSS pixels, ascending by width; empty while nobody measured the page.
     let heights: [Measure]
-    let size: Double
-    let turnID: String?
     /// Asked for by an agent for a mockup or a dashboard: the whole width of the thread rather than the reply column's.
     let wide: Bool
 
     init(
         id: String, title: String, at: Double, maxHeight: Double = ChatVisualContract.maxHeight,
-        heights: [Measure] = [], size: Double = 0, turnID: String? = nil, wide: Bool = false
+        heights: [Measure] = [], wide: Bool = false
     ) {
         self.id = id
         self.title = title
         self.at = at
         self.maxHeight = maxHeight
         self.heights = heights
-        self.size = size
-        self.turnID = turnID
         self.wide = wide
     }
 
@@ -47,7 +43,6 @@ struct ChatVisual: Equatable, Identifiable {
                 else { return nil }
                 return Measure(width: width, height: height)
             },
-            size: value.number("size"), turnID: value["turnId"]?.stringValue,
             wide: value["layout"]?.stringValue == "wide")
     }
 }
@@ -171,9 +166,17 @@ enum ChatVisualHeights {
     private var order: [String] = []
     private var reading: [String: Task<Data, Error>] = [:]
 
-    func page(_ id: String, read: @escaping @MainActor () async throws -> Data) async throws -> Data {
+    /// A visual's page, read the way any attachment of the chat is.
+    func page(_ id: String, client: any MachineRequesting, chatID: String) async throws -> Data {
         if let page = pages[id] { return page }
-        let task = reading[id] ?? Task { try await read() }
+        let task =
+            reading[id]
+            ?? Task {
+                try await client.readResource(
+                    .chatAttachment(chatID: chatID, id: id), maxBytes: ChatVisualContract.maxBytes
+                )
+                .data
+            }
         reading[id] = task
         do {
             let page = try await task.value
@@ -183,16 +186,6 @@ enum ChatVisualHeights {
         } catch {
             reading[id] = nil
             throw error
-        }
-    }
-
-    /// A visual's page, read the way any attachment of the chat is.
-    func page(_ id: String, client: any MachineRequesting, chatID: String) async throws -> Data {
-        try await page(id) {
-            try await client.readResource(
-                .chatAttachment(chatID: chatID, id: id), maxBytes: ChatVisualContract.maxBytes
-            )
-            .data
         }
     }
 

@@ -310,7 +310,7 @@ struct UiNodeView: View {
         case "Compare": UiCompareView(node: node)
         case "Model": UiModelView(node: node)
         case "Sources": UiSourcesView(node: node, context: context)
-        case "Source": UiSourceView(node: node, number: nil, context: context)
+        case "Source": UiSourceView(node: node, number: nil)
         case "File", "Commit", "Node": UiLinkRow(node: node, context: context)
         case "Diff": UiDiffView(node: node, context: context)
         case "Changes": UiChangesView(node: node, context: context)

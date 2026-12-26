@@ -115,8 +115,6 @@ struct UiMapView: View {
     @State private var wide = false
     private let reachability = UiMapReachability.shared
 
-    private static let wideFrom: CGFloat = 420
-
     init(node: UiNode, context: UiRenderContext) {
         self.node = node
         self.context = context
@@ -155,7 +153,7 @@ struct UiMapView: View {
             }
         }
         .modifier(UiPending(complete: node.complete))
-        .onGeometryChange(for: Bool.self, of: { $0.size.width >= Self.wideFrom }) { wide = $0 }
+        .onGeometryChange(for: Bool.self, of: { $0.size.width >= UiBlockWidth.two }) { wide = $0 }
         .onAppear { reachability.start() }
     }
 
@@ -269,13 +267,7 @@ private struct UiMapRow: View {
         .padding(.horizontal, UiTileStyle.padding).padding(.vertical, 8)
         .frame(maxHeight: .infinity, alignment: .top)
         .frame(minHeight: 48, alignment: .top)
-        .uiTile(horizontal: 0, vertical: 0)
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.accent, lineWidth: 2)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
+        .uiPickTile(picked: selected)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(selected ? [.isSelected] : [])

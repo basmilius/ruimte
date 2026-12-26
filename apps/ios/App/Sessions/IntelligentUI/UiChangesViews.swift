@@ -77,9 +77,7 @@ struct UiChangeView: View {
                     .padding(.leading, 30).padding(.trailing, 6).padding(.bottom, 6)
             }
         }
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 
     private func row(path: String, state: String?, added: Int?, removed: Int?, plain: Bool) -> some View {

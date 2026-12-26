@@ -114,8 +114,6 @@ struct UiChartView: View {
 
     private func plot(_ chart: UiChartData, kind: String, unit: String?) -> some View {
         let scale = grown || reduceMotion ? 1.0 : 0.0
-        // UiChartData only holds data whose range is finite.
-        let domain = UiChartData.range(chart.min, chart.max) ?? chart.min...chart.max
         let horizontal = kind == "hbar" || kind == "stacked"
         return Chart(chart.points) { point in
             let value = point.value * scale
@@ -154,7 +152,7 @@ struct UiChartView: View {
         }
         .chartForegroundStyleScale(domain: chart.series.map(\.key), range: colors(chart))
         .chartLegend(.hidden)
-        .modifier(UiChartScale(horizontal: horizontal, domain: domain, rows: chart.rows))
+        .modifier(UiChartScale(horizontal: horizontal, domain: chart.domain, rows: chart.rows))
         .chartXAxis {
             if horizontal { valueMarks(unit: unit) } else { labelMarks(chart) }
         }

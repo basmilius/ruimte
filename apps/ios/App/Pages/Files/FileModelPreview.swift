@@ -15,10 +15,12 @@ enum FileModel {
     }
 }
 
-/// A 3D model on a file's page, turned and zoomed by hand, with the way back to how it opened.
+/// A 3D model on a file's page or in a chat, turned and zoomed by hand, with the way back to how it opened.
 struct FileModelView: View {
     let model: FileModel
     let name: String
+    var toolSize: CGFloat = 16
+    var toolInset: CGFloat = 4
     /// A glTF the web viewer could not draw after all.
     let failed: () -> Void
     @Environment(\.colorScheme) private var colorScheme
@@ -32,7 +34,9 @@ struct FileModelView: View {
             switch model {
             case .scene(let scene):
                 UiSceneView(model: scene, label: name, dark: colorScheme == .dark, resets: resets)
-                    .overlay(alignment: .topTrailing) { UiModelTools(iconSize: 16) { resets += 1 }.padding(4) }
+                    .overlay(alignment: .topTrailing) {
+                        UiModelTools(iconSize: toolSize) { resets += 1 }.padding(toolInset)
+                    }
             case .page(let data):
                 UiModelWebView(
                     model: data, label: name, dark: colorScheme == .dark, resets: resets, playing: playing
@@ -48,7 +52,8 @@ struct FileModelView: View {
                 .overlay { if !drawn { Spinner(size: 16).foregroundStyle(MobileStyle.faint) } }
                 .overlay(alignment: .topTrailing) {
                     if drawn {
-                        UiModelTools(iconSize: 16, playing: animated ? $playing : nil) { resets += 1 }.padding(4)
+                        UiModelTools(iconSize: toolSize, playing: animated ? $playing : nil) { resets += 1 }
+                            .padding(toolInset)
                     }
                 }
             }

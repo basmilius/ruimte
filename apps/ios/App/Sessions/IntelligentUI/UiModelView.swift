@@ -54,7 +54,8 @@ enum UiModelFormat: Equatable {
         let nameLength = Int(header[26]) | Int(header[27]) << 8
         let name = [UInt8](data.dropFirst(30).prefix(nameLength))
         guard nameLength > 0, name.count == nameLength else { return false }
-        return String(decoding: name, as: UTF8.self).lowercased().range(of: #"\.usd[ac]?$"#, options: .regularExpression)
+        return String(decoding: name, as: UTF8.self).lowercased().range(
+            of: #"\.usd[ac]?$"#, options: .regularExpression)
             != nil
     }
 
@@ -231,9 +232,7 @@ final class UiModelScene: @unchecked Sendable {
 
 enum UiModelPhase {
     case waiting
-    case ready(UiModelScene)
-    /// A binary glTF, for the web viewer.
-    case page(Data)
+    case drawn(FileModel)
     /// The bytes could not be read this time, which the next appearance tries again.
     case unavailable
     /// The bytes of this attachment are no model the app opens, which reading them again does not change.
@@ -241,7 +240,7 @@ enum UiModelPhase {
 
     var problem: String? {
         switch self {
-        case .waiting, .ready, .page: nil
+        case .waiting, .drawn: nil
         case .unavailable: String(localized: "Model unavailable")
         case .unopenable: String(localized: "Could not open the model")
         }
@@ -253,10 +252,10 @@ enum UiModelPhase {
                 .chatAttachment(chatID: chat.chatID, id: attachment), maxBytes: WireConstants.chatModelMaxBytes)
         else { return .unavailable }
         guard let format = UiModelFormat.of(bytes.data) else { return .unopenable(attachment: attachment) }
-        guard format.opens else { return .page(bytes.data) }
+        guard format.opens else { return .drawn(.page(bytes.data)) }
         let data = bytes.data
         let scene = await Task.detached(priority: .userInitiated) { UiModelScene.open(data, format: format) }.value
-        return scene.map { .ready($0) } ?? .unopenable(attachment: attachment)
+        return scene.map { .drawn(.scene($0)) } ?? .unopenable(attachment: attachment)
     }
 }
 
@@ -265,12 +264,7 @@ enum UiModelPhase {
 struct UiModelView: View {
     let node: UiNode
     @Environment(\.chatContent) private var chat
-    @Environment(\.colorScheme) private var colorScheme
     @State private var phase: UiModelPhase = .waiting
-    @State private var resets = 0
-    @State private var drawn = false
-    @State private var animated = false
-    @State private var playing = false
 
     static let height: CGFloat = 320
 
@@ -281,29 +275,13 @@ struct UiModelView: View {
         let label = node.altLabel(fallback: String(localized: "3D model"))
         VStack(alignment: .leading, spacing: 6) {
             switch phase {
-            case .ready(let model):
-                tile {
-                    UiSceneView(model: model, label: label, dark: colorScheme == .dark, resets: resets)
+            case .drawn(let model):
+                FileModelView(model: model, name: label, toolSize: 14, toolInset: 0) {
+                    phase = .unopenable(attachment: attachment)
                 }
-                .overlay(alignment: .topTrailing) { UiModelTools(iconSize: 14) { resets += 1 } }
-            case .page(let data):
-                tile {
-                    UiModelWebView(
-                        model: data, label: label, dark: colorScheme == .dark, resets: resets, playing: playing
-                    ) { report in
-                        switch report {
-                        case .ready(let moves):
-                            drawn = true
-                            animated = moves
-                        case .failed:
-                            phase = .unopenable(attachment: attachment)
-                        }
-                    }
-                }
-                .overlay { if !drawn { Spinner(size: 16).foregroundStyle(MobileStyle.faint) } }
-                .overlay(alignment: .topTrailing) {
-                    if drawn { UiModelTools(iconSize: 14, playing: animated ? $playing : nil) { resets += 1 } }
-                }
+                .frame(height: Self.height)
+                .background(UiTileStyle.tile)
+                .clipShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
             case .waiting:
                 UiModelRow(name: alt ?? attachment ?? label, loading: true, problem: nil)
             case .unavailable, .unopenable:
@@ -325,17 +303,7 @@ struct UiModelView: View {
         .onDisappear {
             if case .unopenable = phase { return }
             phase = .waiting
-            drawn = false
-            animated = false
-            playing = false
         }
-    }
-
-    private func tile(@ViewBuilder _ model: () -> some View) -> some View {
-        model()
-            .frame(maxWidth: .infinity).frame(height: Self.height)
-            .background(UiTileStyle.tile)
-            .clipShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
     }
 }
 

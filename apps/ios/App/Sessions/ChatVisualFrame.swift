@@ -2,9 +2,26 @@ import SwiftUI
 import UIKit
 import WebKit
 
+/// A URL scheme that hands a web view what `answer` holds in memory for an address, and an error for any other.
+@MainActor class MemoryURLScheme: NSObject, WKURLSchemeHandler {
+    func answer(_ url: URL?) -> (response: HTTPURLResponse, data: Data)? { nil }
+
+    final func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        guard let answer = answer(task.request.url) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(answer.response)
+        task.didReceive(answer.data)
+        task.didFinish()
+    }
+
+    final func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
 /// Serves one visual's page from memory under a scheme of the app's own, with the policy the desktop's host page of a
 /// visual has, so the page never gets a `file:` origin, reaches no local file and runs on an opaque origin.
-@MainActor final class ChatVisualPageScheme: NSObject, WKURLSchemeHandler {
+@MainActor final class ChatVisualPageScheme: MemoryURLScheme {
     static let scheme = "ruimte-visual"
     let pageURL: URL
     private let page: Data
@@ -20,25 +37,13 @@ import WebKit
     }
 
     /// The page for its own address, whatever fragment that carries, and nothing for any other.
-    func answer(_ url: URL?) -> (response: HTTPURLResponse, data: Data)? {
+    override func answer(_ url: URL?) -> (response: HTTPURLResponse, data: Data)? {
         guard let url, ChatVisualNavigation.samePage(url, pageURL),
             let response = HTTPURLResponse(
                 url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ChatVisualContract.pageHeaders)
         else { return nil }
         return (response, page)
     }
-
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let answer = answer(task.request.url) else {
-            task.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        task.didReceive(answer.response)
-        task.didReceive(answer.data)
-        task.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
 /// Where a visual's page may go: its main frame stays on the page, and a frame inside it loads the web as the page's

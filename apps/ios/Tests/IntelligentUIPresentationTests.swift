@@ -24,8 +24,7 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     func testTheRendererOnlyNamesComponentsTheCatalogHas() {
         XCTAssertTrue(UiCatalog.literalParents.isSubset(of: UiCatalog.components))
-        XCTAssertTrue(UiCatalog.links.isSubset(of: UiCatalog.components))
-        XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalog.links))
+        XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalogData.links))
     }
 
     func testAChipCopiesTheHashOfACommitAndTheTitleOfANode() throws {
@@ -57,11 +56,10 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     func testKeyCapsPrintAsThePlatformDoes() {
         XCTAssertEqual(UiKeyCaps.caps("mod+K"), ["⌘", "K"])
-        XCTAssertEqual(UiKeyCaps.caps("mod+K", apple: false), ["Ctrl", "K"])
-        XCTAssertEqual(UiKeyCaps.caps("Mod + shift + p", apple: false), ["Ctrl", "Shift", "P"])
+        XCTAssertEqual(UiKeyCaps.caps("Mod + shift + p"), ["⇧", "⌘", "P"])
         XCTAssertEqual(UiKeyCaps.caps("ctrl+alt+shift+cmd+enter"), ["⌃", "⌥", "⇧", "⌘", "↩"])
         XCTAssertEqual(UiKeyCaps.caps("esc"), ["Esc"])
-        XCTAssertEqual(UiKeyCaps.caps("mod++", apple: false), ["Ctrl", "+"])
+        XCTAssertEqual(UiKeyCaps.caps("mod++"), ["⌘", "+"])
         XCTAssertEqual(UiKeyCaps.caps("g+g"), ["g", "g"])
         XCTAssertEqual(UiKeyCaps.caps("mod+PageDown"), ["⌘", "PageDown"])
         XCTAssertEqual(UiKeyCaps.caps("f5"), ["F5"])
@@ -394,23 +392,12 @@ final class IntelligentUIPresentationTests: XCTestCase {
     }
 
     func testAScaleNeedsASpanItCanDivideBy() throws {
-        let stacked = try XCTUnwrap(
-            UiChartData(
-                try node(
-                    #"{"id":"c","type":"Chart","props":{"kind":"stacked","data":[{"label":"Balance","income":10,"cost":-6}]}}"#
-                )))
-        XCTAssertEqual(stacked.kind, "bar")
-        XCTAssertEqual(stacked.min, -6)
         let hbar = try XCTUnwrap(
             UiChartData(
                 try node(
                     #"{"id":"c","type":"Chart","props":{"kind":"hbar","data":[{"label":"Core","value":-3}]}}"#)))
         XCTAssertEqual(hbar.kind, "hbar")
         XCTAssertEqual(UiChartData.range(hbar.min, hbar.max), -5...0)
-        XCTAssertNil(
-            UiChartData(
-                try node(
-                    #"{"id":"c","type":"Chart","props":{"kind":"bar","data":[{"label":"Huge","count":1.5e308}]}}"#)))
         XCTAssertNil(UiChartData.range(0, .leastNonzeroMagnitude))
         XCTAssertNil(UiChartData.range(0, 1e-310))
         XCTAssertNotNil(UiChartData.range(0, 1e-300))
@@ -441,7 +428,8 @@ final class IntelligentUIPresentationTests: XCTestCase {
             "$a": .object(["state": .string("fresh"), "readAt": .number(2_000)]),
             "$b": .object(["state": .string("failed"), "readAt": .number(3_000), "reason": .string("gone")]),
         ]
-        let live = UiLiveStatus.of(block: block, order: ["$b", "$a"], readings: readings, reading: false)
+        let live = UiLiveStatus.of(
+            block: block, order: ["$b", "$a"], readings: readings, reading: false, lastReadAt: ["$a": 2_000])
         XCTAssertEqual(live?.state, .failed)
         XCTAssertEqual(live?.source, "launch.status")
         XCTAssertEqual(live?.sources, ["launch.status", "git.status"])
@@ -600,25 +588,15 @@ final class IntelligentUIPresentationTests: XCTestCase {
         try NativePresentationProbe.enableAccessibility()
         XCTAssertEqual(try map(utrecht, omitted: 3).omitted, 3)
         XCTAssertEqual(try node(#"{"id":"x","type":"Map","props":{}}"#).omitted, 0)
-        func compiled(_ id: String, _ type: String, props: [String: JSONValue], children: [JSONValue] = []) -> JSONValue
-        {
-            .object([
-                "id": .string(id), "type": .string(type), "props": .object(props), "expressions": .object([:]),
-                "bindings": .object([:]), "children": .array(children), "complete": .bool(true),
-                "start": .number(0), "end": .number(1), "fallback": .string(""),
-            ])
-        }
         let places = (0..<53).map { index in
-            compiled(
-                "p\(index)", "Place", props: ["address": .string("Address \(index)")],
-                children: [
-                    compiled("label\(index)", "$text", props: ["text": .string("Place \(index)")])
-                ])
+            UiWire.node(
+                "p\(index)", "Place", ["address": .string("Address \(index)")],
+                [UiWire.node("label\(index)", "$text", ["text": .string("Place \(index)")])])
         }
         let block = try JSONValue.decode(Data(sliderBlock.utf8)).setting(
             "nodes",
             .array([
-                compiled("map", "Map", props: [:], children: places)
+                UiWire.node("map", "Map", [:], places)
             ]))
         let result = try await UiInterpreter().evaluate(block: block)
         let evaluated = try XCTUnwrap(UiNode(try XCTUnwrap(result["nodes"]?.arrayValue?.first)))
@@ -657,16 +635,6 @@ final class IntelligentUIPresentationTests: XCTestCase {
         let offline = try XCTUnwrap(UiMapView.note(tiles: true, online: false))
         XCTAssertNotEqual(off, offline)
         XCTAssertEqual(UiMapView.note(tiles: false, online: false), off)
-    }
-
-    func testAModelReadsItsAttachmentAltAndCaption() throws {
-        let model = try node(
-            #"{"id":"m","type":"Model","props":{"attachment":"att-1","alt":"Bracket"},"complete":true,"children":[{"id":"t","type":"$text","props":{"text":"A printed bracket"}}]}"#
-        )
-        XCTAssertNil(UiFallbackProblem.of(model, catalogVersion: 1))
-        XCTAssertEqual(model.string("attachment"), "att-1")
-        XCTAssertEqual(model.string("alt"), "Bracket")
-        XCTAssertEqual(model.label, "A printed bracket")
     }
 
     private func bytes(_ parts: [UInt8]...) -> Data { Data(parts.joined()) }

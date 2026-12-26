@@ -140,12 +140,16 @@ private struct MarkdownBlockView: View {
                         if let url = ChatFileReference.url(path) { openURL(url) }
                     }.font(.caption).frame(minHeight: 44)
                 case .web(let url, let name):
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFit().frame(maxHeight: 320)
-                    } placeholder: {
-                        ProgressView().frame(height: 80)
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFit().frame(maxHeight: 320).accessibilityLabel(name)
+                        } else if phase.error != nil {
+                            Label(String(localized: "Image preview unavailable"), lucideIcon: "image", iconSize: 14)
+                                .font(.caption).foregroundStyle(MobileStyle.muted)
+                        } else {
+                            ProgressView().frame(height: 80).accessibilityLabel(name)
+                        }
                     }
-                    .accessibilityLabel(name)
                 }
             }
         }
