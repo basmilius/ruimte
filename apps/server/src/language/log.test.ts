@@ -18,10 +18,10 @@ describe('language log', () => {
             log.push('install', `line ${i}`);
         }
         expect(log.tail()).toHaveLength(500);
-        expect(log.tail(1)[0].text).toBe('line 599');
+        expect(log.tail().at(-1)?.text).toBe('line 599');
         expect(log.tail()[0].text).toBe('line 100');
         log.push('host', 'x'.repeat(5000));
-        expect(log.tail(1)[0].text).toHaveLength(2003);
+        expect(log.tail().at(-1)?.text).toHaveLength(2003);
     });
 
     it('says what a stream last wrote, leaving trace out', () => {
