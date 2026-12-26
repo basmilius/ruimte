@@ -374,10 +374,9 @@ final class Agent {
         try checkSession(request)
         let keyWindow = try targetWindow(app, expected: expected)
         let generation = overlay.spaceGeneration
-        // A sheet is its own AX element and its own window on screen; the tree and the picture start at its parent.
-        let root = AX.container(of: keyWindow).window ?? keyWindow
+        let root = AX.rootWindow(of: keyWindow)
         let rootFrame = AX.frame(root) ?? .zero
-        let windowTarget = WindowStack.cursorTarget(pid: pid, frame: rootFrame, in: WindowCapture.stack(includingOtherSpaces: true))
+        let windowTarget = WindowCapture.window(pid: pid, frame: rootFrame)
         let earlier = snapshots[pid]
         let sameWindow = earlier.flatMap { CFEqual($0.window, root) ? $0 : nil }
         // Never retire handles into a different window, where an identical label could redirect an action.
@@ -476,7 +475,7 @@ final class Agent {
         }
         try checkSession(request)
         if let shot {
-            let current = WindowStack.cursorTarget(pid: pid, frame: AX.frame(root) ?? .zero, in: WindowCapture.stack(includingOtherSpaces: true))
+            let current = WindowCapture.window(pid: pid, frame: AX.frame(root) ?? .zero)
             guard current?.id == shot.windowID, current?.onScreen == true, current?.frame == windowTarget?.frame else {
                 throw AgentError("the original window changed while taking its screenshot. Read a fresh state")
             }
@@ -576,10 +575,10 @@ final class Agent {
     }
 
     /// Waits until the tree stops changing: the same text three polls in a row, or a timeout.
-    func settle(_ app: NSRunningApplication, timeout: Duration = .seconds(3)) async -> Bool {
+    func settle(_ app: NSRunningApplication) async -> Bool {
         let expected = snapshots[app.processIdentifier]?.window
         let clock = ContinuousClock()
-        let deadline = clock.now + timeout
+        let deadline = clock.now + .seconds(3)
         var stability = TreeStability()
         try? await Task.sleep(for: .milliseconds(120))
         while !Task.isCancelled && clock.now < deadline {
@@ -599,7 +598,7 @@ final class Agent {
         }
         var request = Request(command: "poll")
         request.maxElements = maxElements
-        let walker = walkTree(appElement, root: AX.container(of: keyWindow).window ?? keyWindow, keyWindow: keyWindow, request: request, previous: HandleTable())
+        let walker = walkTree(appElement, root: AX.rootWindow(of: keyWindow), keyWindow: keyWindow, request: request, previous: HandleTable())
         return walker.readRoot ? walker : nil
     }
 
@@ -678,7 +677,7 @@ final class Agent {
         return try await buildState(app, request)
     }
 
-    /// Wraps one action in the overlay: in front the cursor glides to the target first and shows the action there.
+    /// Wraps one action in the overlay: the cursor glides to the target first and shows the action there.
     func act(_ app: NSRunningApplication, _ request: Request, at point: CGPoint?, as action: ActionLook, reportPoint: Bool = true, _ body: () async throws -> [String: Any]) async throws -> [String: Any] {
         try checkStopped()
         begin(app, request, near: point, window: actionWindowFrame(app, request))

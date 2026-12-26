@@ -8,7 +8,6 @@ enum WindowCapture {
     struct Shot {
         let result: CaptureResult
         let windowID: CGWindowID
-        let onScreen: Bool
     }
 
     /// Captures a window by itself, so what covers it never shows and a window behind the person's work is
@@ -38,7 +37,7 @@ enum WindowCapture {
         }
         let path = try writePNG(image, label: label, directory: directory)
         let result = CaptureResult(path: path, pixelWidth: image.width, pixelHeight: image.height, origin: region.origin, pointSize: region.size)
-        return Shot(result: result, windowID: root.windowID, onScreen: root.isOnScreen)
+        return Shot(result: result, windowID: root.windowID)
     }
 
     /// The windows as their display shows them, over the area of the first; menus and popovers may hang outside it.
@@ -105,6 +104,11 @@ enum WindowCapture {
                 onScreen: !includingOtherSpaces || entry[kCGWindowIsOnscreen as String] as? Bool == true
             )
         }
+    }
+
+    /// The app's window an AX frame belongs to, on any Space.
+    static func window(pid: pid_t, frame: CGRect) -> StackedWindow? {
+        WindowStack.cursorTarget(pid: pid, frame: frame, in: stack(includingOtherSpaces: true))
     }
 
     private static func writePNG(_ image: CGImage, label: String, directory: URL) throws -> String {

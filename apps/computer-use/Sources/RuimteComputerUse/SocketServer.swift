@@ -62,7 +62,10 @@ final class SocketServer: Sendable {
                 if errno == EINTR {
                     continue
                 }
-                return
+                // It can fail in passing, such as with no descriptor free, and a loop that ended would leave clients waiting in the backlog.
+                NSLog("Ruimte Computer Use: \(UnixSocket.Failure.system("accept()"))")
+                Thread.sleep(forTimeInterval: 0.2)
+                continue
             }
             // Security boundary: the socket drives input on this Mac, so only this user's processes may use it.
             var uid: uid_t = 0

@@ -75,7 +75,7 @@ extension Agent {
               windows.count <= 32, windows.contains(where: { CFEqual($0, key) }),
               windows.allSatisfy({ Self.clearOfDialogs($0, until: deadline) }),
               let frame = AX.frame(key), frame == snapshot.frame,
-              let target = WindowStack.cursorTarget(pid: pid, frame: frame, in: WindowCapture.stack(includingOtherSpaces: true)),
+              let target = WindowCapture.window(pid: pid, frame: frame),
               target.id == snapshot.windowNumber, target.onScreen,
               !WindowStack.isCovered(target.id, in: WindowCapture.onScreenStack().filter { $0.pid != getpid() }) else {
             throw AgentError("the original window is unavailable, covered, or has a dialog or menu open")
