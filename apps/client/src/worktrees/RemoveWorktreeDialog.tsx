@@ -94,7 +94,7 @@ export function RemoveWorktreeDialog() {
             // One after the other, stopping at a refusal that asks the person again so what follows it stays as it was.
             for (const worktree of shown.worktrees) {
                 const result = await perform('worktree.remove', {
-                    branch: worktree.branch,
+                    path: worktree.path,
                     force: question.force,
                     stopAgent: stopping
                 }).catch((error: unknown) => {
@@ -120,15 +120,17 @@ export function RemoveWorktreeDialog() {
             }
             close();
         } catch (error: unknown) {
-            if (error instanceof ActionRefusal && error.code === 'agent-working') {
-                setAgentWorking(true);
-                return;
-            }
-            if (error instanceof ActionRefusal && error.code === 'worktree-has-work') {
+            if (error instanceof ActionRefusal && (error.code === 'agent-working' || error.code === 'worktree-has-work')) {
+                if (error.code === 'agent-working') {
+                    setAgentWorking(true);
+                }
+
+                // The worktrees before the refused one are gone by now, so the list is read again.
                 setReading(null);
                 setAttempt((count) => count + 1);
                 return;
             }
+
             close();
             showRemoveFailure(error);
         } finally {

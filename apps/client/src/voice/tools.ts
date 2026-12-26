@@ -1,4 +1,4 @@
-import { VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
+import { ActionRefusal, VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
 import {
     actionInput,
     confirmationOf,
@@ -39,7 +39,8 @@ interface ToolAction {
     kind: VoiceActionKind;
     label: string;
     detail: string;
-    undo?: () => void;
+    /* Rejects with the reason when the action can no longer be taken back. */
+    undo?: () => Promise<void>;
 }
 
 interface VoiceToolExecution {
@@ -76,8 +77,12 @@ function completed(name: ActionName, output: Record<string, unknown>, undoToken:
     if (reply.entry) {
         execution.action = { ...reply.entry };
         if (undoToken) {
-            execution.action.undo = () => {
-                void clientRegistry().then((actions) => actions.undo(undoToken, VOICE_ACTION_CALL));
+            execution.action.undo = async () => {
+                const result = await (await clientRegistry()).undo(undoToken, VOICE_ACTION_CALL);
+
+                if (result.status === 'failed') {
+                    throw new ActionRefusal(result.error.code, result.error.message);
+                }
             };
         }
     }
@@ -238,11 +243,12 @@ export async function executeVoiceTool(tool: string, rawArguments: string, spoke
     const action = result.action;
     const undo = action?.undo;
     if (action && undo) {
-        action.undo = () => {
+        action.undo = async () => {
             if (voiceWorkspaceRevision() !== revision) {
                 throw new Error('This action belongs to a previous workspace.');
             }
-            undo();
+
+            await undo();
         };
     }
     return result;

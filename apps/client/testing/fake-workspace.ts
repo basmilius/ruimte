@@ -59,7 +59,7 @@ export async function openFakeWorkspace(
     }
     const disconnect = connectFakeMachine(machine, endpointId);
     // Files share a page, and closing an earlier fixture stores its view there, which would win over `local`.
-    dropClientLocal(localStorage, endpointId, FAKE_PROJECT.projectId);
+    dropClientLocal(localStorage, endpointId, project.projectId);
     // Closed after the test if the test did not, so a test that failed before it got the fixture leaves no window open.
     const close = closedAfterTest(() => {
         showStart();

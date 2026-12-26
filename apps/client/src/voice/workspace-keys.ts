@@ -20,7 +20,7 @@ export function voiceKeys(): WorkspaceKeys {
             if (event.isComposing || isInFloatingLayer(event.target) || commandForKey('workspace', event, isApplePlatform()) !== 'voice-control') {
                 return false;
             }
-            if (voiceShortcut.press(event.timeStamp, event.repeat)) {
+            if (voiceShortcut.press(event)) {
                 event.preventDefault();
                 event.stopPropagation();
             }

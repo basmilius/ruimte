@@ -87,6 +87,15 @@ describe('Voice domain tools', () => {
         expect(cancelled.output.ok).toBe(false);
     });
 
+    test('an undo the canvas moved on from is refused, and says why', async () => {
+        const added = await run('manage_canvas', { action: 'node.create', viewId: 'main', kind: 'note', title: 'Todo' });
+        expect(added.output).toMatchObject({ ok: true });
+        defaultCanvases.of('main').getState().addNode('terminal', { x: 900, y: 0 }, { title: 'CLI' });
+
+        await expect(added.action!.undo!()).rejects.toThrow('The canvas changed after this action');
+        expect(Object.values(defaultCanvases.of('main').getState().nodes)).toHaveLength(2);
+    });
+
     test('reports unsupported terminal history for a resolved agent', async () => {
         defaultCanvases.of('main').getState().select([]);
         const none = await run('inspect_workspace', { action: 'target.resolve', target: 'agent' });

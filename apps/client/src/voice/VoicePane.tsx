@@ -56,6 +56,8 @@ export function VoicePane() {
         speechEagerness: localSpeechEagerness,
         ...machine.preferences
     };
+    // A pick sends every setting, so before the machine told its own it would overwrite them with this app's.
+    const unread = machine.kept && !machine.read;
 
     const chooseVoice = (voice: LiveVoice): void => {
         if (machine.kept) {
@@ -95,6 +97,7 @@ export function VoicePane() {
     }, [bridge, attempt]);
 
     const adopt = (next: OpenAiCredentialStatus): void => {
+        setReadError(null);
         setStatus(next);
         useVoice.getState().setCredential(next);
         setDraft('');
@@ -213,15 +216,22 @@ export function VoicePane() {
                     <SettingsRow
                         searchId="voice.conversationLanguage"
                         label={t('voice.conversation.machineLanguage.label')}
-                        description={t('voice.conversation.machineLanguage.description')}
+                        description={machine.readError ?? t('voice.conversation.machineLanguage.description')}
                         control={
-                            <Select
-                                value={shown.language}
-                                items={VOICE_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))}
-                                label={t('voice.conversation.machineLanguage.selectLabel')}
-                                align="end"
-                                onValueChange={(language) => machine.set({ ...shown, language })}
-                            />
+                            machine.readError !== null ? (
+                                <Button size="sm" onClick={machine.readAgain}>
+                                    {t('common:action.retry')}
+                                </Button>
+                            ) : (
+                                <Select
+                                    value={shown.language}
+                                    items={VOICE_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))}
+                                    label={t('voice.conversation.machineLanguage.selectLabel')}
+                                    align="end"
+                                    disabled={unread}
+                                    onValueChange={(language) => machine.set({ ...shown, language })}
+                                />
+                            )
                         }
                     />
                 )}
@@ -244,6 +254,7 @@ export function VoicePane() {
                             }))}
                             label={t('voice.conversation.voice.selectLabel')}
                             align="end"
+                            disabled={unread}
                             onValueChange={chooseVoice}
                         />
                     }
@@ -262,6 +273,7 @@ export function VoicePane() {
                             }))}
                             label={t('voice.conversation.speechEagerness.selectLabel')}
                             align="end"
+                            disabled={unread}
                             onValueChange={chooseSpeechEagerness}
                         />
                     }

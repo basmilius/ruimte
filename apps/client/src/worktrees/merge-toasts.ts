@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import type { Worktree, WorktreeMergeResult } from '@ruimte/contracts';
+import type { WorktreeMergeResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { perform } from '@/action-port/perform';
 import { cancelGitRunAction } from '@/action-port/person-actions';
@@ -131,7 +131,7 @@ function toastOf(
             action: {
                 label: i18next.t('shell:merge.stashAndRetry'),
                 run: () =>
-                    void stashTarget(transport, folder, outcome.worktree)
+                    void stashTarget(transport, folder, run)
                         .then(() => retry(run, {}))
                         .catch((error: unknown) =>
                             useToasts.getState().show({
@@ -146,12 +146,18 @@ function toastOf(
     return base;
 }
 
-async function stashTarget(transport: Transport, folder: string, worktree: Worktree): Promise<void> {
+async function stashTarget(transport: Transport, folder: string, { worktree, payload }: MergeRun): Promise<void> {
     const [status, list] = await Promise.all([transport.request('git.status', { cwd: folder }), transport.request('git.worktree-list', { repo: folder })]);
-    const cwd = targetCheckout(folder, status.branch, list.worktrees, worktree.from?.branch);
+    // A member of a set carries no `from`, but the list of its own repository does.
+    const from = worktree.from ?? list.worktrees.find((entry) => entry.path === worktree.path)?.from;
+    // A worktree made by hand has none at all, and the machine merges that one into the local branch of the base.
+    const into = payload.into ?? from?.branch ?? status.base?.replace(/^origin\//, '');
+    const cwd = targetCheckout(folder, status.branch, list.worktrees, into);
+
     if (cwd === null) {
-        throw new Error(i18next.t('shell:merge.notCheckedOut', { branch: worktree.from?.branch ?? i18next.t('shell:merge.targetBranch') }));
+        throw new Error(i18next.t('shell:merge.notCheckedOut', { branch: into ?? i18next.t('shell:merge.targetBranch') }));
     }
+
     await perform('git.stash', { repository: cwd, message: `Before merging ${worktree.branch}`, run: nextActionId() });
 }
 

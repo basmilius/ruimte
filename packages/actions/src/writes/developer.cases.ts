@@ -195,8 +195,8 @@ export const cases: WriteCases = {
     },
     'worktree.remove': {
         actors: ['person'],
-        input: { branch: 'agent/tests' },
-        refused: { 'an empty branch': { branch: '' } },
+        input: { path: '/worktrees/tests' },
+        refused: { 'an empty path': { path: '' } },
         restricted: {
             force: { value: true, actors: ['person'] },
             stopAgent: { value: true, actors: ['person'] }

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { act } from 'react';
+import { addVoiceAction } from '@/voice/action-log';
+import { useVoice } from '@/voice/state';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -67,6 +70,51 @@ afterEach(async () => {
 function panelTitle(): string | null {
     return document.querySelector('.panel-title')?.textContent ?? null;
 }
+
+describe('undo in the Voice log', () => {
+    beforeEach(async () => {
+        useVoice.setState({ transcript: [], actions: [] });
+        await clickOn(button(VOICE_BUTTON));
+        await until(() => voiceLog() !== null);
+    });
+
+    afterEach(async () => {
+        await act(async () => useVoice.setState({ transcript: [], actions: [] }));
+    });
+
+    test('a refused undo says why and leaves the note as added', async () => {
+        await act(async () =>
+            addVoiceAction('note', 'Added note', 'Todo', async () => {
+                throw new Error('The canvas changed after this action.');
+            })
+        );
+        await clickOn(button('Undo action'));
+
+        await until(() => everything().includes('The canvas changed after this action.'));
+        expect(everything()).toContain('Could not undo the action');
+        expect(voiceLog()!.textContent).not.toContain('undone');
+        expect(button('Undo action')).toBeNull();
+    });
+
+    test('a group with one note undone still undoes the others', async () => {
+        const undone: string[] = [];
+        const add = (name: string): void =>
+            addVoiceAction('note', 'Added note', name, async () => {
+                undone.push(name);
+            });
+        await act(async () => add('First'));
+        await clickOn(button('Undo action'));
+        await act(async () => {
+            add('Second');
+            add('Third');
+        });
+        expect(voiceLog()!.textContent).toContain('First · undone');
+        await clickOn(button('Undo 2 note actions'));
+
+        await until(() => button('Undo 2 note actions') === null);
+        expect(undone).toEqual(['First', 'Third', 'Second']);
+    });
+});
 
 describe('Voice Control as a panel', () => {
     test('takes the place of the panel that was open, and the other way round', async () => {

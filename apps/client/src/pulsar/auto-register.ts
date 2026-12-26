@@ -6,6 +6,10 @@ import { errorCodeOf } from './account-refusal';
 export const REGISTER_RETRY_MIN_MS = 30_000;
 export const REGISTER_RETRY_MAX_MS = 30 * 60_000;
 
+export function registerRetryDelay(failures: number): number {
+    return Math.min(REGISTER_RETRY_MIN_MS * 2 ** (failures - 1), REGISTER_RETRY_MAX_MS);
+}
+
 // What the address book stores of a name; a longer label is cut to this before it is signed.
 const MACHINE_NAME_MAX = 80;
 
@@ -170,7 +174,7 @@ export class AutoRegistrar {
             const count = (failure?.count ?? 0) + 1;
             this.failures.set(machineId, {
                 count,
-                retryAt: this.now() + Math.min(REGISTER_RETRY_MIN_MS * 2 ** (count - 1), REGISTER_RETRY_MAX_MS),
+                retryAt: this.now() + registerRetryDelay(count),
                 error: e
             });
             return 'failed';

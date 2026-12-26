@@ -2,6 +2,7 @@ import { messageOf } from '@adecore/ui';
 import { ActionRefusal } from '@ruimte/actions';
 import type { Worktree, WorktreeMergePayload, WorktreeMergeResult, WorktreeMergeStrategy } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { TransportError } from '@/transport-api/transport';
 
 /* The three ways a worktree lands, in the order the dialog offers them. */
 export const MERGE_STRATEGIES: readonly WorktreeMergeStrategy[] = ['squash', 'merge', 'rebase'];
@@ -99,7 +100,7 @@ export async function runMerges(
             outcome = {
                 kind: 'refused',
                 worktree: run.worktree,
-                code: error instanceof ActionRefusal ? error.code : 'failed',
+                code: error instanceof ActionRefusal || error instanceof TransportError ? error.code : 'failed',
                 message: messageOf(error, i18next.t('panels:error.generic'))
             };
         }

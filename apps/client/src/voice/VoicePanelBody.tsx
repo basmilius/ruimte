@@ -21,7 +21,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
-import { startVoice, stopVoice, undoVoiceAction, undoVoiceActions } from '@/voice/controller';
+import { undoVoiceAction, undoVoiceActions } from '@/voice/action-log';
+import { startVoice, stopVoice } from '@/voice/controller';
 import { useVoice, type VoiceAction, type VoiceActionKind, type VoicePhase, type VoiceUtterance } from '@/voice/state';
 import { voiceTimeline, type VoiceTimelineEntry } from '@/voice/timeline';
 import { VoiceWaveform } from '@/voice/VoiceWaveform';
@@ -105,7 +106,7 @@ function ActionEvent({ action }: { action: VoiceAction }) {
                 completed={completed}
                 undoable={action.undoable}
                 undoLabel={t('actions.undo')}
-                onUndo={() => undoVoiceAction(action.id)}
+                onUndo={() => void undoVoiceAction(action.id)}
                 pending={t(`actions.status.${action.status}`)}
             />
         </div>
@@ -122,7 +123,7 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
     const [open, setOpen] = useState(true);
     const details = actions.map((action) => actionDetail(action.detail));
     const context = details[0]?.context && details.every((detail) => detail.context === details[0]?.context) ? details[0].context : null;
-    const completed = actions.every((action) => action.status === 'completed');
+    const completed = actions.some((action) => action.status === 'completed');
     const undoableIds = actions.filter((action) => action.status === 'completed' && action.undoable).map((action) => action.id);
 
     return (
@@ -159,8 +160,8 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
                 <ActionOutcome
                     completed={completed}
                     undoable={undoableIds.length > 0}
-                    undoLabel={t('actions.undoGroup', { count: actions.length })}
-                    onUndo={() => undoVoiceActions(undoableIds)}
+                    undoLabel={t('actions.undoGroup', { count: undoableIds.length })}
+                    onUndo={() => void undoVoiceActions(undoableIds)}
                     pending={t('actions.status.undone')}
                 />
             </div>
@@ -170,6 +171,7 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
                         <p key={actions[index]!.id} className="truncate">
                             {detail.item}
                             {!context && detail.context && <span className="text-text-faint"> · {detail.context}</span>}
+                            {completed && actions[index]!.status === 'undone' && <span className="text-text-faint"> · {t('actions.status.undone')}</span>}
                         </p>
                     ))}
                 </div>

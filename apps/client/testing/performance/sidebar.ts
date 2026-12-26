@@ -58,6 +58,7 @@ for (let turn = 0; turn < 15; turn++) {
 if (watcher.getSnapshot().state !== 'ready') {
     throw new Error('Sidebar did not load');
 }
+const loaded = watcher.getSnapshot().projects;
 let notifications = 0;
 watcher.subscribe(() => notifications++);
 
@@ -91,7 +92,7 @@ try {
         if (notifications !== (changed ? runs * updates : 0)) {
             throw new Error('Sidebar notifications lost a change or repeated unchanged data');
         }
-        if (watcher.getSnapshot().projects !== projects) {
+        if (watcher.getSnapshot().projects !== loaded) {
             throw new Error('A status update replaced project rows');
         }
         cases.push({ changed, notifications, samples });

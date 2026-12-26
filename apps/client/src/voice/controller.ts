@@ -36,6 +36,7 @@ import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { pool, transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
+import { addVoiceAction, forgetVoiceUndos } from '@/voice/action-log';
 import { followedState } from '@/voice/chat-follow-up';
 import { followChatWaits, waitingChats } from '@/voice/chat-waits';
 import { finishVoiceDiagnostics, noteVoiceError, startVoiceDiagnostics, voiceDeliveryObserver, voiceDiagnosticsObserver } from '@/voice/diagnostics-log';
@@ -43,7 +44,7 @@ import { currentVoiceDomains } from '@/voice/domains';
 import { LiveSession } from '@/voice/live-session';
 import { voicePreferencesForStart } from '@/voice/machine-preferences';
 import { ResponseToolLoop } from '@/voice/response-tool-loop';
-import { addTranscriptDelta, nextVoiceTimelineOrder, useVoice, type VoiceAction, type VoiceActionKind } from '@/voice/state';
+import { addTranscriptDelta, useVoice } from '@/voice/state';
 import { VoiceToolQueue } from '@/voice/tool-queue';
 import { bypassesQueue, executeVoiceTool } from '@/voice/tools';
 import { voiceWorkspaceRevision } from '@/voice/workspace-context';
@@ -69,7 +70,6 @@ let sessionWatch: VoiceSessionWatch | null = null;
 let waits = 0;
 let contextTimer: number | null = null;
 let clockTimer: number | null = null;
-const undo = new Map<string, () => void>();
 const chatFollowUps = new Map<string, VoiceChatFollowUp>();
 const followedTurns = new Map<string, FollowedTurn>();
 
@@ -81,6 +81,7 @@ function temporalContext(): string {
     return timeContext(Date.now(), localTimeZone() ?? null);
 }
 
+/* Without the time, which differs on every call, so two of them compare. */
 function workspaceContext(): string {
     const document = useDocument.getState();
     const active = activeViewOf(document);
@@ -90,7 +91,7 @@ function workspaceContext(): string {
         .map((view) => `${view.name} (${view.kind})`)
         .join(', ');
     if (!active || !isCanvasView(active)) {
-        return `${temporalContext()} Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.`;
+        return `Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.`;
     }
     const canvas = focusedCanvas().getState();
     const selected = canvas.selection.map((id) => canvas.nodes[id]?.title ?? id).join(', ');
@@ -98,11 +99,11 @@ function workspaceContext(): string {
         .slice(0, 30)
         .map((node) => `${node.title} (${node.kind})`)
         .join(', ');
-    return `${temporalContext()} Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.`;
+    return `Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.`;
 }
 
 function appendContext(): void {
-    session?.send({ type: 'session.thinking.append', delegation_id: null, content: workspaceContext() });
+    session?.send({ type: 'session.thinking.append', delegation_id: null, content: `${temporalContext()} ${workspaceContext()}` });
 }
 
 function appendWaitingChats(): void {
@@ -260,24 +261,8 @@ function trackChatFollowUp(followUp: VoiceChatFollowUp): void {
         followUpReleases.set(id, pool.hold(endpoint));
     }
     chatFollowUps.set(id, followUp);
-    followedTurns.set(id, new FollowedTurn(followUp.turnId));
+    followedTurns.set(id, new FollowedTurn(followUp.turnId, useChats.getState().statusByKey[followUp.key]?.info.requests));
     followChats();
-}
-
-function addAction(kind: VoiceActionKind, label: string, detail: string, undoAction?: () => void): void {
-    const action: VoiceAction = {
-        id: crypto.randomUUID(),
-        order: nextVoiceTimelineOrder(),
-        kind,
-        status: 'completed',
-        label,
-        detail,
-        undoable: undoAction !== undefined
-    };
-    if (undoAction) {
-        undo.set(action.id, undoAction);
-    }
-    useVoice.setState((state) => ({ actions: [...state.actions, action] }));
 }
 
 function number(value: unknown): number {
@@ -334,7 +319,7 @@ export async function startVoice(): Promise<void> {
         outputBands: silentBands(),
         sessionStartedAt: null
     });
-    undo.clear();
+    forgetVoiceUndos();
     const next = new LiveSession(
         (event) => {
             if (session === next) {
@@ -365,7 +350,7 @@ export async function startVoice(): Promise<void> {
             return { ok: false, code: 'session-ended', message: 'The voice session ended.' };
         }
         if (execution.action) {
-            addAction(execution.action.kind, execution.action.label, execution.action.detail, execution.action.undo);
+            addVoiceAction(execution.action.kind, execution.action.label, execution.action.detail, execution.action.undo);
         }
         if (execution.clearedChatKey) {
             cancelChatFollowUps(execution.clearedChatKey);
@@ -426,8 +411,7 @@ export async function startVoice(): Promise<void> {
         };
         unsubscribeProject = useProject.subscribe((state, previous) => {
             if (state.current?.projectId !== previous.current?.projectId || state.currentEndpointId !== previous.currentEndpointId) {
-                undo.clear();
-                useVoice.setState((voice) => ({ actions: voice.actions.map((action) => ({ ...action, undoable: false })) }));
+                forgetVoiceUndos();
                 appendContext();
             }
         });
@@ -530,18 +514,4 @@ function stopOutputWaveform(): void {
     outputWaveform?.stop();
     outputWaveform = null;
     useVoice.setState({ outputBands: silentBands() });
-}
-
-export function undoVoiceAction(id: string): void {
-    undo.get(id)?.();
-    undo.delete(id);
-    useVoice.setState((state) => ({
-        actions: state.actions.map((action) => (action.id === id ? { ...action, status: 'undone', undoable: false } : action))
-    }));
-}
-
-export function undoVoiceActions(ids: string[]): void {
-    for (const id of ids.toReversed()) {
-        undoVoiceAction(id);
-    }
 }
