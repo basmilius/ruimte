@@ -18,7 +18,6 @@ struct ProcessesPage: View {
     @State private var projectNames: [String: String] = [:]
     @State private var forcing: ProcessTarget?
     @State private var order = [KeyPathComparator(\ProcessTableRow.cpu, order: .reverse)]
-    @State private var picked = Set<String>()
     @State private var folded = Set<String>()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -92,21 +91,23 @@ struct ProcessesPage: View {
     }
 
     private var table: some View {
-        VStack(spacing: 12) {
-            scopePicker
-                .frame(maxWidth: 360)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let problem = model.problem {
-                Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
-            }
-            if let sample = model.sample, model.connected, model.supported != false {
-                chartPair(sample, series: series).frame(maxHeight: 150)
-                ForEach(model.alerts) { alert in
-                    alertRow(alert, now: sample.at)
+        ScrollViewReader { reader in
+            VStack(spacing: 12) {
+                scopePicker
+                    .frame(maxWidth: 360)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let problem = model.problem {
+                    Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
                 }
-                processTable(sample)
-            } else {
-                content.frame(maxHeight: .infinity)
+                if let sample = model.sample, model.connected, model.supported != false {
+                    chartPair(sample, series: series).frame(maxHeight: 150)
+                    ForEach(model.alerts) { alert in
+                        alertRow(alert, now: sample.at) { reader.scrollTo($0) }
+                    }
+                    processTable(sample)
+                } else {
+                    content.frame(maxHeight: .infinity)
+                }
             }
         }
         .padding(.horizontal, MobileSpacing.margin).padding(.top, 8)
@@ -115,7 +116,7 @@ struct ProcessesPage: View {
 
     private func processTable(_ sample: ProcessSample) -> some View {
         let rows = ProcessTableRow.rows(sample.groups, titles: titles, projectNames: projectNames).sorted(using: order)
-        return Table(rows, selection: $picked, sortOrder: $order) {
+        return Table(rows, selection: $model.picked, sortOrder: $order) {
             TableColumn("Process", value: \.name) { row in
                 HStack(spacing: 8) {
                     Image(lucide: Self.icon(row.kind), size: 13).foregroundStyle(MobileStyle.muted)
@@ -145,7 +146,8 @@ struct ProcessesPage: View {
             }
             .width(90)
             TableColumn("Disk", value: \.disk) { row in
-                Text(ProcessesText.rate(row.disk)).monospacedDigit().foregroundStyle(MobileStyle.muted)
+                Text(ProcessesText.rate(ProcessesText.disk(read: row.process.diskRead, write: row.process.diskWrite)))
+                    .monospacedDigit().foregroundStyle(MobileStyle.muted)
             }
             .width(90)
         }
@@ -205,8 +207,11 @@ struct ProcessesPage: View {
     @ViewBuilder private func bars(_ sample: ProcessSample) -> some View {
         let machine = sample.machine
         let point = sample.fine ?? sample.coarse
-        let disk = (machine.diskRead ?? 0) + (machine.diskWrite ?? 0)
-        let ruimteDisk = point?.diskRuimte ?? sample.groups.reduce(0) { $0 + ($1.diskRead ?? 0) + ($1.diskWrite ?? 0) }
+        let disk = ProcessesText.disk(read: machine.diskRead, write: machine.diskWrite)
+        let ruimteDisk =
+            point?.diskRuimte
+            ?? ProcessesText.sum(sample.groups.map { ProcessesText.disk(read: $0.diskRead, write: $0.diskWrite) })
+        let diskPart = disk.flatMap { $0 > 0 ? (ruimteDisk ?? 0) / $0 : nil }
         Section {
             ProcessBar(
                 label: String(localized: "CPU"), value: ProcessesText.percent(machine.cpu),
@@ -225,7 +230,7 @@ struct ProcessesPage: View {
                 value: machine.diskFree.map {
                     String(localized: "\(ProcessesText.rate(disk)) · \(ProcessesText.bytes($0)) free")
                 } ?? ProcessesText.rate(disk),
-                share: ProcessesText.rate(ruimteDisk), whole: disk > 0 ? 1 : 0, part: disk > 0 ? ruimteDisk / disk : 0)
+                share: ProcessesText.rate(ruimteDisk), whole: diskPart == nil ? 0 : 1, part: diskPart ?? 0)
         }
     }
 
@@ -258,8 +263,8 @@ struct ProcessesPage: View {
     /// A project, or the machine's own tasks, which folds its nodes away, with what they take together.
     private func sectionHeading(_ section: ProcessSection) -> some View {
         let open = !folded.contains(section.id)
-        let cpu = section.groups.reduce(0) { $0 + ($1.cpu ?? 0) }
-        let memory = section.groups.reduce(0) { $0 + ($1.memory ?? 0) }
+        let cpu = ProcessesText.sum(section.groups.map(\.cpu))
+        let memory = ProcessesText.sum(section.groups.map(\.memory))
         return Button {
             if open { folded.insert(section.id) } else { folded.remove(section.id) }
         } label: {
@@ -324,8 +329,7 @@ struct ProcessesPage: View {
     }
 
     private func processRow(_ process: ProcessRow, in group: ProcessGroup) -> some View {
-        let highlighted = model.highlight?.pid == Int(process.pid) && model.highlight?.startTime == process.startTime
-        return HStack(spacing: 9) {
+        HStack(spacing: 9) {
             Image(lucide: "cpu", size: 15).foregroundStyle(MobileStyle.muted).frame(width: 18)
             Text(process.name).foregroundStyle(process.readable ? MobileStyle.text : MobileStyle.muted)
                 .lineLimit(1)
@@ -338,7 +342,7 @@ struct ProcessesPage: View {
         .font(.callout)
         .padding(.leading, 63 + CGFloat(process.depth) * 12)
         .frame(minHeight: 44)
-        .listRowBackground(highlighted ? MobileStyle.active : Color.clear)
+        .listRowBackground(model.picked == process.id ? MobileStyle.active : Color.clear)
         .accessibilityHint(Text(verbatim: "PID \(process.pid)"))
         .contextMenu {
             if process.signalable { signalMenu(ProcessTarget(process), nodeID: group.nodeId) }
@@ -362,8 +366,11 @@ struct ProcessesPage: View {
         }
     }
 
-    /// A warning as the design's amber card: what is wrong, and the buttons that fit it.
-    private func alertRow(_ alert: ProcessAlert, now: Double) -> some View {
+    /// A warning as the design's amber card: what is wrong, and the buttons that fit it. `reveal` brings the row Show
+    /// process picked into sight, for the table whose rows are not beside the warning.
+    private func alertRow(_ alert: ProcessAlert, now: Double, reveal: @escaping (String) -> Void = { _ in })
+        -> some View
+    {
         HStack(alignment: .top, spacing: MobileSpacing.medium) {
             LucideIcon(name: "triangle-alert", size: 18).foregroundStyle(MobileStyle.statusNeedsYou).padding(.top, 2)
             VStack(alignment: .leading, spacing: MobileSpacing.small) {
@@ -372,7 +379,12 @@ struct ProcessesPage: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(ProcessesText.actions(alert), id: \.rawValue) { action in
-                            Button(action.label) { Task { await model.act(alert, action) } }
+                            Button(action.label) {
+                                Task {
+                                    await model.act(alert, action)
+                                    if action == .show, let picked = model.picked { reveal(picked) }
+                                }
+                            }
                         }
                         Button(String(localized: "Dismiss")) { Task { await model.dismiss(alert) } }
                     }

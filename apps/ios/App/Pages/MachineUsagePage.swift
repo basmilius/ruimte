@@ -254,7 +254,9 @@ struct MachineUsagePage: View {
             }
             .frame(height: 170)
             .accessibilityLabel(
-                metric == .tokens ? (unit == .hour ? "Tokens per hour" : "Tokens per day") : "Cost per day")
+                metric == .tokens
+                    ? (unit == .hour ? "Tokens per hour" : "Tokens per day")
+                    : (unit == .hour ? "Cost per hour" : "Cost per day"))
         }
         .padding(.vertical, MobileSpacing.small)
     }

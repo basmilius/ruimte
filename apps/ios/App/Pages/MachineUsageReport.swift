@@ -219,9 +219,11 @@ struct UsageReport: Equatable, Sendable {
         else { return [] }
         if summary.resolution == .hour {
             return (0..<24).compactMap { hour in
-                calendar.date(byAdding: .hour, value: hour, to: to).map {
-                    ("\(summary.to)T\(String(format: "%02d", hour))", $0)
-                }
+                // The hour the clocks skip has no date of its own and would cover the bar of the next one.
+                guard let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: to),
+                    calendar.component(.hour, from: date) == hour
+                else { return nil }
+                return ("\(summary.to)T\(String(format: "%02d", hour))", date)
             }
         }
         var slots: [(String, Date)] = []

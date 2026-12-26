@@ -91,7 +91,46 @@ final class ProcessesTests: XCTestCase {
         XCTAssertEqual(machine.sent.last?.1["signal"], .string("SIGTERM"))
         await model.act(alert("busy-after-turn", node: "c1", pid: 10), .show)
         XCTAssertTrue(model.opened.contains("g1"))
-        XCTAssertEqual(model.highlight?.pid, 10)
+        XCTAssertEqual(model.picked, model.sample?.groups.first?.processes.first?.id)
+    }
+
+    func testADiskRateThatCouldNotBeReadSortsBelowAnIdleProcess() {
+        let groups = [ProcessWire.group("g1", rows: [ProcessWire.row(10)]).processGroup]
+        XCTAssertEqual(ProcessTableRow.rows(groups, titles: [:], projectNames: [:]).map(\.disk), [-1])
+        XCTAssertNil(ProcessesText.sum([nil, nil]))
+        XCTAssertEqual(ProcessesText.sum([nil, 2, 3]), 5)
+    }
+
+    @MainActor func testTheSamplesOfAMachineStopOnlyWithTheLastPageThatShowsThem() async throws {
+        var client: MachineClient!
+        var asked: [WireRequest] = []
+        let ended = expectation(description: "the machine is told")
+        client = MachineClient(
+            send: { text in
+                let frame = try JSONValue.decode(Data(text.utf8))
+                let type = try XCTUnwrap(frame["type"]?.stringValue.flatMap { WireRequest(rawValue: $0) })
+                asked.append(type)
+                let result: JSONValue =
+                    switch type {
+                    case .processesSubscribe: ProcessWire.subscribed(supported: false)
+                    case .processesListAlerts: .object(["alerts": .array([])])
+                    default: .object([:])
+                    }
+                let reply: JSONValue = .object([
+                    "id": try XCTUnwrap(frame["id"]), "ok": .bool(true), "result": result,
+                ])
+                client.receive(String(decoding: try reply.encoded(), as: UTF8.self))
+                if type == .processesUnsubscribe { ended.fulfill() }
+            }, connected: true)
+        let first = ProcessesModel(client: client, defaults: defaults())
+        let second = ProcessesModel(client: client, defaults: defaults())
+        first.start()
+        second.start()
+        first.stop()
+        await second.subscribe()
+        XCTAssertFalse(asked.contains(.processesUnsubscribe))
+        second.stop()
+        await fulfillment(of: [ended])
     }
 
     private func defaults() -> UserDefaults {

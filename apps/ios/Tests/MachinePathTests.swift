@@ -43,6 +43,23 @@ final class MachinePathTests: XCTestCase {
         XCTAssertEqual(windows.name("C:\\Users\\bas\\"), "bas")
     }
 
+    func testANameInAFolderAndTheNameARenameStartsFrom() {
+        XCTAssertEqual(posix.child("a.ts", in: "/"), "/a.ts")
+        XCTAssertEqual(posix.child("a.ts", in: "/Users/bas"), "/Users/bas/a.ts")
+        XCTAssertEqual(windows.child("a.ts", in: "C:\\"), "C:\\a.ts")
+        XCTAssertEqual(windows.child("a.ts", in: "C:\\Users\\bas"), "C:\\Users\\bas\\a.ts")
+        XCTAssertEqual(FilesNaming.rename("C:\\Users\\bas\\a.ts").initial, "a.ts")
+    }
+
+    func testAPathAProjectKeepsIsRelativeToItsFolderUnlessItNamesARoot() {
+        for absolute in ["/code/x", "~/x", "C:\\code\\x", "d:/code/x", "\\\\server\\share\\x"] {
+            XCTAssertEqual(MachinePath.resolve(absolute, in: "/project"), absolute)
+        }
+        XCTAssertEqual(MachinePath.resolve("src/a.ts", in: "/project"), "/project/src/a.ts")
+        XCTAssertEqual(MachinePath.resolve("c:notes", in: "/project"), "/project/c:notes")
+        XCTAssertEqual(MachinePath.resolve("", in: "/project"), "/project")
+    }
+
     func testAWindowsMachineAcceptsEitherSeparatorAndWritesBackslashes() {
         XCTAssertEqual(windows.name("C:/Users/bas"), "bas")
         XCTAssertEqual(windows.parent("C:/Users/bas"), "C:\\Users")
