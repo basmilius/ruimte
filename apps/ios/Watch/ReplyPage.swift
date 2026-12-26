@@ -52,11 +52,11 @@ private struct ChatEnd: View {
     let retry: () -> Void
     @Environment(WatchModel.self) private var model
 
-    private var shown: Bool {
-        guard let exchange = model.exchange, exchange.act == .show, case .chat(let shown) = exchange.subject else {
-            return false
-        }
-        return shown.id == agent.id && exchange.state == .done
+    private var showing: WatchExchange.State? {
+        guard let exchange = model.exchange, exchange.act == .show, case .chat(let shown) = exchange.subject,
+            shown.id == agent.id
+        else { return nil }
+        return exchange.state
     }
 
     var body: some View {
@@ -92,18 +92,28 @@ private struct ChatEnd: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9).padding(.vertical, 4)
         if chat.shortened {
-            if shown {
-                Text("Continue on your iPhone.").font(.caption).foregroundStyle(WatchStyle.muted)
-                    .padding(.horizontal, 9).padding(.bottom, 4)
-            } else {
-                Button {
-                    Task { await model.show(agent) }
-                } label: {
-                    IconLabel("Show on iPhone", icon: "smartphone")
-                }
-                .buttonStyle(.watch()).padding(.bottom, 4)
+            switch showing {
+            case .done: hint("Continue on your iPhone.")
+            case .sending: BusyBar(title: "Sending").padding(.bottom, 4)
+            case .failed, .unconfirmed:
+                hint("Your iPhone did not answer.")
+                showButton
+            default: showButton
             }
         }
+    }
+
+    private func hint(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.caption).foregroundStyle(WatchStyle.muted).padding(.horizontal, 9).padding(.bottom, 4)
+    }
+
+    private var showButton: some View {
+        Button {
+            Task { await model.show(agent) }
+        } label: {
+            IconLabel("Show on iPhone", icon: "smartphone")
+        }
+        .buttonStyle(.watch()).padding(.bottom, 4)
     }
 
     /// A link leads nowhere on a watch, so only its words stay.
@@ -135,6 +145,14 @@ struct ComposePage: View {
             agent.id == target.agent?.id
         else { return nil }
         return exchange.state
+    }
+
+    /// The question these words answer while it cannot be answered, which would drop them on a Send.
+    private var closed: WatchRequest? {
+        guard case .question(let id, _) = target, let request = model.request(id), !model.canAnswer(request) else {
+            return nil
+        }
+        return request
     }
 
     var body: some View {
@@ -176,6 +194,8 @@ struct ComposePage: View {
                 RetryButton()
             } else if state == .sending {
                 BusyBar(title: "Sending")
+            } else if let closed {
+                RetryButton(machineID: closed.machineID)
             } else {
                 TextFieldLink(prompt: Text("Dictate")) {
                     WatchIcon(name: "mic", size: 19)

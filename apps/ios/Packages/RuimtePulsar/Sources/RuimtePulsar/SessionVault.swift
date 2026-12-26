@@ -114,12 +114,8 @@ public actor SessionVault {
     }
 
     public func signOut() async throws {
-        let token: String?
-        if let current {
-            token = current.accessToken
-        } else {
-            token = try? await refresh()?.accessToken
-        }
+        // The address book ends a session only for a token that still holds.
+        let token = try? await accessToken()
         revision += 1
         dropCurrent()
         try store.write(nil)

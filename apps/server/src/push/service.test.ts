@@ -23,6 +23,7 @@ import {
     pushEncryptionInfo,
     pushMessage,
     pushRoutingMessage,
+    type PushAlertContent,
     type PushEnvelope
 } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
@@ -1084,6 +1085,28 @@ describe('what a device chose to hear of', () => {
         expect(alerts()).toMatchObject([{ kind: 'turn', nodeId: 'node' }]);
     });
 
+    test('a push names the sound event the desktop plays, where its kind alone would play another', async () => {
+        await auth.setPush(sessionId, { ...subscription, notify: ['needs-you', 'turn', 'process'] });
+        status('running', 'node', chosen);
+        status('needs-you', 'node', chosen);
+        await chosen.settled();
+        status('running', 'node', chosen);
+        status('idle', 'node', chosen);
+        status('running', 'node', chosen);
+        status('error', 'node', chosen);
+        chosen.processAlerts([warning('memory:node', 'node')]);
+        chosen.alert('chat', 'node', 'Task failed', 'It failed');
+        await chosen.settled();
+        const heard = (alerts() as PushAlertContent[]).map(({ kind, body, event }) => `${kind} ${event ?? '-'}: ${body}`).sort();
+        expect(heard).toEqual([
+            'attention -: It failed',
+            'attention error: node uses a lot of memory.',
+            'attention question: The agent needs your attention.',
+            'turn error: The agent stopped with an error.',
+            'turn finished: The agent finished its turn.'
+        ]);
+    });
+
     test('a process warning about a node pushes once while it stays raised', async () => {
         await auth.setPush(sessionId, { ...subscription, notify: ['process'] });
         chosen.processAlerts([warning('memory:node', 'node'), warning('memory:none', null)]);
@@ -1433,10 +1456,12 @@ describe('a chat stopped on a usage limit', () => {
 
     test('the same limit raises again once it lifted', async () => {
         stop('chat', { kind: 'usage' });
+        await limited.settled();
         await advance(3_600_000);
         stop('chat', { kind: 'usage' });
         await limited.settled();
         expect(alerts().map((alert) => alert.resetsAt)).toEqual([undefined, undefined]);
+        expect(alerts().map((alert) => alert.event)).toEqual(['limit', 'limit']);
     });
 
     test('an overload keeps the finished-turn push', async () => {
@@ -2179,6 +2204,18 @@ describe('a Live Activity during quiet work', () => {
         status('running', 'node', calm);
         status('idle', 'node', calm);
         await calm.settled();
+        await pass(60);
+        expect(sent.map((push) => push.phase)).toEqual(['running', 'done']);
+    });
+
+    test('hears that the work is done once the address book answers again', async () => {
+        status('running', 'node', calm);
+        await calm.settled();
+        answer = 502;
+        status('idle', 'node', calm);
+        await calm.settled();
+        expect(sent.map((push) => push.phase)).toEqual(['running']);
+        answer = 204;
         await pass(60);
         expect(sent.map((push) => push.phase)).toEqual(['running', 'done']);
     });

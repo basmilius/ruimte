@@ -69,4 +69,10 @@ extension UsageWidgetSnapshot {
 }
 
 /// The name of a CLI whose limits a machine reads, for a machine that sends no name of its own.
-public func usageProviderName(_ kind: String) -> String { kind.capitalized }
+public func usageProviderName(_ kind: String) -> String {
+    switch kind {
+    case "nanogpt": "NanoGPT"
+    case "anthropic-claude-api": "Claude API"
+    default: kind.capitalized
+    }
+}

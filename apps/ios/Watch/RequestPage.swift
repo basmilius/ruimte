@@ -337,6 +337,10 @@ struct ConfirmPage: View {
         }
         .containerBackground(for: .navigation) { WatchGlow.needsYou.background }
         .navigationTitle("Allow?")
+        // The page of the request says that it was answered elsewhere.
+        .onChange(of: model.request(id) == nil, initial: true) { _, gone in
+            if gone { navigation.path = [.request(id)] }
+        }
     }
 }
 

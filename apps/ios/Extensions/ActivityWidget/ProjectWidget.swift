@@ -160,8 +160,12 @@ private struct ProjectWidgetContent: View {
 
     private func color(_ token: RuimteColorToken) -> Color { token.color(in: scheme) }
 
-    private static let names: [String: LucideIconName] = Dictionary(
-        LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+    private static let names: [String: LucideIconName] = {
+        var names = Dictionary(
+            LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        names["package"] = .packageIcon
+        return names
+    }()
 
     /// The view's mark by its Lucide name, as the app resolves it.
     private static func icon(_ name: String) -> LucideIconName {

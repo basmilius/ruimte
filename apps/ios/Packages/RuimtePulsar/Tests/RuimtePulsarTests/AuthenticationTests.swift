@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import RuimtePulsar
@@ -235,6 +236,18 @@ struct AuthenticationTests {
         #expect(store.read() == nil)
         #expect(await api.endedTokens == ["access-1"])
         #expect(try await vault.accessToken() == nil)
+    }
+
+    @Test func signOutWithAnExpiredTokenEndsTheSessionWithAFreshOne() async throws {
+        let api = FakeSessionAPI()
+        let key = DeviceKey()
+        let now = Mutex(authNow)
+        let vault = SessionVault(
+            client: api, store: MemorySessionStore(), signer: { key }, now: { now.withLock { $0 } })
+        _ = try await vault.exchange(authLogin)
+        now.withLock { $0 = authNow + 900_000 }
+        try await vault.signOut()
+        #expect(await api.endedTokens == ["access-2"])
     }
 
     @Test func pkceRFC7636AndExactCallback() throws {

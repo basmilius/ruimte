@@ -25,6 +25,8 @@ private final class MediaWorkLifetime: Sendable {
     var refuse = 0
     // Offsets refused once each, whenever they are asked.
     var refuseOnce = Set<Int>()
+    // Where the bytes end for a machine that still answers the size the file had before it was cut short.
+    var cutAt: Int?
     // How many of the next requests fail on a dropped connection, which is back at the second look unless it stays down.
     var disconnects = 0
     var staysDown = false
@@ -64,7 +66,7 @@ private final class MediaWorkLifetime: Sendable {
         guard offset <= bytes.count else {
             throw MachineClientError.server(code: "bad-offset", message: "Past the end")
         }
-        let slice = bytes.subdata(in: offset..<min(offset + length, bytes.count))
+        let slice = bytes.prefix(cutAt ?? bytes.count).dropFirst(offset).prefix(length)
         return .object([
             "mime": .string("video/mp4"), "size": .number(Double(bytes.count)), "version": .string(version),
             "offset": .number(Double(offset)), "data": .string(slice.base64EncodedString()),
@@ -117,6 +119,15 @@ private final class MediaWorkLifetime: Sendable {
         let result = try await read(source, offset: 0, length: 16)
         #expect(result.data == machine.bytes.subdata(in: 0..<16))
         #expect(machine.asked.map(\.offset) == [0, 0, 8])
+    }
+
+    @Test func aFileCutShortWhileItIsReadFailsTheRead() async throws {
+        let machine = MediaMachine(size: 100)
+        machine.cutAt = 12
+        let source = MachineMediaSource(client: machine, path: "/v.mp4", chunkBytes: 8)
+        await #expect(throws: MachineClientError.invalid("The machine sent an invalid piece of the file.")) {
+            _ = try await read(source, offset: 0, length: 32)
+        }
     }
 
     @Test func aConnectionThatStaysDownFailsTheRead() async throws {

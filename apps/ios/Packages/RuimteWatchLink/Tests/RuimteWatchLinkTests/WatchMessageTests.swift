@@ -136,4 +136,15 @@ private let reference = WatchRequestReference(machineID: "mac", chatID: "chat", 
         #expect(Set(restored.map(\.side)) == [.phone, .watch])
         #expect(restored.first { $0.side == .watch }?.seconds(to: .outcome) == 4)
     }
+
+    @Test @MainActor func aClearedTimingLogStaysClearedForTheOneThatRecords() throws {
+        let name = "watch-timing-clear-tests"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let recording = WatchTimingLog(defaults: defaults)
+        recording.change(WatchTiming(commandID: "old", kind: "now", side: .watch)) { $0.mark(.command, at: noon) }
+        WatchTimingLog(defaults: defaults).clear()
+        recording.change(WatchTiming(commandID: "new", kind: "now", side: .watch)) { $0.mark(.command, at: noon) }
+        #expect(WatchTimingLog(defaults: defaults).entries.map(\.commandID) == ["new"])
+    }
 }

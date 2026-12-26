@@ -52,7 +52,7 @@ interface Recorded {
 }
 
 /* The address book's session routes, rotating one refresh token at a time the way the Worker does. */
-function fakeAddressBook() {
+function fakeAddressBook(now: () => number = () => NOW) {
     const calls: Recorded[] = [];
     let generation = 0;
     let liveRefresh: string | null = null;
@@ -82,7 +82,7 @@ function fakeAddressBook() {
             return Response.json(session());
         }
         if (url.pathname === '/v1/session/refresh') {
-            if (Math.abs(NOW - Number(body?.issuedAt)) > SESSION_REFRESH_MAX_SKEW_MS) {
+            if (Math.abs(now() - Number(body?.issuedAt)) > SESSION_REFRESH_MAX_SKEW_MS) {
                 return Response.json({ error: { code: 'clock-skew', message: 'The clock of this device is 11 minutes behind.' } }, { status: 400 });
             }
             const signed = boundKey !== null && verifies(boundKey, sessionRefreshMessage(String(body?.refreshToken), Number(body?.issuedAt)), body?.signature);
@@ -298,6 +298,16 @@ describe('SessionVault and a sign-out', () => {
         await signingOut;
         expect(store.held).toBeNull();
         expect(book.calls.filter((call) => call.path === '/v1/session/refresh')).toHaveLength(1);
+        expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('2')}` });
+    });
+
+    test('with an expired access token at hand, a fresh one ends the session', async () => {
+        let now = NOW;
+        const book = fakeAddressBook(() => now);
+        const vault = new SessionVault({ client: book.client, store: memoryStore(), signer: keyed, now: () => now });
+        await vault.exchange(exchange);
+        now = NOW + 900_000;
+        await vault.signOut();
         expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('2')}` });
     });
 

@@ -58,22 +58,25 @@ public struct WatchTiming: Codable, Equatable, Identifiable, Sendable {
     public static let limit = 40
     private let defaults: UserDefaults
     private let key: String
-    public private(set) var entries: [WatchTiming]
+    /// Read anew every time, since the list a person clears and the one that records are two logs over one key.
+    public private(set) var entries: [WatchTiming] {
+        get {
+            defaults.data(forKey: key)
+                .flatMap { try? WatchLink.decode(ReadableEntries<WatchTiming>.self, from: $0).entries } ?? []
+        }
+        set { defaults.set(try? WatchLink.encode(newValue), forKey: key) }
+    }
 
     public init(defaults: UserDefaults = .standard, key: String = "ruimte.watch.timings") {
         self.defaults = defaults
         self.key = key
-        entries =
-            defaults.data(forKey: key)
-            .flatMap { try? WatchLink.decode(ReadableEntries<WatchTiming>.self, from: $0).entries } ?? []
     }
 
     public func change(_ timing: WatchTiming, _ change: (inout WatchTiming) -> Void) {
-        var next = entries.first { $0.id == timing.id } ?? timing
+        let known = entries
+        var next = known.first { $0.id == timing.id } ?? timing
         change(&next)
-        entries.removeAll { $0.id == next.id }
-        entries = Array(([next] + entries).prefix(Self.limit))
-        save()
+        entries = Array(([next] + known.filter { $0.id != next.id }).prefix(Self.limit))
     }
 
     /// Takes over the timings of the other side, which only the watch asks for.
@@ -82,13 +85,7 @@ public struct WatchTiming: Codable, Equatable, Identifiable, Sendable {
         entries = Array(
             (timings + entries.filter { !ids.contains($0.id) })
                 .sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }.prefix(Self.limit))
-        save()
     }
 
-    public func clear() {
-        entries = []
-        save()
-    }
-
-    private func save() { defaults.set(try? WatchLink.encode(entries), forKey: key) }
+    public func clear() { entries = [] }
 }

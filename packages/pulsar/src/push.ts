@@ -37,7 +37,9 @@ export const PushAlertContentSchema = z.object({
     // Breaks through Focus, for a stop nothing but the person ends.
     timeSensitive: z.boolean().optional(),
     // When a usage limit lifts, in epoch milliseconds; the device words the time in its own language and region.
-    resetsAt: z.number().int().nonnegative().optional()
+    resetsAt: z.number().int().nonnegative().optional(),
+    // Which of the person's sounds plays, where the kind alone says too little.
+    event: z.enum(['question', 'alert', 'limit', 'error', 'finished']).optional()
 });
 export type PushAlertContent = z.infer<typeof PushAlertContentSchema>;
 

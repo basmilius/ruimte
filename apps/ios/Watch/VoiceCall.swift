@@ -40,6 +40,9 @@
         @ObservationIgnored private var answer: String?
         @ObservationIgnored private var active = false
         @ObservationIgnored private var session: WatchVoiceSession?
+        /// Moves on when a call ends, so a start that was still waiting sees that it is over.
+        @ObservationIgnored private var attempt = 0
+        @ObservationIgnored private var deadline: Task<Void, Never>?
         #if DEBUG
             @ObservationIgnored private var beating: Task<Void, Never>?
             @ObservationIgnored private var lines: [String] = []
@@ -51,17 +54,22 @@
             problem = nil
             (answer, active) = (nil, false)
             log("start")
-            guard await AVAudioApplication.requestRecordPermission() else { return finish(.microphone) }
+            let attempt = attempt
+            let microphone = await AVAudioApplication.requestRecordPermission()
+            guard attempt == self.attempt else { return }
+            guard microphone else { return finish(.microphone) }
             // Right after a call the iPhone is out of reach for a while, and the call screen would only cover that wait.
-            guard await phoneAnswers(within: .seconds(45)) else { return finish(.unreachable) }
+            let reachable = await phoneAnswers(attempt, within: .seconds(45))
+            guard attempt == self.attempt else { return }
+            guard reachable else { return finish(.unreachable) }
             guard let peer = VoicePeer(), let offer = peer.offer() else { return finish(.failed) }
             self.peer = peer
             follow(peer)
             dial()
             do {
                 let reply = try await ask(.start(sdp: offer), within: .seconds(20))
+                guard attempt == self.attempt else { return endSession(reply.session) }
                 session = reply.session
-                guard self.peer === peer else { return endSession() }
                 guard let sdp = reply.sdp else {
                     switch reply.problem {
                     case .signedOut: return await stop(.signedOut)
@@ -71,11 +79,13 @@
                 }
                 answer = sdp
                 connect()
+                endUnlessConnected(within: .seconds(20))
                 #if DEBUG
                     beat()
                 #endif
             } catch {
                 log("iPhone: \(error.localizedDescription)")
+                guard attempt == self.attempt else { return }
                 await stop(.unreachable)
             }
         }
@@ -97,6 +107,8 @@
             #endif
             log("end: \(reason.map { "\($0)" } ?? "hung up")")
             phase = .idle
+            attempt += 1
+            clearDeadline()
             if let reason { problem = reason }
             audio?.stop()
             audio = nil
@@ -105,12 +117,12 @@
             callID = nil
             provider?.invalidate()
             provider = nil
-            endSession()
+            endSession(session)
+            session = nil
         }
 
-        private func endSession() {
+        private func endSession(_ session: WatchVoiceSession?) {
             guard let session else { return }
-            self.session = nil
             // A hung-up call often leaves the iPhone out of reach at once. The system keeps this one and delivers it
             // later, also to an app that does not run; stopping twice is harmless.
             if let stop = try? WatchLink.encode(WatchVoiceAsk.stop(session)) {
@@ -140,6 +152,7 @@
                     try await calls.request(CXTransaction(action: CXStartCallAction(call: id, handle: handle)))
                 } catch {
                     log("call refused: \(error.localizedDescription)")
+                    guard callID == id else { return }
                     await stop(.failed)
                 }
             }
@@ -149,7 +162,25 @@
         private func connect() {
             guard active, let answer, let peer else { return }
             self.answer = nil
-            log("answer accepted: \(peer.accept(answer: answer))")
+            let accepted = peer.accept(answer: answer)
+            log("answer accepted: \(accepted)")
+            if !accepted { Task { await stop(.failed) } }
+        }
+
+        /// ICE keeps looking for a path without an end, so a call that has none is ended here.
+        private func endUnlessConnected(within limit: Duration) {
+            guard deadline == nil else { return }
+            let reason: Problem = phase == .talking ? .lost : .failed
+            deadline = Task {
+                try? await Task.sleep(for: limit)
+                guard !Task.isCancelled else { return }
+                await stop(reason)
+            }
+        }
+
+        private func clearDeadline() {
+            deadline?.cancel()
+            deadline = nil
         }
 
         /// Voice processing takes the echo out, and where it leaves the engine without sound the call goes on without it.
@@ -176,14 +207,25 @@
             peer.onNote = { text in Task { @MainActor in self.log(text) } }
             peer.onState = { [weak peer] state in
                 Task { @MainActor in
-                    if state == .connected, self.peer === peer {
-                        self.phase = .talking
-                        self.audio?.chime()
-                    }
                     self.log("state \(state)")
+                    guard let peer, self.peer === peer else { return }
+                    switch state {
+                    case .connected:
+                        self.phase = .talking
+                        self.clearDeadline()
+                        self.audio?.chime()
+                    case .reachable where self.phase == .talking: self.clearDeadline()
+                    case .disconnected where self.phase == .talking: self.endUnlessConnected(within: .seconds(5))
+                    default: break
+                    }
                 }
             }
-            peer.onClose = { Task { @MainActor in await self.stop(.lost) } }
+            peer.onClose = { [weak peer] in
+                Task { @MainActor in
+                    guard let peer, self.peer === peer else { return }
+                    await self.stop(.lost)
+                }
+            }
         }
 
         #if DEBUG
@@ -231,10 +273,10 @@
             #endif
         }
 
-        private func phoneAnswers(within limit: Duration) async -> Bool {
+        private func phoneAnswers(_ attempt: Int, within limit: Duration) async -> Bool {
             let began = ContinuousClock.now
             while !WCSession.default.isReachable {
-                guard running, ContinuousClock.now - began < limit else {
+                guard attempt == self.attempt, ContinuousClock.now - began < limit else {
                     log("iPhone not reachable for \(limit)")
                     return false
                 }

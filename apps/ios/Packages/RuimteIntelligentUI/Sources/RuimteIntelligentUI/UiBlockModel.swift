@@ -145,7 +145,9 @@ public final class UiBlockModel {
                 readings[name] = reading
                 if let value = reading["value"] { queryValues[name] = value }
                 if let ticket = reading["readId"] { readTickets[name] = ticket }
-                if reading["state"] == .string("fresh"), let at = reading["readAt"]?.numberValue { lastReadAt[name] = at }
+                if reading["state"] == .string("fresh"), let at = reading["readAt"]?.numberValue {
+                    lastReadAt[name] = at
+                }
             }
         }
         if let answered, answered["revision"] == block["revision"] {
@@ -248,8 +250,12 @@ public final class UiBlockModel {
         let previousQueryValues = queryValues
         let before = liveProps()
         var allFresh = true
-        defer { reading = false }
         let live = { self.visible && self.connected && current == self.generation && !Task.isCancelled }
+        defer {
+            reading = false
+            // A read that was cut off brought nothing, so the next one does not wait out the interval.
+            if !live() { lastRead = nil }
+        }
         for name in queryNames.prefix(8) {
             guard live() else { return }
             do {
@@ -348,7 +354,6 @@ public final class UiBlockModel {
         generation += 1
         evaluationGeneration += 1
         polling?.cancel()
-        polling = nil
         inputRead?.cancel()
         inputRead = nil
     }
@@ -429,12 +434,12 @@ public final class UiBlockModel {
     }
 
     private func schedulePolling() {
-        polling?.cancel()
-        guard visible, connected, complete, !queries.isEmpty, let pollInterval else {
-            polling = nil
-            return
-        }
+        let previous = polling
+        previous?.cancel()
+        guard visible, connected, complete, !queries.isEmpty, let pollInterval else { return }
         polling = Task { [weak self] in
+            // Until the canceled read has ended, a refresh is refused because one is under way.
+            await previous?.value
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.refresh()

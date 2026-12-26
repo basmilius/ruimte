@@ -109,6 +109,31 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
         await model.refresh()
         #expect(model.lit == before)
     }
+
+    @Test(arguments: [true, false])
+    func aReadThatIsCutOffIsAskedAgainAtOnce(hidesBetween: Bool) async throws {
+        let block = try parityBlock("live table")
+        let answer = fresh(status(files: 2, rows: []), at: 1_000)
+        var asked = 0
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .seconds(3_600), pollInterval: .seconds(3_600)
+        ) { _, _ in
+            asked += 1
+            if asked == 1 {
+                for await _ in AsyncStream<Never>.makeStream().stream {}
+                throw CancellationError()
+            }
+            return answer
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        for _ in 0..<1_000 where asked < 1 { await Task.yield() }
+        if hidesBetween { model.setActive(visible: false, connected: true) }
+        model.setActive(visible: true, connected: true)
+        for _ in 0..<1_000 where asked < 2 { await Task.yield() }
+        #expect(asked == 2)
+        model.stop()
+    }
 }
 
 private actor UiRequestRecorder {

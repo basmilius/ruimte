@@ -11,7 +11,9 @@ public struct ImageSaveFolder: Identifiable, Equatable, Sendable {
 public enum ImageSaveFailure: Error, LocalizedError {
     case invalidTarget
 
-    public var errorDescription: String? { "The machine returned an invalid image destination." }
+    public var errorDescription: String? {
+        String(localized: "The machine returned an invalid image destination.", bundle: .module)
+    }
 }
 
 @MainActor @Observable

@@ -29,6 +29,25 @@ import XCTest
         XCTAssertTrue(reply.first is UNTextInputNotificationAction)
     }
 
+    func testAPushSoundsAsTheEventItNamesElseAsItsKind() {
+        func event(_ kind: PushAlertContentKind, _ named: PushAlertContentEvent? = nil, resetsAt: Int64? = nil)
+            -> NotificationSounds.Event
+        {
+            NotificationSounds.event(
+                PushAlertContent(
+                    kind: kind, target: .chat, nodeId: "chat", title: "Tests", body: "Done", expiresAt: 100,
+                    resetsAt: resetsAt, event: named))
+        }
+        XCTAssertEqual(event(.turn, .error), .error)
+        XCTAssertEqual(event(.attention, .question), .question)
+        XCTAssertEqual(event(.attention, .error), .error)
+        XCTAssertEqual(event(.attention, .limit), .limit)
+        XCTAssertEqual(event(.turn), .finished)
+        XCTAssertEqual(event(.approval), .question)
+        XCTAssertEqual(event(.attention), .alert)
+        XCTAssertEqual(event(.attention, resetsAt: 200), .limit)
+    }
+
     func testAResponseReadsAsWhatThePersonDid() {
         XCTAssertEqual(NotificationResponse(action: UNNotificationDefaultActionIdentifier, text: nil), .open)
         XCTAssertEqual(NotificationResponse(action: "ruimte.open", text: nil), .open)

@@ -181,7 +181,8 @@ export class SessionVault {
     async signOut(): Promise<void> {
         this.epoch += 1;
         this.signOuts += 1;
-        const known = this.current?.accessToken ?? null;
+        // The address book ends a session only for a token that still holds.
+        const known = this.current !== null && this.current.accessExpiresAt > this.now() ? this.current.accessToken : null;
         const underway = this.refreshing;
         this.current = null;
         // Asked before anything after this call can read the store, so no later refresh finds the token.

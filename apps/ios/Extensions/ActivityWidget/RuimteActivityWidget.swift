@@ -244,6 +244,7 @@ struct ActivityPresentation {
             : state.phase == .done ? .activityDone : waiting > 0 ? .activityNeedsYou : .activityRunning
     }
     var statusIcon: LucideIconName {
+        if stale { return .clock }
         if state.phase == .done { return .check }
         return waiting > 0 ? .circleAlert : .loaderCircle
     }
@@ -262,7 +263,7 @@ struct ActivityPresentation {
     var headline: String {
         if stale { return String(localized: "Last known status") }
         if state.phase == .done { return String(localized: "Work finished") }
-        if waiting > 0 { return String(localized: "\(Int(waiting)) needs you", comment: "Agents waiting on a person") }
+        if waiting > 0 { return String(localized: "\(Int(waiting)) need you") }
         return String(localized: "\(Int(working)) working")
     }
     var countIcon: LucideIconName {

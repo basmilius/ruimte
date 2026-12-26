@@ -485,7 +485,8 @@ export class PushService {
             nodeId,
             title: clipText(title, TITLE_MAX),
             body: status === 'idle' ? 'The agent finished its turn.' : 'The agent stopped with an error.',
-            expiresAt: this.now() + PUSH_MAX_AGE_MS
+            expiresAt: this.now() + PUSH_MAX_AGE_MS,
+            event: status === 'idle' ? 'finished' : 'error'
         };
     }
 
@@ -707,6 +708,7 @@ export class PushService {
         this.enqueue(
             {
                 ...this.attentionContent(target, nodeId, title, body),
+                event: 'limit',
                 ...(context?.resumes ? {} : { timeSensitive: true }),
                 ...(limit.resetsAt === undefined ? {} : { resetsAt: Math.round(limit.resetsAt) })
             },
@@ -764,7 +766,7 @@ export class PushService {
     }
 
     private waitAlert(target: PushAlertContent['target'], nodeId: string, title: string): void {
-        this.enqueue(this.attentionContent(target, nodeId, title, this.waitBody(nodeId)), false, true);
+        this.enqueue({ ...this.attentionContent(target, nodeId, title, this.waitBody(nodeId)), event: 'question' }, false, true);
     }
 
     private waitBody(nodeId: string): string {
@@ -809,7 +811,8 @@ export class PushService {
                     nodeId,
                     title: clipText(this.titleOf(nodeId, this.nodes.get(nodeId)?.title || 'Agent'), TITLE_MAX),
                     body: processAlertBody(alert),
-                    expiresAt: this.now() + PUSH_MAX_AGE_MS
+                    expiresAt: this.now() + PUSH_MAX_AGE_MS,
+                    event: 'error'
                 },
                 'process'
             );
@@ -881,7 +884,7 @@ export class PushService {
             const outcome = await this.sendCurrent(sessionId, subscription, push);
             if (outcome === 'sent') {
                 this.machineActivityStates.set(sessionId, { key: cacheKey, refreshAt: active ? this.now() + ACTIVITY_REFRESH_MS : Infinity });
-            } else if (outcome === 'failed' && active) {
+            } else if (outcome === 'failed') {
                 this.machineActivityStates.set(sessionId, { key: refresh ? cacheKey : null, refreshAt: this.now() + ACTIVITY_RETRY_MS });
             } else if (refresh) {
                 // Forgotten, the same content would go out as a change, which starts an activity.
