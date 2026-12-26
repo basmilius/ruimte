@@ -28,7 +28,7 @@ export class BrokerSwitch implements Relay {
     private readonly options: BrokerSwitchOptions;
     private relay: Relay | null = null;
     private url: string | null = null;
-    private local: { host: string; port: number } | null = null;
+    private published = false;
     private stopped = false;
     private readonly queue = new Serializer();
 
@@ -38,11 +38,6 @@ export class BrokerSwitch implements Relay {
 
     get dialUrl(): string | null {
         return effectiveBrokerUrl(this.options.override, this.options.setting());
-    }
-
-    /* The relay that is running, for tests. */
-    get current(): Relay | null {
-        return this.relay;
     }
 
     describe(): BrokerDescription {
@@ -64,8 +59,8 @@ export class BrokerSwitch implements Relay {
         return this.relay?.grantedIceServers?.() ?? [];
     }
 
-    async publish(local: { host: string; port: number }): Promise<void> {
-        this.local = local;
+    async publish(): Promise<void> {
+        this.published = true;
         await this.apply();
     }
 
@@ -82,7 +77,7 @@ export class BrokerSwitch implements Relay {
     }
 
     private async settle(): Promise<void> {
-        if (this.stopped || this.local === null) {
+        if (this.stopped || !this.published) {
             return;
         }
         const next = this.dialUrl;
@@ -103,7 +98,7 @@ export class BrokerSwitch implements Relay {
         this.url = next;
         if (next !== null) {
             this.relay = this.options.relayFor(next);
-            await this.relay.publish(this.local);
+            await this.relay.publish();
         }
     }
 }

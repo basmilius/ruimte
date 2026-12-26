@@ -64,9 +64,6 @@ export function checkStatement(statement: AccessStatement, expected: StatementEx
         return 'bad-signature';
     }
     const { machinePublicKey, accountId, accountSignature } = statement;
-    if (machinePublicKey === undefined && accountId === undefined && accountSignature === undefined) {
-        return null;
-    }
     if (machinePublicKey === undefined || accountId === undefined || accountSignature === undefined) {
         return 'bad-signature';
     }

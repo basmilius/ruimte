@@ -33,7 +33,6 @@ import {
 } from './data-channel.ts';
 
 class FakeRawChannel implements RawDataChannel {
-    readonly label = 'ruimte';
     readyState: RawDataChannel['readyState'] = 'open';
     bufferedAmount = 0;
     bufferedAmountLowThreshold = 0;
@@ -523,13 +522,7 @@ describe('directChannel', () => {
         channel.send('after');
         channel.send(Uint8Array.of(1, 2, 3));
         raw.throwOnSend = true;
-        const warn = console.warn;
-        console.warn = () => undefined;
-        try {
-            await io.complete(0);
-        } finally {
-            console.warn = warn;
-        }
+        await silencedAsync(() => io.complete(0));
 
         expect(raw.sent).toEqual([]);
         expect(raw.closeCalls).toBe(1);
@@ -731,7 +724,7 @@ function wirePair(): { a: DirectChannel; b: DirectChannel; rawA: FakeRawChannel;
     return { a: directChannel(rawA), b: directChannel(rawB), rawA, rawB };
 }
 
-function collectFrames(channel: DirectChannel, expected: number, maxChars: number = AUTHENTICATED_FRAME_CHARS): Promise<string[]> {
+function collectFrames(channel: DirectChannel, expected: number): Promise<string[]> {
     const frames: string[] = [];
     const done = Promise.withResolvers<string[]>();
     channel.receiveWith((frame) => {
@@ -740,7 +733,7 @@ function collectFrames(channel: DirectChannel, expected: number, maxChars: numbe
         if (frames.length === expected) {
             done.resolve(frames);
         }
-    }, maxChars);
+    }, AUTHENTICATED_FRAME_CHARS);
 
     return done.promise;
 }

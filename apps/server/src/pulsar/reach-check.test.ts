@@ -34,7 +34,7 @@ describe('the reach check', () => {
         const check = await reach.check();
         expect(state.probed).toEqual(['stun:turn.example.com:3478', 'turn:turn.example.com:3478']);
         expect(check).toMatchObject({ checkedAt: 1_000, cause: 'ok', severity: 'ok' });
-        expect(reach.latest).toBe(check);
+        expect(await reach.current()).toBe(check);
     });
 
     test('a check asked while one runs is that same check', async () => {
@@ -61,7 +61,6 @@ describe('the reach check', () => {
         expect(state.probed).toEqual([]);
         state.now += 1;
         reach.brokerSettled();
-        await reach.check();
         expect(state.probed.length).toBeGreaterThan(0);
     });
 
@@ -71,8 +70,8 @@ describe('the reach check', () => {
         await reach.check();
         state.connected = true;
         reach.brokerSettled();
-        await reach.check();
-        expect(reach.latest).toMatchObject({ cause: 'ok' });
+        expect(state.probed).not.toEqual([]);
+        expect((await reach.check()).cause).toBe('ok');
     });
 
     test('a broker that settles while a check runs without it is checked once that is done', async () => {

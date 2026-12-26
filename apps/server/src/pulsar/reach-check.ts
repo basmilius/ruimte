@@ -47,10 +47,6 @@ export class ReachChecker {
         this.options = options;
     }
 
-    get latest(): ReachCheck | null {
-        return this.last;
-    }
-
     /* A fresh check; one that is already running is the answer for everyone who asks meanwhile. */
     check(): Promise<ReachCheck> {
         this.running ??= this.run().finally(() => {

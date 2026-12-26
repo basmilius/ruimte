@@ -4,10 +4,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BYTES_CHUNK_MAX, encodePeerPieceReply } from '@ruimte/contracts';
-import { peerStatementMessage, type PeerStatement } from '@ruimte/pulsar';
+import type { PeerStatement } from '@ruimte/pulsar';
 import { AuthStore } from '../../auth/auth-store.ts';
 import { Handshake } from '../../auth/handshake.ts';
 import { generateKeyPair, signMessage } from '../../auth/keys.ts';
+import { connectionHostOf } from '../../connection-test-helpers.ts';
 import { connectionOpener } from '../../connection.ts';
 import { BinaryReply, Dispatcher } from '../../dispatcher.ts';
 import { BrokerRelay } from '../../pulsar/broker-relay.ts';
@@ -16,7 +17,7 @@ import { AUTHENTICATED_FRAME_CHARS, type DirectChannel } from '../../pulsar/data
 import { DirectPeers } from '../../pulsar/peers.ts';
 import { SignalGate } from '../../pulsar/signal-gate.ts';
 import { StatementGate } from '../../pulsar/statement.ts';
-import { hostWith } from '../../pulsar/test-helpers.ts';
+import { signedPeerStatement } from '../../pulsar/test-helpers.ts';
 import { waitFor } from '../../sessions/test-helpers.ts';
 import type { ClientAccess } from '../../wire.ts';
 import { PeerKey } from './peer-key.ts';
@@ -98,7 +99,7 @@ beforeAll(async () => {
         },
         { peer: true }
     );
-    const openConnection = connectionOpener(hostWith(dispatcher));
+    const openConnection = connectionOpener(connectionHostOf(dispatcher));
     peers = new DirectPeers({
         iceServers: () => [],
         portRange: null,
@@ -135,7 +136,7 @@ beforeAll(async () => {
         log: { log: () => undefined, warn: () => undefined }
     });
     await relay.publish();
-    await relay.whenReady();
+    await waitFor(() => relay.isReady, 'the broker to take the machine', 30_000);
 }, 60_000);
 
 let fixture = 0;
@@ -179,20 +180,17 @@ afterAll(async () => {
 async function statement(nonce: string): Promise<PeerStatement> {
     const peerPublicKey = await peerKey.publicKey();
     const issuedAt = Date.now();
-    const expiresAt = issuedAt + 600_000;
-    const fields = [MACHINE_ID, machineKey.publicKey, 'owner', peerPublicKey, 'machine-a', generateKeyPair().publicKey, nonce, issuedAt, expiresAt] as const;
-    return {
+    return signedPeerStatement(addressBook.privateKey, {
         machineId: MACHINE_ID,
         machinePublicKey: machineKey.publicKey,
         accountId: 'owner',
         peerPublicKey,
         peerMachineId: 'machine-a',
-        peerMachinePublicKey: fields[5],
+        peerMachinePublicKey: generateKeyPair().publicKey,
         nonce,
         issuedAt,
-        expiresAt,
-        signature: signMessage(addressBook.privateKey, peerStatementMessage(...fields))
-    };
+        expiresAt: issuedAt + 600_000
+    });
 }
 
 async function admitPeer(): Promise<void> {

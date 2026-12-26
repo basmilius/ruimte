@@ -72,13 +72,7 @@ function header(type: number, length: number, transactionId: Uint8Array): Uint8A
 }
 
 function concat(...parts: Uint8Array[]): Uint8Array {
-    const bytes = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-        bytes.set(part, offset);
-        offset += part.length;
-    }
-    return bytes;
+    return new Uint8Array(Buffer.concat(parts));
 }
 
 /* A request, signed with MESSAGE-INTEGRITY when a key is given; the HMAC covers the header with the length that includes it. */
@@ -126,10 +120,6 @@ export function decodeMessage(bytes: Uint8Array): StunMessage | null {
         offset += 4 + padded(attributeLength);
     }
     return { method, kind, transactionId: bytes.slice(8, 20), attributes };
-}
-
-export function sameTransaction(left: Uint8Array, right: Uint8Array): boolean {
-    return left.length === right.length && left.every((byte, i) => byte === right[i]);
 }
 
 export function attributeOf(message: StunMessage, type: number): Uint8Array | null {
