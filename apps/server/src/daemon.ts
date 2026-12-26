@@ -1,3 +1,4 @@
+import { silenceShadowedCallback } from './chat/claude-warnings.ts';
 import { greetingLines } from './cli/greeting.ts';
 import type { ServerConfig } from './config.ts';
 import { guardWeriftTurn } from './pulsar/turn-guard.ts';
@@ -19,6 +20,7 @@ export async function startDaemon(config: ServerConfig, launcher: Launcher = 'st
     const runtime: DaemonRuntime = { config, compiled, sourceDir: import.meta.dir, ...loopbackUrls(doorway.port) };
     // A TURN server that restarts under an allocation must not take the daemon with it; any other crash is reported on the way out.
     guardWeriftTurn(process, console, (code, error) => void reportFatal(error).finally(() => process.exit(code)));
+    silenceShadowedCallback();
 
     const wired = await wireDaemon({ runtime, launcher, seams: productionSeams(runtime), shutdown: (reason) => shutdown(reason) });
     const { agents, git, network } = wired.bundles;
