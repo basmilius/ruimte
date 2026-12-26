@@ -11,8 +11,6 @@ import { errorText } from '../error-text.ts';
 import {
     CODEX_RULES,
     HookFileRefused,
-    antigravitySettingsPathIn,
-    codexRulesPathIn,
     hasAntigravityRules,
     defaultConfigFolder,
     formerRulesPathIn,
@@ -57,8 +55,8 @@ interface AgentIntegrationsOptions {
     env?: Record<string, string | undefined>;
     // The config folders of the accounts of a kind besides the default one; asked lazily, since accounts load after this.
     accountHomes: (kind: AgentKind) => string[];
-    // Whether a CLI is on the machine; one that is not is left out of the summary, so nobody is asked about it. Absent counts all.
-    installed?: (kind: AgentKind) => Promise<boolean>;
+    // Whether a CLI is on the machine; one that is not is left out of the summary, so nobody is asked about it.
+    installed: (kind: AgentKind) => Promise<boolean>;
 }
 
 /* Whether what Ruimte wrote may still be in the file, so its ledger entry stays for the next try. */
@@ -103,7 +101,7 @@ export class AgentIntegrations {
     private readonly fixed: boolean;
     private readonly env: Record<string, string | undefined>;
     private readonly accountHomes: (kind: AgentKind) => string[];
-    private readonly installed: ((kind: AgentKind) => Promise<boolean>) | null;
+    private readonly installed: (kind: AgentKind) => Promise<boolean>;
     // The kinds found on the machine at the last look; none until the first one.
     private present: ReadonlySet<string> = new Set();
     private looking: Promise<void> | null = null;
@@ -118,7 +116,7 @@ export class AgentIntegrations {
         this.fixed = options.fixed;
         this.env = options.env ?? process.env;
         this.accountHomes = options.accountHomes;
-        this.installed = options.installed ?? null;
+        this.installed = options.installed;
     }
 
     /* Reads the choice, or on a home without one works it out from what the CLIs' folders hold and writes it. */
@@ -139,7 +137,7 @@ export class AgentIntegrations {
             const { providers: stored, version: _version, ...rest } = parsed;
             this.rest = rest;
             for (const kind of INTEGRATION_KINDS) {
-                const read = ProviderStateSchema.safeParse((stored as Record<string, unknown>)[kind]);
+                const read = ProviderStateSchema.safeParse(stored[kind]);
                 this.providers[kind] = read.success ? read.data : unset();
             }
             // Providers this release does not know stay as they are.
@@ -168,7 +166,7 @@ export class AgentIntegrations {
 
     summary(): AgentIntegrationsSummary {
         return {
-            providers: INTEGRATION_KINDS.filter((kind) => this.installed === null || this.present.has(kind)).map((kind) => ({
+            providers: INTEGRATION_KINDS.filter((kind) => this.present.has(kind)).map((kind) => ({
                 provider: kind,
                 state: this.stateOf(kind).state,
                 reviewed: this.stateOf(kind).reviewed
@@ -179,12 +177,8 @@ export class AgentIntegrations {
 
     /* Looks again which CLIs are on the machine, and tells the listeners when that changed what a person is asked. */
     refreshInstalled(): Promise<void> {
-        const installed = this.installed;
-        if (installed === null) {
-            return Promise.resolve();
-        }
         this.looking ??= (async () => {
-            const found = await Promise.all(INTEGRATION_KINDS.map(async (kind) => ((await installed(kind).catch(() => false)) ? [kind] : [])));
+            const found = await Promise.all(INTEGRATION_KINDS.map(async (kind) => ((await this.installed(kind).catch(() => false)) ? [kind] : [])));
             const next = new Set<string>(found.flat());
             const same = next.size === this.present.size && [...next].every((kind) => this.present.has(kind));
             this.present = next;
@@ -211,17 +205,8 @@ export class AgentIntegrations {
         return this.queue.run(async () => {
             for (const kind of INTEGRATION_KINDS) {
                 const folder = defaultConfigFolder(kind, this.env);
-                if (!this.allows(kind) || folder === null) {
-                    continue;
-                }
-                for (const report of await this.installInto(kind, folder)) {
-                    if (report.outcome === 'written') {
-                        console.log(`Installed the ${kind} status hooks in ${report.path}`);
-                    } else if (report.outcome === 'removed' || report.outcome === 'deleted') {
-                        console.log(`Removed the former ${kind} rule for ruimte-context from ${report.path}`);
-                    } else if (report.outcome === 'failed' || report.outcome === 'refused') {
-                        console.error(`Could not install the ${kind} ${report.kind}: ${report.message ?? 'the file is not a settings object'}`);
-                    }
+                if (folder !== null) {
+                    await this.installAllowed(kind, folder);
                 }
             }
         });
@@ -229,16 +214,7 @@ export class AgentIntegrations {
 
     /* The hook for a folder of an account, which the accounts service calls before it launches a CLI there. */
     installFolder(kind: AgentKind, folder: string): Promise<void> {
-        return this.queue.run(async () => {
-            if (!this.allows(kind)) {
-                return;
-            }
-            for (const report of await this.installInto(kind, folder)) {
-                if (report.outcome === 'written') {
-                    console.log(`Installed ${kind} status hooks in ${report.path}`);
-                }
-            }
-        });
+        return this.queue.run(() => this.installAllowed(kind, folder));
     }
 
     /* A person's choice. Allowing writes now; refusing takes Ruimte's own unchanged entries out and says per file what happened. */
@@ -318,10 +294,24 @@ export class AgentIntegrations {
         if (hooks !== null && holdsOurHook(await jsonOrNull(hooks), kind)) {
             return true;
         }
-        if (kind === 'antigravity') {
-            return await hasOurRules(kind, antigravitySettingsPathIn(folder));
+        const rules = formerRulesPathIn(kind, folder);
+        return rules !== null && (await hasOurRules(kind, rules));
+    }
+
+    /* An install no person waits for, so the log says what came of it. */
+    private async installAllowed(kind: AgentKind, folder: string): Promise<void> {
+        if (!this.allows(kind)) {
+            return;
         }
-        return kind === 'codex' && (await hasOurRules(kind, codexRulesPathIn(folder)));
+        for (const report of await this.installInto(kind, folder)) {
+            if (report.outcome === 'written') {
+                console.log(`Installed the ${kind} status hooks in ${report.path}`);
+            } else if (report.outcome === 'removed' || report.outcome === 'deleted') {
+                console.log(`Removed the former ${kind} rule for ruimte-context from ${report.path}`);
+            } else if (report.outcome === 'failed' || report.outcome === 'refused') {
+                console.error(`Could not install the ${kind} ${report.kind}: ${report.message ?? 'the file is not a settings object'}`);
+            }
+        }
     }
 
     private async installEverywhere(kind: AgentKind): Promise<AgentIntegrationReport[]> {
@@ -333,17 +323,18 @@ export class AgentIntegrations {
     }
 
     private async installInto(kind: AgentKind, folder: string): Promise<AgentIntegrationReport[]> {
-        let installs: FolderInstall[];
+        let install: FolderInstall | null;
         try {
-            installs = await installInFolder(kind, folder);
+            install = await installInFolder(kind, folder);
         } catch (e) {
             const target = this.targetsIn(kind, folder)[0] ?? { path: folder, kind: 'hooks' };
             return [{ path: target.path, kind: target.kind, outcome: e instanceof HookFileRefused ? 'refused' : 'failed', message: errorText(e) }];
         }
-        for (const install of installs) {
+        const reports: AgentIntegrationReport[] = [];
+        if (install !== null) {
             this.remember(kind, install);
+            reports.push({ path: install.path, kind: 'hooks', outcome: install.result });
         }
-        const reports: AgentIntegrationReport[] = installs.map((install) => ({ path: install.path, kind: install.kind, outcome: install.result }));
         return [...reports, ...(await this.removeFormerRules(kind, folder))];
     }
 
@@ -366,7 +357,7 @@ export class AgentIntegrations {
             return [];
         }
 
-        const report = kind === 'antigravity' ? await revokeAntigravityRules(path, entry) : await revokeCodexRules(path);
+        const report = await this.revokeTarget(kind, { path, kind: 'rules' }, entry);
 
         if (!stillWritten(report)) {
             this.providers[kind] = { ...state, written: state.written.filter((written) => written !== entry) };
@@ -389,13 +380,12 @@ export class AgentIntegrations {
     }
 
     /* The first time a file is written decides whether it was ours to begin with; later runs only confirm. */
-    private remember(kind: AgentKind, install: Written): void {
+    private remember(kind: AgentKind, { path, createdFile, createdHooksKey }: FolderInstall): void {
         const state = this.stateOf(kind);
-        if (state.written.some((entry) => entry.path === install.path)) {
+        if (state.written.some((entry) => entry.path === path)) {
             return;
         }
-        const { path, kind: fileKind, createdFile, createdHooksKey } = install;
-        this.providers[kind] = { ...state, written: [...state.written, { path, kind: fileKind, createdFile, createdHooksKey }] };
+        this.providers[kind] = { ...state, written: [...state.written, { path, kind: 'hooks', createdFile, createdHooksKey }] };
     }
 
     private async revokeEverywhere(kind: AgentKind): Promise<AgentIntegrationReport[]> {

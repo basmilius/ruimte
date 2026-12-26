@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
@@ -12,8 +12,15 @@ let env: Record<string, string>;
 let accountHomes: string[];
 
 async function loaded(fixed = false): Promise<AgentIntegrations> {
-    const subject = new AgentIntegrations({ home, fixed, env, accountHomes: (kind) => (kind === 'claude' ? accountHomes : []) });
+    const subject = new AgentIntegrations({
+        home,
+        fixed,
+        env,
+        accountHomes: (kind) => (kind === 'claude' ? accountHomes : []),
+        installed: async () => true
+    });
     await subject.load();
+    await subject.refreshInstalled();
     return subject;
 }
 
@@ -381,6 +388,23 @@ describe('AgentIntegrations', () => {
         await subject.installFolder('claude', account);
 
         expect(await fileExists(join(account, 'settings.json'))).toBe(true);
+    });
+
+    test('an account folder whose settings are refused says so in the log', async () => {
+        const account = join(root, 'account-claude');
+        await mkdir(account);
+        await writeFile(join(account, 'settings.json'), '[]');
+        const subject = await loaded();
+        await subject.set('claude', true);
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            await subject.installFolder('claude', account);
+
+            expect(error.mock.calls).toEqual([[expect.stringMatching(/^Could not install the claude hooks: .*account-claude/)]]);
+        } finally {
+            error.mockRestore();
+        }
     });
 
     test('a settings file that is not an object is refused and left alone', async () => {

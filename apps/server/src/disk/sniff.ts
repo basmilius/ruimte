@@ -1,17 +1,13 @@
 import { isAsciiStl, isBinaryGltf, isBinaryStl, isUsdz } from '@ruimte/contracts';
+import { ascii, latin1, startsWith, uint32 } from '@ruimte/contracts/byte-read';
 
 /*
  * What a file is, read from its first bytes. The name is what a person typed; these are what a
  * browser will act on, and the two are allowed to disagree.
  */
 
-function startsWith(bytes: Uint8Array, signature: readonly number[]): boolean {
-    return bytes.length >= signature.length && signature.every((byte, index) => bytes[index] === byte);
-}
-
-function ascii(text: string): number[] {
-    return [...text].map((char) => char.charCodeAt(0));
-}
+// Read off a file's first bytes; enough for every format `sniffMime` knows.
+export const SNIFF_HEAD_BYTES = 4096;
 
 const MAGIC: readonly { mime: string; signature: readonly number[] }[] = [
     { mime: 'image/png', signature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
@@ -42,22 +38,12 @@ const IMAGE_BRANDS: ReadonlyMap<string, string> = new Map([
 const HEIF_BRANDS = new Set(['mif1', 'msf1']);
 
 // The sizes of the DIB headers a BMP can carry, from the OS/2 one to BITMAPV5HEADER.
-const BMP_HEADER_SIZES = new Set([12, 16, 40, 52, 56, 64, 108, 124]);
-
-const latin1Decoder = new TextDecoder('latin1');
-
-function latin1(bytes: Uint8Array): string {
-    return latin1Decoder.decode(bytes);
-}
-
-function uint32(bytes: Uint8Array, offset: number, littleEndian: boolean): number {
-    return new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0, littleEndian);
-}
+export const BMP_HEADER_SIZES: ReadonlySet<number> = new Set([12, 16, 40, 52, 56, 64, 108, 124]);
 
 /*
  * Whether the tracks in the head are all sound. An encoder often writes a generic brand such as `isom`
  * into an `.m4a`, so the handler of each track says it instead: four bytes, twelve past each `hdlr`.
- * A `moov` box past the head leaves this false, and the file a video, as before.
+ * A `moov` box past the head leaves this false, and the file a video.
  */
 function onlySound(bytes: Uint8Array): boolean {
     const text = latin1(bytes);
@@ -210,6 +196,6 @@ export function sniffMime(bytes: Uint8Array, size = bytes.length): string | null
  * page that mentions `<svg>` halfway down is prose, not a drawing.
  */
 export function looksLikeSvg(bytes: Uint8Array): boolean {
-    const head = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 1024)).replace(/^﻿/, '').trimStart();
+    const head = new TextDecoder().decode(bytes.subarray(0, 1024)).trimStart();
     return (head.startsWith('<?xml') || head.startsWith('<!--') || head.startsWith('<svg')) && head.toLowerCase().includes('<svg');
 }

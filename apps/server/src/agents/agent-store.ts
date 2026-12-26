@@ -33,10 +33,6 @@ export class AgentStore {
         });
     }
 
-    async read(sessionId: string): Promise<AgentInfo | null> {
-        return (await this.readRecord(sessionId))?.agent ?? null;
-    }
-
     async readRecord(sessionId: string): Promise<AgentRecord | null> {
         let raw: string;
         try {

@@ -2,14 +2,15 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { ARCHIVE_SKIPPED_MAX, type ArchiveExtractResult, type ArchiveSkipped } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import { ARCHIVE_EXTRACT_MAX_BYTES, ArchiveError } from '../disk/archive-limits.ts';
 import { writeWhole } from '../disk/write-whole.ts';
 import { deepestExisting } from '../fs/create.ts';
 import { assertOpenGround, realRoots, rootOf, stateRefusal, type WriteBoundary } from '../fs/write.ts';
 import { openArchive, walkArchive, type WalkedEntry } from './archive.ts';
 import { safeEntryPath, selects } from './entry-path.ts';
-import { ARCHIVE_EXTRACT_MAX_BYTES, ArchiveError } from './limits.ts';
 
 export interface ExtractRequest {
     path: string;
@@ -126,7 +127,7 @@ export async function planExtract(request: ExtractRequest, boundary: WriteBounda
                 }
                 await folder(dirname(path));
                 await mkdir(path).catch((e: unknown) => {
-                    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+                    if (!hasErrorCode(e, 'EEXIST')) {
                         throw e;
                     }
                 });
@@ -152,7 +153,7 @@ export async function planExtract(request: ExtractRequest, boundary: WriteBounda
                 const mode = ((entry.mode ?? 0) & 0o111) !== 0 ? 0o755 : 0o644;
                 const handle = await open(destination, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, mode).catch(
                     (e: unknown) => {
-                        if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+                        if (hasErrorCode(e, 'EEXIST')) {
                             throw new ArchiveError('exists', `${destination} is already there`);
                         }
                         throw e;

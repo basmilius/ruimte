@@ -1,10 +1,8 @@
 import { basename } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
-import { ARTIFACT_LIMITS } from '@ruimte/contracts';
+import { ARTIFACT_LIMITS, ArtifactRequestIdSchema } from '@ruimte/contracts';
 import type { Artifacts } from '../artifacts/artifacts.ts';
 import { readOpened, type AgentFiles, type OpenedFile } from './files.ts';
-
-const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export type ArtifactUploads = Pick<Artifacts, 'uploadState' | 'uploadAppend' | 'discardUpload'>;
 
@@ -35,7 +33,7 @@ export async function stageArtifact(
         throw new ToolRefusal('too-large', `${paths.length} files were named and a version holds at most ${ARTIFACT_LIMITS.filesPerVersion}`);
     }
 
-    if (!REQUEST_ID.test(request)) {
+    if (!ArtifactRequestIdSchema.safeParse(request).success) {
         throw new ToolRefusal('bad-arguments', 'request_id is 1 to 64 letters, digits, dashes and underscores');
     }
 
