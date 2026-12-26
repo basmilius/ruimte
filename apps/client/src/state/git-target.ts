@@ -18,6 +18,9 @@ export interface GitTarget {
     via?: string;
 }
 
+/* A target that names a checkout, which every one but that of a window without a project does. */
+export type CheckoutTarget = GitTarget & { cwd: string };
+
 function boundGroupOf(nodes: Record<string, CanvasNode>, id: string): CanvasNode | null {
     const node = nodes[id];
     if (!node) {
@@ -92,8 +95,8 @@ export function gitTargets(
     folder: string | null,
     repos: readonly GitRepo[] = [],
     sets: readonly WorktreeSet[] = []
-): GitTarget[] {
-    const targets: GitTarget[] =
+): CheckoutTarget[] {
+    const targets: CheckoutTarget[] =
         repos.length > 0
             ? repos.map((repo) => ({
                   cwd: repo.path,

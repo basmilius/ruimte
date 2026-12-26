@@ -15,6 +15,7 @@ import { compareTabOf, useFiles, type CompareTab } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useSettings } from '@/state/settings';
 import { FILE_TOOLBAR } from '@/surface/panels/classes';
+import { fireAndForget } from '@/transport-api/transport';
 import { refLabel } from '@/worktree-rules/ref-label';
 
 const UnifiedDiff = lazyNamed(() => import('@adecore/agents-react/chat/ui'), 'UnifiedDiff');
@@ -276,16 +277,18 @@ function ComparedFile({ result, cwd, file }: { result: GitCompareResult; cwd: st
 
         let alive = true;
 
-        Promise.all([result.baseCommit, result.toCommit].map((commit) => perform('git.blob', { repository: cwd, commit, path }))).then(
-            ([before, after]) => {
-                const old = textOf(before!);
-                const fresh = textOf(after!);
+        void fireAndForget(
+            'git.blob',
+            Promise.all([result.baseCommit, result.toCommit].map((commit) => perform('git.blob', { repository: cwd, commit, path }))).then(
+                ([before, after]) => {
+                    const old = textOf(before!);
+                    const fresh = textOf(after!);
 
-                if (alive && old !== undefined && fresh !== undefined) {
-                    setContents({ old, new: fresh });
+                    if (alive && old !== undefined && fresh !== undefined) {
+                        setContents({ old, new: fresh });
+                    }
                 }
-            },
-            () => undefined
+            )
         );
 
         return () => {

@@ -11,7 +11,7 @@ import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
 import { machineResourceOf, revealablePath, useEndpointIdOf, type FileSource } from '@/surface/panels/file-source';
 import { useMachineUrl } from '@/transport/machine-url';
 
-type Zoom = 'fit' | 'full';
+export type Zoom = 'fit' | 'full';
 
 /* How large the image is drawn. Without `onZoom` the pair is disabled, keeping its place while another view of the file is up. */
 export function ImageZoomButtons({ zoom, onZoom }: { zoom: Zoom; onZoom?: (zoom: Zoom) => void }) {

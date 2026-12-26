@@ -3,11 +3,12 @@ import type { FsEntry, GitStatus } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFilesRoot } from '@/state/files-root';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, menuItem } from '../../testing/dom-helpers';
+import { buttonWithText, chip, everything, menuItem, treeRow, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, gitStatus } from '../../testing/project-fixtures';
 
 const FOLDER = '/work/atlas';
 const API = `${FOLDER}/api`;
@@ -37,26 +38,7 @@ function directory(path: string): FsEntry {
 }
 
 function status(branch: string, ahead = 0): GitStatus {
-    return {
-        repo: true,
-        root: null,
-        branch,
-        detached: false,
-        upstream: `origin/${branch}`,
-        ahead,
-        behind: 0,
-        base: 'main',
-        mergeBase: null,
-        files: [],
-        truncated: false,
-        live: true
-    };
-}
-
-/* The tree draws its rows in a shadow root of its own. */
-function row(path: string): HTMLElement | null {
-    const host = page.host.querySelector('.adecore-file-tree-host');
-    return (host?.shadowRoot ?? host)?.querySelector<HTMLElement>(`[data-item-path="${path}"]`) ?? null;
+    return gitStatus({ branch, upstream: `origin/${branch}`, ahead });
 }
 
 /* The row under a filter, whose text ends in its shortcut. */
@@ -64,22 +46,14 @@ function findInFiles(): HTMLElement | null {
     return [...document.body.querySelectorAll<HTMLElement>('button')].find((candidate) => candidate.textContent?.startsWith('Find in files')) ?? null;
 }
 
-function chip(startsWith: string): HTMLElement | null {
-    return (
-        [...document.body.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')].find((candidate) => candidate.textContent?.startsWith(startsWith)) ??
-        null
-    );
-}
-
 function filterField(): HTMLInputElement {
     return document.body.querySelector<HTMLInputElement>('input[aria-label="Filter files"]')!;
 }
 
-async function typeFilter(text: string): Promise<void> {
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(filterField(), text);
-        filterField().dispatchEvent(new Event('input', { bubbles: true }));
-    });
+/* What the line under an opened folder says when there is nothing to list. */
+function emptyLine(): string | null {
+    const line = page.host.querySelector('.adecore-file-tree-host')?.shadowRoot?.querySelector('[data-empty-line="true"]');
+    return line?.querySelector<HTMLElement>('[data-item-section="content"]')?.dataset.emptyLabel ?? null;
 }
 
 /* happy-dom hands React no event from inside the shadow root, so the right click lands on the host with the path of its row. */
@@ -110,7 +84,7 @@ beforeEach(async () => {
     page = mount();
     await page.renderApp();
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'files' }));
-    await until(() => chip('2 repos') !== null && row('Makefile') !== null);
+    await until(() => chip('2 repos') !== null && treeRow('Makefile') !== null);
 });
 
 afterEach(async () => {
@@ -125,18 +99,18 @@ describe('the files panel', () => {
         await clickOn(chip('2 repos'));
         await until(() => menuItem('lexer') !== null);
         await clickOn(menuItem('lexer'));
-        await until(() => row('lexer.ts') !== null);
+        await until(() => treeRow('lexer.ts') !== null);
         expect(machine.requests('fs.list')).toContainEqual({ path: WORKTREE, hidden: true });
         expect(chip('lexer')).not.toBeNull();
-        expect(row('Makefile')).toBeNull();
+        expect(treeRow('Makefile')).toBeNull();
 
-        await typeFilter('lex');
+        await typeInto(filterField(), 'lex');
         await until(() => machine.requests('fs.search').length > 0);
         expect(machine.requests('fs.search').at(-1)).toEqual({ cwd: WORKTREE, query: 'lex', limit: 200 });
-        await typeFilter('');
+        await typeInto(filterField(), '');
 
         await clickOn(buttonWithText('Project'));
-        await until(() => row('Makefile') !== null);
+        await until(() => treeRow('Makefile') !== null);
         expect(chip('2 repos')).not.toBeNull();
         expect(buttonWithText('Project')).toBeNull();
     });
@@ -153,23 +127,23 @@ describe('the files panel', () => {
         await clickOn(chip('2 repos'));
         await until(() => menuItem('lexer') !== null);
         await clickOn(menuItem('lexer'));
-        await until(() => row('lexer.ts') !== null);
+        await until(() => treeRow('lexer.ts') !== null);
 
         await act(async () => late.resolve());
-        expect(row('lexer.ts')).not.toBeNull();
+        expect(treeRow('lexer.ts')).not.toBeNull();
     });
 
     test('the menu of a filtered file leaves out what was selected in the tree before', async () => {
-        await clickOn(row('web/'));
-        await act(async () => row('Makefile')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, metaKey: true, ctrlKey: true })));
+        await clickOn(treeRow('web/'));
+        await act(async () => treeRow('Makefile')!.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, metaKey: true, ctrlKey: true })));
         await rightClick('Makefile');
         await until(() => menuItem('Move 2 items to trash…') !== null);
         await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
         await until(() => menuItem('Move 2 items to trash…') === null);
 
         machine.answer('fs.search', () => ({ files: ['Makefile'], truncated: false }));
-        await typeFilter('Make');
-        await until(() => row('Makefile') !== null && row('web/') === null);
+        await typeInto(filterField(), 'Make');
+        await until(() => treeRow('Makefile') !== null && treeRow('web/') === null);
         await rightClick('Makefile');
         await until(() => menuItem('Open') !== null);
         expect(menuItem('Move 2 items to trash…')).toBeNull();
@@ -186,7 +160,7 @@ describe('the files panel', () => {
     test('a filter says how many files match and hands its words on to find in files', async () => {
         expect(findInFiles()).toBeNull();
         await act(async () => filterField().focus());
-        await typeFilter('Feed');
+        await typeInto(filterField(), 'Feed');
         await until(() => document.body.querySelector('[aria-label="2 matches"]') !== null);
         expect(document.activeElement).toBe(filterField());
         expect(machine.requests('fs.search').at(-1)).toEqual({ cwd: FOLDER, query: 'Feed', limit: 200 });
@@ -207,14 +181,38 @@ describe('the files panel', () => {
     });
 
     test('a folder says it is empty once it opened and its listing came back with nothing', async () => {
-        const emptyLine = (): HTMLElement | null =>
-            page.host.querySelector('.adecore-file-tree-host')?.shadowRoot?.querySelector<HTMLElement>('[data-empty-line="true"]') ?? null;
         expect(emptyLine()).toBeNull();
-        await clickOn(row('web/'));
+        await clickOn(treeRow('web/'));
         await until(() => emptyLine() !== null);
-        expect(emptyLine()!.querySelector<HTMLElement>('[data-item-section="content"]')?.dataset.emptyLabel).toBe('Empty folder');
+        expect(emptyLine()).toBe('Empty folder');
         expect(machine.requests('fs.list').some((request) => request.path === WEB)).toBe(true);
-        await clickOn(row('web/'));
+        await clickOn(treeRow('web/'));
         await until(() => emptyLine() === null);
+    });
+
+    test('a folder that cannot be read says so under its row', async () => {
+        machine.answer('fs.list', ({ path }) => {
+            if (path === WEB) {
+                throw new TransportError('denied', 'You may not read this folder.');
+            }
+            return { path, entries: LISTINGS[path] ?? [], truncated: false };
+        });
+        await clickOn(treeRow('web/'));
+        await until(() => emptyLine() !== null);
+        expect(emptyLine()).toBe('Could not read web: You may not read this folder.');
+    });
+
+    test('a root that cannot be read says why, and Try again reads it anew', async () => {
+        machine.answer('fs.list', () => {
+            throw new TransportError('not-found', 'This folder is gone.');
+        });
+        await clickOn(chip('2 repos'));
+        await until(() => menuItem('lexer') !== null);
+        await clickOn(menuItem('lexer'));
+        await until(() => everything().includes('Could not read lexer: This folder is gone.'));
+        machine.answer('fs.list', ({ path }) => ({ path, entries: LISTINGS[path] ?? [], truncated: false }));
+        await clickOn(buttonWithText('Try again'));
+        await until(() => treeRow('lexer.ts') !== null);
+        expect(everything()).not.toContain('This folder is gone.');
     });
 });

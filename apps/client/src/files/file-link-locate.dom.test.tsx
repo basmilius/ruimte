@@ -1,23 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
+import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { useFileChoice } from '../surface/panels/file-links';
 
-const CLAUDE = {
-    kind: 'claude',
-    name: 'Claude Code',
-    installed: true,
-    version: '2.1.0',
-    models: [{ slug: 'model', name: 'Model', legacy: false, isDefault: true, options: [] }],
-    defaultModel: 'model',
-    capabilities: { chat: true, terminal: true, hooks: true, attachments: true, mentions: true },
-    resumeCommand: 'claude --resume {id}'
-} as unknown as ProviderInfo;
+const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, attachments: true, mentions: true });
 
 const REPLY = { id: 'reply', kind: 'assistant', createdAt: 0, turnId: null, text: 'It starts in `index.ts:12:3-14`.', streaming: false };
 
@@ -34,8 +26,8 @@ function link(): HTMLElement | null {
     return page.host.ownerDocument.querySelector<HTMLElement>('button[data-file-path="index.ts"]');
 }
 
-function onScreen(text: string): boolean {
-    return page.host.ownerDocument.body.textContent?.includes(text) === true;
+function dialog(): HTMLElement {
+    return document.querySelector<HTMLElement>('[role="dialog"]')!;
 }
 
 beforeEach(async () => {
@@ -72,24 +64,18 @@ describe('a file link that names only the file', () => {
     test('lets a person pick when it fits several files', async () => {
         machine.answer('fs.locate', () => ({ matches: ['/work/atlas/src/index.ts', '/work/atlas/packages/a/index.ts'] }));
         await clickOn(link()!);
-        await until(() => onScreen('packages/a/index.ts'));
-        expect(onScreen('src/index.ts')).toBe(true);
+        await until(() => everything().includes('packages/a/index.ts'));
+        expect(everything().includes('src/index.ts')).toBe(true);
         // The choice lives outside the page, so a dialog left open shows up in whichever test draws the app next.
-        const cancel = [...page.host.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
-            (button) => button.textContent === 'Cancel'
-        );
-        await clickOn(cancel!);
-        await until(() => !onScreen('packages/a/index.ts'));
+        await clickOn(buttonWithText('Cancel', dialog()));
+        await until(() => !everything().includes('packages/a/index.ts'));
         expect(useFiles.getState().tabs).toEqual([]);
 
         await clickOn(link()!);
-        await until(() => onScreen('packages/a/index.ts'));
-        const pick = [...page.host.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
-            (button) => button.textContent === 'packages/a/index.ts'
-        );
-        await clickOn(pick!);
+        await until(() => everything().includes('packages/a/index.ts'));
+        await clickOn(buttonWithText('packages/a/index.ts', dialog()));
         await until(() => useFiles.getState().tabs.some((tab) => tab.key === '/work/atlas/packages/a/index.ts'));
-        await until(() => !onScreen('packages/a/index.ts'));
+        await until(() => !everything().includes('packages/a/index.ts'));
         expect(machine.requests('fs.read')).toContainEqual(expect.objectContaining({ path: '/work/atlas/packages/a/index.ts' }));
         expect(useFiles.getState().revealLine).toMatchObject({ key: '/work/atlas/packages/a/index.ts', line: 12, column: 3, endLine: 14 });
     });
@@ -97,6 +83,6 @@ describe('a file link that names only the file', () => {
     test('says so when the machine finds nothing', async () => {
         machine.answer('fs.locate', () => ({ matches: [] }));
         await clickOn(link()!);
-        await until(() => onScreen('index.ts is not on this machine'));
+        await until(() => everything().includes('index.ts is not on this machine'));
     });
 });

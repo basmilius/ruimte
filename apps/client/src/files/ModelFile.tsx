@@ -102,9 +102,6 @@ export function ModelFile({ source, name, read }: { source: FileSource; name: st
         if (phase.kind === 'loading') {
             return <EmptyState busy>{t('file.reading', { name })}</EmptyState>;
         }
-        if (phase.kind === 'ready') {
-            return null;
-        }
         return (
             <EmptyState className="select-text" icon={Box} action={path === null ? undefined : <RevealButton path={path} />}>
                 {phase.kind === 'failed' ? t('file.model.failed', { name, reason: phase.reason }) : t('file.model.noWebgl', { name })}

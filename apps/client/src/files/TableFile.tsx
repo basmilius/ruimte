@@ -1,11 +1,11 @@
-import { EmptyState, ErrorBoundary, lazyNamed, LazyBoundary, Menu, ScrollArea } from '@adecore/ui';
+import { EmptyState, ErrorBoundary, lazyNamed, LazyBoundary, Menu } from '@adecore/ui';
 import type { FsReadText } from '@ruimte/contracts';
 import { PanelTop, Sheet, Table } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CodeFile } from '@/files/CodeFile';
 import { DELIMITERS, delimiterOf, type Delimiter } from '@/files/delimited';
-import { FileTextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
+import { FileMessage, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
 import { useSourceToggle } from '@/files/use-source-toggle';
 
 // The grid comes with the database views, which most workspaces never open, so it waits for the first table.
@@ -23,7 +23,7 @@ export function TableFile({ path, name, read }: { path: string; name: string; re
     const [header, setHeader] = useState(true);
     const [picked, setPicked] = useState<Delimiter | null>(null);
     const delimiter = picked ?? delimiterOf(name, read.text);
-    const blank = read.text.replace(/^﻿/, '').trim() === '';
+    const blank = read.text.trim() === '';
 
     if (source) {
         return <CodeFile path={path} read={read} toolbarExtra={toggle} />;
@@ -48,11 +48,9 @@ export function TableFile({ path, name, read }: { path: string; name: string; re
                 {toggle}
             </FileToolbar>
             {blank ? (
-                <FileTextMenu className="flex min-h-0 grow flex-col">
-                    <ScrollArea className="grow" viewportClassName="grid place-items-center">
-                        <EmptyState icon={Sheet}>{t('file.table.empty', { name })}</EmptyState>
-                    </ScrollArea>
-                </FileTextMenu>
+                <FileMessage>
+                    <EmptyState icon={Sheet}>{t('file.table.empty', { name })}</EmptyState>
+                </FileMessage>
             ) : (
                 <ErrorBoundary label={t('file.table.crashed')} resetKeys={[path, read.mtime]} className="flex min-h-0 grow flex-col">
                     <LazyBoundary>

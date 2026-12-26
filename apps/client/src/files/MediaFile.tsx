@@ -26,7 +26,7 @@ interface Loaded {
 
 /* `canPlayType` knows the container, not its codecs, so it says "maybe" often; an empty answer is the only certain no. */
 function canPlay(kind: MediaFileProps['kind'], mime: string): boolean {
-    return typeof document !== 'undefined' && document.createElement(kind).canPlayType(mime) !== '';
+    return document.createElement(kind).canPlayType(mime) !== '';
 }
 
 /* Sound or a video in ranges, so the scrubber works: from the daemon's own route, or over a direct connection through the bytes worker. */

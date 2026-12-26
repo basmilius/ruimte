@@ -3,11 +3,13 @@ import type { ArchiveListResult } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonNamed, treeRow } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas } from '../../testing/project-fixtures';
 
 const ARCHIVE = '/work/atlas/site.zip';
-const CANVAS = { kind: 'canvas', id: 'canvas', name: 'Canvas', nodes: [], edges: [], texts: [], groups: [] };
+const CANVAS = emptyCanvas('canvas', 'Canvas');
 const README = '# Read me\n';
 
 const LISTING: ArchiveListResult = {
@@ -24,21 +26,6 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 
-/* The tree draws its rows in a shadow root of its own. */
-function row(path: string): HTMLElement | null {
-    const host = page.host.querySelector('.adecore-file-tree-host');
-    const root = host?.shadowRoot ?? null;
-    return (root ?? host)?.querySelector<HTMLElement>(`[data-item-path="${path}"]`) ?? null;
-}
-
-function button(label: string): HTMLElement | null {
-    return (
-        ([...document.querySelectorAll('button')] as HTMLElement[]).find(
-            (element) => element.getAttribute('aria-label') === label || element.textContent?.trim() === label
-        ) ?? null
-    );
-}
-
 beforeEach(async () => {
     machine = new FakeMachine();
     machine.answer('fs.read', () => ({ kind: 'binary' as const, mime: 'application/zip', size: 120, mtime: 7 }));
@@ -53,7 +40,7 @@ beforeEach(async () => {
     }));
     machine.answer('fs.list', () => ({ path: '/work/atlas', entries: [], truncated: false }));
     machine.answer('archive.extract', (payload) => ({ to: payload.to, files: 1, directories: 1, bytes: README.length, skipped: [], skippedTotal: 0 }));
-    workspace = await openFakeWorkspace(machine, { views: [CANVAS] } as never, { activeViewId: CANVAS.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [CANVAS] }, { activeViewId: CANVAS.id, views: {} });
     page = mount();
     await page.renderApp();
     await act(async () => useFiles.getState().open(ARCHIVE, 10));
@@ -74,8 +61,8 @@ describe('an archive opened as a file', () => {
     });
 
     test('previews the entry that is picked, read through bytes.read', async () => {
-        await until(() => row('docs/readme.md') !== null);
-        await clickOn(row('docs/readme.md'));
+        await until(() => treeRow('docs/readme.md') !== null);
+        await clickOn(treeRow('docs/readme.md'));
         await until(() => machine.requests('bytes.read').length > 0);
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'file', path: ARCHIVE, entry: 'docs/readme.md' });
         await until(() => page.host.textContent?.includes('# Read me') === true);
@@ -83,10 +70,10 @@ describe('an archive opened as a file', () => {
 
     test('"Extract all" asks for the folder and extracts into it', async () => {
         await until(() => page.host.textContent?.includes('Pick a file to preview.') === true);
-        await clickOn(button('Extract all'));
-        await until(() => button('Extract') !== null);
+        await clickOn(buttonNamed('Extract all'));
+        await until(() => buttonNamed('Extract') !== null);
         await until(() => machine.requests('fs.list').length > 0);
-        await clickOn(button('Extract'));
+        await clickOn(buttonNamed('Extract'));
         await until(() => machine.requests('archive.extract').length > 0);
         expect(machine.requests('archive.extract')).toEqual([{ path: ARCHIVE, to: '/work/atlas/site', projectId: 'project-atlas' }]);
     });

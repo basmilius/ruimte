@@ -98,7 +98,7 @@ const STATUS_COLORS: Record<string, string> = {
     ignored: 'var(--text-faint)'
 };
 
-export function statusColor(status: string): string {
+function statusColor(status: string): string {
     return STATUS_COLORS[treeGitStatus(status)] ?? 'var(--text-muted)';
 }
 

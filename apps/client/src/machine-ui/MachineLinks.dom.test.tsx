@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { PeerLink } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID, endpointById } from '@/state/endpoints';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonNamed, everything } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { MachineLinks } from './MachineSettings';
 
@@ -18,18 +19,6 @@ let machine: FakeMachine;
 let links: PeerLink[];
 let disconnect: () => void;
 let page: Mounted;
-
-function everything(): string {
-    return document.body.textContent ?? '';
-}
-
-function button(label: string): HTMLElement | null {
-    return (
-        [...document.querySelectorAll<HTMLElement>('button')].find(
-            (element) => element.textContent?.trim() === label || element.getAttribute('aria-label') === label
-        ) ?? null
-    );
-}
 
 async function show(): Promise<void> {
     page = mount();
@@ -85,18 +74,18 @@ describe('MachineLinks', () => {
     test('a project the machine cannot name goes by its id, in the question of Unlink as well', async () => {
         links = [{ ...LINK, projectName: '' }];
         await show();
-        await until(() => button('Unlink atlas from MacBook Pro') !== null);
-        await clickOn(button('Unlink atlas from MacBook Pro'));
+        await until(() => buttonNamed('Unlink atlas from MacBook Pro') !== null);
+        await clickOn(buttonNamed('Unlink atlas from MacBook Pro'));
         await until(() => everything().includes('Unlink atlas from MacBook Pro?'));
     });
 
     test('Unlink asks first and then sends peer.unbind', async () => {
         await show();
         await until(() => everything().includes('Atlas'));
-        await clickOn(button('Unlink Atlas from MacBook Pro'));
+        await clickOn(buttonNamed('Unlink Atlas from MacBook Pro'));
         await until(() => everything().includes('Unlink Atlas from MacBook Pro?'));
         expect(machine.requests('peer.unbind')).toHaveLength(0);
-        await clickOn(button('Unlink'));
+        await clickOn(buttonNamed('Unlink'));
         await until(() => machine.requests('peer.unbind').length === 1);
         expect(machine.requests('peer.unbind')[0]).toEqual({ machineId: 'machine-b', projectId: 'atlas' });
         await until(() => everything().includes('No other machine works in a project on this machine.'));

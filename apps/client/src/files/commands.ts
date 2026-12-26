@@ -5,8 +5,8 @@ import { useFiles } from '@/state/files';
 import { shownFolderOf, useProject } from '@/state/project';
 import { fileManagerName, serverInfoOf } from '@/state/server';
 import { useUi } from '@/state/ui';
+import { revealFile } from '@/surface/reveal-file';
 import { transportFor } from '@/transport';
-import { fireAndForget } from '@/transport-api/transport';
 
 export const FILE_BEHAVIORS = defineBehaviors({
     'file-new': {
@@ -22,13 +22,14 @@ export const FILE_BEHAVIORS = defineBehaviors({
     reveal: {
         run: () => {
             const path = shownFolderOf(useProject.getState().current);
-            if (path !== null) {
-                void fireAndForget('fs.reveal', transportFor(currentEndpointId())?.request('fs.reveal', { path }));
+            const transport = transportFor(currentEndpointId());
+
+            if (path !== null && transport !== null) {
+                revealFile(transport, path);
             }
         },
         offered: (moment) => moment.folder !== null && { values: { app: fileManagerName(serverInfoOf(moment.endpointId).platform) } }
     },
-    // A diff answers the key on its own editors, since a file's editor gives it to Text End.
     'open-file-at-line': { run: openFileAtDiffCaret, offered: (moment) => moment.inWorkspace && diffInFront(), afterClose: true },
     'panel-files': { run: () => useUi.getState().togglePanel('files'), offered: (moment) => moment.inWorkspace && !moment.scratch }
 });
