@@ -1,19 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { GROUP_HEADER, GROUP_PADDING, type ProjectNode } from '@ruimte/contracts';
-import {
-    ARRANGE_LAYOUTS,
-    PLACEMENT_GAP,
-    TEAM_COLUMNS,
-    arrangeRects,
-    containersOf,
-    gridColumns,
-    placeBeside,
-    placeFree,
-    spreadRects,
-    placeInGroup,
-    placeTeam,
-    type Rect
-} from './placement.ts';
+import type { Rect } from '@adecore/utils/geometry';
+import { ARRANGE_LAYOUTS } from '@ruimte/actions';
+import { GROUP_HEADER, GROUP_PADDING, PLACEMENT_GAP, arrangeRects, gridColumns, spreadRects, type ProjectNode } from '@ruimte/contracts';
+import { TEAM_COLUMNS, containersOf, placeFree, placeInGroup, placeTeam } from './placement.ts';
 
 const size = { w: 320, h: 240 };
 
@@ -25,16 +14,6 @@ function overlapping(rects: readonly Rect[]): boolean {
         )
     );
 }
-
-describe('placeBeside', () => {
-    test('puts the node right of the anchor with its top level', () => {
-        expect(placeBeside({ x: 10, y: 20, w: 100, h: 50 }, size)).toEqual({ x: 110 + PLACEMENT_GAP, y: 20, ...size });
-    });
-
-    test('rounds to whole pixels', () => {
-        expect(placeBeside({ x: 0.4, y: 7.6, w: 99.3, h: 50 }, size)).toEqual({ x: 140, y: 8, ...size });
-    });
-});
 
 describe('placeFree', () => {
     test('an empty canvas starts at the origin', () => {

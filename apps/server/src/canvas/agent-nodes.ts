@@ -1,8 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
+import type { Rect } from '@adecore/utils/geometry';
 import { spellsOutMembers, type AgentKind, type ProjectCanvasView, type ProjectNode, type RuntimeMode } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { MAX_LINKS } from './links.ts';
-import type { placeInGroup, Rect } from './placement.ts';
+import type { placeInGroup } from './placement.ts';
 
 interface AgentNodeSpec {
     id: string;
@@ -20,7 +21,7 @@ interface AgentNodeSpec {
 }
 
 /* The node a person's own click would have made: titled after the CLI, and a chat fixed to it, so
-   its composer shows a badge instead of a model picker (`addAgentNode` in the client). */
+   its composer shows a badge instead of a model picker. */
 export function agentNode(spec: AgentNodeSpec): ProjectNode {
     return {
         id: spec.id,
