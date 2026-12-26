@@ -3,7 +3,7 @@ import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
-import type { ChatTurnItem, ProjectContent, RuntimeMode } from '@ruimte/contracts';
+import type { ChatTurnItem, RuntimeMode } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate, NO_WORKTREE_AGENTS } from '../git/test-repo.ts';
@@ -11,28 +11,13 @@ import { Worktrees } from '../git/worktrees.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { bootTestDaemon, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'chat-stranger', kind: 'chat', title: 'Stranger', x: 700, y: 0, w: 560, h: 640, provider: 'claude' }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'chat-stranger', kind: 'chat', title: 'Stranger', x: 700, y: 0, w: 560, h: 640, provider: 'claude' }
+]);
 
 let template: RepoTemplate;
 let root: string;
@@ -60,7 +45,7 @@ beforeEach(async () => {
     const home = join(root, 'home');
     store = new ProjectStore(home, projectLinks(), projectOverlays(home));
     const opened = await store.openProject({ folder });
-    await store.save(opened.summary.projectId, opened.document.rev, content());
+    await store.save(opened.summary.projectId, opened.document.rev, CONTENT);
     store.release(opened.summary.projectId);
     daemon = await bootTestDaemon({
         home,

@@ -4,7 +4,7 @@ import { ManualClock } from '@adecore/agents/testing';
 import { compileUi } from '@adecore/intelligent-ui';
 import type { ChatItem, ChatNoteItem, ChatTurnItem, ProjectCanvasView } from '@ruimte/contracts';
 import { assistantTexts, turnsOf } from '../chat/chat-test-helpers.ts';
-import { leadProject, removeNodes, sayAndSettle, writeLeadTranscript } from '../chat/lead-chat-test-helpers.ts';
+import { leadProject, removeNodes, sayAndSettle, writeTranscript } from '../chat/lead-chat-test-helpers.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
@@ -47,7 +47,7 @@ describe('a fork summarizing for its original', () => {
         await say('chat-lead', 'alpha');
         await say('chat-lead', 'bravo');
         const turns = items('chat-lead').filter((item) => item.kind === 'turn');
-        await writeLeadTranscript(daemon, folder, turns);
+        await writeTranscript(daemon, folder, turns);
         const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turns[0]!.id });
         const { nodeId } = (answer as { result: { nodeId: string } }).result;
         await daemon.chats.create({ chatId: nodeId });

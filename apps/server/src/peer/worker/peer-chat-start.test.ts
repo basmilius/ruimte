@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
+import { askOnce } from '../../handlers/test-helpers.ts';
 import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
@@ -33,11 +34,8 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-async function ask(type: string, payload: object): Promise<ServerFrame> {
-    const frames: ServerFrame[] = [];
-    await daemon.dispatcher.handle({ id: 'window', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'r', type, payload }));
-
-    return frames[0]!;
+function ask(type: string, payload: object): Promise<ServerFrame> {
+    return askOnce(daemon.dispatcher, { id: 'window' }, type, payload);
 }
 
 function createChat(chatId: string): Promise<ServerFrame> {
