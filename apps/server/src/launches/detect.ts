@@ -51,6 +51,7 @@ interface XmlElement {
 }
 
 const ENTITIES: Record<string, string> = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'" };
+const MAX_CODE_POINT = 0x10ffff;
 const TAG = /<(\/?)([A-Za-z_][\w.:-]*)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
 const ATTRIBUTE = /([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
@@ -58,7 +59,7 @@ function decodeEntities(text: string): string {
     return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
         if (entity.startsWith('#')) {
             const code = entity[1] === 'x' || entity[1] === 'X' ? Number.parseInt(entity.slice(2), 16) : Number.parseInt(entity.slice(1), 10);
-            return Number.isNaN(code) ? whole : String.fromCodePoint(code);
+            return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : whole;
         }
         return ENTITIES[entity.toLowerCase()] ?? whole;
     });
@@ -153,6 +154,19 @@ class PathScope {
         return portable(relative(this.cwd, absolute)) || '.';
     }
 
+    /* The program a command starts with: a bare name would be looked up on the PATH instead of in the working folder. */
+    program(value: string): string {
+        const path = this.path(value);
+        return path.includes('/') ? path : `./${path}`;
+    }
+
+    /* An environment value or an inline script, whose paths stay absolute, so one that names a path stays on this machine. */
+    text(value: string): string {
+        const expanded = this.expand(value);
+        this.outside ||= expanded !== value;
+        return expanded;
+    }
+
     line(value: string): string {
         return value
             .replace(/\$(PROJECT_DIR|USER_HOME)\$([^\s"'=]*)/g, (whole) => this.path(whole))
@@ -175,7 +189,7 @@ function envOf(configuration: XmlElement, scope: PathScope): LaunchConfigEnv | u
         return undefined;
     }
     const entries = childrenOf(envs, 'env').flatMap((env) =>
-        env.attributes.name === undefined ? [] : [[env.attributes.name, scope.expand(env.attributes.value ?? '')] as const]
+        env.attributes.name === undefined ? [] : [[env.attributes.name, scope.text(env.attributes.value ?? '')] as const]
     );
     return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
@@ -243,7 +257,7 @@ function npmScript(configuration: XmlElement, context: RunFileContext): Built {
         launch: {
             id: '',
             name: configuration.attributes.name ?? scripts.join(' '),
-            kind: kindOfScript(scripts[0] ?? ''),
+            kind: kindOfScript(scripts[0] ?? command),
             cwd,
             command: parts.join(' '),
             env: envOf(configuration, inCwd)
@@ -266,12 +280,13 @@ function shellScript(configuration: XmlElement, context: RunFileContext): Built 
     const inCwd = new PathScope(context.folder, context.projectDir, cwd);
     let command: string;
     if (optionOf(configuration, 'EXECUTE_SCRIPT_FILE') === 'false') {
-        command = (optionOf(configuration, 'SCRIPT_TEXT') ?? '').trim();
+        command = inCwd.text(optionOf(configuration, 'SCRIPT_TEXT') ?? '').trim();
     } else {
         const interpreter = optionOf(configuration, 'INTERPRETER_PATH') ?? '';
         const interpreterOptions = inCwd.line(optionOf(configuration, 'INTERPRETER_OPTIONS') ?? '');
         const scriptOptions = inCwd.line(optionOf(configuration, 'SCRIPT_OPTIONS') ?? '');
-        command = [interpreter, interpreterOptions, scriptPath === '' ? '' : shellQuote(inCwd.path(scriptPath)), scriptOptions]
+        const script = scriptPath === '' ? '' : shellQuote(interpreter === '' ? inCwd.program(scriptPath) : inCwd.path(scriptPath));
+        command = [interpreter.startsWith('$') ? shellQuote(inCwd.program(interpreter)) : interpreter, interpreterOptions, script, scriptOptions]
             .filter((part) => part !== '')
             .join(' ');
     }
@@ -342,7 +357,7 @@ function scriptAddress(script: string): string | undefined {
         return `http://localhost:${port ?? '5173'}`;
     }
     if (/^next (dev|start)\b/.test(script)) {
-        return `http://localhost:${port ?? '3000'}`;
+        return `http://localhost:${port ?? /\s-p\s*(\d+)/.exec(script)?.[1] ?? '3000'}`;
     }
     return port === undefined ? undefined : `http://localhost:${port}`;
 }

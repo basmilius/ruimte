@@ -67,15 +67,23 @@ export class BeforeStartStore implements WorktreeTaskChoices {
         return this.file.prepared[worktree]?.madeAt === madeAt;
     }
 
-    /* `present` are the worktrees the project still has; what is kept of any other goes. */
-    markPrepared(projectId: string, worktree: string, madeAt: number, present: ReadonlySet<string>): void {
-        for (const [path, entry] of Object.entries(this.file.prepared)) {
-            if (entry.projectId === projectId && !present.has(path)) {
-                delete this.file.prepared[path];
-            }
+    markPrepared(projectId: string, worktree: string, madeAt: number): void {
+        this.file.prepared[worktree] = { projectId, madeAt };
+        this.save();
+    }
+
+    /* `present` are the worktrees the project has at this moment; what is kept of any other goes. */
+    forgetGone(projectId: string, present: ReadonlySet<string>): void {
+        const gone = Object.entries(this.file.prepared).filter(([path, entry]) => entry.projectId === projectId && !present.has(path));
+
+        if (gone.length === 0) {
+            return;
         }
 
-        this.file.prepared[worktree] = { projectId, madeAt };
+        for (const [path] of gone) {
+            delete this.file.prepared[path];
+        }
+
         this.save();
     }
 
@@ -353,14 +361,26 @@ export class BeforeStartLaunches {
             return { outcome: null };
         }
 
+        const mark = (): void => store.markPrepared(projectId, worktree, madeAt);
         const folder = this.deps.folderOf(projectId);
-        const worktrees = folder === null ? [] : await this.deps.worktreesOf(folder);
+        let worktrees: Awaited<ReturnType<BeforeStartDeps['worktreesOf']>>;
+
+        try {
+            worktrees = folder === null ? [] : await this.deps.worktreesOf(folder);
+        } catch (e) {
+            // Thrown on, the chat would start and the outbox would then prepare the worktree under it.
+            mark();
+
+            return { outcome: said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`) };
+        }
 
         if (folder === null || !worktrees.some((candidate) => candidate.path === worktree && candidate.madeAt === madeAt)) {
             return { outcome: null };
         }
 
-        const mark = (): void => store.markPrepared(projectId, worktree, madeAt, new Set(worktrees.map(({ path }) => path)));
+        // Here and not when the run ends, since a worktree made and prepared meanwhile is not in this list.
+        store.forgetGone(projectId, new Set(worktrees.map(({ path }) => path)));
+
         let resolved: ResolvedLaunch;
 
         try {

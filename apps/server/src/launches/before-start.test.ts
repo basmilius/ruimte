@@ -244,6 +244,27 @@ describe('a chat that opens in a new worktree', () => {
         expect(notes()).toContain('Install ended with exit code 0. It ran in your worktree before you started.');
     });
 
+    test('starts and hears why when the worktrees cannot be read by the time its turn comes', async () => {
+        await choose();
+        workOn = false;
+        await open();
+
+        const [entry] = entries;
+
+        setup = new BeforeStartLaunches({
+            ...deps(),
+            worktreesOf: async () => {
+                throw new Error('git was killed');
+            }
+        });
+        await workOff(entry!);
+
+        expect(entries).toEqual([]);
+        expect(runs).toEqual([]);
+        expect(manager.core.get('chat-1')?.isRelocating).toBe(false);
+        expect(notes()).toContain('The launch chosen to prepare this worktree did not start: git was killed');
+    });
+
     test('a message a person sends meanwhile waits too', async () => {
         await choose();
         await open();
@@ -290,6 +311,19 @@ describe('a chat that opens in a new worktree', () => {
         await untilRuns(2);
         runs[1]!.end();
         await Promise.all(working);
+    });
+
+    test('a worktree made and prepared while the task runs elsewhere stays prepared', async () => {
+        worktrees = [{ path: WORKTREE, projectId: 'p1', madeAt: MADE_AT }];
+        await choose();
+        await open();
+        await untilRuns(1);
+        store.markPrepared('p1', OTHER, MADE_AT);
+        runs[0]!.end();
+        await Promise.all(working);
+
+        expect(store.isPrepared(WORKTREE, MADE_AT)).toBe(true);
+        expect(store.isPrepared(OTHER, MADE_AT)).toBe(true);
     });
 
     test('two chats in one worktree wait for the same run', async () => {

@@ -95,12 +95,17 @@ interface SummaryCoordinatorDeps {
     chatItems(chatId: string): readonly ChatItem[] | null;
     projectOf(chatId: string): string | null;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
+    /* A warning in a chat's thread, never before the caller is done. */
+    note(chatId: string, text: string): Promise<void>;
     log?(message: string): void;
 }
 
+const ORIGINAL_GONE = 'The summary could not be delivered: the chat it was for is no longer in the project.';
+
 /*
  * Notes that a fork finished the turn it wrote a summary in, and owes the original its delivery in
- * the outbox. It never delivers itself: it runs inside the broadcast of the fork it heard.
+ * the outbox. It never delivers itself: it runs inside the broadcast of the fork it heard. Without an
+ * original there is nobody to owe it to, which the fork hears here.
  */
 class SummaryCoordinator {
     private readonly deps: SummaryCoordinatorDeps;
@@ -130,14 +135,16 @@ class SummaryCoordinator {
             return;
         }
         const text = answerOf(this.deps.chatItems(chatId) ?? [], turn.id);
-        const projectId = this.deps.projectOf(turn.summaryFor);
-        if (text === null || projectId === null) {
+        if (text === null) {
             return;
         }
         this.owed.add(turn.id);
-        void this.deps
-            .enqueue(projectId, turn.summaryFor, { kind: 'deliver-summary', payload: { forkId: chatId, turnId: turn.id, text } })
-            .catch((e: unknown) => (this.deps.log ?? console.error)(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
+        const projectId = this.deps.projectOf(turn.summaryFor);
+        const said =
+            projectId === null
+                ? this.deps.note(chatId, ORIGINAL_GONE)
+                : this.deps.enqueue(projectId, turn.summaryFor, { kind: 'deliver-summary', payload: { forkId: chatId, turnId: turn.id, text } });
+        void said.catch((e: unknown) => (this.deps.log ?? console.error)(`Owing the summary of ${chatId} failed: ${errorText(e)}`));
     }
 }
 
@@ -217,7 +224,7 @@ function deliverSummaryHandler(deps: DeliverSummaryDeps) {
         const place = deps.locate(originalId);
         const original = place === null ? null : await deps.source(originalId);
         if (place === null || original === null) {
-            await deps.note(forkId, `The summary could not be delivered: the chat it was for is no longer in the project.`);
+            await deps.note(forkId, ORIGINAL_GONE);
             return;
         }
         const forkPlace = deps.locate(forkId);
@@ -258,10 +265,12 @@ export function wireSummaries(wiring: {
     titleFor(id: string): string | null;
     enqueue(projectId: string, target: string, work: OutboxWork): Promise<void>;
 }): SummaryWiring {
+    const note = (chatId: string, text: string): Promise<void> => wiring.chats.core.addNote(chatId, 'warning', text);
     const coordinator = new SummaryCoordinator({
         chatItems: (chatId) => wiring.chats.core.get(chatId)?.thread.list() ?? null,
         projectOf: (chatId) => wiring.projects.locate(chatId)?.projectId ?? null,
-        enqueue: wiring.enqueue
+        enqueue: wiring.enqueue,
+        note
     });
     wiring.chats.core.observe((event) => coordinator.chatEvent(event));
     const deps: DeliverSummaryDeps = {
@@ -270,7 +279,7 @@ export function wireSummaries(wiring: {
         titleFor: wiring.titleFor,
         mutate: (projectId, apply) => wiring.projects.mutate(projectId, apply),
         deliver: (chatId, summary) => wiring.chats.core.deliverNote(chatId, summary),
-        note: (chatId, text) => wiring.chats.core.addNote(chatId, 'warning', text)
+        note
     };
     return {
         coordinator,

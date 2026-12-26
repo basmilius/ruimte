@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { zonedTime, type AgentRoutine, type ChatInfo, type ProjectAccounts, type Routine } from '@ruimte/contracts';
@@ -39,6 +39,8 @@ const morning: AgentRoutine = {
     perRun: 'new',
     outputKey: 'morning-summary'
 };
+
+const nightly: Routine = { id: 'e2e', kind: 'command', title: 'Nightly e2e', command: 'bun run test', schedule: morning.schedule, outputKey: 'e2e' };
 
 async function build(): Promise<{ routines: Routines; store: RoutineStore; runs: RoutineRunStore; approvals: CommandApprovals }> {
     outbox = new OutboxStore(home);
@@ -502,12 +504,7 @@ describe('the clock', () => {
 
     test('a command delivers its output to Output under the run, and its exit code decides the state', async () => {
         const { routines, runs } = await build();
-        await routines.save(
-            PROJECT,
-            0,
-            { id: 'e2e', kind: 'command', title: 'Nightly e2e', command: 'bun run test', schedule: morning.schedule, outputKey: 'e2e' },
-            false
-        );
+        await routines.save(PROJECT, 0, nightly, false);
         const result = await routines.runNow(PROJECT, 'e2e');
         expect(result.outcome).toBe('started');
         expect(runs.get(result.runId!)?.state).toBe('running');
@@ -515,6 +512,98 @@ describe('the clock', () => {
         await routines.settled();
         expect(delivered).toEqual([result.runId!]);
         expect(runs.get(result.runId!)?.state).toBe('failed');
+    });
+
+    test('a due run whose files cannot be read stays owed, and runs once they can', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        const newer = join(folder, '.ruimte', 'routines.json');
+        await writeFile(newer, JSON.stringify({ version: 99, routines: [] }));
+        await fire(routines, owed()[0]!);
+        expect(started).toEqual([]);
+        expect(owed().map((entry) => [entry.payload.due, entry.notBefore])).toEqual([[now, now + 60_000]]);
+
+        await rm(newer);
+        now += 60_000;
+        await fire(routines, owed()[0]!);
+        expect(started).toHaveLength(1);
+        expect(runs.of(PROJECT, 'morning')).toHaveLength(1);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 20, 9, 0, ZONE)]);
+    });
+
+    test('two presses of Run now at once start the command once', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, nightly, false);
+        const answers = await Promise.all([routines.runNow(PROJECT, 'e2e'), routines.runNow(PROJECT, 'e2e')]);
+        expect(answers.map((answer) => answer.outcome)).toEqual(['started', 'busy']);
+        expect(commands).toHaveLength(1);
+    });
+
+    test('a run whose end cannot be written down ends all the same', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, nightly, false);
+        await routines.runNow(PROJECT, 'e2e');
+        const put = spyOn(runs, 'put').mockRejectedValue(new Error('ENOSPC'));
+        commands[0]!.resolve({ exitCode: 0, output: new Uint8Array() });
+        await routines.settled();
+        expect(put).toHaveBeenCalled();
+    });
+
+    test('a run that goes on after a limit no longer says until when, so its chat has nothing new to note', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        const { runId } = await routines.runNow(PROJECT, 'morning');
+        const chatId = started[0]!.chatId;
+        const usage = { turns: 0 };
+        await routines.observe(chatId, { status: 'idle', usage, limit: { kind: 'usage' }, resumeAt: 123 } as ChatInfo);
+        expect(runs.get(runId!)).toMatchObject({ state: 'limit', limitUntil: 123 });
+
+        await routines.observe(chatId, { status: 'running', usage } as ChatInfo);
+        const going = runs.get(runId!);
+        expect(going?.state).toBe('running');
+        expect(going?.limitUntil).toBeUndefined();
+        await routines.observe(chatId, { status: 'running', usage } as ChatInfo);
+        expect(runs.get(runId!)).toBe(going);
+    });
+});
+
+describe('the files', () => {
+    test('a shared file that went and comes back holds nothing of the old one', async () => {
+        const { store } = await build();
+        const shared = join(folder, '.ruimte', 'routines.json');
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(shared, JSON.stringify({ version: 1, later: 'a key of a newer release', routines: [] }));
+        await store.read(PROJECT);
+        await rm(shared);
+        const { rev } = await store.fresh(PROJECT);
+        await store.put(PROJECT, rev, morning, true);
+        expect(Object.keys(JSON.parse(await readFile(shared, 'utf8')))).toEqual(['version', 'routines']);
+    });
+
+    test('a file a merge left broken is never written over', async () => {
+        const { store } = await build();
+        const { rev } = await store.put(PROJECT, 0, morning, true);
+        const shared = join(folder, '.ruimte', 'routines.json');
+        await writeFile(shared, '<<<<<<< HEAD\n');
+        await expect(store.put(PROJECT, rev, { ...morning, name: 'Later' }, true)).rejects.toMatchObject({ code: 'rev-conflict' });
+        await expect(store.setLocal(PROJECT, morning.id, { pausedAt: 1 })).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect(await readFile(shared, 'utf8')).toBe('<<<<<<< HEAD\n');
+    });
+
+    // Windows keeps no write bit on a folder.
+    test.skipIf(process.platform === 'win32')('a routine made private stays in the shared file when the private one cannot be written', async () => {
+        const { store } = await build();
+        const { rev } = await store.put(PROJECT, 0, morning, true);
+        const own = join(folder, '.ruimte', 'private');
+        await chmod(own, 0o500);
+        try {
+            await expect(store.put(PROJECT, rev, morning, false)).rejects.toThrow();
+        } finally {
+            await chmod(own, 0o700);
+        }
+        const { store: restarted } = await build();
+        expect((await restarted.read(PROJECT)).routines.map((stored) => stored.routine.id)).toEqual(['morning']);
     });
 });
 

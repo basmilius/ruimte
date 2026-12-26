@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FakeWatch } from '@adecore/agents/testing';
+import type { ProjectWriteIO } from '../projects/project-write.ts';
 import type { CommandApprovals } from '../sessions/command-approvals.ts';
 import { LaunchStore, type WorktreeTaskChoices } from './store.ts';
 
@@ -9,13 +10,13 @@ export function launchStoreFor(
     folder: string,
     approvals: CommandApprovals,
     fake: FakeWatch,
-    chosen: { afterSettle?: WorktreeTaskChoices; beforeStart?: WorktreeTaskChoices } = {}
+    options: { afterSettle?: WorktreeTaskChoices; beforeStart?: WorktreeTaskChoices; io?: ProjectWriteIO } = {}
 ): LaunchStore {
     return new LaunchStore({
         projects: { folderOf: (projectId) => (projectId === 'p1' ? folder : null), worktreePaths: () => Promise.resolve([]) },
         approvals,
         seams: fake,
-        ...chosen
+        ...options
     });
 }
 

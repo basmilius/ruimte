@@ -215,6 +215,26 @@ describe('binding a secret to a launch', () => {
         expect((await store.resolve('p1', 'worker')).approved).toBe(true);
     });
 
+    test('the secret of a shared launch outlives a save on a branch without that launch', async () => {
+        await store.save('p1', 0, [shared, own]);
+        await store.bindSecret('p1', 'api', 'TOKEN');
+        await secrets.write('p1', { launchId: 'api', variable: 'TOKEN' }, VALUE);
+        const file = await readFile(sharedPath(), 'utf8');
+        await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+        await store.approveTogether('p1', () => null);
+        const { rev, launches } = await store.read('p1');
+        await store.save(
+            'p1',
+            rev,
+            launches.map((launch) => ({ ...launch, name: 'Renamed' }))
+        );
+        await writeFile(sharedPath(), file);
+        await store.approveTogether('p1', () => null);
+
+        expect((await store.resolve('p1', 'api')).env.TOKEN).toBe(LAUNCH_SECRET_REFERENCE);
+        expect(await secrets.has('p1', { launchId: 'api', variable: 'TOKEN' })).toBe(true);
+    });
+
     test('a group has no environment to bind', async () => {
         await store.save('p1', 0, [own, { id: 'all', name: 'All', kind: 'group', launches: ['worker'], shared: false }]);
         await expect(store.bindSecret('p1', 'all', 'TOKEN')).rejects.toMatchObject({ code: 'launch-not-found' });

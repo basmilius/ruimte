@@ -131,6 +131,22 @@ describe('a fork summarizing for its original', () => {
         expect(daemon.chats.get('chat-lead')!.preambles).toHaveLength(1);
     });
 
+    test('an original deleted while the fork writes, or before the delivery, is said in the fork', async () => {
+        const forkId = await forked();
+        const warnings = () => items(forkId).filter((item) => item.kind === 'note' && item.text.startsWith('The summary could not be delivered'));
+        await removeNodes(store, projectId, ['chat-lead']);
+        // The turn a summary opened while the original was still there settles once it is gone.
+        const turnId = (await daemon.chatManager.openSummaryTurn(forkId, { text: 'sum up', label: 'Summary', note: 'Writing', summaryFor: 'chat-lead' }))!;
+        await daemon.until(() => warnings().length === 1);
+
+        // Owed before the original went, so the prune of what is gone comes ahead of the delivery.
+        await daemon.outbox.put(projectId, 'chat-lead', { kind: 'deliver-summary', payload: { forkId, turnId, text: 'found it' } }, 0, 0);
+        await daemon.outbox.prune(projectId, new Set([forkId]));
+        daemon.worker.start();
+        await daemon.worker.settled();
+        expect(warnings()).toHaveLength(2);
+    });
+
     test('a chat that is no fork is refused, and so is a fork whose original left the project', async () => {
         const forkId = await forked();
         expect(await daemon.request('chat.summarize', { chatId: 'chat-lead' })).toMatchObject({ ok: false, error: { code: 'not-a-fork' } });

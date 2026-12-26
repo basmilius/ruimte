@@ -25,6 +25,7 @@ let store: LaunchStore;
 let fake: FakeWatch;
 let timers: ManualTimers;
 let listening: Set<number>;
+let probed: string[];
 let runner: LaunchRunner;
 let statuses: LaunchStatus[];
 
@@ -75,12 +76,17 @@ beforeEach(async () => {
     manager = new SessionManager({ ...OPEN_BOUNDS, adapter, env: { PATH: '/usr/bin:/bin', HOME: root, SHELL: '/bin/zsh' }, findGitBash: () => TEST_GIT_BASH });
     timers = new ManualTimers();
     listening = new Set();
+    probed = [];
     runner = new LaunchRunner({
         store,
         sessions: managerSessions(manager, () => Promise.resolve(null)),
         checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
         clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-        probe: (_host, port) => Promise.resolve(listening.has(port))
+        probe: (host, port) => {
+            probed.push(host);
+
+            return Promise.resolve(listening.has(port));
+        }
     });
     statuses = [];
     runner.subscribe('c1', (event) => {
@@ -258,6 +264,19 @@ describe('LaunchRunner', () => {
         expect(await runner.stop('p1', 'stack', { force: true })).toBe(2);
         await flush();
         expect(runner.list().map((status) => status.state)).toEqual(['exited', 'exited']);
+    });
+
+    test('a group that names a launch twice starts it once and can stop it', async () => {
+        await store.save('p1', 0, [dev, { ...stack, launches: ['dev', 'dev'] }]);
+        expect(await runner.start('p1', 'stack', { actor: 'person' })).toEqual({ outcome: 'started' });
+        expect(adapter.spawned).toHaveLength(1);
+        expect(await runner.stop('p1', 'stack', { force: true })).toBe(1);
+    });
+
+    test('an IPv6 address is asked without the brackets of its URL', async () => {
+        await store.save('p1', 0, [{ ...server, url: 'http://[::]:8000' }]);
+        await runner.start('p1', 'run-server', { actor: 'person' });
+        expect(probed).toEqual(['::']);
     });
 
     test('a restart stops the launch and starts it on an empty screen', async () => {

@@ -234,6 +234,12 @@ describe('the launch tools', () => {
         expect(await call('launch_control', { action: 'stop', launch: 'lint' })).toEqual(['note\tLint was not running']);
     });
 
+    test('a line break in the name of a launch adds no row to an answer', async () => {
+        launches.push(reading('lint', { name: 'Lint\nrefused\tx', kind: 'task' }));
+        expect(await call('launch_control', { action: 'stop', launch: 'lint' })).toEqual(['note\tLint refused x was not running']);
+        expect(await call('launch_read', { launch: 'lint' })).toEqual(['note\tLint refused x has not run since this machine started']);
+    });
+
     test('a launch that is not approved as it stands now is not stopped either', async () => {
         expect((await call('launch_control', { action: 'stop', launch: 'tests' }))[0]).toBe(
             'refused\tlaunch-held\tTests is stopped only once it is approved on this machine as it stands now; launch_control start asks a person on a card'
@@ -450,7 +456,7 @@ describe('the launches an agent reaches', () => {
                 resolveAll: async () => [
                     resolved('dev', { url: 'http://localhost:5173', port: 5173 }),
                     resolved('api', { approved: false }),
-                    resolved('front', { launch: { id: 'front', name: 'Front', kind: 'group', launches: ['dev'] }, approved: false }),
+                    resolved('front', { launch: { id: 'front', name: 'Front', kind: 'group', launches: ['dev', 'removed'] }, approved: false }),
                     resolved('all', { launch: { id: 'all', name: 'All', kind: 'group', launches: ['dev', 'api'] }, approved: false })
                 ]
             },
