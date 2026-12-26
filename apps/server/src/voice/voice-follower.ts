@@ -18,7 +18,7 @@ export interface VoiceChatEvent {
 export interface VoiceFollowChats {
     observe(sink: (event: VoiceChatEvent) => void): () => void;
     /* Null while the machine holds no running chat of that id, as before an agent's chat is made. */
-    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests'> } | null;
+    thread(chatId: string): { items: readonly ChatItem[]; info: Pick<ChatInfo, 'status' | 'activeTurnId' | 'requests' | 'queue'> } | null;
     /* The chats that wait on a person now, with what each waits on. */
     waiting(): { chatId: string; requests: readonly ChatRequestSummary[] }[];
 }
@@ -69,12 +69,13 @@ export class VoiceFollower implements VoiceFollowHost {
 
     expectPrompt(chatId: string, chat: VoiceFollowedChat): VoicePromptTicket {
         const entry = this.#follow({ chatId, named: chat, turn: null, start: null });
+        const open = this.#deps.chats.thread(chatId)?.info.requests;
         return {
             bind: (turnId) => {
                 if (this.#stopped || this.#followed.get(chatId) !== entry) {
                     return;
                 }
-                entry.turn = new FollowedTurn(turnId);
+                entry.turn = new FollowedTurn(turnId, open);
                 this.#look(chatId);
             },
             drop: () => this.#forget(chatId, entry)

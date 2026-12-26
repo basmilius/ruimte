@@ -299,6 +299,29 @@ describe('tunnel_propose', () => {
         expect(woken).toEqual([]);
     });
 
+    test('a card whose time or chat was over during a confirm that failed goes, and lets the chat go', async () => {
+        await addRow('app', 5173);
+
+        for (const end of [() => expire.at(-1)!(), () => proposals.forget(CHAT)]) {
+            await call('tunnel_propose', { action: 'edit', hostname: 'app.bmnw.nl', port: 3000 });
+            cloudflare.failing.set('PUT /accounts/acc-1/cfd_tunnel', 500);
+
+            const confirming = proposals.confirm(cardId());
+
+            end();
+            await expect(confirming).rejects.toThrow();
+            await service.idle();
+
+            expect(proposals.list()).toEqual([]);
+            expect(holds.at(-1)?.held).toBe(false);
+            expect(published.at(-1)).toEqual([]);
+            cloudflare.failing.clear();
+            proposals.forget(CHAT);
+        }
+
+        expect(woken).toEqual([]);
+    });
+
     test('refuses what the screen refuses, before any card', async () => {
         await addRow('app', 5173);
 

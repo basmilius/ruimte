@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { ipv6Groups, isLocalAddress, translatedIpv4, tunneledIpv4 } from '../visuals/local-address.ts';
 
 const METADATA_TIMEOUT_MS = 5_000;
 const METADATA_ATTEMPT_TIMEOUT_MS = 1_000;
@@ -35,83 +36,26 @@ export function clientHost(clientId: string): string {
     }
 }
 
-/* The eight 16-bit groups of an IPv6 address, an embedded IPv4 tail included; null for a text that is none. */
-function hextetsOf(address: string): number[] | null {
-    let text = address;
-    const tail = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(text);
-
-    if (tail !== null) {
-        const [, a, b, c, d] = tail.map(Number) as [number, number, number, number, number];
-
-        text = `${text.slice(0, tail.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
-    }
-
-    const halves = text.split('::');
-
-    if (halves.length > 2) {
-        return null;
-    }
-
-    const head = halves[0] === '' ? [] : halves[0]!.split(':');
-    const rest = halves.length === 2 ? (halves[1] === '' ? [] : halves[1]!.split(':')) : [];
-    const missing = 8 - head.length - rest.length;
-
-    if ((halves.length === 1 && missing !== 0) || missing < 0 || (halves.length === 2 && missing < 1)) {
-        return null;
-    }
-
-    const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill('0'), ...rest].map((group) => Number.parseInt(group, 16));
-
-    return groups.length === 8 && groups.every((group) => Number.isInteger(group) && group >= 0 && group <= 0xffff) ? groups : null;
-}
-
 /*
- * Whether an address leads somewhere only this machine or its network can go: loopback, private, link-local, carrier-grade NAT,
- * unique-local, the unspecified address, the IPv4-compatible range `::/96` and the ones an IPv4 address hides in. A metadata
- * document is never fetched from one.
+ * Whether an address leads somewhere only this machine or its network can go, or is one an IPv4 address hides in. A
+ * metadata document is never fetched from one.
  */
 export function isBlockedAddress(address: string): boolean {
-    const plain = address.replace(/^\[|\]$/g, '').toLowerCase();
+    if (isLocalAddress(address)) {
+        return true;
+    }
+
+    const plain = address.replace(/^\[|\]$/g, '');
 
     if (isIP(plain) === 4) {
-        const [first = 0, second = 0] = plain.split('.').map(Number);
-
-        return (
-            first === 0 ||
-            first === 10 ||
-            first === 127 ||
-            (first === 100 && second >= 64 && second <= 127) ||
-            (first === 169 && second === 254) ||
-            (first === 172 && second >= 16 && second <= 31) ||
-            (first === 192 && second === 168) ||
-            (first === 192 && second === 0) ||
-            first >= 224
-        );
+        // The whole /16, wider than the reserved parts of it that `isLocalAddress` knows.
+        return plain.startsWith('192.0.');
     }
 
-    if (isIP(plain) === 6) {
-        const groups = hextetsOf(plain);
+    const groups = ipv6Groups(plain);
 
-        if (groups === null) {
-            return true;
-        }
-
-        const [first = 0, second = 0] = groups;
-
-        // ::/96 holds the unspecified address, the loopback and every IPv4-compatible address, whichever way it is written.
-        return (
-            groups.slice(0, 6).every((group) => group === 0) ||
-            // An IPv4-mapped address, a NAT64 one and the 6to4 range lead wherever their IPv4 part does, so none is fetched.
-            (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) ||
-            (first === 0x64 && second === 0xff9b) ||
-            first === 0x2002 ||
-            // Unique-local fc00::/7 and link-local fe80::/10.
-            (first & 0xfe00) === 0xfc00 ||
-            (first & 0xffc0) === 0xfe80
-        );
-    }
-
-    return true;
+    // A mapped, NAT64, 6to4 or Teredo address leads wherever its IPv4 part does, so none is fetched.
+    return groups === null || translatedIpv4(groups) !== null || tunneledIpv4(groups).length > 0;
 }
 
 /* What a get hands back: the status, the content type and the body in pieces, so the reader can stop at the size cap. */

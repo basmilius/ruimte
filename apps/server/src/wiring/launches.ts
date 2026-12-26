@@ -1,6 +1,6 @@
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { errorText } from '../error-text.ts';
-import { pathInRepo } from '../git/run.ts';
+import { GitError, pathInRepo } from '../git/run.ts';
 import { AfterSettleLaunches } from '../launches/after-settle.ts';
 import type { LaunchHost } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
@@ -84,7 +84,13 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
             .git()
             .worktrees.list(folder)
             .then((list) => list.filter((worktree) => worktree.missing !== true))
-            .catch(() => []);
+            .catch((e: unknown) => {
+                if (e instanceof GitError && e.code === 'not-a-repo') {
+                    return [];
+                }
+
+                throw e;
+            });
     const afterSettle = new AfterSettleLaunches({
         store: work.afterSettleStore,
         chats,

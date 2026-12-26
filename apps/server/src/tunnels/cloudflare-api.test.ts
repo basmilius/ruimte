@@ -67,6 +67,25 @@ describe('a call', () => {
         expect(pages).toEqual(['1', '2', '3']);
     });
 
+    test('fails as unreachable when an answer that says it went well breaks off or is no envelope', async () => {
+        const cutOff = (): Response =>
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode('{"success":'));
+                        controller.error(new Error('aborted'));
+                    }
+                })
+            );
+
+        for (const answer of [cutOff, () => new Response('<html>Sign in</html>')]) {
+            const api = new CloudflareApi(TOKEN, async () => answer());
+
+            await expect(api.zones()).rejects.toMatchObject({ code: 'unreachable' });
+            await expect(api.deleteRecord('zone', 'record', 'a.z.nl')).rejects.toMatchObject({ code: 'unreachable' });
+        }
+    });
+
     test('says what it was doing and why Cloudflare would not, for each kind of refusal', async () => {
         const refusal = async (status: number, message?: string): Promise<CloudflareError> => {
             const { send } = answering(status, { success: false, errors: message === undefined ? [] : [{ message }] });

@@ -78,16 +78,22 @@ export class CloudflaredInstaller {
             return this.binary;
         }
 
-        const archive = join(this.folder, asset.name);
-        await writeFile(archive, bytes, { mode: 0o600 });
+        // Unpacked apart, since `locate` takes whatever stands at the final path for an install that finished.
+        const staging = join(this.folder, 'unpacking');
+        const archive = join(staging, asset.name);
+        const unpacked = join(staging, 'cloudflared');
+
+        await rm(staging, { recursive: true, force: true });
+        await mkdir(staging, { mode: 0o700 });
 
         try {
-            await this.ports.extract(archive, this.folder);
+            await writeFile(archive, bytes, { mode: 0o600 });
+            await this.ports.extract(archive, staging);
+            await chmod(unpacked, 0o755);
+            await rename(unpacked, this.binary);
         } finally {
-            await rm(archive, { force: true });
+            await rm(staging, { recursive: true, force: true });
         }
-
-        await chmod(this.binary, 0o755);
 
         return this.binary;
     }

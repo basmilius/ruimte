@@ -1,5 +1,15 @@
 import { cancellableTimeout, Serializer } from '@adecore/utils/async';
-import type { TunnelExisting, TunnelNamed, TunnelOrigin, TunnelOtherRule, TunnelRow, TunnelRowKind, TunnelStage, TunnelState } from '@ruimte/contracts';
+import {
+    MAX_TUNNEL_ROWS,
+    type TunnelExisting,
+    type TunnelNamed,
+    type TunnelOrigin,
+    type TunnelOtherRule,
+    type TunnelRow,
+    type TunnelRowKind,
+    type TunnelStage,
+    type TunnelState
+} from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { JsonFileStore } from '../json-file-store.ts';
 import {
@@ -189,7 +199,8 @@ export class TunnelService {
     private queued = 0;
     private failure: string | null = null;
     private installFailed = false;
-    private child: { process: CloudflaredProcess; lines: string[]; stopping: boolean } | null = null;
+    /* `overdue` once it was asked to stop and still ran when Ruimte gave up waiting. */
+    private child: { process: CloudflaredProcess; lines: string[]; stopping: boolean; overdue: boolean } | null = null;
     /*
      * A child stopped before it held a connection, so the next one goes over HTTP/2. Where UDP is blocked, the first
      * QUIC registration fails and `cloudflared` exits before its own fallback to HTTP/2 runs.
@@ -514,6 +525,9 @@ export class TunnelService {
     async install(): Promise<TunnelState> {
         this.binary = await this.ports.installer.locate();
 
+        // A machine that lost its cloudflared has hostnames that are on already, which wait for a child.
+        const waiting = this.token !== null && this.stored.tunnel !== null;
+
         if (this.binary === null) {
             this.installFailed = false;
             this.start('installing', async () => {
@@ -524,7 +538,13 @@ export class TunnelService {
 
                     throw e;
                 }
+
+                if (waiting) {
+                    this.start('checking', () => this.refresh());
+                }
             });
+        } else if (waiting) {
+            this.start('checking', () => this.refresh());
         }
 
         return this.describe();
@@ -762,6 +782,10 @@ export class TunnelService {
 
         if (zone === undefined) {
             throw new TunnelConfigError('unknown-zone', 'That domain is not on the Cloudflare account of this tunnel. Pick one from the list.');
+        }
+
+        if (this.stored.rows.length >= MAX_TUNNEL_ROWS) {
+            throw new TunnelConfigError('too-many-hostnames', `Ruimte keeps at most ${MAX_TUNNEL_ROWS} hostnames on a tunnel. Remove one first.`);
         }
 
         const others = this.zones
@@ -1946,7 +1970,7 @@ export class TunnelService {
             },
             { TUNNEL_TOKEN: runToken, ...(this.overHttp2 ? { TUNNEL_TRANSPORT_PROTOCOL: 'http2' } : {}) }
         );
-        const child = { process, lines, stopping: false };
+        const child = { process, lines, stopping: false, overdue: false };
         this.child = child;
 
         void process.exited.then((code) => {
@@ -1961,6 +1985,9 @@ export class TunnelService {
                 this.failure = sentenceOf(lines, `cloudflared stopped with code ${code}`);
                 this.ports.log(`Tunnels: ${this.failure}`);
                 this.announce();
+            } else if (child.overdue && this.isLive()) {
+                // A hostname turned on while this one was still going found it in the way and started nothing.
+                this.start('starting', () => this.reconcileChild());
             }
         });
     }
@@ -1973,6 +2000,7 @@ export class TunnelService {
         }
 
         child.stopping = true;
+        child.overdue = false;
         child.process.stop();
 
         const waited = await new Promise<boolean>((resolve) => {
@@ -1986,6 +2014,8 @@ export class TunnelService {
 
         // A child that will not end gets a warning and no signal of ours, since another one would only be a guess.
         if (!waited) {
+            child.overdue = true;
+
             throw new Error('cloudflared did not stop when asked and is still running. End it yourself, then try again.');
         }
 

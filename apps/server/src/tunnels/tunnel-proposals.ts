@@ -67,6 +67,8 @@ interface Pending {
     /* The row as it was meant when the agent asked; a card stands for that row only. */
     seen: string | null;
     confirming: boolean;
+    /* It expired or its chat went while a confirm made the change, so it goes once that confirm fails. */
+    over: 'expired' | 'left' | null;
     cancelExpiry: () => void;
 }
 
@@ -221,10 +223,14 @@ export class TunnelProposals {
 
         try {
             await this.apply(pending.change);
-        } finally {
+        } catch (e) {
             pending.confirming = false;
+            this.endOver(pending);
+
+            throw e;
         }
 
+        pending.confirming = false;
         this.settle(pending, 'confirmed');
 
         return true;
@@ -246,6 +252,12 @@ export class TunnelProposals {
     /* The chat stopped running or is gone: nobody is left to hear an answer. */
     forget(chatId: string): void {
         const own = idleCardsOf(this.pending, chatId);
+
+        for (const pending of this.pending.values()) {
+            if (pending.confirming && pending.proposal.chatId === chatId) {
+                pending.over = 'left';
+            }
+        }
 
         for (const pending of own) {
             this.close(pending);
@@ -337,6 +349,7 @@ export class TunnelProposals {
             change: ask.change,
             seen: this.seenOf(ask.change),
             confirming: false,
+            over: null,
             cancelExpiry: () => undefined
         };
 
@@ -357,10 +370,22 @@ export class TunnelProposals {
 
     private expireLater(pending: Pending): () => void {
         return this.timers.set(() => {
-            if (!pending.confirming) {
+            if (pending.confirming) {
+                pending.over ??= 'expired';
+            } else {
                 this.settle(pending, 'expired');
             }
         }, this.cardMs);
+    }
+
+    /* Takes down a card whose time or chat was over before its confirm failed. */
+    private endOver(pending: Pending): void {
+        if (pending.over === 'expired') {
+            this.settle(pending, 'expired');
+        } else if (pending.over === 'left') {
+            this.close(pending);
+            this.publish();
+        }
     }
 
     private close(pending: Pending): void {

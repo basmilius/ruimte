@@ -125,6 +125,16 @@ describe('following a prompt', () => {
         expect(completions).toHaveLength(1);
     });
 
+    test('a chat whose earlier turn asks something while the prompt is queued says so', () => {
+        const voice = follower();
+        const requests = [{ requestId: 'r1', itemId: 'r1', kind: 'approval' as const, createdAt: 1 }];
+        chats.set('chat-1', [turn('t1', 'running')], info('running', 't1'));
+        voice.expectPrompt('chat-1', NAMED).bind('t2');
+        chats.set('chat-1', [turn('t1', 'running')], { ...info('needs-you', 't1'), requests }, 'info');
+        chats.set('chat-1', [turn('t1', 'running')], { ...info('needs-you', 't1'), requests }, 'info');
+        expect(reports.map((report) => report.id)).toEqual(['chat-1:t2:wait-1']);
+    });
+
     test('eight chats at once are each told by their own turn, in the order they end', () => {
         const voice = follower();
         const ids = Array.from({ length: 8 }, (_, i) => `chat-${i}`);

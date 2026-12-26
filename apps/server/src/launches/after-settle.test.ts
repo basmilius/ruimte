@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { join, resolve } from 'node:path';
 import type { ChatItem, LaunchStatus } from '@ruimte/contracts';
 import type { OutboxEntry, OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
@@ -191,6 +191,38 @@ describe('owing a run when a worktree chat settles', () => {
         tell('chat-2');
         await flush();
         expect(entries).toEqual([]);
+    });
+});
+
+describe('worktrees that cannot be read', () => {
+    test('the next event of the turn asks again', async () => {
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+        let broken = true;
+
+        settle = new AfterSettleLaunches({
+            ...deps(),
+            worktreesOf: async () => {
+                if (broken) {
+                    throw new Error('git was killed');
+                }
+                return worktrees;
+            }
+        });
+
+        try {
+            await choose('run-tests');
+            chats.set('chat-1', chat());
+            tell('chat-1');
+            await flush();
+            expect(entries).toEqual([]);
+            expect(error).toHaveBeenCalledTimes(1);
+            broken = false;
+            tell('chat-1');
+            await flush();
+            expect(entries).toHaveLength(1);
+        } finally {
+            error.mockRestore();
+        }
     });
 });
 

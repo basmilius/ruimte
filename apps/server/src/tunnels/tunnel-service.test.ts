@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TunnelStateSchema, type TunnelState } from '@ruimte/contracts';
+import { MAX_TUNNEL_ROWS, TunnelStateSchema, type TunnelState } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { CloudflareError } from './cloudflare-api.ts';
 import { TunnelConfigError } from './tunnel-config.ts';
@@ -128,6 +128,29 @@ describe('the screen states', () => {
         await f.service.idle();
 
         expect(await f.state()).toMatchObject({ stage: 'no-token', hasToken: false });
+    });
+
+    test('brings up the tunnel that was set up already once a cloudflared that went missing is installed again', async () => {
+        const f = await fixture();
+
+        await readyTunnel(f);
+        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000, comeBack: true });
+        await f.service.idle();
+        await f.service.stop();
+
+        const again = await fixture({}, null, { home: f.home, cloudflare: f.cloudflare, tokens: f.tokens });
+
+        await again.service.resume();
+        await again.service.idle();
+
+        expect((await again.state()).stage).toBe('not-installed');
+        expect(again.runner.running).toBe(0);
+
+        await again.service.install();
+        await again.service.idle();
+
+        expect(await again.state()).toMatchObject({ stage: 'running', tunnel: { runner: 'ruimte' } });
+        expect(again.runner.running).toBe(1);
     });
 
     test('says what to install where Cloudflare ships no build', async () => {
@@ -493,6 +516,31 @@ describe('a row', () => {
 
         await expect(f.service.add({ kind: 'mcp', zone: f.bmnw.id, label: 'two' })).rejects.toMatchObject({ code: 'mcp-exists' });
         await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'one.bmnw.nl', port: 3000 })).rejects.toMatchObject({ code: 'hostname-taken' });
+    });
+
+    test('refuses a hostname past what a state can hold, and writes nothing', async () => {
+        const f = await fixture();
+
+        await readyTunnel(f);
+        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000 });
+        await f.service.idle();
+        await f.service.stop();
+
+        const path = join(f.home, 'tunnels', 'tunnels.json');
+        const stored = JSON.parse(await readFile(path, 'utf8')) as { rows: object[] };
+        const rows = Array.from({ length: MAX_TUNNEL_ROWS }, (_, i) => ({ ...stored.rows[0], id: `row-${i}`, hostname: `a${i}.bmnw.nl`, enabled: false }));
+
+        await writeFile(path, JSON.stringify({ ...stored, rows }));
+
+        const full = await fixture({}, '/usr/bin/cloudflared', { home: f.home, cloudflare: f.cloudflare, tokens: f.tokens });
+
+        await full.service.resume();
+        await full.service.idle();
+        f.cloudflare.calls.length = 0;
+
+        await expect(full.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'b', port: 3001 })).rejects.toMatchObject({ code: 'too-many-hostnames' });
+        expect(f.cloudflare.calls.filter((entry) => entry.method !== 'GET')).toEqual([]);
+        expect(TunnelStateSchema.safeParse(await full.state()).success).toBe(true);
     });
 
     test('switches a hostname off and on in Cloudflare, and stops the child when none is on', async () => {
@@ -1679,6 +1727,35 @@ describe('after a restart', () => {
 
         expect((await f.state()).stage).toBe('failed');
         expect((await f.state()).message).toContain('did not stop when asked');
+    });
+
+    test('starts a new child once one that would not stop ends, for a hostname turned on in the meantime', async () => {
+        const f = await fixture();
+
+        await readyTunnel(f);
+
+        const original = f.runner.start.bind(f.runner);
+
+        f.runner.start = (binary, args, onLine, env) => ({ exited: original(binary, args, onLine, env).exited, stop: () => undefined });
+        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000 });
+        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'b', port: 3001 });
+        await f.service.idle();
+
+        const [first, second] = (await f.state()).rows;
+
+        await f.service.update(second!.id, { enabled: false });
+        await Promise.all([f.service.update(first!.id, { enabled: false }), f.service.update(second!.id, { enabled: true })]);
+        await f.service.idle();
+
+        expect(f.runner.calls).toHaveLength(1);
+
+        f.runner.crash(0);
+        await Promise.resolve();
+        await f.service.idle();
+
+        expect(f.runner.calls).toHaveLength(2);
+        expect(f.runner.running).toBe(1);
+        expect(await f.state()).toMatchObject({ stage: 'running', tunnel: { runner: 'ruimte' } });
     });
 
     test('reports a crashed child as a failure with its last sentence', async () => {

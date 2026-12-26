@@ -395,19 +395,17 @@ export class CredentialStore {
         return publicCredential(record);
     }
 
-    /* True when there was a credential to revoke. From the next request on, its tokens are nothing. */
+    /*
+     * True when there was a credential to revoke. From the next request on, its tokens are nothing. Written also when there
+     * was none, since the file still holds one whose first revoke could not be written.
+     */
     async revoke(id: string): Promise<boolean> {
-        const before = this.records.length;
+        const known = this.records.some((record) => record.id === id);
 
         this.records = this.records.filter((record) => record.id !== id);
-
-        if (this.records.length === before) {
-            return false;
-        }
-
         await this.persist();
 
-        return true;
+        return known;
     }
 }
 

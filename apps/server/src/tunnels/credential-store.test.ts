@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { ACCESS_TOKEN_LIFETIME_MS, CredentialStore, RECENT_USE_MS } from './credential-store.ts';
@@ -79,6 +79,27 @@ describe('a bearer', () => {
         expect(await credentials.revoke(credential.id)).toBe(true);
         expect(credentials.authenticate(secret, 'loopback')).toEqual({ ok: false, reason: 'unknown' });
         expect(await credentials.revoke(credential.id)).toBe(false);
+    });
+
+    test('stays revoked after a restart once a second revoke could be written where the first could not', async () => {
+        const home = await homeOf();
+        const { credentials } = store(home);
+        const { credential, secret } = await credentials.createBearer({ label: 'Bot' });
+        const folder = join(home, 'tunnels');
+
+        // A file in place of the folder, so the write fails.
+        await rename(folder, `${folder}-aside`);
+        await writeFile(folder, '');
+        await expect(credentials.revoke(credential.id)).rejects.toThrow();
+        await rm(folder);
+        await rename(`${folder}-aside`, folder);
+        await credentials.revoke(credential.id);
+
+        const again = store(home).credentials;
+
+        await again.load();
+
+        expect(again.authenticate(secret, 'loopback')).toEqual({ ok: false, reason: 'unknown' });
     });
 
     test('keeps only a hash, in a file only its owner reads, and never the secret', async () => {

@@ -288,14 +288,18 @@ export class CloudflareApi {
             throw new CloudflareError('unreachable', `${what} failed. Ruimte could not reach Cloudflare. Check the internet connection.`);
         }
 
-        const parsed = EnvelopeSchema.safeParse(await response.json().catch(() => null));
-        const envelope = parsed.success ? parsed.data : {};
+        const { data: envelope } = EnvelopeSchema.safeParse(await response.json().catch(() => null));
 
-        if (response.ok && envelope.success !== false) {
-            return envelope;
+        if (!response.ok || envelope?.success === false) {
+            throw this.failure(response.status, what, envelope?.errors?.[0]?.message);
         }
 
-        throw this.failure(response.status, what, envelope.errors?.[0]?.message);
+        // Cloudflare answers every request with an envelope, so one that broke off or came from a proxy says nothing of what was done.
+        if (envelope === undefined) {
+            throw new CloudflareError('unreachable', `${what} failed. Cloudflare's answer did not come through. Check the internet connection.`);
+        }
+
+        return envelope;
     }
 
     private failure(status: number, what: string, said: string | undefined): CloudflareError {

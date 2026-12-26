@@ -159,6 +159,9 @@ export const TunnelOtherRuleSchema = z.object({
 });
 export type TunnelOtherRule = z.infer<typeof TunnelOtherRuleSchema>;
 
+/* The hostnames one machine keeps on its tunnel at most; a state with more would reach no client. */
+export const MAX_TUNNEL_ROWS = 100;
+
 /* The state every client may read; no client let in changes a tunnel, and an agent only proposes. The API token is never in it. */
 export const TunnelStateSchema = z.object({
     stage: TunnelStageSchema,
@@ -189,7 +192,7 @@ export const TunnelStateSchema = z.object({
             others: z.array(TunnelOtherRuleSchema).max(200)
         })
         .nullable(),
-    rows: z.array(TunnelRowSchema).max(100),
+    rows: z.array(TunnelRowSchema).max(MAX_TUNNEL_ROWS),
     /* Whether the external MCP listener is on, where it listens on loopback, and why it did not start while it is on. */
     mcp: z.object({
         enabled: z.boolean(),
