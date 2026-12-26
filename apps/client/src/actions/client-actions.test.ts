@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRefusal, ActionRegistry, MAX_TITLE_LENGTH, type ActionInput, type ActionOutput } from '@ruimte/actions';
-import type { ProjectCanvasView, ProjectDocument, ProjectSummary, ProjectView } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectDocument, ProjectView } from '@ruimte/contracts';
 import { ignoreRefusal, performIn, PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { createNodeAction, selectAllAction, toggleFlagAction } from '@/action-port/person-actions';
 import { visibleRect } from '@/canvas-model/math';
 import { liesWithin } from '@/canvas/place-node';
 import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/project/project-client';
 import { viewIdsIn } from '@/layout/split';
-import { defaultCanvases } from '@/state/canvas';
+import { createCanvasStore, defaultCanvases } from '@/state/canvas';
 import { HISTORY_LIMIT } from '@/state/canvas-model';
 import { defaultDiagrams } from '@/state/diagram';
 import { useDocument } from '@/state/document';
@@ -16,21 +16,11 @@ import { useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
 import { clientActions } from '../../testing/client-actions';
 import { fakeProvider } from '../../testing/fake-provider';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 import { completed, confirmed, expectQuestion, expectUndoable } from './action-support';
 import { createClientActionRegistry } from './client-actions';
 
-const PROJECT: ProjectSummary = {
-    projectId: 'atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/repo',
-    lastOpenedAt: 1,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('atlas', 'Atlas', '/repo');
 
 const main = emptyCanvas();
 
@@ -97,7 +87,7 @@ const document: ProjectDocument = {
 };
 
 beforeEach(() => {
-    useFiles.setState({ tabs: [], unsubmitted: {}, recent: [] });
+    useFiles.setState({ tabs: [], unsubmitted: {} });
     useDocument.getState().load(document, { activeViewId: 'main', views: {} });
     defaultCanvases.of('main').getState().loadView(main, null);
     defaultCanvases.focus('main');
@@ -683,6 +673,11 @@ describe('client actions', () => {
             expect(useDocument.getState().shared).toEqual(['release']);
             expect(await clientActions.undo(result.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
             expect(useDocument.getState().shared).toEqual([]);
+            const again = await clientActions.execute('view.share', { viewId: 'release', shared: true }, PERSON_ACTION_CALL);
+            expectUndoable(again);
+            await clientActions.execute('view.share', { viewId: 'release', shared: false }, PERSON_ACTION_CALL);
+            expect(await clientActions.undo(again.undoToken, PERSON_ACTION_CALL)).toMatchObject({ error: { code: 'stale-undo' } });
+            expect(useDocument.getState().shared).toEqual([]);
             const separator = useDocument.getState().addSeparatorView();
             expect(await clientActions.execute('view.share', { viewId: separator, shared: true }, PERSON_ACTION_CALL)).toMatchObject({
                 error: { code: 'view-not-shareable' }
@@ -849,7 +844,7 @@ describe('client actions', () => {
             });
         });
 
-        test('a node moves to another canvas after Voice hears about its lines, and a group or the same canvas is refused', async () => {
+        test('a node moves to another canvas after Voice hears about its lines, and the same canvas is refused', async () => {
             withLine();
             const nodeId = shellId();
             const nodes = structuredClone(canvas().nodes);
@@ -877,12 +872,6 @@ describe('client actions', () => {
             expect(await clientActions.execute('node.moveToView', { viewId: 'main', nodeId: notes, targetViewId: 'main' }, VOICE_ACTION_CALL)).toMatchObject({
                 error: { code: 'same-view' }
             });
-            const group = canvas().addNode('group', { x: 2000, y: 0 })!;
-            expect(await clientActions.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject(
-                {
-                    error: { code: 'node-not-movable' }
-                }
-            );
         });
     });
 
@@ -973,6 +962,13 @@ describe('client actions', () => {
             expectUndoable(deleted);
             expect(await clientActions.undo(deleted.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
             expect(canvas().layouts).toEqual([saved]);
+            const deletedAgain = await clientActions.execute('layout.delete', { viewId: 'main', name: 'Home' }, VOICE_ACTION_CALL);
+            const gone = await confirmed(clientActions, deletedAgain);
+            expectUndoable(gone);
+            canvas().saveLayout('Home');
+            const back = canvas().layouts;
+            expect(await clientActions.undo(gone.undoToken, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'stale-undo' } });
+            expect(canvas().layouts).toEqual(back);
         });
 
         test('select all names text too, and a store that is no canvas editor selects in place', async () => {
@@ -983,6 +979,14 @@ describe('client actions', () => {
             selectAllAction(defaultCanvases.of('main'));
             await Promise.resolve();
             expect(canvas().selection).toEqual([...canvas().order, text!]);
+            const loose = createCanvasStore();
+            loose.getState().loadView(main, null);
+            const note = loose.getState().addNode('note', { x: 0, y: 0 })!;
+            loose.getState().select([]);
+            canvas().select([]);
+            selectAllAction(loose);
+            expect(loose.getState().selection).toEqual([note]);
+            expect(canvas().selection).toEqual([]);
             expect(await clientActions.execute('canvas.select', { viewId: 'main', nodeIds: [text!] }, VOICE_ACTION_CALL)).toMatchObject({
                 output: { nodeIds: [text], nodes: [''] }
             });

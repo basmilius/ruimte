@@ -1,5 +1,5 @@
-import { ActionRefusal, type ActionHandlers } from '@ruimte/actions';
-import { refusing, type Requester } from '@/actions/refusal';
+import type { ActionHandlers } from '@ruimte/actions';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { windowWorkspace } from '@/workspace/window';
 
 /* What the launch actions reach outside the document; a test hands in a fake. */
@@ -16,10 +16,7 @@ export function launchActions(overrides: Partial<LaunchReach> = {}): ActionHandl
     const reach: LaunchReach = { ...LIVE_REACH, ...overrides };
     return {
         'launch.save': async ({ projectId, baseRev, launches, imported }) => {
-            const transport = reach.transport();
-            if (transport === null) {
-                throw new ActionRefusal('no-machine', "This project's machine is not connected.");
-            }
+            const transport = connectedTo(reach.transport());
             return { output: await refusing(transport.request('launches.save', { projectId, baseRev, launches, imported })) };
         }
     };

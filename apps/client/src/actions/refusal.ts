@@ -8,6 +8,13 @@ export function asRefusal(error: unknown): unknown {
     return error instanceof TransportError ? new ActionRefusal(error.code, error.message) : error;
 }
 
+export function connectedTo<Link extends Requester>(transport: Link | null): Link {
+    if (transport === null) {
+        throw new ActionRefusal('no-machine', "This project's machine is not connected.");
+    }
+    return transport;
+}
+
 export async function refusing<Result>(answer: Promise<Result>): Promise<Result> {
     try {
         return await answer;

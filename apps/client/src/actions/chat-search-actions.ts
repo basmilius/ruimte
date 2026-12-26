@@ -1,5 +1,5 @@
 import { ActionRefusal, type ActionHandlers } from '@ruimte/actions';
-import { refusing, type Requester } from '@/actions/refusal';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { machineFor } from '@/workspace/connections';
@@ -19,10 +19,7 @@ export function chatSearchActions(overrides: Partial<ChatSearchMachine> = {}): A
     const machine: ChatSearchMachine = { ...LIVE_MACHINE, ...overrides };
 
     const reach = (): { transport: Requester; projectId: string } => {
-        const transport = machine.transport();
-        if (transport === null) {
-            throw new ActionRefusal('no-machine', "This project's machine is not connected.");
-        }
+        const transport = connectedTo(machine.transport());
         const projectId = machine.projectId();
         if (projectId === null) {
             throw new ActionRefusal('no-project', 'Open a project to search its chats.');

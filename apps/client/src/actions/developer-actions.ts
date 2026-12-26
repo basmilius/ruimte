@@ -29,7 +29,7 @@ import {
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { GIT_OPERATION } from '@/action-port/perform';
-import { refusing, type Requester } from '@/actions/refusal';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { listed, plural } from '@/actions/words';
 import { visibleRepos } from '@/controllers/git-repos';
 import { basenameOf } from '@/paths/file-path';
@@ -37,9 +37,11 @@ import type { DocumentState } from '@/state/document';
 import { useGit } from '@/state/git';
 import { useProject } from '@/state/project';
 import { nodesOfView } from '@/state/view-nodes';
+import { orNull } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
 import { commitTargets, followsOwnBranch, nextActionId } from '@/worktree-rules/git-actions';
-import { nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { nodesInWorktree, worktreeBase, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { defaultSubject } from '@/worktrees/worktree-merge';
 
 /* What the git actions reach outside the document; a test hands in a fake of each. */
 export interface DeveloperMachine {
@@ -75,6 +77,9 @@ interface Run {
 type GitRun = ActionOutput<'git.publishBranch'>;
 type GitRuns = ActionOutput<'git.push'>;
 type Call = ActionCall<void> & { confirmed: boolean };
+/* An action's input with the id of its git run filled in, for the actions that take one. */
+type TrackedInput<Name extends ActionName> = 'run' extends keyof ActionInput<Name> ? Omit<ActionInput<Name>, 'run'> & { run: string } : ActionInput<Name>;
+type TrackedHandler<Name extends ActionName> = (input: TrackedInput<Name>, call: Call) => ReturnType<ActionHandler<void, Name>>;
 
 /* A person's own dialogs already asked; everyone else answers the action's question first. */
 export function asksFirst(call: Call): boolean {
@@ -126,21 +131,12 @@ function filesLine(paths: readonly string[]): string {
 
 /*
  * The git panel, the branch menu, the commit box, the conflict view and the worktree dialogs as
- * actions. Each runs the request the panel always sent; what changed is who may ask. A person's own
- * dialogs are the confirmation, so a person runs straight through; Voice is asked first for anything
- * that throws work away, writes history or reaches a remote.
+ * actions. A person's own dialogs are the confirmation, so a person runs straight through; Voice is
+ * asked first for anything that throws work away, writes history or reaches a remote.
  */
 export function developerActions(document: StoreApi<DocumentState>, overrides: Partial<DeveloperMachine> = {}): ActionHandlers<void> {
     const machine: DeveloperMachine = { ...LIVE_MACHINE, ...overrides };
     const running = new Map<string, Run>();
-
-    const connected = (): Requester => {
-        const transport = machine.transport();
-        if (transport === null) {
-            throw new ActionRefusal('offline', 'The machine of this project is not connected.');
-        }
-        return transport;
-    };
 
     const projectFolder = (): string => {
         const folder = machine.folder();
@@ -151,7 +147,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
     };
 
     const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> =>
-        refusing(connected().request(type, payload));
+        refusing(connectedTo(machine.transport()).request(type, payload));
 
     const allRepos = async (): Promise<GitRepo[]> => (await ask('git.repos', { folder: projectFolder() })).repos;
 
@@ -181,7 +177,15 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         if (call.actor.kind === 'person' && isAbsolutePath(repository)) {
             return { path: repository, label: labelOf(folder, repository) };
         }
-        const [repos, worktrees] = await Promise.all([allRepos(), worktreesOf(false).catch(() => [])]);
+        let listFailure: unknown = null;
+        const [repos, worktrees] = await Promise.all([
+            allRepos(),
+            worktreesOf(false).catch((error: unknown) => {
+                // A folder that only holds repositories has no worktrees of its own; any other failure matters once nothing else matched.
+                listFailure = error instanceof ActionRefusal && error.code === 'not-a-repo' ? null : error;
+                return [];
+            })
+        ]);
         const repo = repos.find((candidate) => candidate.label === repository || candidate.path === repository);
         if (repo) {
             return { path: repo.path, label: repo.label };
@@ -192,6 +196,9 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         }
         if (repository === folder || isPathBelow(folder, repository)) {
             return { path: repository, label: labelOf(folder, repository) };
+        }
+        if (listFailure !== null) {
+            throw listFailure;
         }
         throw new ActionRefusal(
             'unknown-repository',
@@ -209,20 +216,15 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         Promise.all(checkouts.map(async (checkout) => ({ checkout, status: await statusOf(checkout) })));
 
     /* The id a request goes out under, refused once a cancel came in: the machine forgets one for a request it has not got yet. */
-    const actionIdOf = (run: string | null | undefined): string => {
-        const actionId = run ?? machine.runId();
-        if (running.get(actionId)?.canceled) {
+    const actionIdOf = (run: string): string => {
+        if (running.get(run)?.canceled) {
             throw new ActionRefusal('canceled', 'The action was canceled before git started here.');
         }
-        return actionId;
+        return run;
     };
 
-    const runKind = async (
-        checkout: Checkout,
-        kind: GitActionKind,
-        extra: Omit<GitActionPayload, 'cwd' | 'actionId' | 'kind'> = {},
-        run: string | null | undefined = null
-    ): Promise<GitRun> => runOutput(checkout, await ask('git.action', { cwd: checkout.path, actionId: actionIdOf(run), kind, ...extra }));
+    const runKind = async (checkout: Checkout, kind: GitActionKind, extra: Omit<GitActionPayload, 'cwd' | 'actionId' | 'kind'>, run: string): Promise<GitRun> =>
+        runOutput(checkout, await ask('git.action', { cwd: checkout.path, actionId: actionIdOf(run), kind, ...extra }));
 
     /*
      * One checkout after another, never two at once. Named on its own, a refusal is the action's; over
@@ -233,7 +235,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         single: boolean,
         kind: GitActionKind,
         extraOf: (checkout: Checkout) => Omit<GitActionPayload, 'cwd' | 'actionId' | 'kind'>,
-        run: string | null | undefined
+        run: string
     ): Promise<GitRuns> => {
         if (checkouts.length === 0) {
             throw new ActionRefusal('nothing-to-do', 'No repository of this project has anything for this.');
@@ -268,7 +270,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         return { output: { repository: checkout.label, paths } };
     };
 
-    const pull = async (verb: 'Pull' | 'Sync', { repository, strategy, run }: ActionInput<'git.pull'>, call: Call) => {
+    const pull = async (verb: 'Pull' | 'Sync', { repository, strategy, run }: TrackedInput<'git.pull'>, call: Call) => {
         const checkouts = await checkoutsOf(repository, call);
         if (!asksFirst(call)) {
             return {
@@ -291,11 +293,12 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         };
     };
 
-    const handlers: ActionHandlers<void> = {
+    const handlers: { [Name in ActionName]?: TrackedHandler<Name> } = {
         'git.status': async ({ repository }, call) => {
             const repos = await allRepos();
             const checkouts = repository == null ? visibleRepos(repos, machine.hiddenRepos()) : [await checkoutOf(repository, call)];
-            const worktreePaths = repository == null ? new Set<string>() : new Set((await worktreesOf(false).catch(() => [])).map((entry) => entry.path));
+            const worktreePaths =
+                repository == null ? new Set<string>() : new Set((await orNull('git.worktree-list', worktreesOf(false)))?.map((entry) => entry.path));
             const repositories = await Promise.all(
                 checkouts.map(async (checkout) => {
                     // A path inside the folder that is no repository of its own is read as the one it sits in.
@@ -637,7 +640,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             if (worktree.missing) {
                 throw new ActionRefusal('worktree-missing', `The folder of ${branch} is gone, so there is nothing to diff.`);
             }
-            const base = worktree.from?.branch ?? worktree.from?.commit;
+            const base = worktreeBase(worktree);
             const diff = await ask('git.diff', { cwd: worktree.path, scope: 'base', ...(base === undefined ? {} : { base }) });
             return { output: worktreeDiffOutput(branch, worktree, diff) };
         },
@@ -682,7 +685,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 .getState()
                 .views.flatMap(nodesOfView)
                 .find((node) => node.id === worktree.nodeId)?.title;
-            const subject = message ?? `${title?.trim() || branch}: work of the agent`;
+            const subject = message ?? defaultSubject(title ?? null, branch);
             const commits = commitFirst ?? (call.actor.kind !== 'person' && loose > 0);
             const result = await ask('git.worktree-merge', {
                 repo: folder,

@@ -156,15 +156,6 @@ export function withViewIcon(views: readonly ProjectView[], id: string, icon: Pr
     return views.map((view) => (view.id === id ? { ...view, icon: icon ?? undefined, iconImage: undefined } : view));
 }
 
-/* The image a view wears over its mark; null takes it away and the mark it kept shows again. */
-export function withViewImage(views: readonly ProjectView[], id: string, image: ViewImage | null): ProjectView[] | null {
-    const current = views.find((view) => view.id === id);
-    if (!current || isDividerView(current) || isUnknownView(current) || sameViewImage(current.iconImage ?? null, image)) {
-        return null;
-    }
-    return views.map((view) => (view.id === id ? { ...view, iconImage: image ?? undefined } : view));
-}
-
 export function sameViewImage(a: ViewImage | null, b: ViewImage | null): boolean {
     if (a === null || b === null) {
         return a === b;
@@ -251,9 +242,16 @@ export function withoutView(views: readonly ProjectView[], id: string): { views:
     return { views: views.filter((view) => view.id !== id), removed };
 }
 
+const OWN_VIEW_KINDS = ['chat', 'terminal', 'browser', 'device', 'artifact', 'design'] as const satisfies readonly ProjectNode['kind'][];
+
+/* Whether a node of this kind can stand as a view of its own. */
+export function canOpenAsView(kind: string): kind is (typeof OWN_VIEW_KINDS)[number] {
+    return (OWN_VIEW_KINDS as readonly string[]).includes(kind);
+}
+
 /*
- * Keeps the node's id and so its session. Only a chat, terminal, browser, device or artifact can stand
- * on its own; its lines stay behind, since an edge lives on the canvas it was drawn on.
+ * Keeps the node's id and so its session. A design without a folder of its own stays a node. The lines stay
+ * behind, since an edge lives on the canvas it was drawn on.
  */
 export function withNodeAsView(views: readonly ProjectView[], nodeId: string): { views: ProjectView[]; view: ProjectView } | null {
     const source = views.find((view) => isCanvasView(view) && view.nodes.some((node) => node.id === nodeId));
@@ -261,14 +259,7 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         return null;
     }
     const node = source.nodes.find((candidate) => candidate.id === nodeId)!;
-    if (
-        node.kind !== 'chat' &&
-        node.kind !== 'terminal' &&
-        node.kind !== 'browser' &&
-        node.kind !== 'device' &&
-        node.kind !== 'artifact' &&
-        !(node.kind === 'design' && node.path !== undefined && isDesignPath(node.path))
-    ) {
+    if (!canOpenAsView(node.kind) || (node.kind === 'design' && (node.path === undefined || !isDesignPath(node.path)))) {
         return null;
     }
     const extras = extraFieldsOf(node, ProjectNodeSchema);
@@ -304,17 +295,7 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         view = {
             kind: node.kind,
             ...named,
-            node: {
-                ...extras,
-                cwd: node.cwd,
-                command: node.command,
-                resume: node.resume,
-                provider: node.provider,
-                account: node.account,
-                providerFixed: node.providerFixed,
-                runtimeMode: node.runtimeMode,
-                accent: node.accent
-            }
+            node: { ...extras, ...standaloneOf(node) }
         };
     }
     const stripped = withoutNode(source, nodeId);
@@ -400,6 +381,11 @@ export interface ItemsMove {
     droppedEdges: ProjectEdge[];
     // The one translation every moved item got.
     offset: { x: number; y: number };
+}
+
+/* The items a move took, of every kind a canvas holds besides its edges. */
+export function movedIdsOf({ nodeIds, textIds, lineIds }: Pick<ItemsMove, 'nodeIds' | 'textIds' | 'lineIds'>): string[] {
+    return [...nodeIds, ...textIds, ...lineIds];
 }
 
 /* The kinds a dropped edge is told by: what an agent loses with it differs. A line a newer Ruimte drew with a role this one does not know is `other`. */
@@ -498,7 +484,7 @@ export function contentRect(content: PlacedContent): NodeRect | null {
  * a placement gap apart and top edges level, so nothing lands in or over a frame there. On an empty canvas
  * the items keep their places. Whole grid steps, so items on the grid stay on it.
  */
-export function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
+function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
     const there = contentRect(target);
     const here = contentRect(moving);
 
@@ -671,10 +657,10 @@ export function sessionNodesOfView(view: ProjectView): ViewSessionNode[] {
     if (!isCanvasView(view)) {
         return [];
     }
-    return view.nodes.flatMap<ViewSessionNode>((node) => {
-        if (isDesignNode(node)) {
-            return nodeChats(node).map((chat) => ({ id: chat.id, kind: 'chat' }));
-        }
-        return isSessionKind(node.kind) ? [{ id: node.id, kind: node.kind }] : [];
-    });
+    return view.nodes.flatMap(sessionNodesOfNode);
+}
+
+/* What keeps running for one node of a canvas: its shell, or each chat it holds. */
+export function sessionNodesOfNode(node: ProjectNode): ViewSessionNode[] {
+    return node.kind === 'terminal' ? [{ id: node.id, kind: 'terminal' }] : nodeChats(node).map((chat) => ({ id: chat.id, kind: 'chat' }));
 }

@@ -4,21 +4,12 @@ import type { ProjectClosingResult, ProjectSummary } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
-import { questionOf } from './action-support';
+import { projectSummary } from '../../testing/project-fixtures';
+import { confirmed, questionOf } from './action-support';
 import { projectActions, type ListedProject, type ProjectMachine } from './project-actions';
 
 function summary(projectId: string, name: string, closedAt: number | null = null): ProjectSummary {
-    return {
-        projectId,
-        name,
-        color: '#000',
-        folder: `/work/${projectId}`,
-        lastOpenedAt: 1,
-        closedAt,
-        available: true,
-        icon: { kind: 'initial', value: name[0]! },
-        nameSource: 'chosen'
-    };
+    return { ...projectSummary(projectId, name, `/work/${projectId}`), closedAt };
 }
 
 function listed(projectId: string, name: string, extra: Partial<ListedProject> = {}): ListedProject {
@@ -164,10 +155,7 @@ describe('project actions', () => {
         const asked = await registry.execute('project.close', { endpointId: 'mac', projectId: 'atlas' }, VOICE_ACTION_CALL);
         expect(questionOf(asked)).toContain(words);
         expect(calls.closed).toEqual([]);
-        if (asked.status !== 'needs_confirmation') {
-            return;
-        }
-        expect(await registry.confirm(asked.confirmationToken, true, VOICE_ACTION_CALL)).toMatchObject({
+        expect(await confirmed(registry, asked)).toMatchObject({
             status: 'completed',
             output: { project: 'Atlas', sessions: answer?.sessions ?? null, otherClients: answer?.otherClients ?? null }
         });

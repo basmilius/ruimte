@@ -128,7 +128,7 @@ const LIVE_MACHINE: ProjectMachine = {
     moveChat: async (endpointId, payload) => (await import('@/project/move-chat')).moveChatOn(endpointId, payload)
 };
 
-/* In the words the close dialog uses, so Voice asks what a person reads. */
+/* The facts `closeWarning` gives a person in the close dialog, in English for Voice. */
 function closeConsequences(answer: ClosingAnswer | null): string[] {
     if (answer === null) {
         return ['Its machine cannot be reached, so only this window lets go of it.'];

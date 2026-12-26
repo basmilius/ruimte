@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { FileLocation, FsEntry, RequestMap, RequestType } from '@ruimte/contracts';
+import type { FileLocation, FsEntry } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
+import { answeringTransport, type Answers } from '../../testing/answering-transport';
 import { completed } from './action-support';
 import { createClientActionRegistry } from './client-actions';
 import type { FilesMachine } from './files-actions';
-
-type Answers = { [Type in RequestType]?: (payload: RequestMap[Type]['payload']) => RequestMap[Type]['result'] };
 
 function entry(name: string): FsEntry {
     return { name, path: `/repo/${name}`, kind: 'file', size: 1, mtime: 0, hidden: false, ignored: false };
@@ -15,24 +14,14 @@ function entry(name: string): FsEntry {
 
 /* A machine with a project in /repo: what it was asked, what the preview has open and what was copied. */
 function fakes(answers: Answers = {}, overrides: Partial<FilesMachine> = {}) {
-    const asked: { type: string; payload: unknown }[] = [];
+    const { transport, asked } = answeringTransport(answers);
     const open = new Map<string, FileLocation>();
     const copied: string[] = [];
     const revealed: string[] = [];
     const forgotten: string[] = [];
     const moved: Array<[string, string]> = [];
     const machine: Partial<FilesMachine> = {
-        transport: () =>
-            ({
-                request: async (type: RequestType, payload: unknown) => {
-                    asked.push({ type, payload });
-                    const answer = answers[type] as ((payload: unknown) => unknown) | undefined;
-                    if (!answer) {
-                        throw new Error(`No answer for ${type}`);
-                    }
-                    return answer(payload);
-                }
-            }) as never,
+        transport: () => transport,
         folder: () => '/repo',
         writeText: async (text) => void copied.push(text),
         isOpen: (path) => open.has(path),

@@ -1,6 +1,7 @@
+import { LINE_HEIGHT } from '@adecore/drawing';
 import { rectFromPoints, type Point, type Rect } from '@adecore/utils/geometry';
 import { DRAWING_TEXT_SIZE_MAX, DRAWING_TEXT_SIZE_MIN, type DrawingElement } from '@ruimte/contracts';
-import { snapToGrid } from '@/canvas-model/math';
+import { snapPoint as snapPointToGrid } from '@/canvas-model/math';
 import type { DrawingStyle, DrawingTool } from '@/state/drawing';
 
 export const DEFAULT_SHAPE = { w: 160, h: 96 };
@@ -13,7 +14,7 @@ export const DRAG_THRESHOLD = 3;
 const ANGLE_STEP = Math.PI / 12;
 
 export function snapPoint(point: Point, snap: boolean): Point {
-    return snap ? { x: snapToGrid(point.x), y: snapToGrid(point.y) } : point;
+    return snap ? snapPointToGrid(point) : point;
 }
 
 export function shapeRect(start: Point, current: Point, options: { square?: boolean; fromCenter?: boolean } = {}): Rect {
@@ -65,7 +66,7 @@ export function shapeElement(tool: DrawingTool, rect: Rect, style: DrawingStyle,
     }
 }
 
-export function noteElement(rect: Rect, style: DrawingStyle, id: string, seed: number): DrawingElement {
+export function noteElement(rect: Rect, style: DrawingStyle, id: string, seed: number): DrawingElement & { kind: 'note' } {
     return {
         kind: 'note',
         id,
@@ -104,7 +105,7 @@ export function lineElement(tool: 'line' | 'arrow', from: Point, to: Point, styl
     };
 }
 
-export function textElement(at: Point, style: DrawingStyle, id: string, seed: number): DrawingElement {
+export function textElement(at: Point, style: DrawingStyle, id: string, seed: number): DrawingElement & { kind: 'text' } {
     return {
         kind: 'text',
         id,
@@ -112,7 +113,7 @@ export function textElement(at: Point, style: DrawingStyle, id: string, seed: nu
         x: at.x,
         y: at.y,
         w: DEFAULT_SHAPE.w,
-        h: Math.round(style.textSize * 1.25),
+        h: Math.round(style.textSize * LINE_HEIGHT),
         stroke: style.stroke,
         strokeWidth: style.strokeWidth,
         text: '',

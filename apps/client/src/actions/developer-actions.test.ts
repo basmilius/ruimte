@@ -1,41 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
-import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestMap, type RequestType, type Worktree } from '@ruimte/contracts';
+import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestType, type Worktree } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
-import { TransportError, type Transport } from '@/transport-api/transport';
+import { TransportError } from '@/transport-api/transport';
+import { answeringTransport, type Answers, type AskedRequest } from '../../testing/answering-transport';
+import { gitStatus } from '../../testing/project-fixtures';
 import { confirmed, questionOf } from './action-support';
 import { developerActions } from './developer-actions';
 
 const FOLDER = '/work/atlas';
 
 function status(extra: Partial<GitStatus> = {}): GitStatus {
-    return {
-        repo: true,
-        root: FOLDER,
-        branch: 'main',
-        detached: false,
-        upstream: 'origin/main',
-        ahead: 0,
-        behind: 0,
-        base: 'main',
-        mergeBase: null,
-        files: [],
-        truncated: false,
-        live: true,
-        ...extra
-    };
+    return gitStatus({ root: FOLDER, ...extra });
 }
 
 function file(path: string, state: GitFile['state']): GitFile {
     return { path, state, status: 'M', added: 1, deleted: 0, binary: false };
 }
 
-type Answers = { [Type in RequestType]?: (payload: RequestMap[Type]['payload']) => RequestMap[Type]['result'] | Promise<RequestMap[Type]['result']> };
-
 interface Fake {
     registry: ActionRegistry<void>;
-    asked: { type: RequestType; payload: Record<string, unknown> }[];
+    asked: AskedRequest[];
     of(type: RequestType): Record<string, unknown>[];
 }
 
@@ -49,8 +35,7 @@ function worktree(branch: string, extra: Partial<Worktree> = {}): Worktree {
 }
 
 function fake(answers: Answers, options: { hidden?: string[] } = {}): Fake {
-    const asked: Fake['asked'] = [];
-    const defaults: Answers = {
+    const { transport, asked } = answeringTransport({
         'git.repos': () => ({
             repos: [
                 { path: FOLDER, label: 'atlas', kind: 'root' },
@@ -60,18 +45,9 @@ function fake(answers: Answers, options: { hidden?: string[] } = {}): Fake {
         }),
         'git.worktree-list': () => ({ worktrees: [] }),
         'git.status': () => status(),
-        'git.action': (payload) => ({ actionId: payload.actionId, summary: `${payload.kind} done`, output: '' })
-    };
-    const transport = {
-        request: (async (type: RequestType, payload: Record<string, unknown>) => {
-            asked.push({ type, payload });
-            const answer = (answers[type] ?? defaults[type]) as ((payload: unknown) => unknown) | undefined;
-            if (!answer) {
-                throw new Error(`No answer for ${type}`);
-            }
-            return answer(payload);
-        }) as unknown as Transport['request']
-    };
+        'git.action': (payload) => ({ actionId: payload.actionId, summary: `${payload.kind} done`, output: '' }),
+        ...answers
+    });
     let runs = 0;
     const registry = new ActionRegistry<void>(
         developerActions(useDocument, {
@@ -200,6 +176,20 @@ describe('git actions for Voice', () => {
         expect(unknown.status === 'failed' && unknown.error.message).toContain('“atlas” and “web”');
     });
 
+    test.each([
+        ['not-a-repo', 'unknown-repository'],
+        ['timeout', 'timeout']
+    ])('a worktree list that fails with %s names a repository all the same, and an unknown name is refused with %s', async (listed, refused) => {
+        const { registry } = fake({
+            'git.refs': () => ({ refs: [], current: 'main', stashes: [] }),
+            'git.worktree-list': () => {
+                throw new TransportError(listed, 'No worktrees');
+            }
+        });
+        expect(await registry.execute('git.refs', { repository: 'web' }, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(await registry.execute('git.refs', { repository: 'lexer' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: refused } });
+    });
+
     test('status over every repository leaves out the ones a person hid', async () => {
         const { registry, of } = fake({}, { hidden: ['web'] });
         const result = await registry.execute('git.status', { repository: null }, VOICE_ACTION_CALL);
@@ -315,7 +305,7 @@ describe('git actions for Voice', () => {
         const asked = await dirty.registry.execute('git.checkout', { repository: 'atlas', branch: 'dev' }, VOICE_ACTION_CALL);
         expect(questionOf(asked)).toContain('1 changed file on main: a.ts');
         expect(dirty.of('git.action')).toEqual([]);
-        await dirty.registry.confirm((asked as { confirmationToken: string }).confirmationToken, true, VOICE_ACTION_CALL);
+        await confirmed(dirty.registry, asked);
         expect(dirty.of('git.action')).toEqual([{ cwd: FOLDER, actionId: 'run-2', kind: 'checkout', ref: 'dev', stash: true }]);
     });
 

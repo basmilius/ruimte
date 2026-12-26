@@ -20,12 +20,10 @@ import {
     agentFor,
     canvasNow,
     canvasOnScreen,
-    centerWorld,
     deletionConsequences,
     hasNode,
     historyUndo,
     isOnScreen,
-    kindOfNode,
     lastStep,
     nodeOnScreen,
     quoted,
@@ -38,7 +36,7 @@ import {
 } from '@/actions/action-reach';
 import { crossMoveSteps, itemsMover, moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
 import { agentNodeOptions } from '@/agents/nodes';
-import { isMeasured, visibleRect } from '@/canvas-model/math';
+import { centerWorld, isMeasured, visibleRect } from '@/canvas-model/math';
 import { LOCK_KEYS } from '@/canvas/locks';
 import { liesWithin, nearestFreeNodeRect } from '@/canvas/place-node';
 import { basenameOf } from '@/paths/file-path';
@@ -129,7 +127,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     view: view.name,
                     nodeId,
                     node: node.title,
-                    kind: kindOfNode(node)
+                    kind: node.kind
                 }
             };
         },
@@ -179,17 +177,12 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             }
             const colorAfter = 'color' in patch ? undefined : node.color;
             canvas.setNodeColor(nodeId, color);
-            const made = lastStep(canvasNow(document, viewId));
             return {
                 output,
-                undo: () => {
-                    const current: CanvasState | null = liveCanvas(viewId);
-                    const now = current?.nodes[nodeId];
-                    if (current === null || now === undefined || lastStep(current) !== made || now.accent !== patch.accent || now.color !== colorAfter) {
-                        throw new ActionRefusal('stale-undo', 'The canvas changed after the node was colored, so it cannot be safely undone here.');
-                    }
-                    current.undo();
-                }
+                undo: historyUndo(viewId, (current) => {
+                    const now = current.nodes[nodeId];
+                    return now !== undefined && now.accent === patch.accent && now.color === colorAfter;
+                })
             };
         },
         'node.create': ({
@@ -280,7 +273,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     sourceNodeId: nodeId,
                     nodeId: copy.id,
                     node: copy.title,
-                    kind: kindOfNode(copy)
+                    kind: copy.kind
                 },
                 undo: historyUndo(viewId, hasNode(copy.id))
             };

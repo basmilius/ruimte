@@ -15,11 +15,8 @@ import {
     AgentStatusSchema,
     ChatBackgroundTaskSchema,
     CHAT_FORK_TITLE_MAX,
-    chatHostOf,
     clipText,
-    isSessionView,
     RuntimeModeSchema,
-    sessionKindOfView,
     type AgentKind,
     type ChatForkResult,
     type ChatQuestionItem,
@@ -29,14 +26,14 @@ import {
     type PlanPersonOp,
     type ProviderInfo,
     type ReadRequestMap,
-    type RequestType,
-    nodeChats
+    type RequestType
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
 import { asksFirst } from '@/actions/developer-actions';
+import { projectAgents } from '@/actions/inspection-actions';
 import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
-import { refusing, type Requester } from '@/actions/refusal';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import { agentsEndedWith } from '@/agents/end-children';
 import { screenOf } from '@/clients/terminal/registry';
@@ -50,9 +47,9 @@ import type { DocumentState } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { useSessions, type SessionState } from '@/state/sessions';
-import { nodesOfView } from '@/state/view-nodes';
 import { readNodeHost, updateHost, type NodeHost } from '@/surface/nodes/node-host';
 import { knownWord } from '@/transport-api/known-word';
+import { fireAndForget } from '@/transport-api/transport';
 import { chatClientFor, machineFor } from '@/workspace/connections';
 
 type Call = ActionCall<void> & { confirmed: boolean };
@@ -129,42 +126,14 @@ const LIVE_MACHINE: SessionMachine = {
         if (resume !== null) {
             updateHost(terminalId, { resume });
         }
-        try {
-            await sessions.kill(terminalId);
-        } catch {
-            // Already gone on the machine; a fresh session is all that matters.
-        }
+        // A session already gone on the machine does not matter; the fresh one does.
+        await fireAndForget('session.kill', sessions.kill(terminalId));
         useSessions.getState().restart(endpointKey(endpointOfNodeId(terminalId), terminalId));
     }
 };
 
 export function sessionTitle(document: StoreApi<DocumentState>, id: string, kind: 'chat' | 'terminal'): string | null {
-    const views = document.getState().views;
-    // A chat view's chat and every chat of a design, under the id each goes by.
-    const host = kind === 'chat' ? chatHostOf(views, id) : null;
-    if (host !== null) {
-        return host.chat.name;
-    }
-    for (const view of views) {
-        if (view.id === id && isSessionView(view) && sessionKindOfView(view) === kind) {
-            return view.name;
-        }
-        const node = nodesOfView(view).find((candidate) => candidate.id === id && candidate.kind === kind);
-        if (node) {
-            return node.title;
-        }
-        // Every chat of a design node, its own under the node's id included.
-        const chat =
-            kind === 'chat'
-                ? nodesOfView(view)
-                      .flatMap(nodeChats)
-                      .find((candidate) => candidate.id === id)
-                : undefined;
-        if (chat) {
-            return chat.name;
-        }
-    }
-    return null;
+    return projectAgents(document).find((agent) => agent.id === id && agent.kind === kind)?.name ?? null;
 }
 
 const DEFAULT_TERMINAL_LINES = 40;
@@ -208,12 +177,6 @@ function machineWord<Word extends string>(known: readonly Word[], word: string, 
     return read;
 }
 
-function pendingQuestion(row: ChatState | null, match: (item: ChatQuestionItem) => boolean): ChatQuestionItem | null {
-    return row === null
-        ? null
-        : (threadOf(row).find((item): item is ChatQuestionItem => item.kind === 'question' && item.state === 'pending' && match(item)) ?? null);
-}
-
 /* What the fresh shell of a restarted terminal runs, which is what Voice asks about first: an agent CLI on a new session is a start. */
 function startsAgain(host: Pick<NodeHost, 'command' | 'provider' | 'runtimeMode'> | null, providerName: string | null): string {
     if (host?.provider) {
@@ -245,13 +208,7 @@ function quotedList(items: readonly string[]): string {
 export function sessionActions(document: StoreApi<DocumentState>, overrides: Partial<SessionMachine> = {}): ActionHandlers<void> {
     const machine: SessionMachine = { ...LIVE_MACHINE, ...overrides };
 
-    const connected = (nodeId?: string): Requester => {
-        const transport = machine.transport(nodeId);
-        if (transport === null) {
-            throw new ActionRefusal('offline', 'The machine of this project is not connected.');
-        }
-        return transport;
-    };
+    const connected = (nodeId?: string): Requester => connectedTo(machine.transport(nodeId));
 
     const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> =>
         refusing(connected(nodeOf(payload)).request(type, payload));
@@ -708,8 +665,10 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
         'chat.dismissQuestion': async ({ chatId, itemId }, call) => {
             const chat = chatNamed(chatId, call);
             if (call.actor.kind !== 'person') {
-                const item = pendingQuestion(openRowOf(chatId, chat), (candidate) => candidate.id === itemId);
-                if (item === null) {
+                const item = threadOf(openRowOf(chatId, chat)).find(
+                    (candidate): candidate is ChatQuestionItem => candidate.kind === 'question' && candidate.state === 'pending' && candidate.id === itemId
+                );
+                if (item === undefined) {
                     throw new ActionRefusal('unknown-question', `No question ${itemId} of “${chat}” waits for an answer.`);
                 }
                 if (item.async !== true) {
