@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +68,57 @@ test(
             inner?.close();
             outer.detachAll('client-2');
             unsubscribe();
+        }
+    },
+    DEADLINE_MS + 5_000
+);
+
+/*
+ * What lets `watch` answer at once on a stream that runs: that stream reports every folder of the tree, also one
+ * git ignores and one made after it started.
+ */
+test.skipIf(process.platform !== 'darwin')(
+    'a folder on a running stream answers without a wait and a write right after is reported',
+    async () => {
+        const shared = new SharedWatch();
+        const project = new FolderWatcher(process.platform, shared, 1000);
+        const files = new FolderWatcher(process.platform, shared, 200);
+        const heard = new Set<string>();
+
+        files.subscribe('client-3', (event) => {
+            if (event.event === 'fs.changed') {
+                event.payload.changedPaths?.forEach((path) => heard.add(path));
+            }
+        });
+
+        try {
+            await mkdir(join(root, 'node_modules', 'package'), { recursive: true });
+            await project.watch('client-2', root);
+            await mkdir(join(root, 'later'));
+            const waits = spyOn(shared, 'schedule');
+            const written: string[] = [];
+
+            for (const folder of ['src', join('node_modules', 'package'), 'later']) {
+                await files.watch('client-3', join(root, folder));
+                const path = join(root, folder, 'c.ts');
+                await writeFile(path, 'three');
+                written.push(path);
+            }
+
+            // The burst of a change settles through the same timer, over 250 ms.
+            expect(waits.mock.calls.filter(([, ms]) => ms <= 200)).toEqual([]);
+            const deadline = Date.now() + DEADLINE_MS;
+
+            while (!written.every((path) => heard.has(path))) {
+                if (Date.now() > deadline) {
+                    throw new Error(`Only ${[...heard].join(', ')} arrived`);
+                }
+
+                await Bun.sleep(25);
+            }
+        } finally {
+            files.detachAll('client-3');
+            project.detachAll('client-2');
         }
     },
     DEADLINE_MS + 5_000

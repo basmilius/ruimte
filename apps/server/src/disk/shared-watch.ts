@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { settled, supportsRecursive, SYSTEM_WATCH, type DirectoryWatcher, type Settled, type WatchSeams } from '@adecore/agents';
 import { isWithin } from '@adecore/utils/path';
@@ -26,6 +27,17 @@ interface PlatformWatch {
 interface SharedWatchOptions {
     platform?: NodeJS.Platform;
     seams?: WatchSeams;
+    /* A clock that never jumps, in milliseconds. */
+    now?: () => number;
+}
+
+/* Whether `path` is on disk under `root` by the name it is spelled with. The platform reports nothing by a symlink or another casing. */
+function liesWithin(root: string, path: string): boolean {
+    try {
+        return realpathSync.native(path) === join(realpathSync.native(root), relative(root, path));
+    } catch {
+        return false;
+    }
 }
 
 /*
@@ -41,9 +53,12 @@ export class SharedWatch implements WatchSeams {
     private readonly burstListeners = new Set<(paths: readonly string[]) => void>();
     private readonly touched = new Set<string>();
     private readonly forgetting: Settled;
+    private readonly now: () => number;
+    private streamsChangedAt = 0;
 
     constructor(options: SharedWatchOptions = {}) {
         this.seams = options.seams ?? SYSTEM_WATCH;
+        this.now = options.now ?? (() => performance.now());
         this.treeWatch = supportsRecursive(options.platform ?? process.platform);
         this.forgetting = settled(this.seams, FORGET_SETTLE_MS, () => this.flush());
     }
@@ -83,6 +98,7 @@ export class SharedWatch implements WatchSeams {
                     shared.handle = null;
                     this.watches.splice(this.watches.indexOf(shared), 1);
                     platform?.close();
+                    this.streamsChangedAt = this.now();
                 }
             }
         };
@@ -96,6 +112,21 @@ export class SharedWatch implements WatchSeams {
 
     schedule(callback: () => unknown, ms: number): () => void {
         return this.seams.schedule(callback, ms);
+    }
+
+    /*
+     * How long the stream that reports the changes in `path` has run, in milliseconds, and 0 when none does. On macOS
+     * Bun keeps one FSEvents stream for the whole process, which starts over whenever any folder joins or leaves it.
+     */
+    streamAge(path: string): number {
+        const target = resolve(path);
+        const shared = this.find(target, true);
+
+        if (!shared?.handle || !liesWithin(shared.path, target)) {
+            return 0;
+        }
+
+        return this.now() - this.streamsChangedAt;
     }
 
     private find(path: string, recursive: boolean): PlatformWatch | undefined {
@@ -114,6 +145,7 @@ export class SharedWatch implements WatchSeams {
         });
 
         shared.handle = handle;
+        this.streamsChangedAt = this.now();
 
         handle.on('error', (error) => {
             if (shared.handle !== handle) {
@@ -122,6 +154,7 @@ export class SharedWatch implements WatchSeams {
 
             shared.handle = null;
             handle.close();
+            this.streamsChangedAt = this.now();
 
             // A subscriber may close its own watch or ask for another one in its error handler.
             for (const subscriber of [...shared.subscribers]) {
