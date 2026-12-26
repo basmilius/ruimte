@@ -6,7 +6,7 @@ interface RowKbdProps extends Omit<KbdProps, 'shortcut' | 'children'> {
 }
 
 export function RowKbd({ row, ...props }: RowKbdProps) {
-    const key = useKeyOf(row as never) as ReturnType<typeof useKeyOf>;
+    const key = useKeyOf(row);
 
     return key === undefined ? null : <Kbd shortcut={key} {...props} />;
 }

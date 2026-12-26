@@ -46,6 +46,7 @@ function useCheckoutOf(path: string, follow: boolean): Checkout | undefined {
                         return;
                     }
 
+                    console.debug('[request] git.status failed and was read as no repository', error);
                     answered = true;
 
                     if (alive) {

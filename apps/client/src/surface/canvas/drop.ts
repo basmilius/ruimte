@@ -1,6 +1,7 @@
 import { carriesMentions, droppedMentions } from '@adecore/agents-react/chat';
 import type { FromMachine, Reachability } from '@ruimte/contracts';
 import type { Point } from '@/canvas-model/math';
+import { isTypingTarget } from '@/surface/canvas/typing-target';
 
 /*
  * What a drag inside the app carries for the canvas: the same list the mention type holds, with the
@@ -29,21 +30,16 @@ export function writePathsDrag(data: Pick<DataTransfer, 'setData'>, paths: reado
     data.setData(PATHS_DRAG_TYPE, JSON.stringify(paths));
 }
 
-/*
- * The paths a drag inside the app carries, directories with their slash, in the order the source wrote
- * them. A window of a build before the JSON array spelled them space separated, which is still read.
- */
+/* The paths a drag inside the app carries, directories with their slash, in the order the source wrote them. */
 export function draggedPaths(data: Pick<DragPayload, 'getData'>): string[] {
-    const value = data.getData(PATHS_DRAG_TYPE);
     try {
-        const parsed: unknown = JSON.parse(value);
-        if (Array.isArray(parsed)) {
-            return parsed.filter((path): path is string => typeof path === 'string' && path !== '');
-        }
+        const parsed: unknown = JSON.parse(data.getData(PATHS_DRAG_TYPE));
+
+        return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string' && path !== '') : [];
     } catch {
-        // Not JSON, so the older form.
+        // A drag that carries mentions alone has an empty value here.
+        return [];
     }
-    return value.split(/\s+/).filter((path) => path !== '');
 }
 
 /*
@@ -104,14 +100,10 @@ export function catchesStrayDrag(claimed: boolean, overTextField: boolean, types
     return !claimed && !(overTextField && !carriesFiles(types));
 }
 
-function isTextField(target: EventTarget | null): boolean {
-    return target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea') !== null);
-}
-
 /* On the document, so every node's own handler has had the drag first and claimed it if it wanted it. */
 export function refuseStrayDrops(root: Document): void {
     const refuse = (event: DragEvent): void => {
-        if (!catchesStrayDrag(event.defaultPrevented, isTextField(event.target), [...(event.dataTransfer?.types ?? [])])) {
+        if (!catchesStrayDrag(event.defaultPrevented, isTypingTarget(event.target), [...(event.dataTransfer?.types ?? [])])) {
             return;
         }
         event.preventDefault();

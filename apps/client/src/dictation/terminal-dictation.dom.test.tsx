@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { shortcut } from '@adecore/ui';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { removeOverride, setOverride } from '@/surface/shortcut-overrides';
+import { rebind, removeOverride } from '@/surface/shortcut-overrides';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { setDictationEngine, useDictation } from './controller';
@@ -69,10 +70,7 @@ describe('dictating into a terminal', () => {
     test('a second dictation adds its words to the draft a person corrected', async () => {
         await dictate('git comit');
         await until(() => draft() !== null);
-        await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(draft(), 'git commit');
-            draft()!.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(draft()!, 'git commit');
 
         await dictate('and push');
 
@@ -113,7 +111,7 @@ describe('the dictation key a person chose', () => {
 
     beforeEach(async () => {
         at = 1_000;
-        await act(async () => setOverride('dictation', shortcut('Alt+M')));
+        await act(async () => rebind('dictation', shortcut('Alt+M')));
         page.host.querySelector('textarea')!.focus();
         await key('keydown', 'm', 'KeyM', { altKey: true });
         await act(async () => recognizer.onReady?.());

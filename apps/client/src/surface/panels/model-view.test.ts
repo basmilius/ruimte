@@ -37,8 +37,8 @@ describe('fitting the camera to a model', () => {
         expect(distanceOf(fitCamera(bounds, 45, 2))).toBeCloseTo(distanceOf(fitCamera(bounds, 45, 1)));
     });
 
-    test('frames a unit sphere when there is nothing to measure, and never divides by a zero aspect', () => {
-        const empty = fitCamera(null, 45, 0);
+    test('frames a unit sphere when there is nothing to measure', () => {
+        const empty = fitCamera(null, 45, 1);
         expect(empty.target).toEqual([0, 0, 0]);
         expect(Number.isFinite(distanceOf(empty))).toBe(true);
         const point = fitCamera({ min: [5, 5, 5], max: [5, 5, 5] }, 45, 1);

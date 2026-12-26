@@ -272,7 +272,7 @@ function waitOf(node: SidebarNode): Pick<WaitDetails, 'kind' | 'since'> | undefi
 /* What waits for you first, then the views in project order, with the nodes of an open canvas under it. */
 export function buildSidebar({ project, expandedIds, order }: SidebarInput, listId = 'views'): SidebarSection[] {
     const sections: SidebarSection[] = [];
-    const waiting: SidebarRow[] = [];
+    const waiting: SidebarNodeRow[] = [];
     const held = (view: SidebarView): SidebarNode[] => [...view.nodes, ...(view.self ? [view.self] : [])];
     const listed = new Set(project.views.flatMap(held).flatMap((node) => [node.id, ...(node.chats ?? []).map((chat) => chat.id)]));
 
@@ -293,7 +293,7 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput, list
         }
     }
     if (waiting.length > 0) {
-        waiting.sort((before, next) => (before.type === 'node' && next.type === 'node' ? compareWaits(waitOf(before.node), waitOf(next.node)) : 0));
+        waiting.sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));
         sections.push(needsYou([{ key: 'current', label: null, rows: waiting }]));
     }
 
@@ -352,9 +352,9 @@ export function rowAfterArrow(order: string[], current: string | null, delta: -1
     }
     const at = current === null ? -1 : order.indexOf(current);
     if (at === -1) {
-        return delta === 1 ? order[0]! : order[order.length - 1]!;
+        return delta === 1 ? order[0] : order[order.length - 1];
     }
-    return order[Math.min(order.length - 1, Math.max(0, at + delta))] ?? null;
+    return order[Math.min(order.length - 1, Math.max(0, at + delta))];
 }
 
 export interface SidebarGroup {
@@ -430,7 +430,7 @@ function needsYouSection(groups: readonly SidebarGroup[], onScreen?: readonly Si
         return null;
     }
     const machines = new Set(waiting.map(({ group }) => group.endpointId)).size;
-    const alone = waiting.length === 1 && waiting[0]!.group.active;
+    const alone = waiting.length === 1 && waiting[0].group.active;
     return needsYou(
         waiting.map(({ key, label, rows, group }) => ({
             key,

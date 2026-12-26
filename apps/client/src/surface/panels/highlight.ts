@@ -2,7 +2,7 @@ import type { ShikiTransformer } from 'shiki';
 import { codeHighlighter } from '@/code-highlighter';
 import { shikiThemeOf } from '@/code-themes';
 
-type Highlight = (code: string, language: string, theme: string, document: boolean) => Promise<string>;
+type Highlight = (code: string, language: string, theme: string) => Promise<string>;
 
 /* Every line is a block so a line number can hang off it, and Shiki's newline between them would double the spacing. */
 const DROP_LINE_BREAKS: ShikiTransformer = {
@@ -26,12 +26,10 @@ let loading: Promise<Highlight> | null = null;
    when a file asks for it. */
 function loadHighlighter(): Promise<Highlight> {
     loading ??= Promise.all([import('shiki'), import('@adecore/editor/shiki')])
-        .then(([{ bundledLanguages }, { documentLanguageOf, loadGrammar }]): Highlight => async (code, language, theme, document) => {
-            const grammar = document ? documentLanguageOf(language) : language;
-            const known = grammar in bundledLanguages || grammar !== language;
+        .then(([{ bundledLanguages }, { loadGrammar }]): Highlight => async (code, language, theme) => {
             // The editor's own loader, so a file reads the same in both and embedded languages come with it.
             const highlighter = await codeHighlighter();
-            const lang = known && (await loadGrammar(highlighter, grammar, code)) ? grammar : 'text';
+            const lang = language in bundledLanguages && (await loadGrammar(highlighter, language, code)) ? language : 'text';
             await withTheme(highlighter, theme);
             return highlighter.codeToHtml(code, { lang, theme, transformers: [DROP_LINE_BREAKS] });
         })
@@ -57,7 +55,7 @@ export function highlightCode(code: string, language: string, theme: string): Pr
         snippets.set(key, known);
         return known;
     }
-    const result = loadHighlighter().then((highlight) => highlight(code, language, theme, false));
+    const result = loadHighlighter().then((highlight) => highlight(code, language, theme));
     snippets.set(key, result);
     result.catch(() => snippets.delete(key));
     if (snippets.size > SNIPPET_CACHE_SIZE) {

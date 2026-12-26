@@ -101,10 +101,6 @@ function keptByProgram(row: DefaultKeyId): boolean {
     return PTY_CONTROL_ROWS.includes(row) && !isRebound(overridesSnapshot(), row);
 }
 
-export function terminalHandedBack(): readonly Shortcut[] {
-    return [...VIEW_SHORTCUTS, ...TERMINAL_HANDED_BACK_ROWS.map((row) => keyOf(row))];
-}
-
 function matchesAny(shortcuts: readonly Shortcut[], event: KeyLike, apple: boolean): boolean {
     return shortcuts.some((candidate) => matchesShortcut(candidate, event, apple));
 }
