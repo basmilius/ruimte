@@ -66,7 +66,7 @@ export interface FileEditorClientOptions {
     saveDelayMs?: number;
     /* Writes the project file first, so the daemon knows the view before its file is asked for. */
     flushProject?: () => Promise<void>;
-    /* Left out in tests, where there is no window to listen on. */
+    /* Null listens to no window or page, which is what tests pass; left out, the global ones are used. */
     window?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
     document?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
 }

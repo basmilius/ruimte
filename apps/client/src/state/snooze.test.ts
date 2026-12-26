@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, setSystemTime, test } from 'bun:test';
-import type { EventMap, EventType, RequestMap, RequestType, Snooze } from '@ruimte/contracts';
-import type { Transport, TransportStatus } from '@/transport-api/transport';
+import type { Snooze } from '@ruimte/contracts';
+import { useToasts } from '@/state/toasts';
+import { TransportError } from '@/transport-api/transport';
+import { FakeMachine } from '../../testing/fake-machine';
+import { turnOver } from '../../testing/settle';
 import { isSnoozed, snoozeOf, nextWake, snoozeUntil, startSnoozeClock, useSnoozes, watchSnoozes, withoutExpired } from './snooze';
 
 function at(year: number, month: number, day: number, hour: number, minute = 0): number {
@@ -91,64 +94,19 @@ describe('the snooze clock', () => {
     });
 });
 
-class FakeTransport implements Transport {
-    status: TransportStatus = 'closed';
-    held: Snooze[] = [];
-    readonly sent: { type: RequestType; payload: unknown }[] = [];
-    private readonly handlers = new Map<string, Set<(payload: unknown) => void>>();
-    private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
-
-    request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        this.sent.push({ type, payload });
-        if (type === 'snooze.list') {
-            return Promise.resolve({ snoozes: this.held } as RequestMap[T]['result']);
-        }
-        return Promise.resolve({} as RequestMap[T]['result']);
-    }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        const set = this.handlers.get(event) ?? new Set();
-        this.handlers.set(event, set);
-        set.add(handler as (payload: unknown) => void);
-        return () => set.delete(handler as (payload: unknown) => void);
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statusHandlers.add(handler);
-        return () => this.statusHandlers.delete(handler);
-    }
-
-    setStatus(status: TransportStatus): void {
-        this.status = status;
-        for (const handler of this.statusHandlers) {
-            handler(status);
-        }
-    }
-
-    open(): void {
-        this.setStatus('open');
-    }
-
-    emit<E extends EventType>(event: E, payload: EventMap[E]): void {
-        for (const handler of this.handlers.get(event) ?? []) {
-            handler(payload);
-        }
-    }
-}
-
-function settle(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 describe('snoozes a machine keeps', () => {
-    let transport: FakeTransport;
+    let transport: FakeMachine;
+    let held: Snooze[];
     let stop: () => void = () => {};
     const now = at(2026, 9, 24, 14, 5);
     const later = now + 3_600_000;
 
     beforeEach(() => {
         setSystemTime(now);
-        transport = new FakeTransport();
+        held = [];
+        transport = new FakeMachine();
+        transport.drop();
+        transport.answer('snooze.list', () => ({ snoozes: held }));
         useSnoozes.setState({ byKey: {} });
     });
 
@@ -158,10 +116,10 @@ describe('snoozes a machine keeps', () => {
     });
 
     test('come from the machine and follow its changes', async () => {
-        transport.held = [{ projectId: 'p1', nodeId: 't1', until: later }];
+        held = [{ projectId: 'p1', nodeId: 't1', until: later }];
         stop = watchSnoozes('Xk3p', transport);
-        transport.open();
-        await settle();
+        transport.reopen();
+        await turnOver();
         expect(useSnoozes.getState().byKey).toEqual({ 'Xk3p:t1': later });
         transport.emit('snooze.changed', { snoozes: [{ projectId: 'p1', nodeId: 't2', until: later }] });
         expect(useSnoozes.getState().byKey).toEqual({ 'Xk3p:t2': later });
@@ -169,8 +127,8 @@ describe('snoozes a machine keeps', () => {
 
     test('a snooze set or ended here is sent to the machine', async () => {
         stop = watchSnoozes('Xk3p', transport);
-        transport.open();
-        await settle();
+        transport.reopen();
+        await turnOver();
         useSnoozes.getState().snooze('Xk3p', 't1', later);
         useSnoozes.getState().unsnooze('Xk3p', 't1');
         useSnoozes.getState().snooze('Xk3p', 't2', later);
@@ -181,19 +139,30 @@ describe('snoozes a machine keeps', () => {
         ]);
     });
 
-    test('a snooze set while the link is down is held here and goes over once it is back', async () => {
-        transport.held = [{ projectId: 'p1', nodeId: 't3', until: later }];
+    test('a snooze the machine refuses goes again and says why', async () => {
+        transport.answer('snooze.set', () => Promise.reject(new TransportError('node-not-found', 'No project here has a node t1')));
         stop = watchSnoozes('Xk3p', transport);
-        transport.open();
-        await settle();
-        transport.setStatus('closed');
+        transport.reopen();
+        await turnOver();
+        useSnoozes.getState().snooze('Xk3p', 't1', later);
+        await turnOver();
+        expect(useSnoozes.getState().byKey).toEqual({});
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Could not snooze', description: 'No project here has a node t1' }]);
+    });
+
+    test('a snooze set while the link is down is held here and goes over once it is back', async () => {
+        held = [{ projectId: 'p1', nodeId: 't3', until: later }];
+        stop = watchSnoozes('Xk3p', transport);
+        transport.reopen();
+        await turnOver();
+        transport.drop();
         useSnoozes.getState().snooze('Xk3p', 't1', later);
         // One that ran out before the link came back goes nowhere.
         useSnoozes.getState().snooze('Xk3p', 't2', now - 1);
         useSnoozes.getState().unsnooze('Xk3p', 't3');
         expect(transport.sent.filter((request) => request.type !== 'snooze.list')).toEqual([]);
-        transport.open();
-        await settle();
+        transport.reopen();
+        await turnOver();
         expect(transport.sent.filter((request) => request.type !== 'snooze.list')).toEqual([
             { type: 'snooze.set', payload: { nodeId: 't1', until: later } },
             { type: 'snooze.clear', payload: { nodeId: 't3' } }
@@ -203,10 +172,10 @@ describe('snoozes a machine keeps', () => {
     test('a snooze set while the link was down goes over too when another change comes before the list', async () => {
         stop = watchSnoozes('Xk3p', transport);
         useSnoozes.getState().snooze('Xk3p', 't1', later);
-        transport.open();
+        transport.reopen();
         transport.emit('snooze.changed', { snoozes: [{ projectId: 'p1', nodeId: 't2', until: later }] });
         expect(useSnoozes.getState().byKey).toEqual({ 'Xk3p:t1': later, 'Xk3p:t2': later });
-        await settle();
+        await turnOver();
         expect(transport.sent).toContainEqual({ type: 'snooze.set', payload: { nodeId: 't1', until: later } });
     });
 });

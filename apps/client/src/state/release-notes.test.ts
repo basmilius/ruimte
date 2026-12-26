@@ -41,22 +41,22 @@ describe('notesView', () => {
             ['0.0.7', 'older', null],
             ['0.0.3', 'older', null]
         ]);
-        expect(view.link).toEqual({ label: "What's new", version: '0.0.8' });
+        expect(view.linkVersion).toBe('0.0.8');
     });
 
     test('with an update available, the versions up to it carry where the update stands, and a version above it has no badge', () => {
         const available = notesView([release('0.1.0'), ...LIST], '0.0.8', updates({ status: 'available', version: '0.0.9' }), null);
         expect(available.entries[0]).toMatchObject({ role: 'upcoming', badge: null });
         expect(available.entries[1]).toMatchObject({ role: 'upcoming', badge: 'Available' });
-        expect(available.link).toEqual({ label: "What's new in version 0.0.9", version: '0.0.9' });
+        expect(available.linkVersion).toBe('0.0.9');
         // The link stands even while the list does not have the version yet.
-        expect(notesView(LIST.slice(1), '0.0.8', updates({ status: 'available', version: '0.0.9' }), null).link).toEqual(available.link);
+        expect(notesView(LIST.slice(1), '0.0.8', updates({ status: 'available', version: '0.0.9' }), null).linkVersion).toBe('0.0.9');
     });
 
     test('has no link when the installed version has no notes and there is no update, or where there is no updater', () => {
-        expect(notesView(LIST, '0.0.3', updates({ currentVersion: '0.0.3' }), null).link).toBeNull();
-        expect(notesView(LIST, '0.0.5', updates({ currentVersion: '0.0.5' }), null).link).toBeNull();
-        expect(notesView(LIST, '0.0.8', updates({ status: 'unsupported' }), null).link).toBeNull();
+        expect(notesView(LIST, '0.0.3', updates({ currentVersion: '0.0.3' }), null).linkVersion).toBeNull();
+        expect(notesView(LIST, '0.0.5', updates({ currentVersion: '0.0.5' }), null).linkVersion).toBeNull();
+        expect(notesView(LIST, '0.0.8', updates({ status: 'unsupported' }), null).linkVersion).toBeNull();
     });
 
     test('marks every version above the one seen before, up to the installed one, as new', () => {

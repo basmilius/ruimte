@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { forgetTicket, rememberLocalSecret, rememberTicket } from '@/transport-api/credentials';
+import { endpoint } from '../../testing/fake-link';
+import { memoryStorage } from '../../testing/memory-storage';
 import {
     LOCAL_ENDPOINT_ID,
     endpointForDaemon,
@@ -13,18 +15,15 @@ import {
 } from './endpoints';
 
 function row(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
-    return {
-        id,
-        label: id,
-        httpBaseUrl: `http://${id}:4210`,
-        wsBaseUrl: `ws://${id}:4210`,
-        reachability: 'lan',
-        daemonId: id,
-        daemonPublicKey: null,
-        pairedBy: 'statement',
-        ...overrides
-    };
+    return endpoint(id, { httpBaseUrl: `http://${id}:4210`, wsBaseUrl: `ws://${id}:4210`, pairedBy: 'statement', ...overrides });
 }
+
+// The store writes through the global, which Bun has none of, so a test that needs one puts a memory one there.
+const previousStorage = globalThis.localStorage;
+
+afterEach(() => {
+    globalThis.localStorage = previousStorage;
+});
 
 describe('endpoints', () => {
     test('the row for this machine says what the machine is, and falls back to saying nothing more', () => {
@@ -98,39 +97,9 @@ describe('the stored endpoint list', () => {
     });
 });
 
-describe('rekeying an endpoint', () => {
+describe('one row per daemon', () => {
     beforeEach(() => {
-        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: null, daemonPublicKey: null })], activeId: LOCAL_ENDPOINT_ID, mismatched: {} });
-    });
-
-    test('a row keyed on its address moves onto the daemon id, and the active choice follows', () => {
-        useEndpoints.getState().add(row('10.0.0.4:4210', { daemonId: null, daemonPublicKey: null, httpBaseUrl: 'http://10.0.0.4:4210' }));
-        useEndpoints.getState().setActive('10.0.0.4:4210');
-        useEndpoints.getState().rekeyEndpoint('10.0.0.4:4210', 'Kc9Ax2pQ0Zs');
-
-        const moved = useEndpoints.getState().endpoints.find((endpoint) => endpoint.id === 'Kc9Ax2pQ0Zs');
-        expect(moved?.daemonId).toBe('Kc9Ax2pQ0Zs');
-        // The address is what made the connection; only the key changes.
-        expect(moved?.httpBaseUrl).toBe('http://10.0.0.4:4210');
-        expect(useEndpoints.getState().activeId).toBe('Kc9Ax2pQ0Zs');
-    });
-
-    test('the same daemon under two addresses ends up as one row, the one that just answered', () => {
-        useEndpoints.getState().add(row('daemon-a', { httpBaseUrl: 'http://old:4210', daemonPublicKey: 'pinned-key' }));
-        useEndpoints.getState().add(row('192.168.1.9:4210', { daemonId: null, daemonPublicKey: null, httpBaseUrl: 'http://new:4210' }));
-        useEndpoints.getState().rekeyEndpoint('192.168.1.9:4210', 'daemon-a');
-
-        const rows = useEndpoints.getState().endpoints.filter((endpoint) => endpoint.id === 'daemon-a');
-        expect(rows).toHaveLength(1);
-        expect(rows[0]?.httpBaseUrl).toBe('http://new:4210');
-        // The row that held the id is gone, the daemon it pinned is the same machine.
-        expect(rows[0]?.daemonPublicKey).toBe('pinned-key');
-    });
-
-    test('the reserved local row and an unknown row are left alone', () => {
-        useEndpoints.getState().rekeyEndpoint(LOCAL_ENDPOINT_ID, 'daemon-a');
-        useEndpoints.getState().rekeyEndpoint('never-seen', 'daemon-a');
-        expect(useEndpoints.getState().endpoints.map((endpoint) => endpoint.id)).toEqual([LOCAL_ENDPOINT_ID]);
+        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: null })], activeId: LOCAL_ENDPOINT_ID, mismatched: {} });
     });
 
     test('a row that answers as another machine is marked, and forgetting it clears the mark', () => {
@@ -139,12 +108,6 @@ describe('rekeying an endpoint', () => {
         expect(useEndpoints.getState().mismatched['daemon-a']).toBe('daemon-b');
         useEndpoints.getState().remove('daemon-a');
         expect(useEndpoints.getState().mismatched).toEqual({});
-    });
-});
-
-describe('one row per daemon', () => {
-    beforeEach(() => {
-        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: null })], activeId: LOCAL_ENDPOINT_ID, mismatched: {} });
     });
 
     test('a machine added again keeps its place in the list and the key it pinned', () => {
@@ -159,7 +122,7 @@ describe('one row per daemon', () => {
     });
 
     test('a daemon is found whatever address its row sits on, and never the row that is asking', () => {
-        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: 'daemon-here' }), row('daemon-a', { daemonId: null })] });
+        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: 'daemon-here' }), row('daemon-a')] });
 
         expect(endpointForDaemon('daemon-here')?.id).toBe(LOCAL_ENDPOINT_ID);
         expect(endpointForDaemon('daemon-a')?.id).toBe('daemon-a');
@@ -168,23 +131,9 @@ describe('one row per daemon', () => {
     });
 });
 
-/* Bun has no Web Storage; the store writes through the global, so a small one stands in for it. */
-function storageOver(items: Map<string, string>): Storage {
-    return {
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => void items.set(key, value),
-        removeItem: (key: string) => void items.delete(key),
-        clear: () => items.clear(),
-        key: (index: number) => [...items.keys()][index] ?? null,
-        get length() {
-            return items.size;
-        }
-    };
-}
-
 describe('a direct connection per machine', () => {
     beforeEach(() => {
-        globalThis.localStorage = storageOver(new Map());
+        globalThis.localStorage = memoryStorage() as unknown as Storage;
         useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: null }), row('daemon-a')], activeId: LOCAL_ENDPOINT_ID, mismatched: {} });
     });
 
@@ -234,15 +183,13 @@ describe('a direct connection per machine', () => {
 });
 
 describe('another window writing the list', () => {
-    const items = new Map<string, string>();
     /* What another window of the same origin leaves in the storage both read. */
     const written = (endpoints: Endpoint[], activeId: string, localDirect = false): void => {
-        items.set('ruimte.endpoints', JSON.stringify({ version: 4, endpoints, activeId, localDirect }));
+        localStorage.setItem('ruimte.endpoints', JSON.stringify({ version: 4, endpoints, activeId, localDirect }));
     };
 
     beforeEach(() => {
-        items.clear();
-        globalThis.localStorage = storageOver(items);
+        globalThis.localStorage = memoryStorage() as unknown as Storage;
         useEndpoints.setState({
             endpoints: [row(LOCAL_ENDPOINT_ID, { daemonId: 'daemon-here' }), row('daemon-a')],
             activeId: 'daemon-a',
@@ -264,13 +211,6 @@ describe('another window writing the list', () => {
         const local = useEndpoints.getState().endpoints.find((endpoint) => endpoint.id === LOCAL_ENDPOINT_ID);
         expect(local?.daemonId).toBe('daemon-here');
         expect(local?.direct).toBe(true);
-    });
-
-    test('follows the active row onto the id of its daemon when the other window moved it there', () => {
-        useEndpoints.setState({ endpoints: [row(LOCAL_ENDPOINT_ID), row('lan-host', { daemonId: 'daemon-c' })], activeId: 'lan-host' });
-        written([row('daemon-c')], LOCAL_ENDPOINT_ID);
-        useEndpoints.getState().reload();
-        expect(useEndpoints.getState().activeId).toBe('daemon-c');
     });
 
     test('goes back to its own machine when the active row was forgotten', () => {

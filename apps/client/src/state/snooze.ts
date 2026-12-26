@@ -1,9 +1,11 @@
 import type { Snooze } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { z } from 'zod';
 import { create } from 'zustand';
 import { dropEndpoint, endpointKey, isOfEndpoint, splitKey } from '@/state/keys';
 import { storedJson } from '@/state/stored-json';
-import { isConnectionError, readOnEveryOpen, type Transport } from '@/transport-api/transport';
+import { toastFailure } from '@/state/toasts';
+import { fireAndForget, isConnectionError, readOnEveryOpen, type Transport } from '@/transport-api/transport';
 
 /*
  * A node that needs you, put aside for a while. It leaves every count and every notification until
@@ -18,9 +20,8 @@ storedJson('ruimte.snoozes', z.unknown()).remove();
 /* Keyed with `endpointKey`, each the moment the snooze runs out, epoch ms. */
 export type Snoozes = Readonly<Record<string, number>>;
 
-export type SnoozeChoice = 'ten-minutes' | 'hour' | 'tomorrow';
-
-export const SNOOZE_CHOICES: readonly SnoozeChoice[] = ['ten-minutes', 'hour', 'tomorrow'];
+export const SNOOZE_CHOICES = ['ten-minutes', 'hour', 'tomorrow'] as const;
+export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
 
 const MINUTE = 60_000;
 
@@ -142,7 +143,7 @@ class SnoozeSync {
             transport.on('snooze.changed', ({ snoozes }) => useSnoozes.getState().receive(endpointId, snoozes)),
             readOnEveryOpen(
                 transport,
-                () => void this.refresh(),
+                () => this.refresh(),
                 () => this.generation++
             )
         ];
@@ -164,7 +165,8 @@ class SnoozeSync {
                 if (isConnectionError(e)) {
                     unsent.add(key);
                 } else {
-                    void this.refresh();
+                    toastFailure(i18next.t('shell:snooze.failed'), e);
+                    this.refresh();
                 }
             });
     }
@@ -179,7 +181,8 @@ class SnoozeSync {
             if (isConnectionError(e)) {
                 this.unsentClears.add(nodeId);
             } else {
-                void this.refresh();
+                toastFailure(i18next.t('shell:snooze.unsnoozeFailed'), e);
+                this.refresh();
             }
         });
     }
@@ -189,36 +192,45 @@ class SnoozeSync {
         this.off.forEach((off) => off());
     }
 
-    private async refresh(): Promise<void> {
+    /* A link that went asks again once it is back. */
+    private refresh(): void {
+        void fireAndForget('snooze.list', this.reconcile());
+    }
+
+    private async reconcile(): Promise<void> {
         const generation = this.generation;
-        try {
-            const { snoozes } = await this.transport.request('snooze.list', {});
-            if (generation !== this.generation) {
-                return;
-            }
-            const state = useSnoozes.getState();
-            const mine = Object.entries(state.byKey).filter(([key]) => isOfEndpoint(key, this.endpointId) && unsent.has(key));
-            for (const key of [...unsent].filter((entry) => isOfEndpoint(entry, this.endpointId))) {
-                unsent.delete(key);
-            }
-            state.receive(this.endpointId, snoozes);
-            const held = new Map(snoozes.map((snooze) => [snooze.nodeId, snooze.until]));
-            const now = Date.now();
-            for (const [key, until] of mine) {
-                const { id } = splitKey(key);
-                if (until > now && held.get(id) !== until) {
-                    useSnoozes.getState().snooze(this.endpointId, id, until);
-                }
-            }
-            for (const nodeId of this.unsentClears) {
-                if (held.has(nodeId)) {
-                    useSnoozes.getState().unsnooze(this.endpointId, nodeId);
-                }
-            }
-            this.unsentClears.clear();
-        } catch {
-            // A link that went asks again once it is back.
+        const { snoozes } = await this.transport.request('snooze.list', {});
+
+        if (generation !== this.generation) {
+            return;
         }
+
+        const state = useSnoozes.getState();
+        const mine = Object.entries(state.byKey).filter(([key]) => isOfEndpoint(key, this.endpointId) && unsent.has(key));
+
+        for (const key of [...unsent].filter((entry) => isOfEndpoint(entry, this.endpointId))) {
+            unsent.delete(key);
+        }
+
+        state.receive(this.endpointId, snoozes);
+        const held = new Map(snoozes.map((snooze) => [snooze.nodeId, snooze.until]));
+        const now = Date.now();
+
+        for (const [key, until] of mine) {
+            const { id } = splitKey(key);
+
+            if (until > now && held.get(id) !== until) {
+                useSnoozes.getState().snooze(this.endpointId, id, until);
+            }
+        }
+
+        for (const nodeId of this.unsentClears) {
+            if (held.has(nodeId)) {
+                useSnoozes.getState().unsnooze(this.endpointId, nodeId);
+            }
+        }
+
+        this.unsentClears.clear();
     }
 }
 

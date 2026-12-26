@@ -1,7 +1,9 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { ProjectCanvasView } from '@ruimte/contracts';
-import { cellAt, cellViewIds, viewIdsIn, type CellAt } from '@/layout/split';
+import { cellAt, viewIdsIn, type CellAt } from '@/layout/split';
 import { closeWithoutSaving, dismissClose, useUnsavedClose } from '@/state/unsaved-close';
+import { tabsOfCells } from '../../testing/document-layout';
+import { canvasOf } from '../../testing/project-fixtures';
+import { settleAll } from '../../testing/settle';
 import { currentEndpointId } from './current-endpoint';
 import { useDocument } from './document.ts';
 import {
@@ -20,12 +22,9 @@ import {
     openTab,
     pinTab,
     placeTab,
-    RECENT_FILES_LIMIT,
-    rememberClosed,
     tabKey,
     tabsOverLimit,
     useFiles,
-    type ClosedTab,
     type DatabaseTab,
     type FileTab,
     type Tab,
@@ -116,31 +115,16 @@ describe('a diff tab', () => {
     });
 });
 
-function canvas(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
-
 function shape(): string[][] {
     return (useDocument.getState().layout?.columns ?? []).map((column) => column.cells.map((cell) => cell.viewId));
 }
 
 /* The tabs of every cell, column by column; a plain cell is one view. */
-function tabsOfCells(): string[][] {
-    return (useDocument.getState().layout?.columns ?? []).flatMap((column) => column.cells.map(cellViewIds));
-}
-
 const saves = spyOn(textDrafts, 'save');
 
 afterAll(() => {
     saves.mockRestore();
 });
-
-/* Lets the promise a save returned and the close waiting on it run. */
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 5; turn += 1) {
-        await Promise.resolve();
-    }
-}
 
 /* The first path takes the focused cell's place, the rest join it as tabs the way a drag would. */
 function hostOf(limit: number, first: string, ...rest: string[]): void {
@@ -160,14 +144,13 @@ function leaveUnsaved(path: string): void {
 
 describe('the store and the tab hosts', () => {
     beforeEach(() => {
-        // Without a project id, the tabs stay out of storage the test environment does not have.
-        useFiles.setState({ projectId: null, tabs: [], focusRequest: null, recent: [], unsubmitted: {}, discarding: null });
+        useFiles.setState({ tabs: [], focusRequest: null, unsubmitted: {}, discarding: null });
         useTextDrafts.setState({ rows: {} });
         saves.mockReset();
         saves.mockResolvedValue(true);
         useDocument
             .getState()
-            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvas('a'), canvas('b'), canvas('c')] }, { activeViewId: 'a', views: {} });
+            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvasOf('a'), canvasOf('b'), canvasOf('c')] }, { activeViewId: 'a', views: {} });
     });
 
     test('opening a file takes the place of the focused cell view, as a view of its own', () => {
@@ -177,12 +160,11 @@ describe('the store and the tab hosts', () => {
         expect(viewIdsIn(useDocument.getState().layout!)).toEqual(['/p/a.ts']);
     });
 
-    test('a second file in a plain cell takes the place of the first, which goes where a closed tab goes', () => {
+    test('a second file in a plain cell takes the place of the first, which closes', () => {
         useFiles.getState().open('/p/a.ts', 5);
         useFiles.getState().open('/p/b.ts', 5);
         expect(tabsOfCells()).toEqual([['/p/b.ts']]);
         expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/b.ts']);
-        expect(useFiles.getState().recent).toEqual([{ kind: 'file', path: '/p/a.ts' }]);
     });
 
     test('a file that is pinned or holds unsaved changes is not replaced, and grows a host with the new one', () => {
@@ -231,25 +213,13 @@ describe('the store and the tab hosts', () => {
             expect(tabsOfCells()).toEqual([['/p/b.ts'], ['/p/a.ts', '/p/x.ts']]);
             expect(useDocument.getState().activeViewId).toBe('/p/b.ts');
         });
-
-        test('opened hidden it does the same, and the focus goes with the cell it took', () => {
-            useFiles.getState().openHidden('/p/b.ts', 5);
-            expect(tabsOfCells()).toEqual([['/p/b.ts'], ['/p/a.ts', '/p/x.ts']]);
-            expect(useDocument.getState().activeViewId).toBe('/p/b.ts');
-        });
-    });
-
-    test('opened hidden with no host it behaves like an open', () => {
-        useFiles.getState().openHidden('/p/a.ts', 5);
-        expect(viewIdsIn(useDocument.getState().layout!)).toEqual(['/p/a.ts']);
-        expect(useDocument.getState().activeViewId).toBe('/p/a.ts');
     });
 
     test('a file opened by hand asks the cell for the keyboard, a restored project does not', () => {
         useFiles.getState().open('/p/a.ts', 5);
         useFiles.getState().open('/p/b.ts', 5);
         expect(useFiles.getState().focusRequest).toEqual({ key: '/p/b.ts', nonce: 2 });
-        useFiles.getState().load(null, { tabs: [], expandedDirs: [] });
+        useFiles.getState().load({ tabs: [], expandedDirs: [] });
         expect(useFiles.getState().focusRequest).toEqual({ key: '/p/b.ts', nonce: 2 });
     });
 
@@ -275,11 +245,10 @@ describe('the store and the tab hosts', () => {
     });
 
     describe('the limit', () => {
-        test('past it the leftmost tab of the host that is not the new one closes and is remembered', () => {
+        test('past it the leftmost tab of the host that is not the new one closes', () => {
             hostOf(2, '/p/a.ts', '/p/b.ts', '/p/c.ts');
             expect(tabsOfCells()).toEqual([['/p/b.ts', '/p/c.ts']]);
             expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/b.ts', '/p/c.ts']);
-            expect(useFiles.getState().recent).toEqual([{ kind: 'file', path: '/p/a.ts' }]);
         });
 
         test('a pin and unsaved changes hold a tab', () => {
@@ -321,7 +290,7 @@ describe('the store and the tab hosts', () => {
             useFiles.getState().close('/p/a.ts');
             expect(saves).toHaveBeenCalledTimes(1);
             expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/a.ts', '/p/b.ts']);
-            await settle();
+            await settleAll();
             expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/b.ts']);
             expect(tabsOfCells()).toEqual([['/p/b.ts']]);
         });
@@ -331,14 +300,14 @@ describe('the store and the tab hosts', () => {
             useFiles.getState().open('/p/a.ts', 5);
             leaveUnsaved('/p/a.ts');
             useFiles.getState().close('/p/a.ts');
-            await settle();
+            await settleAll();
             expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/a.ts']);
             expect(useUnsavedClose.getState().pending?.paths).toEqual(['/p/a.ts']);
             dismissClose();
             expect(useUnsavedClose.getState().pending).toBeNull();
             expect(useFiles.getState().tabs.map(nameOf)).toEqual(['/p/a.ts']);
             useFiles.getState().close('/p/a.ts');
-            await settle();
+            await settleAll();
             const pending = useUnsavedClose.getState().pending;
             expect(pending?.paths).toEqual(['/p/a.ts']);
             if (!pending) {
@@ -380,7 +349,6 @@ describe('the store and the tab hosts', () => {
         useFiles.getState().open('/p/a.ts', 5);
         useDocument.getState().closeCellAt({ column: 1, cell: 0 });
         expect(useFiles.getState().tabs).toEqual([]);
-        expect(useFiles.getState().recent).toEqual([{ kind: 'file', path: '/p/a.ts' }]);
     });
 
     test('a file that moved keeps its tab, in the pool and in the cell that holds it', () => {
@@ -451,7 +419,7 @@ describe('the store and the tab hosts', () => {
 
         test('stops when another project loads', async () => {
             const closing = asked();
-            useFiles.getState().load('other', { tabs: [], expandedDirs: [] });
+            useFiles.getState().load({ tabs: [], expandedDirs: [] });
             expect(await closing).toBe(false);
         });
 
@@ -460,10 +428,10 @@ describe('the store and the tab hosts', () => {
             useFiles.getState().release(ORDERS.key);
             expect(await released).toBe(true);
             expect(useFiles.getState().discarding).toBeNull();
-            useDocument.getState().closeLoose(ORDERS.key);
+            useDocument.getState().closeViewTab(ORDERS.key);
 
             const pruned = asked();
-            useDocument.getState().closeLoose(ORDERS.key);
+            useDocument.getState().closeViewTab(ORDERS.key);
             expect(await pruned).toBe(true);
             expect(useFiles.getState().discarding).toBeNull();
         });
@@ -474,7 +442,7 @@ describe('the store and the tab hosts', () => {
             const a = tab('/p/a.ts');
             const b = tab('/p/b.ts');
             useDocument.getState().load(
-                { version: 3, rev: 1, name: 'p', color: '#000', views: [canvas('a')] },
+                { version: 3, rev: 1, name: 'p', color: '#000', views: [canvasOf('a')] },
                 {
                     activeViewId: 'a',
                     views: {},
@@ -482,7 +450,7 @@ describe('the store and the tab hosts', () => {
                 },
                 { keys: [a.key, b.key], active: a.key }
             );
-            useFiles.getState().load('p', { tabs: [a, b], expandedDirs: ['src/'] });
+            useFiles.getState().load({ tabs: [a, b], expandedDirs: ['src/'] });
             expect(useFiles.getState().tabs).toEqual([a]);
             expect(useFiles.getState().expandedDirs).toEqual(['src/']);
         });
@@ -515,35 +483,6 @@ describe('one strip for files and database views', () => {
         expect(view.tabs[0]).toEqual({ ...ORDERS, tableKind: 'view' });
         expect(correctTableKind(view, ORDERS.key, 'view')).toBe(view);
         expect(correctTableKind(before, 'nothing', 'view')).toBe(before);
-    });
-});
-
-describe('the tabs closed a moment ago', () => {
-    const closed = (path: string, view?: FileTab['view']): FileTab => ({ key: path, path, ...(view ? { view } : {}), pinned: false });
-    const file = (path: string): ClosedTab => ({ kind: 'file', path });
-
-    test('newest first, each file once, and only as many as the empty preview offers', () => {
-        let recent: ClosedTab[] = [];
-        for (const path of ['/a', '/b', '/c', '/a', '/d', '/e', '/f']) {
-            recent = rememberClosed(recent, closed(path));
-        }
-        expect(recent).toEqual(['/f', '/e', '/d', '/a', '/c'].map(file));
-        expect(recent).toHaveLength(RECENT_FILES_LIMIT);
-    });
-
-    test('a diff and the designer of a table nobody made yet are nothing to go back to', () => {
-        const designer: DatabaseTab = { key: 'database:new', kind: 'designer', pinned: false, connectionId: 'shop', schema: 'shop' };
-        expect(rememberClosed([file('/a')], closed('/b', { kind: 'diff', cwd: '/', scope: 'worktree', staged: false }))).toEqual([file('/a')]);
-        expect(rememberClosed([file('/a')], designer)).toEqual([file('/a')]);
-        expect(rememberClosed([file('/a')], undefined)).toEqual([file('/a')]);
-    });
-
-    test('a database view comes back as it stood, once per table and filter, and unpinned', () => {
-        const filtered: DatabaseTab = { ...ORDERS, key: 'database:filtered', where: '`id` = 1' };
-        let recent = rememberClosed([], { ...ORDERS, pinned: true });
-        recent = rememberClosed(recent, filtered);
-        recent = rememberClosed(recent, { ...ORDERS, key: 'database:again' });
-        expect(recent).toEqual([{ ...ORDERS, key: 'database:again' }, filtered]);
     });
 });
 
@@ -599,7 +538,7 @@ describe('session-only tabs', () => {
         expect(moved.tabs).toHaveLength(2);
     });
 
-    test('neither kind is a file, a database view or a row of the sidebar, and a closed one is not offered again', () => {
+    test('neither kind is a file, a database view or a row of the sidebar', () => {
         const opened = openSnapshotTab(openCompareTab(pool([]), '/repo', 'main', 'topic', 'tips'), '/repo', COMMIT_A, 'topic', 'a.ts');
 
         for (const entry of opened.tabs) {
@@ -607,7 +546,6 @@ describe('session-only tabs', () => {
             expect(isFileTab(entry)).toBe(false);
             expect(isDatabaseTab(entry)).toBe(false);
             expect(isPromotableTab(entry)).toBe(false);
-            expect(rememberClosed([], entry)).toEqual([]);
         }
 
         expect(moveTabs(opened, '/repo', '/moved').tabs).toEqual(opened.tabs);

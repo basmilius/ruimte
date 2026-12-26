@@ -1,6 +1,5 @@
-import type { ProjectView } from '@ruimte/contracts';
+import type { KeepAwakeMode, ProjectView } from '@ruimte/contracts';
 import type { SplitDirection } from '@/layout/split';
-import type { KeepAwakeMode } from '@/state/settings';
 import type { PanelKind } from '@/state/ui';
 
 export type MenuHost = 'desktop' | 'station';

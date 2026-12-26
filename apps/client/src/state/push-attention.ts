@@ -1,8 +1,11 @@
 import type { PushAttentionEntry } from '@ruimte/contracts';
+import { createListeners } from '@/listeners';
 import { endpointKey, splitKey } from '@/state/keys';
 import { readOnEveryOpen, type Transport, fireAndForget } from '@/transport-api/transport';
 
-const changeListeners = new Set<() => void>();
+const listeners = createListeners();
+
+export const subscribePushAttention = listeners.subscribe;
 
 export class PushAttentionSync {
     private readonly entries = new Map<string, PushAttentionEntry>();
@@ -28,7 +31,8 @@ export class PushAttentionSync {
             }),
             readOnEveryOpen(
                 transport,
-                () => void this.refresh(),
+                // A failed ask leaves the marks as they were; the next fresh link asks again.
+                () => void fireAndForget('push.attention', this.refresh()),
                 () => {
                     this.generation++;
                     this.fresh.clear();
@@ -91,13 +95,7 @@ export class PushAttentionSync {
 
     private receive(entry: PushAttentionEntry): void {
         this.merge(entry);
-        this.changed();
-    }
-
-    private changed(): void {
-        for (const listener of changeListeners) {
-            listener();
-        }
+        listeners.notify();
     }
 
     private merge(entry: PushAttentionEntry): void {
@@ -115,29 +113,27 @@ export class PushAttentionSync {
 
     private async refresh(): Promise<void> {
         const generation = this.generation;
-        try {
-            const { entries, marksFrom, turns } = await this.transport.request('push.attention', {});
-            if (generation !== this.generation) {
-                return;
-            }
-            this.marksFrom = marksFrom ?? null;
-            this.turns = turns === true;
-            const listed = new Set(entries.map((entry) => entry.nodeId));
+        const { entries, marksFrom, turns } = await this.transport.request('push.attention', {});
 
-            for (const nodeId of this.entries.keys()) {
-                if (!listed.has(nodeId) && !this.fresh.has(nodeId)) {
-                    this.entries.delete(nodeId);
-                }
-            }
-
-            for (const entry of entries) {
-                this.merge(entry);
-            }
-
-            this.changed();
-        } catch {
-            // A failed ask leaves the marks as they were; the next fresh link asks again.
+        if (generation !== this.generation) {
+            return;
         }
+
+        this.marksFrom = marksFrom ?? null;
+        this.turns = turns === true;
+        const listed = new Set(entries.map((entry) => entry.nodeId));
+
+        for (const nodeId of this.entries.keys()) {
+            if (!listed.has(nodeId) && !this.fresh.has(nodeId)) {
+                this.entries.delete(nodeId);
+            }
+        }
+
+        for (const entry of entries) {
+            this.merge(entry);
+        }
+
+        listeners.notify();
     }
 }
 
@@ -175,11 +171,4 @@ export function awaitsRead(key: string): boolean {
     const { endpointId, id } = splitKey(key);
 
     return machines.get(endpointId)?.awaitsRead(id) ?? false;
-}
-
-export function subscribePushAttention(listener: () => void): () => void {
-    changeListeners.add(listener);
-    return () => {
-        changeListeners.delete(listener);
-    };
 }

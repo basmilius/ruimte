@@ -1,23 +1,17 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import type {
-    DiagramDocument,
-    DiagramNode,
-    DrawingDocument,
-    DrawingElement,
-    ProjectDocument,
-    ProjectSummary,
-    RequestMap,
-    RequestType
-} from '@ruimte/contracts';
+import type { DiagramDocument, DiagramNode, DrawingDocument, DrawingElement, ProjectDocument, RequestMap, RequestType } from '@ruimte/contracts';
 import { DiagramClient } from '@/clients/diagram/diagram-client';
 import { DrawingClient } from '@/clients/drawing/drawing-client';
 import type { DiagramState } from '@/state/diagram';
 import type { DrawingState } from '@/state/drawing';
 import type { EditorRegistry } from '@/state/editors';
 import type { FileEditorClient, FileEditorClientOptions } from '@/state/file-editor-client';
-import { createWorkspaceStores } from '@/state/workspace';
 import type { WorkspaceStores } from '@/state/workspace-stores';
-import { TransportError, type Transport, type TransportStatus } from '@/transport-api/transport';
+import { TransportError, type Transport } from '@/transport-api/transport';
+import { EventLink } from '../../testing/event-link';
+import { projectSummary } from '../../testing/project-fixtures';
+import { tick } from '../../testing/tick';
+import { createWorkspaceStores } from '../../testing/workspace-stores';
 
 type Call = { type: RequestType; payload: unknown };
 
@@ -34,12 +28,16 @@ interface EditorState {
     viewCamera(): unknown;
 }
 
-/* What differs between the file editors: the channel on the wire, the store, and what one edit is. */
+/* What differs between the file editors: the channel on the wire, the store and the document. */
 interface Kind<S extends EditorState> {
     readonly name: 'drawing' | 'diagram';
     registry(stores: WorkspaceStores): EditorRegistry<S>;
     client(transport: Transport, stores: WorkspaceStores, options: FileEditorClientOptions): Client;
     document(rev: number, ...ids: string[]): unknown;
+}
+
+/* What one edit is, for a kind the whole suite runs on. */
+interface EditableKind<S extends EditorState> extends Kind<S> {
     add(state: S, id: string): void;
     /* An unsaved edit that a document without `a` clashes with, whatever the kind can rebase. */
     clash(state: S): void;
@@ -66,7 +64,7 @@ function diagramDocument(rev: number, ...nodes: DiagramNode[]): DiagramDocument 
     };
 }
 
-const DRAWING: Kind<DrawingState> = {
+const DRAWING: EditableKind<DrawingState> = {
     name: 'drawing',
     registry: (stores) => stores.drawings,
     client: (transport, stores, options) => new DrawingClient(transport, stores.drawings, stores.document, stores.project, options),
@@ -81,23 +79,10 @@ const DIAGRAM: Kind<DiagramState> = {
     name: 'diagram',
     registry: (stores) => stores.diagrams,
     client: (transport, stores, options) => new DiagramClient(transport, stores.diagrams, stores.document, stores.project, options),
-    document: (rev, ...ids) => diagramDocument(rev, ...ids.map(node)),
-    add: (state, id) => state.replaceContent({ ...state.content, nodes: [...state.content.nodes, node(id)] }),
-    clash: (state) => state.replaceContent({ ...state.content, nodes: [...state.content.nodes, node('b')] }),
-    ids: (state) => state.content.nodes.map((entry) => entry.id),
-    written: (content) => (content as { nodes: DiagramNode[] }).nodes.map((entry) => entry.id)
+    document: (rev, ...ids) => diagramDocument(rev, ...ids.map(node))
 };
 
-const summary: ProjectSummary = {
-    projectId: 'p1',
-    name: 'p',
-    color: '#000',
-    folder: '/repo',
-    lastOpenedAt: 0,
-    available: true,
-    icon: { kind: 'initial', value: 'P' },
-    nameSource: 'chosen'
-};
+const summary = projectSummary('p1', 'p', '/repo');
 
 function project(kind: 'drawing' | 'diagram'): ProjectDocument {
     return {
@@ -114,8 +99,7 @@ function project(kind: 'drawing' | 'diagram'): ProjectDocument {
     };
 }
 
-class FakeTransport implements Transport {
-    status: TransportStatus = 'open';
+class FakeTransport extends EventLink {
     readonly calls: Call[] = [];
     /* Set to refuse the next save the way the daemon refuses a stale rev. */
     conflictOnSave = false;
@@ -128,13 +112,12 @@ class FakeTransport implements Transport {
     /* Requests of one kind for one view that wait until the test lets them through. */
     private readonly gates = new Map<string, Promise<void>>();
     private readonly arrivals = new Map<string, (call: Call) => void>();
-    private readonly eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
-    private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
 
     document: unknown;
     private readonly channel: string;
 
     constructor(channel: string, document: unknown) {
+        super();
         this.channel = channel;
         this.document = document;
     }
@@ -186,37 +169,14 @@ class FakeTransport implements Transport {
         return Promise.resolve({} as RequestMap[T]['result']);
     }
 
-    on(event: string, handler: (payload: never) => void): () => void {
-        let handlers = this.eventHandlers.get(event);
-        if (!handlers) {
-            handlers = new Set();
-            this.eventHandlers.set(event, handlers);
-        }
-        handlers.add(handler as (payload: unknown) => void);
-        return () => {
-            handlers.delete(handler as (payload: unknown) => void);
-        };
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statusHandlers.add(handler);
-        return () => {
-            this.statusHandlers.delete(handler);
-        };
-    }
-
     /* The socket dropping and coming back, which is what a restarted daemon looks like from here. */
     reconnect(): void {
-        for (const handler of this.statusHandlers) {
-            handler('closed');
-            handler('open');
-        }
+        this.setStatus('closed');
+        this.setStatus('open');
     }
 
     changed(viewId: string, document: unknown): void {
-        for (const handler of this.eventHandlers.get(`${this.channel}.changed`) ?? []) {
-            handler({ projectId: 'p1', viewId, document });
-        }
+        this.emit(`${this.channel}.changed` as 'drawing.changed', { projectId: 'p1', viewId, document: document as DrawingDocument });
     }
 
     of(action: string): Call[] {
@@ -225,14 +185,6 @@ class FakeTransport implements Transport {
 
     viewIdsOf(action: string): string[] {
         return this.of(action).map((call) => (call.payload as { viewId: string }).viewId);
-    }
-}
-
-// Fake timers leave setImmediate alone: each step runs the timers due in that millisecond, then every promise they started.
-async function tick(ms = 5): Promise<void> {
-    for (let i = 0; i < ms; i++) {
-        jest.advanceTimersByTime(1);
-        await new Promise((resolve) => setImmediate(resolve));
     }
 }
 
@@ -331,7 +283,7 @@ function harnessFor<S extends EditorState>(kind: Kind<S>): Harness<S> {
     };
 }
 
-function suite<S extends EditorState>(kind: Kind<S>): void {
+function suite<S extends EditorState>(kind: EditableKind<S>): void {
     describe(`a ${kind.name} file`, () => {
         const harness = harnessFor(kind);
         const documents = (): WorkspaceStores['document'] => harness.stores.document;
@@ -528,14 +480,13 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
 
         test('an edit made while the link is down waits, and a resume opens the file again and writes it', async () => {
             await open();
-            harness.transport.status = 'closed';
-            harness.transport.reconnect();
+            harness.transport.setStatus('closed');
             kind.add(harness.current(), 'b');
             await tick(20);
             expect(harness.transport.of('save')).toHaveLength(0);
             expect(harness.current().dirty).toBe(true);
 
-            harness.transport.status = 'open';
+            harness.transport.setStatus('open');
             await harness.client.resume();
             await tick(20);
             expect(harness.transport.of('open')).toHaveLength(2);
@@ -559,8 +510,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
 
         test('a cell closed while the link is down keeps its edits, and the resume writes them before the file closes', async () => {
             await open();
-            harness.transport.status = 'closed';
-            harness.transport.reconnect();
+            harness.transport.setStatus('closed');
             kind.add(harness.current(), 'b');
             documents().getState().setActiveView('main');
             await tick(20);
@@ -568,7 +518,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
             expect(harness.transport.of('close')).toHaveLength(0);
             expect(kind.ids(harness.editorOf('view-1'))).toEqual(['a', 'b']);
 
-            harness.transport.status = 'open';
+            harness.transport.setStatus('open');
             const release = harness.transport.hold('save', 'view-1');
             const saving = harness.transport.next('save', 'view-1');
             const closed = harness.transport.next('close', 'view-1');
@@ -591,8 +541,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
 
         test('a cell that comes back while its edits wait takes them up rather than loading the file over them', async () => {
             await open();
-            harness.transport.status = 'closed';
-            harness.transport.reconnect();
+            harness.transport.setStatus('closed');
             kind.add(harness.current(), 'b');
             documents().getState().setActiveView('main');
             await tick(20);
@@ -601,7 +550,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
             expect(harness.transport.of('open')).toHaveLength(1);
             expect(kind.ids(harness.editorOf('view-1'))).toEqual(['a', 'b']);
 
-            harness.transport.status = 'open';
+            harness.transport.setStatus('open');
             await harness.client.resume();
             await tick(20);
             const saves = harness.transport.of('save');
@@ -630,8 +579,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
 
         test('a view deleted while its edits wait off screen goes without a save', async () => {
             await open();
-            harness.transport.status = 'closed';
-            harness.transport.reconnect();
+            harness.transport.setStatus('closed');
             kind.add(harness.current(), 'b');
             documents().getState().setActiveView('main');
             await tick(20);
@@ -640,7 +588,7 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
             expect(harness.transport.viewIdsOf('close')).toEqual(['view-1']);
             expect(harness.editorOf('view-1').viewId).toBeNull();
 
-            harness.transport.status = 'open';
+            harness.transport.setStatus('open');
             await harness.client.resume();
             await tick(20);
             expect(harness.transport.of('save')).toHaveLength(0);

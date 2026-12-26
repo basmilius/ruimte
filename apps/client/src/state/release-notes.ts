@@ -104,8 +104,8 @@ export interface NoteEntry {
 
 interface NotesView {
     entries: NoteEntry[];
-    /* The link in About, with the version the dialog opens on. */
-    link: { label: string; version: string } | null;
+    /* The version the link in About opens the dialog on; null for no link. */
+    linkVersion: string | null;
 }
 
 /* Read when a view is built rather than when this module loads, or the words would be the ones the
@@ -141,16 +141,18 @@ export function notesView(releases: Release[], currentVersion: string, updateSta
         return { release, role, badge, isNew };
     });
 
-    let link: NotesView['link'] = null;
+    let linkVersion: string | null = null;
+
     if (updateState.status !== 'unsupported') {
         if (update !== null) {
             // Always offered. A version the list does not know yet gets its refetch in the dialog.
-            link = { label: `What's new in version ${update}`, version: update };
+            linkVersion = update;
         } else if (releases.some((release) => release.version === currentVersion && release.body !== '')) {
-            link = { label: "What's new", version: currentVersion };
+            linkVersion = currentVersion;
         }
     }
-    return { entries, link };
+
+    return { entries, linkVersion };
 }
 
 /* The line the dialog shows for a version it was opened on and cannot find, once asking again is over. */
