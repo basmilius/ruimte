@@ -125,6 +125,26 @@ final class SessionScreenTests: XCTestCase {
         XCTAssertTrue(client.handlers.values.allSatisfy(\.isEmpty))
     }
 
+    @MainActor func testARequestThatEndsWithTheLinkShowsNoError() async {
+        let machine = ScriptedMachine()
+        machine.refusals = [.sessionList: "disconnected", .sessionClear: "disconnected"]
+        let model = TerminalModel(client: machine, sessionID: "terminal")
+        model.connected = true
+        for (type, run) in [(WireRequest.sessionList, model.refreshInfo), (.sessionClear, model.clear)] {
+            machine.hold(type)
+            let request = Task { await run() }
+            await machine.waitForRequest(type)
+            model.connected = false
+            machine.release(type)
+            await request.value
+            XCTAssertNil(model.error)
+            model.connected = true
+            await run()
+            XCTAssertNotNil(model.error)
+            model.error = nil
+        }
+    }
+
     /// The terminal view flushes output from its update. While SwiftUI tracked the buffer, every flush invalidated the
     /// update it ran in, which ran again without end and froze the app as soon as a terminal opened.
     @MainActor func testFlushingOutputNeverInvalidatesTheViewThatFlushedIt() {

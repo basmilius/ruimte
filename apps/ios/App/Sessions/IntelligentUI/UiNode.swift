@@ -103,7 +103,7 @@ enum UiCatalog {
     /// and sent text are that same string.
     static let literalParents: Set<String> = [
         "CodeBlock", "Tag", "Choice", "Item", "Switch", "Slider", "Segmented", "Option", "Column", "Button",
-        "TextField", "Select", "Leaf",
+        "TextField", "NumberField", "Select", "Leaf",
     ]
     /// The links that stand as a chip, in a sentence or with their description beside them.
     static let chips: Set<String> = ["File", "Diff", "Commit", "Node"]

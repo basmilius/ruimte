@@ -58,7 +58,9 @@ struct MarkdownBlock: Sendable, Equatable {
                 }
                 let closed = index < lines.count
                 result.append(MarkdownBlock(kind: .code(language), text: code.joined(separator: "\n"), closed: closed))
-            } else if line.contains("|"), index + 1 < lines.count, tableDivider(lines[index + 1]) {
+            } else if line.contains("|"), index + 1 < lines.count,
+                tableDivider(lines[index + 1], columns: cells(line).count)
+            {
                 flush()
                 var rows = [cells(line)]
                 index += 2
@@ -135,9 +137,11 @@ struct MarkdownBlock: Sendable, Equatable {
                 result.append(cell.trimmingCharacters(in: .whitespaces))
                 cell = ""
             } else {
+                // The inline parser drops the backslash of an escaped pipe, except in code, where it reads as written.
+                if character == "|" && code && cell.last == "\\" { cell.removeLast() }
                 cell.append(character)
             }
-            if character == "`" && !escaped { code.toggle() }
+            if character == "`" && (code || !escaped) { code.toggle() }
             escaped = character == "\\" && !escaped
         }
         result.append(cell.trimmingCharacters(in: .whitespaces))
@@ -146,9 +150,10 @@ struct MarkdownBlock: Sendable, Equatable {
         return result
     }
 
-    private static func tableDivider(_ line: String) -> Bool {
+    private static func tableDivider(_ line: String, columns: Int) -> Bool {
         let values = cells(line)
-        return !values.isEmpty && values.allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
+        return !values.isEmpty && values.count == columns
+            && values.allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } }
     }
 
     private static let listPattern = try! NSRegularExpression(
@@ -175,6 +180,8 @@ enum MarkdownSegments {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard let first = trimmed.first, first == "`" || first == "~" else { return nil }
         let run = String(trimmed.prefix(while: { $0 == first }))
+        // Backticks further on make the line inline code, such as ```npm install```.
+        if first == "`" && trimmed.dropFirst(run.count).contains("`") { return nil }
         return run.count >= 3 ? run : nil
     }
 
@@ -248,6 +255,54 @@ enum MarkdownSegments {
     }
 
     static func isBlank(_ line: String) -> Bool { line.allSatisfy { $0 == " " || $0 == "\t" } }
+}
+
+/// A part of a paragraph: its text, or a picture that stands in it and is drawn on its own.
+enum MarkdownPiece: Equatable {
+    case text(String)
+    case file(path: String, name: String)
+    case web(URL, name: String)
+
+    // Code, escaped characters and links come first, so a picture inside one stays part of the text. A target may hold
+    // spaces and pairs of parentheses, as the names of screenshots do.
+    private static let pattern = try! NSRegularExpression(
+        pattern: #"(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)|\\[\s\S]"#
+            + #"|\[(?:!\[[^\]]*\]|[^\[\]])*\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]]*\])"#
+            + #"|(\*{0,3})!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\(((?:[^()\n]|\([^()\n]*\))+)\)\2"#)
+
+    /// The pieces of a paragraph in order. A picture whose target leads nowhere stays in the text around it.
+    static func split(_ paragraph: String, cwd: String?) -> [Self] {
+        guard paragraph.contains("![") else { return [.text(paragraph)] }
+        let source = paragraph as NSString
+        var pieces: [Self] = []
+        var end = 0
+        func addText(upTo location: Int) {
+            let text = source.substring(with: NSRange(location: end, length: location - end))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { pieces.append(.text(text)) }
+        }
+        for match in pattern.matches(in: paragraph, range: NSRange(location: 0, length: source.length)) {
+            guard match.range(at: 4).location != NSNotFound,
+                let picture = picture(
+                    source.substring(with: match.range(at: 4)), name: source.substring(with: match.range(at: 3)),
+                    cwd: cwd)
+            else { continue }
+            addText(upTo: match.range.location)
+            pieces.append(picture)
+            end = NSMaxRange(match.range)
+        }
+        guard end > 0 else { return [.text(paragraph)] }
+        addText(upTo: source.length)
+        return pieces
+    }
+
+    private static func picture(_ target: String, name: String, cwd: String?) -> Self? {
+        if let cwd, let file = ChatFileReference.parse(target, cwd: cwd, explicit: true) {
+            return .file(path: file.path, name: name)
+        }
+        guard let url = URL(string: target), ["http", "https"].contains(url.scheme) else { return nil }
+        return .web(url, name: name)
+    }
 }
 
 actor MarkdownBlockCache {

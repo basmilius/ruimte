@@ -244,6 +244,14 @@ final class PlanOutlineTests: XCTestCase {
         XCTAssertEqual(PlanOps.note("a", "")["text"], .string(""))
     }
 
+    func testANoteFitsTheLimitInCodePoints() {
+        let family = "👨‍👩‍👧"
+        let letters = String(repeating: "a", count: 495)
+        XCTAssertEqual(PlanOps.fittingNote(" \(letters)\(family)b\n"), letters + family)
+        XCTAssertEqual(PlanOps.fittingNote(letters + "ab" + family), letters + "ab")
+        XCTAssertEqual(PlanOps.fittingNote(" Broke "), "Broke")
+    }
+
     @MainActor func testStoreKeepsTheLatestRevAndMarksCreatedPlans() async throws {
         let machine = PlanMachine()
         let store = PlanStore(client: machine)

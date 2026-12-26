@@ -44,6 +44,7 @@ struct SubagentListPage: View {
     @State private var output: ChatBackgroundRoute?
     @State private var ending: EndingAgents?
     @State private var failure: String?
+    @State private var backgroundFailure: String?
     @State private var derived = SubagentListDerivation()
 
     var body: some View {
@@ -77,6 +78,7 @@ struct SubagentListPage: View {
         }
         .endingAgentsConfirmation($ending)
         .failureAlert("Could not stop sub-agent", $failure)
+        .failureAlert("Could not stop the task", $backgroundFailure)
         .modifier(HoldsChat(model: model, session: session))
     }
 
@@ -134,7 +136,7 @@ struct SubagentListPage: View {
             do {
                 _ = try await model.client.request(.chatStopTask, payload: model.target(["taskId": .string(task.id)]))
             } catch {
-                failure = error.localizedDescription
+                backgroundFailure = error.localizedDescription
             }
         }
     }

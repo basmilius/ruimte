@@ -234,20 +234,29 @@ enum UiModelPhase {
     case ready(UiModelScene)
     /// A binary glTF, for the web viewer.
     case page(Data)
-    case row(problem: String)
+    /// The bytes could not be read this time, which the next appearance tries again.
+    case unavailable
+    /// The bytes of this attachment are no model the app opens, which reading them again does not change.
+    case unopenable(attachment: String?)
+
+    var problem: String? {
+        switch self {
+        case .waiting, .ready, .page: nil
+        case .unavailable: String(localized: "Model unavailable")
+        case .unopenable: String(localized: "Could not open the model")
+        }
+    }
 
     @MainActor static func load(attachment: String, chat: ChatContentContext) async -> Self {
         guard
             let bytes = try? await chat.client.readResource(
                 .chatAttachment(chatID: chat.chatID, id: attachment), maxBytes: WireConstants.chatModelMaxBytes)
-        else { return .row(problem: String(localized: "Model unavailable")) }
-        guard let format = UiModelFormat.of(bytes.data) else {
-            return .row(problem: String(localized: "Could not open the model"))
-        }
+        else { return .unavailable }
+        guard let format = UiModelFormat.of(bytes.data) else { return .unopenable(attachment: attachment) }
         guard format.opens else { return .page(bytes.data) }
         let data = bytes.data
         let scene = await Task.detached(priority: .userInitiated) { UiModelScene.open(data, format: format) }.value
-        return scene.map { .ready($0) } ?? .row(problem: String(localized: "Could not open the model"))
+        return scene.map { .ready($0) } ?? .unopenable(attachment: attachment)
     }
 }
 
@@ -287,7 +296,7 @@ struct UiModelView: View {
                             drawn = true
                             animated = moves
                         case .failed:
-                            phase = .row(problem: String(localized: "Could not open the model"))
+                            phase = .unopenable(attachment: attachment)
                         }
                     }
                 }
@@ -297,24 +306,24 @@ struct UiModelView: View {
                 }
             case .waiting:
                 UiModelRow(name: alt ?? attachment ?? label, loading: true, problem: nil)
-            case .row(let problem):
-                UiModelRow(name: alt ?? attachment ?? label, loading: false, problem: problem)
+            case .unavailable, .unopenable:
+                UiModelRow(name: alt ?? attachment ?? label, loading: false, problem: phase.problem)
             }
             if !caption.isEmpty {
                 Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
             }
         }
         .task(id: attachment) {
-            if case .row = phase { return }
+            if case .unopenable(let refused) = phase, refused == attachment { return }
             guard let attachment, let chat else {
-                phase = .row(problem: String(localized: "Model unavailable"))
+                phase = .unavailable
                 return
             }
             let loaded = await UiModelPhase.load(attachment: attachment, chat: chat)
             if !Task.isCancelled { phase = loaded }
         }
         .onDisappear {
-            if case .row = phase { return }
+            if case .unopenable = phase { return }
             phase = .waiting
             drawn = false
             animated = false

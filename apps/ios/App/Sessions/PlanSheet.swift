@@ -241,7 +241,7 @@ struct PlanSheet: View {
 
     private func saveNote(_ request: PlanNoteRequest) {
         guard let plan else { return }
-        let text = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PlanOps.noteLimit))
+        let text = PlanOps.fittingNote(noteText)
         noteRequest = nil
         if let state = request.state {
             apply(plan, step: request.step, [PlanOps.set([request.step.id], state, note: text)])
@@ -260,6 +260,18 @@ struct PlanSheet: View {
                 failure = error.localizedDescription
             }
         }
+    }
+}
+
+extension PlanOps {
+    /// The start of a note the machine takes. Its limit counts code points, of which one emoji may hold several.
+    static func fittingNote(_ text: String) -> String {
+        var left = noteLimit
+        return String(
+            text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { character in
+                left -= character.unicodeScalars.count
+                return left >= 0
+            })
     }
 }
 

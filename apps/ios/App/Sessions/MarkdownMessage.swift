@@ -130,38 +130,25 @@ private struct MarkdownBlockView: View {
                 .padding(.horizontal, -tableBleed)
         case .rule: Divider()
         case .paragraph:
-            if let media = imageReference {
-                if let context, let file = ChatFileReference.parse(media.target, cwd: context.cwd, explicit: true),
-                    !media.target.hasPrefix("http")
-                {
-                    ChatInlineImage(
-                        resource: .object(["kind": .string("file"), "path": .string(file.path)]), name: media.name)
-                    Button(media.name.isEmpty ? String(localized: "Open image") : media.name) {
-                        if let url = ChatFileReference.url(file.path) { openURL(url) }
+            ForEach(Array(MarkdownPiece.split(block.text, cwd: context?.cwd).enumerated()), id: \.offset) { _, piece in
+                switch piece {
+                case .text(let text):
+                    ChatInlineText(text: text, streaming: streaming)
+                case .file(let path, let name):
+                    ChatInlineImage(resource: .object(["kind": .string("file"), "path": .string(path)]), name: name)
+                    Button(name.isEmpty ? String(localized: "Open image") : name) {
+                        if let url = ChatFileReference.url(path) { openURL(url) }
                     }.font(.caption).frame(minHeight: 44)
-                } else if let url = URL(string: media.target), ["http", "https"].contains(url.scheme) {
+                case .web(let url, let name):
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFit().frame(maxHeight: 320)
                     } placeholder: {
                         ProgressView().frame(height: 80)
                     }
-                    .accessibilityLabel(media.name)
-                } else {
-                    ChatInlineText(text: block.text, streaming: streaming)
+                    .accessibilityLabel(name)
                 }
-            } else {
-                ChatInlineText(text: block.text, streaming: streaming)
             }
         }
-    }
-
-    private var imageReference: (name: String, target: String)? {
-        let text = block.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasPrefix("!["), text.hasSuffix(")"), let middle = text.range(of: "](") else { return nil }
-        return (
-            String(text[text.index(text.startIndex, offsetBy: 2)..<middle.lowerBound]),
-            String(text[middle.upperBound..<text.index(before: text.endIndex)])
-        )
     }
 }
 

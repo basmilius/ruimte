@@ -64,6 +64,8 @@ struct UiLinkFace {
     let suffix: String?
     let full: String
     let mono: Bool
+    /// What the menu of a chip copies, under the name it gives it.
+    let copy: (title: String, text: String)
 
     init(_ node: UiNode, label: String?) {
         switch node.type {
@@ -76,6 +78,7 @@ struct UiLinkFace {
             suffix = line
             full = path + (line ?? "")
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Diff", "Change":
             let path = node.string("path") ?? ""
             icon = "file-diff"
@@ -83,6 +86,7 @@ struct UiLinkFace {
             suffix = nil
             full = path
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Commit":
             let sha = node.string("sha") ?? ""
             icon = "git-commit-horizontal"
@@ -90,6 +94,7 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? sha
             mono = true
+            copy = (String(localized: "Copy hash"), sha)
         default:
             let id = node.string("id") ?? ""
             icon = "square-dashed"
@@ -97,6 +102,7 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? id
             mono = false
+            copy = (String(localized: "Copy name"), full)
         }
     }
 
@@ -310,8 +316,8 @@ struct UiLinkChip: View {
                 .accessibilityValue(status?.word ?? "")
                 .accessibilityHint(context.host.open == nil ? "" : String(localized: "Opens in the project"))
                 .contextMenu {
-                    Button(String(localized: "Copy path"), lucideIcon: "copy") {
-                        UIPasteboard.general.string = face.full
+                    Button(face.copy.title, lucideIcon: "copy") {
+                        UIPasteboard.general.string = face.copy.text
                     }
                 }
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))

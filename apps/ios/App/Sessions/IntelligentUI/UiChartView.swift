@@ -27,13 +27,6 @@ struct UiChartView: View {
         }
     }
 
-    private struct Point: Identifiable {
-        let id: String
-        let label: String
-        let series: String
-        let value: Double
-    }
-
     var body: some View {
         if !node.complete {
             RoundedRectangle(cornerRadius: UiTileStyle.radius).fill(UiTileStyle.tile)
@@ -120,47 +113,40 @@ struct UiChartView: View {
     }
 
     private func plot(_ chart: UiChartData, kind: String, unit: String?) -> some View {
-        let points = chart.series.flatMap { series in
-            series.values.enumerated().compactMap { index, value in
-                value.map {
-                    Point(id: "\(series.key)\n\(index)", label: chart.labels[index], series: series.key, value: $0)
-                }
-            }
-        }
         let scale = grown || reduceMotion ? 1.0 : 0.0
         // UiChartData only holds data whose range is finite.
         let domain = UiChartData.range(chart.min, chart.max) ?? chart.min...chart.max
         let horizontal = kind == "hbar" || kind == "stacked"
-        return Chart(points) { point in
+        return Chart(chart.points) { point in
             let value = point.value * scale
             switch kind {
             case "hbar":
-                BarMark(x: .value("Value", value), y: .value("Label", point.label))
+                BarMark(x: .value("Value", value), y: .value("Label", point.row))
                     .foregroundStyle(by: .value("Series", point.series))
                     .position(by: .value("Series", point.series))
                     .cornerRadius(3)
             case "stacked":
-                BarMark(x: .value("Value", value), y: .value("Label", point.label))
+                BarMark(x: .value("Value", value), y: .value("Label", point.row))
                     .foregroundStyle(by: .value("Series", point.series))
             case "line", "area":
                 if kind == "area" {
                     // Unstacked, so each series stands on the zero line as it does on the desktop.
                     AreaMark(
-                        x: .value("Label", point.label), y: .value("Value", value),
+                        x: .value("Label", point.row), y: .value("Value", value),
                         series: .value("Series", point.series), stacking: .unstacked
                     )
                     .foregroundStyle(by: .value("Series", point.series))
                     .interpolationMethod(.monotone).opacity(0.16)
                 }
-                LineMark(x: .value("Label", point.label), y: .value("Value", value))
+                LineMark(x: .value("Label", point.row), y: .value("Value", value))
                     .foregroundStyle(by: .value("Series", point.series))
                     .interpolationMethod(.monotone)
                 if chart.labels.count <= 30 {
-                    PointMark(x: .value("Label", point.label), y: .value("Value", value))
+                    PointMark(x: .value("Label", point.row), y: .value("Value", value))
                         .foregroundStyle(by: .value("Series", point.series)).symbolSize(16)
                 }
             default:
-                BarMark(x: .value("Label", point.label), y: .value("Value", value))
+                BarMark(x: .value("Label", point.row), y: .value("Value", value))
                     .foregroundStyle(by: .value("Series", point.series))
                     .position(by: .value("Series", point.series))
                     .cornerRadius(3)
@@ -168,12 +154,12 @@ struct UiChartView: View {
         }
         .chartForegroundStyleScale(domain: chart.series.map(\.key), range: colors(chart))
         .chartLegend(.hidden)
-        .modifier(UiChartScale(horizontal: horizontal, domain: domain))
+        .modifier(UiChartScale(horizontal: horizontal, domain: domain, rows: chart.rows))
         .chartXAxis {
-            if horizontal { valueMarks(unit: unit) } else { labelMarks() }
+            if horizontal { valueMarks(unit: unit) } else { labelMarks(chart) }
         }
         .chartYAxis {
-            if horizontal { labelMarks() } else { valueMarks(unit: unit) }
+            if horizontal { labelMarks(chart) } else { valueMarks(unit: unit) }
         }
     }
 
@@ -189,9 +175,11 @@ struct UiChartView: View {
         }
     }
 
-    private func labelMarks() -> some AxisContent {
-        AxisMarks { _ in
-            AxisValueLabel().font(.caption).foregroundStyle(MobileStyle.faint)
+    private func labelMarks(_ chart: UiChartData) -> some AxisContent {
+        AxisMarks { value in
+            if let row = value.as(String.self), let index = chart.rows.firstIndex(of: row) {
+                AxisValueLabel(chart.labels[index]).font(.caption).foregroundStyle(MobileStyle.faint)
+            }
         }
     }
 
@@ -226,6 +214,37 @@ struct UiChartView: View {
     }
 }
 
+extension UiChartData {
+    /// A value at its row. Labels may repeat or be empty, so a mark stands at the key of its row and never at its label,
+    /// where the marks of two rows would stack.
+    struct Point: Identifiable {
+        let id: String
+        let row: String
+        let series: String
+        let value: Double
+    }
+
+    /// The key of each row, in the order the chart draws them.
+    var rows: [String] { labels.indices.map(String.init) }
+
+    var points: [Point] {
+        series.flatMap { series in
+            zip(rows, series.values).compactMap { row, value in
+                value.map { Point(id: "\(series.key)\n\(row)", row: row, series: series.key, value: $0) }
+            }
+        }
+    }
+
+    /// The labels with the number of the row behind one that repeats or is empty, since the axis VoiceOver plays tells
+    /// its categories apart by name alone.
+    var spokenLabels: [String] {
+        labels.enumerated().map { index, label in
+            if label.isEmpty { return "\(index + 1)" }
+            return labels.count { $0 == label } > 1 ? "\(label) \(index + 1)" : label
+        }
+    }
+}
+
 /// The colors of a chart's series and of the parts of a bar, from the accent on.
 enum UiChartPalette {
     static let colors: [Color] = [
@@ -237,12 +256,13 @@ enum UiChartPalette {
 private struct UiChartScale: ViewModifier {
     let horizontal: Bool
     let domain: ClosedRange<Double>
+    let rows: [String]
 
     func body(content: Content) -> some View {
         if horizontal {
-            content.chartXScale(domain: domain)
+            content.chartXScale(domain: domain).chartYScale(domain: rows)
         } else {
-            content.chartYScale(domain: domain)
+            content.chartYScale(domain: domain).chartXScale(domain: rows)
         }
     }
 }
@@ -316,7 +336,8 @@ private struct UiChartDescriptor: AXChartDescriptorRepresentable {
 
     func makeChartDescriptor() -> AXChartDescriptor {
         let unit = unit
-        let labels = AXCategoricalDataAxisDescriptor(title: String(localized: "Label"), categoryOrder: chart.labels)
+        let names = chart.spokenLabels
+        let labels = AXCategoricalDataAxisDescriptor(title: String(localized: "Label"), categoryOrder: names)
         let values = AXNumericDataAxisDescriptor(
             title: String(localized: "Values"), range: chart.min...chart.max, gridlinePositions: []
         ) { UiFormat.withUnit(UiFormat.number($0), unit) }
@@ -326,7 +347,7 @@ private struct UiChartDescriptor: AXChartDescriptorRepresentable {
                     .joined(separator: ", "),
                 isContinuous: line,
                 dataPoints: series.values.enumerated().compactMap { index, value in
-                    value.map { AXDataPoint(x: chart.labels[index], y: $0) }
+                    value.map { AXDataPoint(x: names[index], y: $0) }
                 })
         }
         return AXChartDescriptor(

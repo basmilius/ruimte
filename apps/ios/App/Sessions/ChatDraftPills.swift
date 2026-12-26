@@ -335,10 +335,8 @@ enum ChatAttachmentText {
                 case .table: block.rows.joined().forEach(read)
                 case .heading: read(block.text)
                 case .paragraph:
-                    // A paragraph that is only a picture draws the picture, not its text.
-                    let trimmed = block.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.hasPrefix("!["), trimmed.hasSuffix(")"), trimmed.contains("](") { continue }
-                    read(block.text)
+                    // A picture is drawn, not its text. Which folder it is read from does not matter here.
+                    for case .text(let text) in MarkdownPiece.split(block.text, cwd: "/") { read(text) }
                 }
             }
         }
