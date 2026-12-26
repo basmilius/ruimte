@@ -6,12 +6,12 @@ import type { DaemonOwner, MachineMode } from '@ruimte/desktop-bridge';
 import { serviceOwnership, type ServiceIdentity } from './service/ownership';
 
 /*
- * Files in `userData` that show the app ran before this release. They only count while `machine.json`
+ * Files in `userData` that show the app ran before it kept `machine.json`. They only count while `machine.json`
  * is absent: the first start writes its decision there, and the files a start of `ask` leaves behind
  * must not read as an earlier install the second time. `local.key` is deliberately absent: a daemon
  * from `npx ruimte service install` leaves one, and that case asks.
  */
-export const INSTALL_TRACES = [
+const INSTALL_TRACES = [
     'background-service.json',
     'window-session.json',
     'window-state.json',
@@ -38,19 +38,16 @@ export interface MachineModeFile {
     write(mode: MachineMode): void;
 }
 
-export function parseStoredMode(text: string | null): MachineMode | null {
-    if (text === null) {
-        return null;
-    }
+export function parseStoredMode(text: string): MachineMode | null {
     try {
         const stored = JSON.parse(text) as { mode?: unknown } | null;
-        return stored?.mode === 'local' || stored?.mode === 'none' || stored?.mode === 'ask' ? stored.mode : null;
+        return parseModeOverride(stored?.mode);
     } catch {
         return null;
     }
 }
 
-export function parseModeOverride(value: string | undefined): MachineMode | null {
+export function parseModeOverride(value: unknown): MachineMode | null {
     return value === 'local' || value === 'none' || value === 'ask' ? value : null;
 }
 

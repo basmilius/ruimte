@@ -1,4 +1,5 @@
 import type { CapturePointerSample, CaptureTarget } from '@ruimte/desktop-bridge';
+import { isFiniteNumber } from './app-windows';
 
 /*
  * The one door through which a window records something, as pure decisions, so `main/guests.ts` and
@@ -12,10 +13,6 @@ export const CAPTURE_GRANT_MS = 10_000;
 
 /* At most one pointer sample per this many milliseconds, a paint at 120 hertz. */
 export const POINTER_SAMPLE_MS = 8;
-
-function isFiniteNumber(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value);
-}
 
 export function parseCaptureTarget(value: unknown): CaptureTarget | null {
     if (typeof value !== 'object' || value === null) {
@@ -148,10 +145,6 @@ export class CaptureGrants {
         return target;
     }
 
-    inUse(windowId: number): CaptureTarget | null {
-        return this.using.get(windowId)?.target ?? null;
-    }
-
     /* Ends one grant, waiting or in use. A start that was called off ends late, so it never ends the next grant of its target. */
     end(windowId: number, id: number): void {
         if (this.pending.get(windowId)?.id === id) {
@@ -193,7 +186,7 @@ export class CaptureGrants {
 }
 
 /* What `input-event` hands over; key events carry no position and are never read. */
-export interface PointerInput {
+interface PointerInput {
     readonly type: string;
     readonly x?: number;
     readonly y?: number;
@@ -239,7 +232,7 @@ export class PointerTrack {
     }
 
     cursor(type: string): void {
-        if (this.stopped || typeof type !== 'string' || type.length === 0 || type.length > 64) {
+        if (this.stopped) {
             return;
         }
 

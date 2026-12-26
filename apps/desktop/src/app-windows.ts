@@ -49,7 +49,7 @@ export function isWindowState(value: unknown): value is string | null {
     return value === null || (typeof value === 'string' && value.length <= 8192);
 }
 
-function isFiniteNumber(value: unknown): value is number {
+export function isFiniteNumber(value: unknown): value is number {
     return Number.isFinite(value);
 }
 

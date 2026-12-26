@@ -1,4 +1,5 @@
 import { isLocalNetworkUrl } from '@ruimte/contracts';
+import { isDutch } from './is-dutch';
 
 /* A certificate this computer does not trust, and the address that showed it. */
 export interface UntrustedCertificate {
@@ -90,7 +91,7 @@ function readableFingerprint(fingerprint: string): string {
 }
 
 export function certificateQuestion(language: string | undefined, certificate: UntrustedCertificate): CertificateQuestion {
-    const dutch = language?.split('-')[0] === 'nl';
+    const dutch = isDutch(language);
     const host = URL.parse(certificate.url)?.host ?? '';
     const fingerprint = readableFingerprint(certificate.fingerprint);
 

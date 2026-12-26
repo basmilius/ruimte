@@ -70,6 +70,11 @@ describe('fileSessionStore', () => {
         writeFileSync(path, 'not encrypted at all');
         expect(await fileSessionStore(path, fakeCipher()).read()).toBeNull();
     });
+
+    test('a file that is there and cannot be read is an error, not a signed-out app', async () => {
+        mkdirSync(path, { recursive: true });
+        await expect(fileSessionStore(path, fakeCipher()).read()).rejects.toThrow('EISDIR');
+    });
 });
 
 describe('fileSessionKey', () => {

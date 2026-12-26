@@ -1,11 +1,10 @@
-// A plain require: the bundler's ESM interop copies enumerable keys, and electron's are getters.
-const { ipcRenderer } = require('electron') as typeof import('electron');
+import { ipcRenderer } from 'electron';
 
 /*
  * The preload of every browser page, main frame only. It measures and reports; the host decides what
- * a report means (`apps/client/src/browser/swipe.ts`). A wheel event is the only place a two-finger
+ * a report means (`apps/client/src/clients/browser/swipe.ts`). A wheel event is the only place a two-finger
  * swipe shows up at all, because Electron has none of Chrome's history swiper and `input-event` in
- * the shell carries no deltas. Mirrors `GuestMessage` in `apps/client/src/browser/registry.ts`.
+ * the shell carries no deltas. Mirrors `GuestMessage` in `apps/client/src/clients/browser/registry.ts`.
  */
 
 /* Whether the page would take this horizontal movement itself: something under the pointer can

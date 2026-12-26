@@ -1,14 +1,7 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
-import { AccountSchema, type SessionSigner, type SessionStore, type StoredSession } from '@ruimte/pulsar';
-import { z } from 'zod';
+import { StoredSessionSchema, type SessionSigner, type SessionStore, type StoredSession } from '@ruimte/pulsar';
 import { writeEncrypted, type StringCipher } from './secret-store';
-
-const StoredSessionSchema = z.object({
-    refreshToken: z.string().min(1),
-    expiresAt: z.number().int(),
-    account: AccountSchema
-});
 
 /*
  * The address book session on disk, encrypted with the OS keychain through `safeStorage`. The file
@@ -27,8 +20,12 @@ export function fileSessionStore(path: string, cipher: StringCipher): SessionSto
             let encrypted: Buffer;
             try {
                 encrypted = await readFile(path);
-            } catch {
-                return null;
+            } catch (e) {
+                // Only a missing file is nobody signed in; one the disk would not hand over may be read on the next try.
+                if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+                    return null;
+                }
+                throw e;
             }
             try {
                 const parsed = StoredSessionSchema.safeParse(JSON.parse(cipher.decryptString(encrypted)));
