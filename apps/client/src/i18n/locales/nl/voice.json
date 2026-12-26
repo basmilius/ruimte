@@ -23,6 +23,7 @@
     },
     "actions": {
         "undo": "Actie ongedaan maken",
+        "undoFailed": "Kon de actie niet ongedaan maken",
         "undoGroup_one": "{{count}} notitie-actie ongedaan maken",
         "undoGroup_other": "{{count}} notitie-acties ongedaan maken",
         "collapse": "Notitie-acties inklappen",
@@ -66,7 +67,6 @@
         "error": "Dictatie gestopt",
         "preview": "Live transcriptie",
         "failed": "Speech to text kon niet starten",
-        "unsupportedLanguage": "Speech to text ondersteunt deze taal niet. Kies een andere in de Voice-instellingen.",
         "terminalDraft": "Tekst om in de terminal te plakken",
         "paste": "In terminal plakken",
         "discard": "Weggooien",
@@ -76,7 +76,8 @@
             "overrun": "De spraakherkenning kon de microfoon niet bijhouden. Probeer het opnieuw.",
             "recognition": "De spraakherkenning stopte met een fout. Probeer het opnieuw.",
             "unknown": "Dicteren stopte. Probeer het opnieuw.",
-            "targetChanged": "Het tekstveld is gewijzigd. Dicteer opnieuw."
+            "targetChanged": "Het tekstveld is gewijzigd. Dicteer opnieuw.",
+            "unsupportedLanguage": "Speech to text ondersteunt deze taal niet. Kies een andere in de Voice-instellingen."
         }
     },
     "activity": {

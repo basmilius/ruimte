@@ -6,6 +6,13 @@ import { observeSpeech, registerDictationTarget, useDictation } from './controll
 import { terminalDictationText } from './terminal';
 import { registerTerminalDictationTarget, terminalTargetKey } from './terminal-targets';
 
+/* The words of a dictation behind the draft a person did not paste yet. */
+function addedToDraft(draft: string | null, words: string): string {
+    const kept = draft?.trimEnd() ?? '';
+
+    return kept === '' ? words : `${kept} ${words.trimStart()}`;
+}
+
 function TerminalControl({
     terminalId,
     targetRef,
@@ -23,20 +30,27 @@ function TerminalControl({
     const [draft, setDraft] = useState<string | null>(null);
     const text = useDictation((state) => (state.targetId === id && state.phase !== 'error' ? state.text : ''));
     const error = useDictation((state) => (state.targetId === id ? state.error : null));
+    const running = useDictation((state) => state.targetId === id && state.phase !== 'error');
+    // Unregistering cancels, and recognition needs no socket, so a run stays registered through a dropped one.
+    const registered = running || !disabled;
     useEffect(observeSpeech, []);
     useEffect(() => {
         const element = targetRef.current;
-        if (!element || disabled) {
+        if (!element || !registered) {
             return;
         }
-        const target = { id, element, capture: () => ({ insert: (text: string) => setDraft(terminalDictationText(text)) }) };
+        const target = {
+            id,
+            element,
+            capture: () => ({ insert: (text: string) => setDraft((current) => addedToDraft(current, terminalDictationText(text))) })
+        };
         const unregister = registerDictationTarget(target);
         const unregisterTerminal = registerTerminalDictationTarget(terminalTargetKey(endpointId, terminalId), target);
         return () => {
             unregisterTerminal();
             unregister();
         };
-    }, [id, endpointId, terminalId, targetRef, disabled]);
+    }, [id, endpointId, terminalId, targetRef, registered]);
     return (
         <div className="relative shrink-0 bg-term-bg" onPointerDown={(event) => event.stopPropagation()}>
             {text && (

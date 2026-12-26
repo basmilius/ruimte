@@ -593,11 +593,16 @@ function BiometricTools({ device, settings, disabled, act }: { device: DeviceInf
     );
 }
 
+/* The project's folder on the machine the project is on, null on any other, where that path need not exist. */
+function useProjectFolderOn(endpointId: string): string | null {
+    return useProject((state) => (state.currentEndpointId === endpointId ? (state.current?.folder ?? null) : null));
+}
+
 /* What one app sees through the simulator's camera: a test pattern or a picture or video from the machine. */
 function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: string; disabled: boolean; act: Act }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const folder = useProject((state) => state.current?.folder ?? null);
+    const folder = useProjectFolderOn(endpointId);
     const [appId, setAppId] = useState('');
     const [source, setSource] = useState<'off' | 'placeholder' | 'file'>('off');
     const [file, setFile] = useState<string | null>(null);
@@ -640,7 +645,7 @@ function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: st
             {picking && (
                 <MachineFilePicker
                     endpointId={endpointId}
-                    start={folder ?? '/'}
+                    start={folder}
                     pickable={isMedia}
                     multiple={false}
                     confirmLabel={t('device.tools.camera.pickFile')}
@@ -683,13 +688,13 @@ function InstallTools({
 }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const folder = useProject((state) => state.current?.folder ?? null);
+    const folder = useProjectFolderOn(endpointId);
     const [picking, setPicking] = useState<'app' | 'media' | null>(null);
     if (picking !== null) {
         return (
             <MachineFilePicker
                 endpointId={endpointId}
-                start={folder ?? '/'}
+                start={folder}
                 pickable={picking === 'app' ? (path) => isInstallable(device, path) : isMedia}
                 multiple={picking === 'media'}
                 confirmLabel={t('device.tools.files.add')}
@@ -769,7 +774,7 @@ function TextAction({
     placeholder: string;
     label: string;
     disabled: boolean;
-    onSubmit: (value: string) => Promise<unknown>;
+    onSubmit: (value: string) => Promise<boolean>;
 }) {
     const [value, setValue] = useState('');
     const submit = (event: FormEvent): void => {
@@ -778,7 +783,11 @@ function TextAction({
         if (!trimmed) {
             return;
         }
-        void onSubmit(trimmed).then(() => setValue(''));
+        void onSubmit(trimmed).then((taken) => {
+            if (taken) {
+                setValue('');
+            }
+        });
     };
     return (
         <form className="flex gap-1.5" onSubmit={submit}>
@@ -939,7 +948,11 @@ function PushAction({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: str
     const submit = (event: FormEvent): void => {
         event.preventDefault();
         if (appId.trim() && payload.trim()) {
-            void act({ action: 'sendPush', appId: appId.trim(), payload: payload.trim() }).then(() => setPayload(''));
+            void act({ action: 'sendPush', appId: appId.trim(), payload: payload.trim() }).then((taken) => {
+                if (taken) {
+                    setPayload('');
+                }
+            });
         }
     };
     return (

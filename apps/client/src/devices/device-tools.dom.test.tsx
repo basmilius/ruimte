@@ -3,6 +3,7 @@ import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { button, buttonWithText } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -129,6 +130,26 @@ describe('the status bar, biometrics and permissions of a device', () => {
     });
 });
 
+describe('a link sent to a device', () => {
+    test('stays in its field while the device refuses it, and goes once it opened', async () => {
+        machine.answer('device.action', () => {
+            throw new Error('No app opens this link');
+        });
+        await openTools(PHONE);
+        const field = document.body.querySelector<HTMLInputElement>('input[placeholder^="https"]')!;
+        await until(() => !field.disabled);
+        await typeInto(field, 'https://example.com/a/long/path');
+
+        await clickOn(buttonWithText('Open'));
+        await until(() => document.body.textContent!.includes('No app opens this link') && !field.disabled);
+        expect(field.value).toBe('https://example.com/a/long/path');
+
+        machine.answer('device.action', ({ backendId, platform, deviceId }) => ({ backendId, platform, deviceId, settings: {} }));
+        await clickOn(buttonWithText('Open'));
+        await until(() => field.value === '');
+    });
+});
+
 describe('installing on a device', () => {
     test('installs an app picked from the files of the machine', async () => {
         const entry = (name: string, kind: 'file' | 'directory') => ({
@@ -234,6 +255,21 @@ describe('capturing a device', () => {
 
         expect(machine.requests('device.record').map((request) => request.mode)).toEqual(['start', 'stop']);
         expect(downloads[0]).toMatch(/^Pixel 9 .*\.mp4$/);
+        expect(recordingBadge()).toBeNull();
+    });
+
+    test('a stop that never reached the machine leaves the recording on the screen', async () => {
+        await openTools(PIXEL);
+        await clickOn(buttonWithText('Record'));
+        await until(() => button('Stop recording') !== null);
+
+        await act(async () => machine.drop());
+        await clickOn(button('Stop recording'));
+        await act(async () => machine.reopen());
+        expect(recordingBadge()).not.toBeNull();
+
+        await clickOn(button('Stop recording'));
+        await until(() => downloads.length === 1);
         expect(recordingBadge()).toBeNull();
     });
 

@@ -39,7 +39,7 @@ import {
 import { useEffect, useState, type DragEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDeviceList, useDevices, useRecordingEnded, useRecordingSince, useResolvedDevice } from '@/clients/devices/state';
-import { restartDevice, runDeviceAction, toastDeviceFailure } from '@/devices/control';
+import { controlDevice, restartDevice, runDeviceAction, toastDeviceFailure } from '@/devices/control';
 import { stopRecording } from '@/devices/device-capture';
 import { dropAction } from '@/devices/device-files';
 import { DevicePowerPill } from '@/devices/DevicePowerPill';
@@ -294,9 +294,7 @@ export function DeviceSurface({ device }: { device: DeviceInfo }) {
                             disabled={changing}
                             onClick={() => {
                                 setChanging(true);
-                                void deviceClientFor(endpointId)
-                                    ?.boot(device)
-                                    .finally(() => setChanging(false));
+                                void controlDevice(deviceClientFor(endpointId), device, 'boot').finally(() => setChanging(false));
                             }}
                         >
                             {changing && <Icon icon={LoaderCircle} size={12} className="animate-spin" />} {t('device.boot')}

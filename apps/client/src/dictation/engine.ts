@@ -5,7 +5,7 @@ interface DictationChunk {
 }
 
 /* Each code is a key under `voice:dictation.errors`, so a person never reads the code itself. */
-type DictationErrorCode = 'noBridge' | 'overrun' | 'recognition' | 'targetChanged';
+type DictationErrorCode = 'noBridge' | 'overrun' | 'recognition' | 'targetChanged' | 'unsupportedLanguage';
 
 export class DictationError extends Error {
     readonly code: DictationErrorCode;

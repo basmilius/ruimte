@@ -23,6 +23,7 @@
     },
     "actions": {
         "undo": "Undo action",
+        "undoFailed": "Could not undo the action",
         "undoGroup_one": "Undo {{count}} note action",
         "undoGroup_other": "Undo {{count}} note actions",
         "collapse": "Collapse note actions",
@@ -66,7 +67,6 @@
         "error": "Dictation stopped",
         "preview": "Live transcript",
         "failed": "Speech to text could not start",
-        "unsupportedLanguage": "Speech to text does not support this language. Choose another in Voice settings.",
         "terminalDraft": "Dictated text to paste",
         "paste": "Paste into terminal",
         "discard": "Discard",
@@ -76,7 +76,8 @@
             "overrun": "Speech recognition could not keep up with the microphone. Try again.",
             "recognition": "Speech recognition stopped with an error. Try again.",
             "unknown": "Dictation stopped. Try again.",
-            "targetChanged": "The text field changed. Dictate again."
+            "targetChanged": "The text field changed. Dictate again.",
+            "unsupportedLanguage": "Speech to text does not support this language. Choose another in Voice settings."
         }
     },
     "activity": {

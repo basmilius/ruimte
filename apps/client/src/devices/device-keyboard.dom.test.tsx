@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { useToasts } from '@/state/toasts';
 import { mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { answerDevices, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -70,6 +71,19 @@ describe("a person's keyboard on a device", () => {
         expect(machine.requests('device.clipboard')).toEqual([
             { backendId: 'simctl', platform: 'ios', deviceId: FAKE_SIMULATOR.deviceId, text: 'héllo 👋', paste: true }
         ]);
+    });
+
+    test('a paste the device refuses is a toast, and leaves the screen in reach', async () => {
+        machine.answer('device.clipboard', () => {
+            throw new Error('No clipboard on this device');
+        });
+        await key('keydown', 'KeyV', 'v', COMMAND);
+        await until(() => useToasts.getState().toasts.length > 0);
+
+        expect(useToasts.getState().toasts).toMatchObject([
+            { kind: 'error', title: 'Could not reach the clipboard', description: 'No clipboard on this device' }
+        ]);
+        expect(screen()!.parentElement!.querySelector('[role="alert"]')).toBeNull();
     });
 
     test("leaves Ruimte's own shortcuts working with the focus on the screen", async () => {

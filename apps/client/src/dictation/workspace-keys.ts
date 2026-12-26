@@ -6,8 +6,19 @@ import { cancelDictation, stopDictation, toggleFocusedDictation, useDictation } 
 /* Holding the key past this long dictates only while it is held; a tap toggles. */
 const HOLD_MS = 400;
 
+/* Whether this release lets go of the chord that was pressed: its key, or any of its modifiers. */
+function endsChord(press: KeyboardEvent, release: KeyboardEvent): boolean {
+    return (
+        release.code === press.code ||
+        (release.key === 'Meta' && press.metaKey) ||
+        (release.key === 'Control' && press.ctrlKey) ||
+        (release.key === 'Alt' && press.altKey) ||
+        (release.key === 'Shift' && press.shiftKey)
+    );
+}
+
 export function dictationKeys(): WorkspaceKeys {
-    let press: number | null = null;
+    let press: KeyboardEvent | null = null;
 
     return {
         capture(event) {
@@ -20,7 +31,7 @@ export function dictationKeys(): WorkspaceKeys {
                 }
                 const starting = useDictation.getState().phase === 'idle' || useDictation.getState().phase === 'error';
                 if (toggleFocusedDictation()) {
-                    press = starting ? event.timeStamp : null;
+                    press = starting ? event : null;
                     event.preventDefault();
                     event.stopPropagation();
                 }
@@ -39,8 +50,8 @@ export function dictationKeys(): WorkspaceKeys {
             return false;
         },
         keyup(event) {
-            if (press !== null && (event.code === 'KeyD' || event.key === 'Meta' || event.key === 'Control' || event.key === 'Shift')) {
-                if (event.timeStamp - press >= HOLD_MS) {
+            if (press !== null && endsChord(press, event)) {
+                if (event.timeStamp - press.timeStamp >= HOLD_MS) {
                     stopDictation();
                 }
                 press = null;

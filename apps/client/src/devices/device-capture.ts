@@ -7,6 +7,7 @@ import { recordingKey, useDevices } from '@/clients/devices/state';
 import { downloadBlob } from '@/download';
 import { canvasInReach } from '@/state/canvas-target';
 import { useDocument } from '@/state/document';
+import { isConnectionError } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { readMachineFile } from '@/transport/machine-url';
 import { deviceClientFor } from '@/workspace/connections';
@@ -91,9 +92,21 @@ export async function startRecording(endpointId: string, device: Device, now: ()
 
 /* Ends the recording and hands the video to the browser's download at once. */
 export async function stopRecording(endpointId: string, device: Device): Promise<void> {
+    const forget = (): void => useDevices.getState().markRecording(recordingKey(endpointId, device), null);
+
     const result = await requireClient(endpointId)
         .record(device, 'stop')
-        .finally(() => useDevices.getState().markRecording(recordingKey(endpointId, device), null));
+        .catch((error: unknown) => {
+            // A stop the link lost leaves the machine recording, so the person can press it again.
+            if (!isConnectionError(error)) {
+                forget();
+            }
+
+            throw error;
+        });
+
+    forget();
+
     if (result.path !== undefined) {
         downloadBlob(await readCapture(endpointId, result.path, RECORDING_MAX_BYTES, 'video/mp4'), captureFileName(device.name, new Date(), 'mp4'));
     }

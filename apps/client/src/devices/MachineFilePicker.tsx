@@ -3,6 +3,7 @@ import type { FsEntry, FsListResult } from '@ruimte/contracts';
 import { CornerLeftUp, File, Folder } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { serverInfoOf } from '@/state/server';
 import { transportFor } from '@/transport';
 
 /*
@@ -19,7 +20,8 @@ export function MachineFilePicker({
     onCancel
 }: {
     endpointId: string;
-    start: string;
+    /* Null starts where browsing starts on the machine. */
+    start: string | null;
     pickable: (path: string) => boolean;
     multiple?: boolean;
     confirmLabel: string;
@@ -33,28 +35,42 @@ export function MachineFilePicker({
     const [chosen, setChosen] = useState<readonly string[]>([]);
 
     useEffect(() => {
+        const transport = transportFor(endpointId);
+
+        if (transport === null) {
+            return;
+        }
+
         let current = true;
-        transportFor(endpointId)
-            ?.request('fs.list', { path: folder })
-            .then(
-                (answer) => {
-                    if (current) {
-                        setListing(answer);
-                        setFailure(null);
-                    }
-                },
-                (error: unknown) => {
-                    if (current) {
-                        setFailure(messageOf(error));
-                    }
+
+        const list = async (): Promise<FsListResult> => {
+            // Only `fs.browse` reads a tilde, and answers the folder in full.
+            const path = folder ?? (await transport.request('fs.browse', { partialPath: `${serverInfoOf(endpointId).startFolder || '~'}/` })).parentPath;
+
+            return transport.request('fs.list', { path });
+        };
+
+        void list().then(
+            (answer) => {
+                if (current) {
+                    setListing(answer);
+                    setFailure(null);
                 }
-            );
+            },
+            (error: unknown) => {
+                if (current) {
+                    setFailure(messageOf(error));
+                }
+            }
+        );
+
         return () => {
             current = false;
         };
     }, [endpointId, folder]);
 
-    const parent = folder.replace(/\/[^/]+\/?$/, '') || '/';
+    const shown = folder ?? listing?.path ?? '/';
+    const parent = shown.replace(/\/[^/]+\/?$/, '') || '/';
     // Build output counts as hidden in a listing, and that is where an app bundle is, so only dot files stay out.
     const entries = (listing?.entries ?? []).filter((entry) => !entry.name.startsWith('.') && (entry.kind === 'directory' || pickable(entry.path)));
     const choose = (entry: FsEntry): void => {
@@ -67,8 +83,8 @@ export function MachineFilePicker({
     return (
         <div className="flex flex-col gap-1.5">
             <div className="flex min-w-0 items-center gap-1">
-                <IconButton icon={CornerLeftUp} size="sm" label={t('device.tools.files.up')} disabled={folder === '/'} onClick={() => setFolder(parent)} />
-                <MiddleTruncate className="min-w-0 grow font-mono text-xs text-text-muted" text={folder} />
+                <IconButton icon={CornerLeftUp} size="sm" label={t('device.tools.files.up')} disabled={shown === '/'} onClick={() => setFolder(parent)} />
+                <MiddleTruncate className="min-w-0 grow font-mono text-xs text-text-muted" text={shown} />
                 <CloseButton label={t('device.tools.files.cancel')} onClick={onCancel} />
             </div>
             {failure !== null && <FormError>{failure}</FormError>}
