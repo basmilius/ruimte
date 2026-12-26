@@ -23,7 +23,7 @@ export function PlanVignette() {
     );
 }
 
-// Mirrors shell/PlanPanel.tsx and plan/PlanList.tsx, including row marks and the progress rail.
+// Mirrors plan/PlanPanel.tsx and plan/PlanList.tsx, including row marks and the progress rail.
 function PlanScene() {
     const step = useTimeline(STEPS);
     const done = step === 3 ? 4 : step + 1;

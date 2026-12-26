@@ -2,14 +2,12 @@
 
 import { Globe, PenTool, Terminal } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
 import { TerminalBody } from '../app/bodies.tsx';
 import { AssistantText, Composer, ToolRow, UserBubble } from '../app/chat.tsx';
 import { CellToolbar, type SidebarRow } from '../app/chrome.tsx';
 import { Sketch } from '../app/drawing.tsx';
 import type { Rect } from '../app/edge-route.ts';
-import { Reveal } from '../app/primitives.tsx';
-import { EASE, usePlayback } from './playback.ts';
+import { EASE, useTicks } from './playback.ts';
 
 const WIDTH = 1032;
 const HEIGHT = 752;
@@ -116,17 +114,7 @@ const LOG = [
 ] as const;
 
 function Logs() {
-    const { playing } = usePlayback();
-    const [tick, setTick] = useState(40);
-
-    useEffect(() => {
-        if (!playing) {
-            return;
-        }
-        const timer = window.setInterval(() => setTick((current) => current + 1), 520);
-        return () => window.clearInterval(timer);
-    }, [playing]);
-
+    const tick = useTicks(40, 520);
     const lines = Array.from({ length: 22 }, (_, i) => tick - 22 + i);
     return (
         <TerminalBody>
@@ -158,12 +146,12 @@ function Docs() {
             </div>
             <div className="grow space-y-3 bg-white p-6 text-[#18181b]">
                 <div className="text-[20px] font-semibold">Forms</div>
-                <Reveal shown className="space-y-2 text-[13px] leading-5 text-[#52525b]">
+                <div className="space-y-2 text-[13px] leading-5 text-[#52525b]">
                     <p>Keep the values a person typed until the server answers. Reset a form only after a request succeeds.</p>
                     <div className="rounded-md bg-[#f4f4f5] p-3 font-mono text-[12px] whitespace-pre text-[#18181b]">
                         {'if (response.ok) {\n  form.reset();\n}'}
                     </div>
-                </Reveal>
+                </div>
             </div>
         </div>
     );

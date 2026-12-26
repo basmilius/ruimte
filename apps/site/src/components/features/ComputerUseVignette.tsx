@@ -2,11 +2,10 @@
 
 import { Plus } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
 import { TrafficLights, Typed } from '../app/primitives.tsx';
 import { PHANTOM_ARROW, PHANTOM_COLORS } from '../film/phantom.ts';
 import { PhantomCursor, type PhantomMode } from '../film/PhantomCursor.tsx';
-import { EASE, usePlayback, useTimeline } from '../film/playback.ts';
+import { EASE, useTicks, useTimeline } from '../film/playback.ts';
 import { Stage } from '../film/Stage.tsx';
 
 // look, click, type, add, added, paused (held, with the menu open)
@@ -43,19 +42,10 @@ export function ComputerUseVignette() {
 
 function ComputerUse() {
     const step = useTimeline(STEPS);
-    const { playing } = usePlayback();
-    const [seconds, setSeconds] = useState(12);
     const paused = step >= 5;
+    const seconds = useTicks(12, 1000, !paused);
     const pose = POSES[step]!;
     const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-
-    useEffect(() => {
-        if (!playing || paused) {
-            return;
-        }
-        const timer = window.setInterval(() => setSeconds((current) => current + 1), 1000);
-        return () => window.clearInterval(timer);
-    }, [playing, paused]);
 
     return (
         <div className="absolute inset-0">

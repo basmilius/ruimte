@@ -2,7 +2,7 @@
 
 import { ChevronDown, Circle, CircleCheck, LoaderCircle } from 'lucide-react';
 
-/** The `Plan 2/4 done` line and the bar under it, for a plan of four steps (`shell/PlanPanel.tsx`). */
+/** The `Plan 2/4 done` line and the bar under it, for a plan of four steps (`plan/PlanPanel.tsx`). */
 export function PlanProgress({ done }: { readonly done: number }) {
     return (
         <>
