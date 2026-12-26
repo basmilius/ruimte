@@ -11,7 +11,7 @@ const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';
 // They hold the counters of a process against `ps` and `top`, or give a real shell a second or two, which busy workers beside them skew.
 const MEASURES_THE_MACHINE =
-    /(?:^|\/)apps\/(?:server\/src\/(?:processes\/|sessions\/(?:background-cwd|shell-editor|shell-integration)\.)|desktop\/src\/login-path\.)/;
+    /(?:^|\/)apps\/(?:server\/src\/(?:processes\/|sessions\/(?:background-cwd|shell-editor(?:-review)?|shell-integration)\.)|desktop\/src\/login-path\.)/;
 
 // Most of a run waits on git and shells. Four were hardly faster, and on a Mac full of other agents' work they pushed git tests past their 5 seconds.
 const MAX_WORKERS = 2;

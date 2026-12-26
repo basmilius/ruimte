@@ -68,11 +68,18 @@ test('several files run side by side, and device tests or a single file in one p
 });
 
 test('a file that measures the machine waits until the others are done', () => {
-    const sampler = './apps/server/src/processes/darwin.integration.test.ts';
+    const alone = [
+        './apps/desktop/src/login-path.integration.test.ts',
+        './apps/server/src/processes/darwin.integration.test.ts',
+        './apps/server/src/sessions/background-cwd.integration.test.ts',
+        './apps/server/src/sessions/shell-editor-review.integration.test.ts',
+        './apps/server/src/sessions/shell-editor.integration.test.ts',
+        './apps/server/src/sessions/shell-integration.integration.test.ts'
+    ];
     const others = ['./one.integration.test.ts', './two.integration.test.ts'];
 
-    expect(testRuns([others[0]!, sampler, others[1]!], 16)).toEqual([['--parallel=2', '--no-isolate', ...others], [sampler]]);
-    expect(testRuns([sampler], 16)).toEqual([[sampler]]);
+    expect(testRuns([others[0]!, ...alone, others[1]!], 16)).toEqual([['--parallel=2', '--no-isolate', ...others], alone]);
+    expect(testRuns(alone, 16)).toEqual([alone]);
 });
 
 test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {
