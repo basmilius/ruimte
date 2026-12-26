@@ -38,7 +38,7 @@ export function wireNetwork(
     config: ServerConfig,
     compiled: boolean,
     machine: MachineBundle,
-    { network }: Pick<DaemonSeams, 'network'>,
+    { network, clock }: Pick<DaemonSeams, 'network' | 'clock'>,
     later: Later<Pick<DaemonBundles, 'clients' | 'tunnels'>>
 ): NetworkBundle {
     const { identity, auth, handshake, access } = machine;
@@ -123,16 +123,18 @@ export function wireNetwork(
             port: lanDoor.port ?? (config.lanPort === 0 ? null : config.lanPort),
             addresses: lanAddresses().length
         }),
-        tunnel: () => readTunnel()
+        tunnel: () => readTunnel(),
+        clock
     });
     return { peers, brokerSwitch, lanDoor, lanDoorWanted, describeLanDoor, reach };
 }
 
 /* The direct channels close with `handlers/direct.ts`; the door and the broker are left after them. */
-export function networkLifecycle({ lanDoor, brokerSwitch }: NetworkBundle): Area {
+export function networkLifecycle({ lanDoor, brokerSwitch, reach }: NetworkBundle): Area {
     return {
         name: 'door and broker',
         stop: [
+            { phase: 'halt', label: 'Stopping the reach check', run: () => reach.stop() },
             { phase: 'last', label: 'Stopping the local network door', run: () => lanDoor.stop() },
             { phase: 'last', label: 'Leaving the broker', run: () => brokerSwitch.stop() }
         ]

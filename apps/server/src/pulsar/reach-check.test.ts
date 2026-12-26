@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ReachProbe } from '@ruimte/contracts';
 import type { IceTarget } from './ice-probe.ts';
-import { AUTOMATIC_GAP_MS, ReachChecker, type ReachCheckerOptions } from './reach-check.ts';
+import { AUTOMATIC_GAP_MS, ReachChecker, RETRY_PAUSES_MS, type ReachCheckerOptions } from './reach-check.ts';
 
 const QUIET = { log: () => undefined, warn: () => undefined };
 
 function checker(patch: Partial<ReachCheckerOptions> = {}) {
-    const state = { now: 1_000, network: 'en0=192.168.1.2', probed: [] as string[], connected: true };
+    const clock = new ManualClock();
+    const state = { network: 'en0=192.168.1.2', probed: [] as string[], connected: true };
     const reach = new ReachChecker({
         broker: () => ({ url: 'wss://broker.example.com', connected: state.connected }),
         iceServers: () => [
@@ -21,19 +23,42 @@ function checker(patch: Partial<ReachCheckerOptions> = {}) {
             return { kind: target.kind, url: target.url, transport: target.transport, outcome: 'ok' };
         },
         network: () => state.network,
-        now: () => state.now,
+        clock,
         log: QUIET,
         ...patch
     });
-    return { reach, state };
+    return { reach, state, clock };
+}
+
+/* A relay that refuses until it is told not to, with what the machine logged about it. */
+function refusing() {
+    const relay = { outcome: 'refused' as ReachProbe['outcome'], asked: 0, held: null as Promise<void> | null };
+    const lines: string[] = [];
+    const made = checker({
+        iceServers: () => [{ urls: 'turn:turn.example.com:3478', username: 'u', credential: 'c' }],
+        probe: async ({ kind, url, transport }) => {
+            relay.asked += 1;
+            await relay.held;
+            return { kind, url, transport, outcome: relay.outcome };
+        },
+        log: { log: (line: string) => lines.push(line), warn: () => undefined }
+    });
+
+    /* Moves the clock and lets the check it started finish. */
+    const pass = async (ms: number): Promise<void> => {
+        made.clock.advance(ms);
+        await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    return { ...made, relay, lines, pass };
 }
 
 describe('the reach check', () => {
     test('asks each server once and keeps the verdict with its facts', async () => {
-        const { reach, state } = checker();
+        const { reach, state, clock } = checker();
         const check = await reach.check();
         expect(state.probed).toEqual(['stun:turn.example.com:3478', 'turn:turn.example.com:3478']);
-        expect(check).toMatchObject({ checkedAt: 1_000, cause: 'ok', severity: 'ok' });
+        expect(check).toMatchObject({ checkedAt: clock.now(), cause: 'ok', severity: 'ok' });
         expect(reach.latest).toBe(check);
     });
 
@@ -52,14 +77,14 @@ describe('the reach check', () => {
     });
 
     test('a broker that settles right after a check is not checked again, one later is', async () => {
-        const { reach, state } = checker();
+        const { reach, state, clock } = checker();
         await reach.check();
         state.probed = [];
-        state.now += AUTOMATIC_GAP_MS - 1;
+        clock.advance(AUTOMATIC_GAP_MS - 1);
         reach.brokerSettled();
         await Promise.resolve();
         expect(state.probed).toEqual([]);
-        state.now += 1;
+        clock.advance(1);
         reach.brokerSettled();
         await reach.check();
         expect(state.probed.length).toBeGreaterThan(0);
@@ -83,5 +108,82 @@ describe('the reach check', () => {
         state.connected = false;
         expect((await reach.check()).cause).toBe('broker-unreachable');
         expect(state.probed).toEqual([]);
+    });
+});
+
+describe('a relay that refuses', () => {
+    test('is asked again with growing pauses, and said once', async () => {
+        const { reach, relay, lines, pass } = refusing();
+        await reach.check();
+
+        for (const pause of [...RETRY_PAUSES_MS, RETRY_PAUSES_MS.at(-1)!]) {
+            const before = relay.asked;
+            await pass(pause - 1);
+            expect(relay.asked).toBe(before);
+            await pass(1);
+            expect(relay.asked).toBe(before + 1);
+        }
+
+        expect(lines).toHaveLength(1);
+    });
+
+    test('is left alone once it takes the machine, and starts over with the short pause at the next refusal', async () => {
+        const { reach, relay, lines, pass } = refusing();
+        await reach.check();
+        await pass(RETRY_PAUSES_MS[0]!);
+        relay.outcome = 'ok';
+        await pass(RETRY_PAUSES_MS[1]!);
+        expect(reach.latest?.cause).toBe('ok');
+        expect(lines).toHaveLength(2);
+        const asked = relay.asked;
+        await pass(24 * 60 * 60_000);
+        expect(relay.asked).toBe(asked);
+
+        relay.outcome = 'refused';
+        await reach.check();
+        await pass(RETRY_PAUSES_MS[0]!);
+        expect(relay.asked).toBe(asked + 2);
+    });
+
+    test('is not asked while the broker is gone, and again from the reconnect on', async () => {
+        const { reach, state, relay, pass } = refusing();
+        await reach.check();
+        state.connected = false;
+        await pass(24 * 60 * 60_000);
+        expect(relay.asked).toBe(1);
+
+        state.connected = true;
+        reach.brokerSettled();
+        await pass(0);
+        expect(relay.asked).toBe(2);
+        await pass(RETRY_PAUSES_MS[0]!);
+        expect(relay.asked).toBe(3);
+    });
+
+    test('is not asked twice at once when a person checks while the retry is due', async () => {
+        const { reach, relay, pass } = refusing();
+        await reach.check();
+        let open = (): void => undefined;
+        relay.held = new Promise((resolve) => {
+            open = resolve;
+        });
+        const asked = reach.check();
+        await pass(RETRY_PAUSES_MS[0]!);
+        expect(relay.asked).toBe(2);
+        relay.held = null;
+        open();
+        await asked;
+        await pass(RETRY_PAUSES_MS.at(-1)!);
+        expect(relay.asked).toBe(3);
+    });
+
+    test('is not asked after the machine stopped, also when a check was still running', async () => {
+        const { reach, relay, pass } = refusing();
+        await reach.check();
+        const last = reach.check();
+        reach.stop();
+        await last;
+        await pass(24 * 60 * 60_000);
+        expect(relay.asked).toBe(2);
     });
 });

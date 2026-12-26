@@ -1,5 +1,6 @@
 import { networkInterfaces } from 'node:os';
-import type { ReachCheck, ReachFacts, ReachProbe } from '@ruimte/contracts';
+import type { Clock } from '@adecore/agents/coordination';
+import type { ReachCause, ReachCheck, ReachFacts, ReachProbe } from '@ruimte/contracts';
 import type { IceServer } from '@ruimte/pulsar';
 import { iceTargets, probeTarget, type IceTarget } from './ice-probe.ts';
 import { classifyReach, reachAdvice } from './reach-classify.ts';
@@ -9,6 +10,14 @@ const MAX_TARGETS = 8;
 
 // A broker that flaps reconnects within seconds; checking on each of those would only send the same packets again.
 export const AUTOMATIC_GAP_MS = 10_000;
+
+const MINUTE_MS = 60_000;
+
+// The pauses before a refused machine asks the relay again; the last one repeats for as long as it refuses.
+export const RETRY_PAUSES_MS = [1, 5, 15, 30].map((minutes) => minutes * MINUTE_MS);
+
+// A refusal passes on the relay's side, which no event tells this machine about.
+const RETRIED_CAUSES: ReadonlySet<string> = new Set<ReachCause>(['turn-refused']);
 
 export interface ReachCheckerOptions {
     broker(): ReachFacts['broker'];
@@ -20,7 +29,7 @@ export interface ReachCheckerOptions {
     probe?(target: IceTarget): Promise<ReachProbe>;
     /* What the network looks like, compared between checks; a machine on another network checks again when asked. */
     network?(): string;
-    now?(): number;
+    clock: Clock;
     log?: Pick<Console, 'log' | 'warn'>;
 }
 
@@ -34,14 +43,19 @@ function networkFingerprint(): string {
 
 /*
  * Whether other devices reach this machine, checked when the broker took it, when a person asks and
- * when its network changed since the last check. Nothing here runs on a clock: a network change is
- * noticed when the broker reconnects, which a new network makes it do, or when the check is read.
+ * when its network changed since the last check. A network change is noticed when the broker
+ * reconnects, which a new network makes it do, or when the check is read. Only a refusal by the relay
+ * is checked again on a clock, until the relay takes the machine or the broker is gone; a reconnect
+ * checks anyway.
  */
 export class ReachChecker {
     private readonly options: ReachCheckerOptions;
     private last: ReachCheck | null = null;
     private lastNetwork: string | null = null;
     private running: Promise<ReachCheck> | null = null;
+    private retryTimer: unknown = null;
+    private retries = 0;
+    private stopped = false;
 
     constructor(options: ReachCheckerOptions) {
         this.options = options;
@@ -69,11 +83,51 @@ export class ReachChecker {
 
     /* The broker took this machine and answered for its ICE servers; a check right after the last one is skipped. */
     brokerSettled(): void {
-        const now = this.now();
+        const now = this.options.clock.now();
         if (this.running !== null || (this.last !== null && now - this.last.checkedAt < AUTOMATIC_GAP_MS && this.network() === this.lastNetwork)) {
             return;
         }
         void this.check().catch((e: unknown) => (this.options.log ?? console).warn('Checking whether other devices reach this machine failed:', e));
+    }
+
+    stop(): void {
+        this.stopped = true;
+        this.scheduleRetry();
+    }
+
+    /* The one pending retry, set anew after every check, so a check for another reason pushes it back. */
+    private scheduleRetry(): void {
+        if (this.retryTimer !== null) {
+            this.options.clock.clearTimeout(this.retryTimer);
+            this.retryTimer = null;
+        }
+
+        if (this.stopped || this.last === null || !RETRIED_CAUSES.has(this.last.cause)) {
+            this.retries = 0;
+
+            return;
+        }
+
+        const pause = RETRY_PAUSES_MS[Math.min(this.retries, RETRY_PAUSES_MS.length - 1)]!;
+
+        this.retryTimer = this.options.clock.setTimeout(() => this.retry(), pause);
+    }
+
+    private retry(): void {
+        this.retryTimer = null;
+
+        if (!this.options.broker().connected) {
+            this.retries = 0;
+
+            return;
+        }
+
+        this.retries += 1;
+
+        void this.check().catch((e: unknown) => {
+            (this.options.log ?? console).warn('Checking again whether other devices reach this machine failed:', e);
+            this.scheduleRetry();
+        });
     }
 
     private async run(): Promise<ReachCheck> {
@@ -84,22 +138,19 @@ export class ReachChecker {
         const [probes, tunnel] = await Promise.all([Promise.all(targets.map(probe)), this.options.tunnel()]);
         const facts: ReachFacts = { broker, granted: this.options.granted(), probes, lanDoor: this.options.lanDoor(), tunnel };
         const verdict = classifyReach(facts);
-        const check: ReachCheck = { checkedAt: this.now(), ...verdict, facts };
+        const check: ReachCheck = { checkedAt: this.options.clock.now(), ...verdict, facts };
         if (this.last?.cause !== check.cause) {
             const { problem, fix } = reachAdvice(check.cause, facts);
             (this.options.log ?? console).log([problem, fix, refusals(probes)].filter((part) => part !== null).join(' '));
         }
         this.last = check;
         this.lastNetwork = network;
+        this.scheduleRetry();
         return check;
     }
 
     private network(): string {
         return (this.options.network ?? networkFingerprint)();
-    }
-
-    private now(): number {
-        return (this.options.now ?? Date.now)();
     }
 }
 
