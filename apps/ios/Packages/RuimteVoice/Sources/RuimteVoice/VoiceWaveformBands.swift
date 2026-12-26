@@ -7,7 +7,7 @@ public struct VoiceWaveformBands: Sendable, Equatable {
     /// `WAVEFORM_BAND_COUNT` in `apps/client/src/audio/waveform.ts`.
     public static let count = 40
     /// The time constant of the easing toward the target, in milliseconds.
-    public static let responseMs = 110.0
+    static let responseMs = 110.0
 
     public var input: [Double]
     public var output: [Double]
@@ -32,18 +32,14 @@ public struct VoiceWaveformBands: Sendable, Equatable {
 
     public func eased(toward target: VoiceWaveformBands, response: Double) -> VoiceWaveformBands {
         func ease(_ current: [Double], _ target: [Double]) -> [Double] {
-            (0..<Self.count).map { index in
-                let value = index < target.count ? target[index] : 0
-                let from = index < current.count ? current[index] : value
-                return from + (value - from) * response
-            }
+            zip(current, target).map { from, value in from + (value - from) * response }
         }
         return VoiceWaveformBands(input: ease(input, target.input), output: ease(output, target.output))
     }
 
     /// The band at rest, `atMs` after it first showed: eight patterns of 8 seconds each, each blending into the next over
     /// its last 2.4 seconds.
-    public static func idle(atMs: Double, count: Int = count) -> VoiceWaveformBands {
+    public static func idle(atMs: Double) -> VoiceWaveformBands {
         let seconds = atMs / 1_000
         let cycle = seconds / IdlePattern.seconds
         let current = Int(cycle.rounded(.down)) % IdlePattern.count
@@ -53,7 +49,7 @@ public struct VoiceWaveformBands: Sendable, Equatable {
         var input: [Double] = []
         var output: [Double] = []
         for index in 0..<count {
-            let x = count <= 1 ? 0.5 : Double(index) / Double(count - 1)
+            let x = Double(index) / Double(count - 1)
             let from = IdlePattern.pattern(current, x: x, seconds: seconds)
             let to = IdlePattern.pattern((current + 1) % IdlePattern.count, x: x, seconds: seconds)
             input.append(IdlePattern.clamp(IdlePattern.amplify(IdlePattern.mix(from.0, to.0, transition))))

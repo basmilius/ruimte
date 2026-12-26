@@ -45,31 +45,24 @@ public struct WatchTiming: Codable, Equatable, Identifiable, Sendable {
     public mutating func mark(_ stage: Stage, at date: Date) { marks.append(Mark(stage: stage, at: date)) }
 
     public var startedAt: Date? { marks.first?.at }
-
-    /// Seconds from the first mark to the first one of `stage`.
-    public func seconds(to stage: Stage) -> TimeInterval? {
-        guard let startedAt, let mark = marks.first(where: { $0.stage == stage }) else { return nil }
-        return mark.at.timeIntervalSince(startedAt)
-    }
 }
 
 /// The last timings of this side, kept on disk so a run that the system ended still shows how far it came.
 @MainActor public final class WatchTimingLog {
     public static let limit = 40
+    private static let key = "ruimte.watch.timings"
     private let defaults: UserDefaults
-    private let key: String
     /// Read anew every time, since the list a person clears and the one that records are two logs over one key.
     public private(set) var entries: [WatchTiming] {
         get {
-            defaults.data(forKey: key)
+            defaults.data(forKey: Self.key)
                 .flatMap { try? WatchLink.decode(ReadableEntries<WatchTiming>.self, from: $0).entries } ?? []
         }
-        set { defaults.set(try? WatchLink.encode(newValue), forKey: key) }
+        set { defaults.set(try? WatchLink.encode(newValue), forKey: Self.key) }
     }
 
-    public init(defaults: UserDefaults = .standard, key: String = "ruimte.watch.timings") {
+    public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.key = key
     }
 
     public func change(_ timing: WatchTiming, _ change: (inout WatchTiming) -> Void) {

@@ -134,7 +134,9 @@ private let reference = WatchRequestReference(machineID: "mac", chatID: "chat", 
 
         let restored = WatchTimingLog(defaults: defaults).entries
         #expect(Set(restored.map(\.side)) == [.phone, .watch])
-        #expect(restored.first { $0.side == .watch }?.seconds(to: .outcome) == 4)
+        let marks = try #require(restored.first { $0.side == .watch }).marks
+        #expect(marks.map(\.stage) == [.command, .outcome])
+        #expect(marks.map(\.at) == [noon, noon.addingTimeInterval(4)])
     }
 
     @Test @MainActor func aClearedTimingLogStaysClearedForTheOneThatRecords() throws {
