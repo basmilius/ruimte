@@ -175,7 +175,22 @@ function DepartedPet({ id }: { id: string }) {
 /* For a beam's length, a pet for every node that left, so it beams out where it stood. */
 function DepartedPets() {
     const key = petNodeKey(useNodes());
-    const { gone } = useDeparting(key === '' ? [] : key.split('\n'));
+    const { all, gone } = useDeparting(key === '' ? [] : key.split('\n'));
+    const drawn = useRef(all);
+
+    useEffect(() => {
+        drawn.current = all;
+    });
+
+    // A canvas that closes takes its nodes along without a `DepartedPet` to forget them.
+    useEffect(
+        () => () => {
+            for (const id of drawn.current) {
+                lastSeen.delete(id);
+            }
+        },
+        []
+    );
 
     return [...gone].map((id) => <DepartedPet key={id} id={id} />);
 }

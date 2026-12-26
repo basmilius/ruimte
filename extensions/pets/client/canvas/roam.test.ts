@@ -167,6 +167,23 @@ describe('pets along the bottom of the screen', () => {
         expect([roam.spot('a'), roam.spot('kid')]).toEqual(first);
         expect(first.map((spot) => spot?.walking)).toEqual([false, false]);
     });
+
+    test('land at once when reduced motion turns on during their jump', () => {
+        const roam = new Roam(seeded(7));
+        const ground = groundOf(WIDTH, [DOCK]);
+        const levels = [FLOOR_LEVEL, ground.ledge!.level];
+        roam.join('a', 'working');
+        let i = 0;
+        do {
+            roam.step(ground, false);
+            i += 1;
+        } while (levels.includes(roam.spot('a')!.y) && i < 4000);
+        expect(levels).not.toContain(roam.spot('a')!.y);
+
+        roam.step(ground, true);
+
+        expect(levels).toContain(roam.spot('a')!.y);
+    });
 });
 
 describe('kids along the bottom of the screen', () => {

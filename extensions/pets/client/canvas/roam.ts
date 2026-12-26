@@ -211,6 +211,9 @@ export class Roam {
                 roamer.route = [];
             }
             if (still) {
+                if (roamer.hop !== null) {
+                    this.#land(roamer, roamer.hop);
+                }
                 this.#settle(roamer, true);
                 continue;
             }
@@ -350,13 +353,17 @@ export class Roam {
         }
     }
 
+    #land(roamer: Roamer, hop: Hop): void {
+        roamer.on = hop.on;
+        roamer.x = hop.to.x;
+        roamer.hop = null;
+    }
+
     #move(roamer: Roamer): void {
         if (roamer.hop !== null) {
             roamer.hop.tick += 1;
             if (roamer.hop.tick >= roamer.hop.ticks) {
-                roamer.on = roamer.hop.on;
-                roamer.x = roamer.hop.to.x;
-                roamer.hop = null;
+                this.#land(roamer, roamer.hop);
             }
             return;
         }
