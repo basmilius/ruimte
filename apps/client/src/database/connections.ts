@@ -46,8 +46,8 @@ interface DatabaseConnectionsState {
     saveError: string | null;
     /* The saved password of each connection by id, with the address it was saved for, as this window knows them. Never in `saved` or `local`. */
     passwords: Record<string, BoundPassword>;
-    /* What agents may do with each connection, by id, where a person set it; one that is not in it is `read`. */
-    agentAccess: Record<string, DatabaseAgentAccess>;
+    /* What agents may do with each connection, by id, where a person set it; one that is not in it is `read`. Null until the machine said. */
+    agentAccess: Record<string, DatabaseAgentAccess> | null;
 }
 
 export interface ConnectionsTarget {
@@ -71,7 +71,7 @@ const INITIAL: DatabaseConnectionsState = {
     local: null,
     saveError: null,
     passwords: {},
-    agentAccess: {}
+    agentAccess: null
 };
 
 type SecretRead = { connection: DatabaseConnection; secret: string | null } | { connection: DatabaseConnection; error: unknown };
@@ -228,13 +228,10 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
     };
 
     const readAgentAccess = async (of: ConnectionsTarget): Promise<void> => {
-        try {
-            const answer = await of.transport.request('database.agentAccess', { projectId: of.projectId });
-            if (target === of) {
-                store.setState({ agentAccess: answer.access });
-            }
-        } catch {
-            // A failed ask leaves the dialog as it was.
+        // A failed ask leaves the dialog as it was.
+        const answer = await orNull('database.agentAccess', of.transport.request('database.agentAccess', { projectId: of.projectId }));
+        if (answer !== null && target === of) {
+            store.setState({ agentAccess: answer.access });
         }
     };
 
@@ -492,7 +489,11 @@ export function useWithheldPasswords(): Readonly<Record<string, WithheldPassword
     return withheldPasswords(connections, passwords);
 }
 
-/* The connections as the views type them. The machine checks every config whole before it opens one, so the views get them as the files hold them. */
+/* A connection as the views type it. The machine checks every config whole before it opens one, so the views get them as the files hold them. */
+export function asViewConnection(connection: DatabaseConnection): Connection {
+    return connection as unknown as Connection;
+}
+
 export function asViewConnections(connections: readonly DatabaseConnection[]): readonly Connection[] {
     return connections as unknown as readonly Connection[];
 }

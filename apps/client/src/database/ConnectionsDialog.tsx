@@ -153,7 +153,8 @@ function ShareField({ connection, connections }: { connection: DatabaseConnectio
  */
 function AgentsField({ connection, local }: { connection: DatabaseConnection; local: boolean }) {
     const { t } = useTranslation('databases');
-    const access = useDatabaseConnections((state) => state.agentAccess[connection.id] ?? 'read');
+    // Nothing is chosen until the machine said, since `read` would hide a connection agents may write to.
+    const access = useDatabaseConnections((state) => (state.agentAccess === null ? null : (state.agentAccess[connection.id] ?? 'read')));
     const items = [
         { value: 'off' as const, label: t('dialog.agents.off') },
         { value: 'read' as const, label: t('dialog.agents.read') },

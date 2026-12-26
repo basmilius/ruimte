@@ -18,7 +18,6 @@ interface SqlBindingsState {
 interface SqlBindingsTarget {
     endpointId: string;
     projectId: string;
-    folder: string | null;
     transport: Pick<Transport, 'request' | 'on' | 'subscribeStatus'>;
 }
 

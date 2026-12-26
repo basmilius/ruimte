@@ -9,8 +9,6 @@ export interface GeneratedCommands {
     readonly prefix: string;
     /* The name its uses are counted under (`USAGE_DESKTOP_COMMANDS`). */
     readonly usage: UsageDesktopCommand;
-    /* The palette runs rows of this prefix (`palette/`); the menu's own ones are run by `run` alone. */
-    readonly palette: boolean;
     /* Runs the row the menu clicked; the palette's rows carry their own handler. */
     run?(rest: string): void;
     readonly icon?: LucideIcon;
@@ -29,8 +27,4 @@ export function registerGenerated(...kinds: readonly GeneratedCommands[]): void 
 
 export function generatedOf(id: string): GeneratedCommands | undefined {
     return generated.find((kind) => id.startsWith(kind.prefix));
-}
-
-export function generatedKinds(): readonly GeneratedCommands[] {
-    return generated;
 }

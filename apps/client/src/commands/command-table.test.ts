@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { shortcut, type Shortcut } from '@adecore/ui';
 import i18next from 'i18next';
-import { boundCommands, commandForKey, commandIds, commandKey, commandSpec, isCommandId, menuPlacesOf } from '@/commands/registry';
+import { boundLists, commandForKey, commandIds, commandKey, commandSpec, isCommandId, menuPlacesOf } from '@/commands/registry';
 import { DEFAULT_KEYS } from '@/surface/default-keys';
-import { removeOverrideOf, setOverride } from '@/surface/shortcut-overrides';
+import { rebind, removeOverrideOf } from '@/surface/shortcut-overrides';
 
 function keysOf(shortcut: Shortcut, apple: boolean): string {
     const meta = shortcut.meta || (shortcut.mod && apple);
@@ -27,7 +27,7 @@ describe('the command table', () => {
         for (const listener of ['window', 'workspace'] as const) {
             for (const apple of [true, false]) {
                 const seen = new Map<string, string>();
-                for (const [id, shortcut] of boundCommands(listener)) {
+                for (const [id, shortcut] of boundLists()[listener]) {
                     const keys = keysOf(shortcut, apple);
                     expect(seen.has(keys) ? `${id} and ${seen.get(keys)} share ${keys}` : id).toBe(id);
                     seen.set(keys, id);
@@ -38,12 +38,12 @@ describe('the command table', () => {
 
     test('the window binds what the start screen needs, and the workspace the rest', () => {
         expect(
-            boundCommands('window')
-                .map(([id]) => id)
+            boundLists()
+                .window.map(([id]) => id)
                 .sort()
         ).toEqual(['chat-new', 'find-in-files', 'palette', 'settings', 'settings-search', 'sidebar', 'window-new']);
-        expect(boundCommands('workspace').map(([id]) => id)).toContain('close-cell');
-        expect(boundCommands('workspace').map(([id]) => id)).not.toContain('tab-close');
+        expect(boundLists().workspace.map(([id]) => id)).toContain('close-cell');
+        expect(boundLists().workspace.map(([id]) => id)).not.toContain('tab-close');
     });
 
     test('a row has the words of every place it shows in', () => {
@@ -95,15 +95,15 @@ describe('the command table after a rebind', () => {
     }
 
     test('the new key finds the row, and the old one finds none', () => {
-        setOverride('palette', chord);
+        rebind('palette', chord);
 
         expect(commandForKey('window', press(chord), true)).toBe('palette');
         expect(commandForKey('window', press(DEFAULT_KEYS.palette), true)).toBeNull();
-        expect(commandKey('palette')).toBe(boundCommands('window').find(([id]) => id === 'palette')![1]);
+        expect(commandKey('palette')).toBe(boundLists().window.find(([id]) => id === 'palette')![1]);
     });
 
     test('a row a person rebound comes first, so a default of a later release never takes their key', () => {
-        setOverride('palette', DEFAULT_KEYS.sidebar);
+        rebind('palette', DEFAULT_KEYS.sidebar);
 
         expect(commandForKey('window', press(DEFAULT_KEYS.sidebar), true)).toBe('palette');
     });
@@ -112,8 +112,8 @@ describe('the command table after a rebind', () => {
         expect(commandKey('tab-close')).toBe(DEFAULT_KEYS['close-cell']);
         expect(commandKey('node-maximize')).toBe(DEFAULT_KEYS['cell-maximize']);
 
-        setOverride('close-cell', chord);
-        setOverride('cell-maximize', chord);
+        rebind('close-cell', chord);
+        rebind('cell-maximize', chord);
 
         expect(commandKey('tab-close')).toEqual(chord);
         expect(commandKey('node-maximize')).toEqual(chord);
@@ -123,7 +123,7 @@ describe('the command table after a rebind', () => {
         expect(commandKey('chat-turn-next')).toBeUndefined();
         expect(commandForKey('workspace', press(chord), true)).toBeNull();
 
-        setOverride('chat-turn-next', chord);
+        rebind('chat-turn-next', chord);
 
         expect(commandKey('chat-turn-next')).toEqual(chord);
         expect(commandForKey('workspace', press(chord), true)).toBe('chat-turn-next');
@@ -134,11 +134,11 @@ describe('the command table after a rebind', () => {
     });
 
     test('the aliases of a row stay with its own key', () => {
-        const larger = (): number => boundCommands('workspace').filter(([id]) => id === 'chat-text-larger').length;
+        const larger = (): number => boundLists().workspace.filter(([id]) => id === 'chat-text-larger').length;
 
         expect(larger()).toBe(3);
 
-        setOverride('chat-text-larger', chord);
+        rebind('chat-text-larger', chord);
 
         expect(larger()).toBe(1);
     });
@@ -146,7 +146,7 @@ describe('the command table after a rebind', () => {
     test('a command row of the editor shows the key its keymap row has now', () => {
         const before = commandKey('open-file-at-line');
 
-        setOverride('jumpToSource', chord);
+        rebind('jumpToSource', chord);
 
         expect(commandKey('open-file-at-line')).toEqual(chord);
         expect(before).not.toEqual(chord);

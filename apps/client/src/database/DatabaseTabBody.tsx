@@ -4,7 +4,7 @@ import { Button, EmptyState, Icon } from '@adecore/ui';
 import { ChevronRight, Database, Unplug } from 'lucide-react';
 import { useEffect, useEffectEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { asViewConnections, ensureDatabaseConnections, useDatabaseConnectionList, useDatabaseConnections, useWithheldPasswords } from '@/database/connections';
+import { asViewConnection, ensureDatabaseConnections, useDatabaseConnectionList, useDatabaseConnections, useWithheldPasswords } from '@/database/connections';
 import { DatabaseTabProvider, RuimteDatabaseProvider } from '@/database/RuimteDatabaseProvider';
 import { useFiles, type DatabaseTab } from '@/state/files';
 import { fireAndForget } from '@/transport-api/transport';
@@ -51,10 +51,7 @@ export function DatabaseBody({
     if (needsPassword && withheld[found.id] !== undefined) {
         return unavailable('withheld');
     }
-    const [connection] = asViewConnections([found]);
-    if (connection === undefined) {
-        return null;
-    }
+    const connection = asViewConnection(found);
     const location = <DatabaseLocation connection={connection} schema={surface.schema} />;
 
     return (

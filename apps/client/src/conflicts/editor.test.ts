@@ -4,22 +4,11 @@ import { EditorState, type StateCommand } from '@codemirror/state';
 import type { GitConflictResult } from '@ruimte/contracts';
 import { contentOf, fileOf, openInDraft } from '@/conflicts/conflict-model';
 import { blockChange, conflictEditing, setSpans, spansField, spansOf } from '@/conflicts/editor';
-
-function answer(patch: Partial<GitConflictResult> = {}): GitConflictResult {
-    return {
-        path: 'file.txt',
-        kind: 'text',
-        base: 'one\ntwo\nthree\n',
-        ours: 'one\nour two\nthree\n',
-        theirs: 'one\ntheir two\nthree\n',
-        hash: 'abc',
-        ...patch
-    };
-}
+import { conflictAnswer } from '../../testing/git-conflict';
 
 /* The editor's state as the overlay opens it, with the spans set the way the component sets them. */
 function opened(patch: Partial<GitConflictResult>): { state: EditorState; file: ReturnType<typeof fileOf> } {
-    const file = fileOf(answer(patch));
+    const file = fileOf(conflictAnswer(patch));
     const created = EditorState.create({ doc: file.text, extensions: [history(), conflictEditing] });
     const state = created.update({ effects: setSpans.of(spansOf(created.doc, file.spans)) }).state;
     return { state, file };

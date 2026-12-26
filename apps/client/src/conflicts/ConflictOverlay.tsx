@@ -1,4 +1,4 @@
-import { bothLines, sideLines, wandLines, type MergeSide } from '@adecore/merge';
+import { bothLines, sideLines, wandLines } from '@adecore/merge';
 import { Button, ButtonGroup, CloseButton, ContextMenu, Dialog, EmptyState, FormError, Icon, IconButton, ScrollArea, messageOf } from '@adecore/ui';
 import type { GitConflictFile, GitConflictsResult, GitOperation } from '@ruimte/contracts';
 import clsx from 'clsx';
@@ -27,7 +27,6 @@ import { DiffRowMenuItems } from '@/files/DiffRowMenuItems';
 import { basenameOf } from '@/paths/file-path';
 import { useToasts } from '@/state/toasts';
 import { fireAndForget } from '@/transport-api/transport';
-import { useTransport } from '@/workspace/context';
 import { nextActionId } from '@/worktree-rules/git-actions';
 import { conflictsDialog } from '@/worktrees/dialogs';
 
@@ -44,7 +43,7 @@ interface AiRun {
  * out for the one before lands in what that one read and never in the same path here.
  */
 export function ConflictOverlay() {
-    const request = conflictsDialog.useRequest((request) => request);
+    const request = conflictsDialog.useRequest();
     // The last one asked for, which stays drawn while the window closes.
     const [shown, setShown] = useState(request);
     if (request !== null && request !== shown) {
@@ -52,7 +51,7 @@ export function ConflictOverlay() {
     }
 
     return (
-        <Dialog.Root open={request !== null} onOpenChange={(next) => !next && conflictsDialog.close()}>
+        <Dialog.Root open={request !== null} onOpenChange={(next) => !next && conflictsDialog.set(null)}>
             <Dialog.Popup className="flex h-[760px] w-[min(1180px,94vw)] flex-col overflow-hidden p-0">
                 {shown !== null && <Conflicts key={`${shown.cwd}\u0000${shown.path ?? ''}`} cwd={shown.cwd} path={shown.path ?? null} />}
             </Dialog.Popup>
@@ -69,7 +68,6 @@ export function ConflictOverlay() {
  */
 function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly path: string | null }) {
     const { t } = useTranslation(['conflicts', 'common']);
-    const transport = useTransport();
     const status = useGitStatus(cwd);
     /* The last list the machine answered with, which a later read that fails leaves standing. */
     const [answer, setAnswer] = useState<GitConflictsResult | null>(null);
@@ -161,7 +159,7 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         return () => {
             cancelled = true;
         };
-    }, [transport, cwd, activeFile, errorText]);
+    }, [cwd, activeFile, errorText]);
 
     const failure = listFailure ?? (unread !== null && unread.path === activeFile ? unread.failure : null);
     const file = held !== null && held.path === activeFile ? held.file : null;
@@ -274,7 +272,7 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         }
     };
 
-    const close = (): void => conflictsDialog.close();
+    const close = (): void => conflictsDialog.set(null);
     const cache = (): ConflictCache => ({ files: files.current, drafts: drafts.current });
     const readerOf = (repository: string) => (path: string) => perform('git.conflict', { repository, path });
 
@@ -453,8 +451,8 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
                                     ours={answer?.ours ?? ''}
                                     theirs={answer?.theirs ?? ''}
                                     settled={settled}
-                                    onTake={(side: MergeSide) => current !== null && block !== null && apply(current, sideLines(block, side))}
-                                    onBoth={(first: MergeSide) => current !== null && block !== null && apply(current, bothLines(block, first))}
+                                    onTake={(side) => current !== null && block !== null && apply(current, sideLines(block, side))}
+                                    onBoth={(first) => current !== null && block !== null && apply(current, bothLines(block, first))}
                                 />
                             </div>
                         </>

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { behaviorOf } from '@/commands/behavior';
-import { generatedKinds } from '@/commands/generated';
+import { generatedOf } from '@/commands/generated';
 import { commandIds, commandSpec } from '@/commands/registry';
 import { runMenuCommand } from '@/commands/run';
+import { GO_VIEW_PREFIX } from '@/views/menu-extras';
 
 function menuCommand(palette: boolean): string {
     const id = commandIds().find((candidate) => {
@@ -64,11 +65,10 @@ describe('runMenuCommand', () => {
     });
 
     test('hands a generated row the part of its id after the prefix', () => {
-        const kind = generatedKinds().find((candidate) => candidate.run !== undefined);
-        expect(kind).toBeDefined();
-        const run = spyOn(kind!, 'run').mockImplementation(() => {});
+        const id = `${GO_VIEW_PREFIX}some-id`;
+        const run = spyOn(generatedOf(id)!, 'run').mockImplementation(() => {});
 
-        runMenuCommand(`${kind!.prefix}some-id`);
+        runMenuCommand(id);
 
         expect(run).toHaveBeenCalledWith('some-id');
         run.mockRestore();

@@ -8,6 +8,7 @@ import type {
     DatabaseConnectionsSavePayload
 } from '@ruimte/contracts';
 import { TransportError } from '@/transport-api/transport';
+import { turnOver } from '../../testing/settle';
 import { createDatabaseConnections, isOutsideProject, keepUnchanged, type ConnectionsTarget } from './connections.ts';
 import { isSavable } from './savable.ts';
 import { boundPasswordOf, memorySecretStore, passwordTarget, secretKeyOf, storedSecretOf, withheldPasswords, type DatabaseSecretStore } from './secrets.ts';
@@ -26,11 +27,6 @@ async function savedPassword(secrets: DatabaseSecretStore, id: string) {
 
 function at(connection: DatabaseConnection, config: Record<string, unknown>): DatabaseConnection {
     return { ...connection, config: { ...connection.config, ...config } as DatabaseConnection['config'] };
-}
-
-/* Lets every pending promise run, without a timer. */
-function drained(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
 }
 
 /* A machine that keeps one project's connections, checks the rev of every save, and holds a save back while `hold` is set. */
@@ -59,6 +55,7 @@ function machine(initial: DatabaseConnections) {
                 return {};
             }
             if (type === 'database.agentAccess') {
+                await before?.();
                 return { access };
             }
             if (type === 'database.agentAccess.set') {
@@ -127,9 +124,9 @@ function machine(initial: DatabaseConnections) {
 }
 
 async function opened(initial: DatabaseConnections, secrets = memorySecretStore()) {
-    const notes: string[] = [];
+    const notes: { title: string; description: string; id?: string }[] = [];
     const fake = machine(initial);
-    const model = createDatabaseConnections({ secrets, notify: (title) => notes.push(title) });
+    const model = createDatabaseConnections({ secrets, notify: (title, description, id) => notes.push({ title, description, id }) });
     model.attach({ endpointId: 'local', projectId: 'p', transport: fake.transport });
     await model.ready();
     return { model, fake, notes, secrets };
@@ -274,14 +271,14 @@ describe('the connections of a project', () => {
         const logs: DatabaseConnection = { ...SHOP, id: 'logs', name: 'Logs' };
         fake.elsewhere([SHOP, logs]);
         expect(model.store.getState().saved).toEqual([SHOP]);
-        await drained();
+        await turnOver();
         expect(model.list(model.store.getState()).find((connection) => connection.id === 'logs')?.config.password).toBe('swordfish');
 
         const cache: DatabaseConnection = { id: 'cache', name: 'Cache', shared: false, config: { engine: 'sqlite', path: '/repo/cache.db' } };
         fake.elsewhere([SHOP, logs, cache]);
         fake.elsewhere([SHOP]);
         expect(model.store.getState().saved).toEqual([SHOP]);
-        await drained();
+        await turnOver();
         expect(model.store.getState().saved).toEqual([SHOP]);
     });
 
@@ -380,20 +377,11 @@ describe('a secret store that fails', () => {
         };
     }
 
-    async function noted(initial: DatabaseConnections, secrets: DatabaseSecretStore) {
-        const notes: { title: string; description: string; id?: string }[] = [];
-        const fake = machine(initial);
-        const model = createDatabaseConnections({ secrets, notify: (title, description, id) => notes.push({ title, description, id }) });
-        model.attach({ endpointId: 'local', projectId: 'p', transport: fake.transport });
-        await model.ready();
-        return { model, fake, notes };
-    }
-
     test('a password that cannot be read is said, the connection opens without it, and the next read tries again', async () => {
         const secrets = memorySecretStore();
         await savePassword(secrets, SHOP, 'hunter2');
         const fail = { read: true };
-        const { model, notes } = await noted({ rev: 1, connections: [SHOP] }, failing(secrets, fail));
+        const { model, notes } = await opened({ rev: 1, connections: [SHOP] }, failing(secrets, fail));
         expect(model.store.getState().status).toBe('ready');
         expect(model.list(model.store.getState())[0]!.config).not.toHaveProperty('password');
         expect(notes).toEqual([
@@ -408,7 +396,7 @@ describe('a secret store that fails', () => {
     test('a password that cannot be saved is said, works in this window, and is saved with the next edit', async () => {
         const secrets = memorySecretStore();
         const fail = { write: true };
-        const { model, fake, notes } = await noted({ rev: 1, connections: [] }, failing(secrets, fail));
+        const { model, fake, notes } = await opened({ rev: 1, connections: [] }, failing(secrets, fail));
         await model.edit([at(SHOP, { password: 'hunter2' })]);
         expect(fake.document().connections).toEqual([SHOP]);
         expect(model.list(model.store.getState())[0]!.config.password).toBe('hunter2');
@@ -424,7 +412,7 @@ describe('a secret store that fails', () => {
     test('a password that cannot be removed with its connection is said', async () => {
         const secrets = memorySecretStore();
         await savePassword(secrets, SHOP, 'hunter2');
-        const { model, notes } = await noted({ rev: 1, connections: [SHOP] }, failing(secrets, { write: true }));
+        const { model, notes } = await opened({ rev: 1, connections: [SHOP] }, failing(secrets, { write: true }));
         await model.edit([]);
         expect(notes).toEqual([{ title: 'Could not remove the password of Shop', description: 'The disk is full', id: 'database-secrets-removeFailed' }]);
     });
@@ -463,7 +451,7 @@ describe('what the agents of the project get', () => {
         const { model, fake } = await opened({ rev: 1, connections: [] });
         await model.edit([at(SHOP, { password: 'hunter2' }), draft]);
         fake.reopen();
-        await drained();
+        await turnOver();
         expect(fake.handed).toEqual([{}, { shop: 'hunter2' }, { shop: 'hunter2' }]);
     });
 
@@ -480,7 +468,19 @@ describe('what the agents of the project get', () => {
         const { model, notes } = await opened({ rev: 1, connections: [SHOP] });
         await model.setAgentAccess('shop', 'write');
         expect(model.store.getState().agentAccess).toEqual({});
-        expect(notes).toEqual(['Could not change agent access']);
+        expect(notes.map((note) => note.title)).toEqual(['Could not change agent access']);
+    });
+
+    test('what agents may do stays unknown while the machine did not say', async () => {
+        const fake = machine({ rev: 1, connections: [SHOP] });
+        fake.next('database.agentAccess', () => Promise.reject(new TransportError('failed', 'Not now')));
+        const model = createDatabaseConnections({ secrets: memorySecretStore(), notify: () => undefined });
+        model.attach({ endpointId: 'local', projectId: 'p', transport: fake.transport });
+        await model.ready();
+        expect(model.store.getState()).toMatchObject({ status: 'ready', agentAccess: null });
+
+        await model.reload();
+        expect(model.store.getState().agentAccess).toEqual({});
     });
 });
 
