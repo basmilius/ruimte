@@ -33,10 +33,12 @@ final class MachineProjectList {
 
     // A push from the machine's page to its projects leaves one page before the next appears.
     @ObservationIgnored private lazy var viewers = LiveHolds(
-        graceMilliseconds: 2_000, began: { [weak self] in self?.live.start() },
-        ended: { [weak self] in self?.live.stop() })
+        graceMilliseconds: 2_000, ended: { [weak self] in self?.live.stop() })
 
-    func follow() { viewers.retain() }
+    func follow() {
+        viewers.retain()
+        live.start()
+    }
 
     func unfollow() { viewers.release() }
 
@@ -71,7 +73,7 @@ struct MachineProjectsPage: View {
                 Section {
                     MachineProjectsHeading(title: String(localized: "Chats"))
                     if session.connected {
-                        NewChatRow(machines: [session.machine]) { _ in newChat = true }
+                        NewChatRow { newChat = true }
                     }
                     if let chats = list.chats {
                         Button {
@@ -200,18 +202,16 @@ struct OpenFolderSheet: View {
 
     private func open() async {
         let path = folder.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return }
         var payload: [String: JSONValue] = ["folder": .string(path), "createFolder": .bool(createFolder)]
         if !projectName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             payload["name"] = .string(projectName)
         }
         await work.perform {
             let result = try await session.rpc.request(.projectOpen, payload: .object(payload))
-            if let id = try? result.decoded(as: ProjectOpenResult.self).summary.projectId {
-                session.retainProject(id)
-                await session.releaseProject(id)
-                openWorkspace(MobileWorkspace(session: session, projectID: id))
-            }
+            let id = try result.decoded(as: ProjectOpenResult.self).summary.projectId
+            session.retainProject(id)
+            await session.releaseProject(id)
+            openWorkspace(MobileWorkspace(session: session, projectID: id))
             dismiss()
         }
     }

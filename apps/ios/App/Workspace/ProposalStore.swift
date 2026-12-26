@@ -47,21 +47,7 @@ final class ProposalStore {
     /// Reads again what the last read missed, for a chat that shows its cards now. Each missed list is asked on its own,
     /// since a refresh would join a read still waiting on the other list and ask nothing new.
     func readAgainIfFailed() async {
-        if unread.contains(.chatProposals), let result = await read(.chatProposals, as: ProjectProposals.self) {
-            setProjects(result.proposals)
-        }
-        if unread.contains(.tunnelProposals), let result = await read(.tunnelProposals, as: TunnelProposals.self) {
-            setTunnels(result)
-        }
-        if unread.contains(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
-            setMerges(result)
-        }
-        if unread.contains(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
-            setLaunches(result)
-        }
-        if unread.contains(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
-            setSecrets(result)
-        }
+        await readLists { unread.contains($0) }
     }
 
     /// The secret cards of one chat, the oldest first. A card belongs to the chat whose node asked.
@@ -115,30 +101,23 @@ final class ProposalStore {
     }
 
     private func read() async {
-        let machine = client as? MachineFeatures
-        if machine?.answers(.chatProposals) == true,
-            let result = await read(.chatProposals, as: ProjectProposals.self)
-        {
+        await readLists { client.machineAnswers($0) }
+    }
+
+    private func readLists(where wanted: (WireRequest) -> Bool) async {
+        if wanted(.chatProposals), let result = await read(.chatProposals, as: ProjectProposals.self) {
             setProjects(result.proposals)
         }
-        if machine?.answers(.tunnelProposals) == true,
-            let result = await read(.tunnelProposals, as: TunnelProposals.self)
-        {
+        if wanted(.tunnelProposals), let result = await read(.tunnelProposals, as: TunnelProposals.self) {
             setTunnels(result)
         }
-        if machine?.answers(.gitMergeProposals) == true,
-            let result = await read(.gitMergeProposals, as: MergeProposals.self)
-        {
+        if wanted(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
             setMerges(result)
         }
-        if machine?.answers(.launchApprovals) == true,
-            let result = await read(.launchApprovals, as: LaunchApprovals.self)
-        {
+        if wanted(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
             setLaunches(result)
         }
-        if machine?.answers(.secretRequests) == true,
-            let result = await read(.secretRequests, as: SecretRequests.self)
-        {
+        if wanted(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
             setSecrets(result)
         }
     }

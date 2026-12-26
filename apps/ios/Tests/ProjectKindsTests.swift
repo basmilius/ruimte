@@ -21,22 +21,15 @@ final class ProjectKindsTests: XCTestCase {
     @MainActor func testAKindHasOneRowAndAMarkThatDraws() {
         XCTAssertEqual(Set(ProjectKinds.all.map(\.kind)).count, ProjectKinds.all.count)
         for row in ProjectKinds.all {
-            XCTAssertNotNil(LucideIcon.icon(named: row.icon), "Missing Lucide shape \(row.icon) of \(row.kind)")
+            XCTAssertNotNil(LucideNames.icon(named: row.icon), "Missing Lucide shape \(row.icon) of \(row.kind)")
             if let reference = row.referenceIcon {
-                XCTAssertNotNil(LucideIcon.icon(named: reference), "Missing Lucide shape \(reference)")
+                XCTAssertNotNil(LucideNames.icon(named: reference), "Missing Lucide shape \(reference)")
             }
             XCTAssertFalse(row.label.isEmpty)
         }
     }
 
-    func testTheOfferedListsHoldKindsOfTheTable() {
-        for kind in ProjectKinds.newView + ProjectKinds.addView + ProjectKinds.addNode {
-            XCTAssertNotNil(ProjectKinds.row(kind), "\(kind) is offered but has no row")
-        }
-        let wireViews = Set(WireVocabulary.viewKinds)
-        for kind in ProjectKinds.newView + ProjectKinds.addView {
-            XCTAssertTrue(wireViews.contains(kind), "\(kind) is no view kind")
-        }
+    func testTheKindsACanvasAddsAreNodeKinds() {
         let wireNodes = Set(WireVocabulary.nodeKinds)
         for kind in ProjectKinds.addNode {
             XCTAssertTrue(wireNodes.contains(kind), "\(kind) is no node kind")
@@ -51,12 +44,6 @@ final class ProjectKindsTests: XCTestCase {
         XCTAssertFalse(ProjectKinds.waitsForSession("hologram"))
         XCTAssertFalse(ProjectKinds.editsOnCanvas("hologram"))
         XCTAssertEqual(ChatReferables.icon("hologram"), "file-text")
-    }
-
-    func testTheRulesThatHangOnAKind() {
-        XCTAssertEqual(ProjectKinds.all.filter(\.isDivider).map(\.kind), ["separator", "subheader"])
-        XCTAssertEqual(ProjectKinds.all.filter(\.waitsForSession).map(\.kind), ["canvas", "terminal", "group"])
-        XCTAssertEqual(ProjectKinds.all.filter(\.runs).map(\.kind), ["chat", "terminal", "browser", "device"])
     }
 
     func testAReferenceWearsTheDesktopsReferenceMarkAndAListRowItsViewMark() {

@@ -1,40 +1,28 @@
 import Foundation
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
 
 final class DocumentSceneTests: XCTestCase {
-    func testBundledRendererMatchesDaemonScenesForAllDrawingKindsAndDiagrams() async throws {
+    func testBundledRendererMatchesDaemonScenesForAllDrawingKinds() async throws {
         let renderer = LocalDocumentRenderer()
         for fixture in try fixtures() {
-            let kind = try XCTUnwrap(fixture["kind"]?.stringValue)
-            let document = try XCTUnwrap(fixture["document"])
-            let result = try await renderer.render(kind: kind, document: document)
-            XCTAssertEqual(result, fixture["scene"], kind)
+            let result = try await renderer.render(XCTUnwrap(fixture["document"]))
+            XCTAssertEqual(result, fixture["scene"])
         }
     }
 
     @MainActor func testTheMachinesSceneIsUsedWithoutOpeningTheDocument() async throws {
-        let client = DocumentSceneClient()
-        let result = try await DocumentSceneLoader.load(
-            client: client, projectID: "project", viewID: "view", kind: "drawing")
-        XCTAssertEqual(result, client.scene)
-        XCTAssertEqual(client.requests.map(\.0), [.drawingPaths])
-    }
-
-    @MainActor func testAccessErrorsAreNotRetriedThroughAnotherEndpoint() async {
-        let client = DocumentSceneClient()
-        client.failure = .server(code: "forbidden", message: "Not authorized")
-        do {
-            _ = try await DocumentSceneLoader.load(
-                client: client, projectID: "project", viewID: "view", kind: "drawing")
-            XCTFail("The request should have failed")
-        } catch {
-            XCTAssertEqual(error as? MachineClientError, client.failure)
-        }
-        XCTAssertEqual(client.requests.map(\.0), [.drawingPaths])
+        let scene: JSONValue = .object([
+            "rev": .number(0),
+            "bounds": .object(["x": .number(0), "y": .number(0), "w": .number(0), "h": .number(0)]),
+            "elements": .array([]),
+        ])
+        let client = ScriptedMachine([.diagramLayout: { _ in scene }])
+        let result = try await DocumentSceneLoader.load(client: client, projectID: "project", viewID: "view")
+        XCTAssertEqual(result, scene)
+        XCTAssertEqual(client.requests, [.diagramLayout])
     }
 
     func testDocumentTextCannotExecuteJavaScript() async throws {
@@ -49,7 +37,7 @@ final class DocumentSceneTests: XCTestCase {
                 ])
             ]),
         ])
-        let result = try await LocalDocumentRenderer().render(kind: "drawing", document: document)
+        let result = try await LocalDocumentRenderer().render(document)
         XCTAssertEqual(
             result["elements"]?.arrayValue?.first?["text"]?.arrayValue?.first?["text"],
             .string("'); throw new Error('injected'); //"))
@@ -59,23 +47,4 @@ final class DocumentSceneTests: XCTestCase {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "document-scenes", withExtension: "json"))
         return try XCTUnwrap(JSONValue.decode(Data(contentsOf: url)).arrayValue)
     }
-}
-
-@MainActor private final class DocumentSceneClient: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    var failure: MachineClientError?
-    var document: JSONValue = .object(["version": .number(1), "rev": .number(0), "elements": .array([])])
-    let scene: JSONValue = .object([
-        "rev": .number(0), "bounds": .object(["x": .number(0), "y": .number(0), "w": .number(0), "h": .number(0)]),
-        "elements": .array([]),
-    ])
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if type.rawValue.hasSuffix(".open") { return .object(["document": document]) }
-        if let failure { throw failure }
-        return scene
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

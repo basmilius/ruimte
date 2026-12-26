@@ -15,7 +15,7 @@ import RuimteWatchLink
 
     /// Whether this machine can run Voice for a watch.
     static func offers(_ client: any MachineRequesting) async -> Bool {
-        guard (client as? MachineFeatures)?.answers(.voiceKeyStatus) == true,
+        guard client.machineAnswers(.voiceKeyStatus),
             let status = try? await client.request(.voiceKeyStatus).decoded(as: VoiceKeyStatus.self)
         else { return false }
         return status.present && status.outlivesLink == true

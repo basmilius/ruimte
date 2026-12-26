@@ -175,6 +175,8 @@ final class DeviceViewModel {
     var takesKeys: Bool { takesInput && tools.contains("keyboard") }
     var canErase: Bool { device.map(DeviceTools.canErase) ?? false }
     private(set) var erasing = false
+    /// Why the machine refused the last shake or paste, until the person does something else on the device.
+    private(set) var problem: String?
 
     func start() {
         guard reference != nil else { return }
@@ -226,7 +228,10 @@ final class DeviceViewModel {
         Task { await live.refresh() }
     }
 
-    func press(_ button: String) { send(.object(["kind": .string("button"), "button": .string(button)])) }
+    func press(_ button: String) {
+        problem = nil
+        send(.object(["kind": .string("button"), "button": .string(button)]))
+    }
 
     func key(_ phase: String, usage: Int) {
         guard takesKeys else { return }
@@ -236,36 +241,39 @@ final class DeviceViewModel {
     /// ⌘V pastes this phone's clipboard through the device's, so accents and emoji arrive as they are.
     func paste() {
         guard let device, takesKeys, tools.contains("clipboard"),
-            (client as? MachineClient)?.answers(.deviceClipboard) == true, let text = UIPasteboard.general.string
+            client.machineAnswers(.deviceClipboard), let text = UIPasteboard.general.string
         else { return }
         var payload = DeviceView.target(device)
         payload["text"] = .string(text)
         payload["paste"] = .bool(true)
-        Task { _ = try? await client.request(.deviceClipboard, payload: .object(payload)) }
+        Task { await ask(.deviceClipboard, payload: .object(payload)) }
     }
 
-    func act(_ name: String) {
+    func act(_ name: String) async {
         guard let device else { return }
-        Task { _ = try? await client.request(.deviceAction, payload: DeviceTools.action(device, name)) }
+        await ask(.deviceAction, payload: DeviceTools.action(device, name))
     }
 
-    /// Erases a simulator or an emulator as the desktop does: a running one stops first, and a simulator starts
-    /// again after, since an emulator starts again by itself.
+    private func ask(_ request: WireRequest, payload: JSONValue) async {
+        problem = nil
+        do {
+            _ = try await client.request(request, payload: payload)
+        } catch {
+            // A dropped link shows as offline.
+            if live.isConnected { problem = error.localizedDescription }
+        }
+    }
+
     func erase() async {
         guard let device, canErase, !erasing else { return }
         erasing = true
         defer { erasing = false }
-        let running = device.state == .booted
+        if canStop {
+            detach()
+            frame = nil
+        }
         do {
-            if canStop {
-                detach()
-                frame = nil
-                _ = try await client.request(.deviceShutdown, payload: .object(DeviceView.target(device)))
-            }
-            _ = try await client.request(.deviceAction, payload: DeviceTools.action(device, "erase"))
-            if running && device.platform == .ios && device.capabilities.boot {
-                _ = try await client.request(.deviceBoot, payload: .object(DeviceView.target(device)))
-            }
+            try await DeviceTools.erase(device, client: client)
             phase = .finding
             await live.refresh()
         } catch {
@@ -280,6 +288,7 @@ final class DeviceViewModel {
     func touch(_ phase: String, at position: CGPoint) {
         guard takesInput else { return }
         if phase == "down" {
+            problem = nil
             gestureFromBottom = position.y >= DeviceView.bottomEdge
         } else if phase == "move" {
             let now = Date()
@@ -416,6 +425,8 @@ struct DeviceViewPage: View {
         .overlay(alignment: .top) {
             if model.phase == .offline {
                 pill(String(localized: "Reconnecting to the machine"), icon: "wifi-off")
+            } else if model.phase == .streaming, let problem = model.problem {
+                pill(problem, icon: "triangle-alert")
             } else if model.phase == .streaming && !model.takesInput {
                 pill(String(localized: "Read-only preview"), icon: "eye")
             }
@@ -442,7 +453,9 @@ struct DeviceViewPage: View {
                                 model.rotate(left: false)
                             }
                             if model.tools.contains("shake") {
-                                Button(String(localized: "Shake"), lucideIcon: "vibrate") { model.act("shake") }
+                                Button(String(localized: "Shake"), lucideIcon: "vibrate") {
+                                    Task { await model.act("shake") }
+                                }
                             }
                         }
                         if model.device != nil && !model.tools.isEmpty {

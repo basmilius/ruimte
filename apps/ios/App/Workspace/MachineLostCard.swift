@@ -9,7 +9,7 @@ enum MachineLost {
         !connected && (failedAttempts > 0 || problem != nil)
     }
 
-    /// The phone keeps trying on its own until its third try failed; after that only Try again does.
+    /// The first three failures show a spinner, later ones the reason and Try again, while the phone keeps trying.
     static func retrying(failedAttempts: Int) -> Bool { failedAttempts < 3 }
 
     /// "Last connected 4m ago", from the session's `lastSeen`, the moment the Machines page names too.

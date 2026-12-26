@@ -11,8 +11,7 @@ import WebKit
 @MainActor @Observable final class PortSite: PortProxyHost {
     /// Whether the machine answers the port streams; an older one keeps refusing every loopback address.
     static func available(on client: any MachineRequesting) -> Bool {
-        guard let features = client as? MachineFeatures else { return false }
-        return features.answers(.portOpen)
+        client.machineAnswers(.portOpen)
     }
 
     private static var sites: [String: PortSite] = [:]

@@ -31,13 +31,10 @@ struct CanvasAddSheet: View {
         _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
     }
 
-    private var agents: [(kind: String, name: String)]? {
-        catalog.providers.map { AgentCatalog.installedChats($0).map { ($0.kind, $0.name) } }
-    }
     /// A chat whose model is chosen in the chat itself runs no agent picked here.
     private var choosesInChat: Bool { agentKind == "" }
-    private var agent: (kind: String, name: String)? {
-        choosesInChat ? nil : agents?.first { $0.kind == agentKind } ?? agents?.first
+    private var agent: ProviderInfo? {
+        choosesInChat ? nil : catalog.agents?.first { $0.kind == agentKind } ?? catalog.agents?.first
     }
     private var canvasName: String { workspace.view(viewID).text("name", fallback: String(localized: "Canvas")) }
     private var needsDetail: Bool { (kind == "browser" || kind == "file") && detail.isEmpty }
@@ -47,9 +44,20 @@ struct CanvasAddSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-                        ForEach(ProjectKinds.addNode, id: \.self) { tile($0) }
+                        ForEach(ProjectKinds.addNode, id: \.self) { tileKind in
+                            ProjectKindTile(kind: tileKind, picked: kind == tileKind, minHeight: 72) {
+                                kind = tileKind
+                                detail = ""
+                            }
+                            .font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+                            .accessibilityIdentifier("canvasAdd.\(tileKind)")
+                        }
                     }
-                    if kind == "chat" { agentRow }
+                    if kind == "chat" {
+                        ChatAgentRow(
+                            agents: catalog.agents, agent: agent, machine: workspace.session.machine.name,
+                            selection: $agentKind, withoutAgent: String(localized: "Choose a model in the chat"))
+                    }
                     field(String(localized: "\(ProjectKinds.label(kind)) name"), text: $name)
                     switch kind {
                     case "browser":
@@ -99,29 +107,6 @@ struct CanvasAddSheet: View {
         }
     }
 
-    private func tile(_ tileKind: String) -> some View {
-        let picked = kind == tileKind
-        return Button {
-            kind = tileKind
-            detail = ""
-        } label: {
-            VStack(spacing: 8) {
-                LucideIcon(name: WorkspaceViewIcon.name(kind: tileKind, chosen: nil), size: 20)
-                Text(ProjectKinds.label(tileKind)).font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .foregroundStyle(MobileStyle.text)
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .background(picked ? MobileStyle.text.opacity(0.14) : MobileStyle.fill, in: .rect(cornerRadius: 16))
-            .overlay {
-                if picked { RoundedRectangle(cornerRadius: 16).strokeBorder(MobileStyle.text, lineWidth: 2) }
-            }
-            .contentShape(.rect(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(picked ? .isSelected : [])
-        .accessibilityIdentifier("canvasAdd.\(tileKind)")
-    }
-
     private func field(_ prompt: String, text: Binding<String>) -> some View {
         TextField(prompt, text: text)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -129,39 +114,6 @@ struct CanvasAddSheet: View {
             .padding(.horizontal, 14)
             .frame(minHeight: 48)
             .background(MobileStyle.fill, in: .rect(cornerRadius: 14))
-    }
-
-    /// Which agent a chat runs, as a row that opens the machine's agents.
-    @ViewBuilder private var agentRow: some View {
-        if let agents, agents.isEmpty {
-            Text("No chat agent is installed on \(workspace.session.machine.name).")
-                .font(.footnote).foregroundStyle(MobileStyle.muted)
-        } else if let agents {
-            Menu {
-                Picker(String(localized: "Chat with"), selection: $agentKind) {
-                    ForEach(agents, id: \.kind) { agent in
-                        Text(agent.name).tag(Optional(agent.kind))
-                    }
-                    Text("Choose a model in the chat").tag(Optional(""))
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Text("Chat with").foregroundStyle(MobileStyle.text)
-                    Spacer(minLength: 8)
-                    if let agent { ProviderMark(provider: agent.kind, size: 16) }
-                    Text(verbatim: agent?.name ?? String(localized: "Choose a model in the chat"))
-                        .foregroundStyle(MobileStyle.muted)
-                    Image(lucide: "chevrons-up-down", size: 14).foregroundStyle(MobileStyle.muted)
-                }
-                .font(.callout)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 48)
-                .background(MobileStyle.fill, in: .rect(cornerRadius: 14))
-            }
-        } else {
-            MobileLoadingRow(String(localized: "Finding the agents on this machine"))
-                .frame(maxWidth: .infinity, minHeight: 48)
-        }
     }
 
     private func add() {
@@ -195,11 +147,11 @@ struct CanvasAddSheet: View {
             defer { saving = false }
             do {
                 let account = try await catalog.prepare(provider: provider, project: workspace.document)
-                var extra: [String: JSONValue] = ["provider": .string(provider), "providerFixed": .bool(true)]
-                if let account { extra["account"] = .string(account) }
                 catalog.problem = nil
                 choosingAccount = false
-                let outcome = await place(extra, title: AgentDirectory.shared.name(provider))
+                let outcome = await place(
+                    NewViewFactory.chatNode(provider: provider, account: account),
+                    title: AgentDirectory.shared.name(provider))
                 if outcome == .saved { AppUsage.count(.chatStarted) }
             } catch {
                 catalog.problem = error.localizedDescription
