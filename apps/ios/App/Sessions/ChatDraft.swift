@@ -71,19 +71,6 @@ final class ChatQueueEditing: Codable, Equatable, Sendable {
     }
 }
 
-enum ChatDraftLimits {
-    static let files = MessageLimits.files
-    static let bytes = MessageLimits.bytes
-    static let characters = MessageLimits.characters
-    static let pasteBytes = MessageLimits.inlineTextBytes
-
-    static func attachmentProblem(count: Int, bytes: Int) -> String? {
-        if count > files { return String(localized: "Choose up to 8 files per message.") }
-        if bytes > Self.bytes { return String(localized: "At most 10 MiB in total per message.") }
-        return nil
-    }
-}
-
 actor ChatDraftFiles {
     nonisolated let directory: URL
     private var savedRevision = -1
@@ -119,7 +106,7 @@ actor ChatDraftFiles {
 
     func stage(data: Data, name: String, mime: String) throws -> ChatUpload {
         guard !data.isEmpty else { throw DraftFailure(String(localized: "This file is empty.")) }
-        guard data.count <= ChatDraftLimits.bytes else {
+        guard data.count <= MessageLimits.bytes else {
             throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
         }
         let descriptor = ChatUploadDescriptor(id: UUID(), name: Self.safeName(name), mime: mime, size: data.count)
@@ -372,7 +359,7 @@ final class ChatComposition {
 
     private func checkRoom(for added: [SharedFile]) throws {
         guard !added.isEmpty else { return }
-        if let problem = ChatDraftLimits.attachmentProblem(
+        if let problem = MessageLimits.attachmentProblem(
             count: uploads.count + imports.count + added.count,
             bytes: uploads.reduce(added.reduce(0) { $0 + $1.size }) { $0 + $1.size })
         {
@@ -562,9 +549,7 @@ final class ChatComposition {
     var importing: Bool { imports.contains { $0.error == nil } }
     var restoreFailed: Bool { !canSave }
     var validation: String? {
-        if text.utf16.count > ChatDraftLimits.characters {
-            return String(localized: "Messages can contain at most 120,000 characters.")
-        }
+        if let problem = MessageLimits.textProblem(text) { return problem }
         let tokens = ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills)
         if Set(tokens.filter { $0.kind == "@" }.map(\.value)).count > 64 {
             return String(localized: "Choose up to 64 file mentions.")
@@ -574,12 +559,13 @@ final class ChatComposition {
         }
         if chats.count > 16 { return String(localized: "Choose up to 16 conversations.") }
         if references.count > 16 { return String(localized: "Choose up to 16 views and nodes.") }
-        return ChatDraftLimits.attachmentProblem(count: uploads.count, bytes: uploads.reduce(0) { $0 + $1.size })
+        return MessageLimits.attachmentProblem(count: uploads.count, bytes: uploads.reduce(0) { $0 + $1.size })
     }
 
     func reserve(_ name: String) -> UUID? {
-        guard uploads.count + imports.count < ChatDraftLimits.files else {
-            problem = String(localized: "Choose up to 8 files per message.")
+        // The size is known only once the file is read, so finishImport checks that.
+        if let problem = MessageLimits.attachmentProblem(count: uploads.count + imports.count + 1, bytes: 0) {
+            self.problem = problem
             return nil
         }
         let id = UUID()
@@ -595,7 +581,7 @@ final class ChatComposition {
                 await files.discard(upload)
                 return
             }
-            if let problem = ChatDraftLimits.attachmentProblem(
+            if let problem = MessageLimits.attachmentProblem(
                 count: uploads.count + 1, bytes: uploads.reduce(upload.size) { $0 + $1.size })
             {
                 await files.discard(upload)
@@ -623,7 +609,7 @@ final class ChatComposition {
     }
 
     private func convertPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
-        let room = ChatDraftLimits.bytes - uploads.reduce(0) { $0 + $1.size }
+        let room = MessageLimits.bytes - uploads.reduce(0) { $0 + $1.size }
         let photo = await Task.detached { MessagePhoto(data, room: room) }.value
         await finishImport(id, data: photo?.data ?? data, name: photo?.name(name) ?? name, mime: photo?.mime ?? mime)
     }
@@ -689,7 +675,7 @@ final class ChatComposition {
     }
 
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {
-        if let problem = ChatDraftLimits.attachmentProblem(
+        if let problem = MessageLimits.attachmentProblem(
             count: uploads.count + added.count, bytes: (uploads + added).reduce(0) { $0 + $1.size })
         {
             throw DraftFailure(problem)

@@ -99,7 +99,6 @@ struct ChatPreparePreview: Identifiable, Equatable {
     private(set) var busy = false
     var preview: ChatPreparePreview?
     var failure: String?
-    var prepared: String?
     @ObservationIgnored private var attachments: [MachineAttachment] = []
 
     init(context: ChatContentContext, source: ChatReplySource, language: String, code: String) {
@@ -115,7 +114,7 @@ struct ChatPreparePreview: Identifiable, Equatable {
         defer { busy = false }
         do {
             let machineID = try await machineID()
-            await attach(ChatShellPrepare.terminals(workspace.storedViews))
+            try await attach(ChatShellPrepare.terminals(workspace.storedViews))
             let answer = try await context.client.request(
                 .sessionPreparePreview,
                 payload: .object([
@@ -139,7 +138,6 @@ struct ChatPreparePreview: Identifiable, Equatable {
             _ = try await context.client.request(
                 .sessionPrepare,
                 payload: .object(["machineId": .string(preview.machineID), "token": .string(target.token)]))
-            prepared = target.title
             close()
             return true
         } catch {
@@ -185,10 +183,8 @@ struct ChatPreparePreview: Identifiable, Equatable {
             message: String(localized: "This chat's machine is not connected."))
     }
 
-    private func attach(_ terminals: Set<String>) async {
-        guard
-            let list = try? await context.client.request(.sessionList).decoded(as: SessionListResult.self)
-        else { return }
+    private func attach(_ terminals: Set<String>) async throws {
+        let list = try await context.client.request(.sessionList).decoded(as: SessionListResult.self)
         for info in list.sessions {
             let id = info.sessionId
             guard terminals.contains(id), !info.exited, info.agent.present == nil else { continue }
@@ -221,7 +217,7 @@ struct ChatPrepareButton: View {
 
     var body: some View {
         if let context, let source, context.workspace != nil, context.connected,
-            (context.client as? MachineFeatures)?.answers(.sessionPreparePreview) == true
+            context.client.machineAnswers(.sessionPreparePreview)
         {
             Button {
                 let next = flow ?? ChatPrepareFlow(context: context, source: source, language: language, code: code)

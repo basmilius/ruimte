@@ -9,11 +9,13 @@ public enum WireConstants {
     public static let pushHKDFSalt: String = "pulsar-push-encryption-v1"
     public static let bytesReadMaxBytes: Double = 33554432
     public static let chatModelMaxBytes: Int = 52428800
+    public static let chatRequestsPerChat: Int = 8
+    public static let chatAttachmentsMaxCount: Int = 8
+    public static let chatAttachmentsMaxBytes: Int = 10485760
     public static let bytesReplyKind: Int = 1
     public static let bytesReplyMaxBytes: Int = 278528
     public static let directChannelLabel: String = "ruimte"
     public static let directPieceChars: Int = 16000
-    public static let directBinaryPieceBytes: Int = 65536
     public static let directCompression: String = "deflate-raw"
     public static let directPingIdleMs: Double = 2000
     public static let directPingTimeoutMs: Double = 10000
@@ -21,7 +23,6 @@ public enum WireConstants {
     public static let addressBookURL: String = "https://pulsar.ruimte.app"
     public static let appRedirectURI: String = "ruimte://pulsar/callback"
     public static let accountDeleteWord: String = "DELETE"
-    public static let statementPublicKeys: [String] = ["8Z2XUxof6KwRqMW-QjvpONNclpj_5bn811INsr_Lb9k"]
 }
 
 public struct AccessRequestPayload: Codable, Sendable, Equatable {
@@ -2735,31 +2736,6 @@ public enum DirectVerdictFrame: Codable, Sendable, Equatable {
 
     private enum Tag: String, CodingKey { case value = "type" }
 }
-
-public struct ServerPingPayload: Codable, Sendable, Equatable {
-
-
-    public init() {
-
-    }
-
-    public init(from decoder: Decoder) throws {
-        _ = try WireSchema.validate("ServerHelloPayloadSchema", JSONValue(from: decoder))
-        _ = try decoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        _ = encoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case unused
-    }
-}
-
-public typealias ServerHelloPayload = ServerPingPayload
 
 public struct ServerHelloResult: Codable, Sendable, Equatable {
     public let `version`: String
@@ -13900,28 +13876,6 @@ public struct GitConflictDetail: Codable, Sendable, Equatable {
     }
 }
 
-public struct GitResolveResult: Codable, Sendable, Equatable {
-    public let `remaining`: Int64
-
-    public init(`remaining`: Int64) {
-        self.`remaining` = `remaining`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `remaining` = try container.decode(Int64.self, forKey: .`remaining`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`remaining`, forKey: .`remaining`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `remaining` = "remaining"
-    }
-}
-
 public struct GitResolveAiResult: Codable, Sendable, Equatable {
     public let `blocks`: [GitResolveAiBlock]
     public let `note`: String?
@@ -17149,28 +17103,6 @@ public struct VoiceProject: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case `id` = "id"
         case `name` = "name"
-    }
-}
-
-public struct VoiceStopResult: Codable, Sendable, Equatable {
-    public let `stopped`: Bool
-
-    public init(`stopped`: Bool) {
-        self.`stopped` = `stopped`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `stopped` = try container.decode(Bool.self, forKey: .`stopped`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`stopped`, forKey: .`stopped`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `stopped` = "stopped"
     }
 }
 

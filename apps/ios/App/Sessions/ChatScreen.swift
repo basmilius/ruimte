@@ -11,7 +11,7 @@ struct ChatScreen: View {
     @State private var openedShared = false
     @State private var showingClear = false
     @State private var clearDraft: String?
-    @State private var subagentList: SubagentListRoute?
+    @State private var showingSubagents = false
     @State private var showingPlans = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -116,23 +116,8 @@ struct ChatScreen: View {
                 feed: promptFeed, prompts: prompts, model: model, attention: machineSession?.attention,
                 visible: visible)
         )
-        .task(id: promptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-            guard promptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-        }
-        .task(id: childPromptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            let key = "\(model.chatID)/children"
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-            guard childPromptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-        }
+        .task(id: promptGap) { await reportGap(model.chatID) { promptGap } }
+        .task(id: childPromptGap) { await reportGap("\(model.chatID)/children") { childPromptGap } }
         .onChange(of: prompts.activeID) { previous, next in
             if let focus = draftFocus.focus(from: previous, to: next, focused: composerFocused, visible: visible) {
                 composerFocused = focus
@@ -272,7 +257,7 @@ struct ChatScreen: View {
         .mobileSheet(item: $backgroundOutput) { route in
             ChatBackgroundOutputSheet(model: model, task: route.task)
         }
-        .navigationDestination(item: $subagentList) { _ in
+        .navigationDestination(isPresented: $showingSubagents) {
             SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession, chatTitle: title)
         }
         .navigationDestination(
@@ -460,7 +445,7 @@ struct ChatScreen: View {
             }
             if model.hasSubagentRows {
                 Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
-                    subagentList = SubagentListRoute(chatID: model.chatID)
+                    showingSubagents = true
                 }
                 .accessibilityIdentifier("chat.subagents")
             }
@@ -516,16 +501,7 @@ struct ChatScreen: View {
                 }
             } else {
                 Menu {
-                    let now = Date.now
-                    ForEach(SnoozeChoice.allCases) { choice in
-                        let until = choice.until(from: now)
-                        Button {
-                            snoozes.snooze(model.chatID, until: until)
-                        } label: {
-                            Text(choice.title)
-                            Text(SnoozeChoice.moment(until, from: now))
-                        }
-                    }
+                    SnoozeChoices { snoozes.snooze(model.chatID, until: $0) }
                 } label: {
                     Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
                 }
@@ -534,9 +510,8 @@ struct ChatScreen: View {
     }
 
     private func rename() {
-        guard let workspace, let views = ChatRename.renamed(workspace.views, chatID: model.chatID, to: renameText)
-        else { return }
-        Task { await workspace.edit { $0.setting("views", .array(views)) } }
+        guard let workspace else { return }
+        Task { await workspace.rename(model.chatID, to: renameText) }
     }
 
     /// "Fork conversation" after the last turn that ended.
@@ -605,10 +580,6 @@ struct ChatScreen: View {
         sizeClass == .regular ? binding : .constant(false)
     }
 
-    private var hasDraft: Bool {
-        !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty
-    }
-
     private var showScrollButton: Bool { messagesBelow && !model.loading }
 
     private var outputContext: OutputContext? {
@@ -651,7 +622,7 @@ struct ChatScreen: View {
                         model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
-                        openList: { subagentList = SubagentListRoute(chatID: model.chatID) },
+                        openList: { showingSubagents = true },
                         failure: $activityFailure,
                         opened: $backgroundOutput,
                         plans: machineSession?.plans,
@@ -690,6 +661,16 @@ struct ChatScreen: View {
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .coordinateSpace(.named(Self.composerDockSpace))
+    }
+
+    /// Reports a gap that is still there after the reporter's delay; `gap` is read again then.
+    private func reportGap(_ key: String, _ gap: () -> ChatPromptGap?) async {
+        let reporter = ChatPromptGapReporter.shared
+        reporter.observe(chatID: key, gap: gap(), now: .now)
+        guard gap() != nil else { return }
+        try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
+        guard !Task.isCancelled else { return }
+        reporter.observe(chatID: key, gap: gap(), now: .now)
     }
 
     /// A request the thread shows as waiting on a person that the composer has no card for, while the chat is in
@@ -742,8 +723,8 @@ struct ChatScreen: View {
             let subject = prompts.subjects.first { $0.item == pending }
             ChatPromptCard(
                 prompts: prompts, item: pending,
-                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model, hasDraft: hasDraft,
-                availableHeight: viewportHeight, source: subject?.source)
+                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model,
+                hasDraft: model.composition.hasContent, availableHeight: viewportHeight, source: subject?.source)
         }
     }
 

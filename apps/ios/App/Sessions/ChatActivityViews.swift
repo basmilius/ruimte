@@ -128,7 +128,8 @@ struct ChatThinkingRow: View {
                         let preview = ChatThought.preview(item.text)
                         let stopped = item.stopped == true
                         if preview.isEmpty {
-                            Text(stopped ? "Stopped thinking after \(duration)" : "Thought for \(duration)").lineLimit(1)
+                            Text(stopped ? "Stopped thinking after \(duration)" : "Thought for \(duration)")
+                                .lineLimit(1)
                         } else {
                             Text(expanded ? String(localized: "Thought") : preview).lineLimit(1)
                             Spacer(minLength: 0)
@@ -305,7 +306,7 @@ private struct ChatToolLine: View {
 
 struct ChatToolMarkView: View {
     let mark: ChatToolMark
-    var size: CGFloat = 14
+    private let size: CGFloat = 14
 
     var body: some View {
         switch mark {
@@ -342,7 +343,7 @@ struct ChatCommandDetail: View {
             switch part {
             case .text(let text):
                 return Text("\(output)\(Text(verbatim: text))")
-            case .name(let name, _):
+            case .name(let name):
                 let pill = Text("\(Text(Image(lucide: name.icon, size: 11)))\(Text(verbatim: " \(name.name)"))")
                     .font(.caption).foregroundStyle(MobileStyle.text).customAttribute(ChatNamePill())
                 return Text("\(output)\(pill)")
@@ -354,7 +355,7 @@ struct ChatCommandDetail: View {
         parts.map { part in
             switch part {
             case .text(let text): text
-            case .name(let name, _): name.name
+            case .name(let name): name.name
             }
         }.joined()
     }

@@ -1,6 +1,7 @@
 import PhotosUI
 import QuickLook
 import RuimtePulsar
+import RuimteShared
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -74,7 +75,7 @@ struct ChatComposerView: View {
             }
         }
         .photosPicker(
-            isPresented: $sheets.photos, selection: $photos, maxSelectionCount: ChatDraftLimits.files,
+            isPresented: $sheets.photos, selection: $photos, maxSelectionCount: MessageLimits.files,
             matching: .images
         )
         .onChange(of: photos) { _, selected in
@@ -136,7 +137,7 @@ struct ChatComposerView: View {
         let importAction: (([NSItemProvider]) -> Void)? = model.canAttach ? { importProviders($0) } : nil
         let pasteAction: ((String) -> Void)? = model.canAttach ? { pastedText = $0 } : nil
         return RichChatComposer(
-            text: $model.draft, selection: selection,
+            text: model.draft, selection: selection,
             mentions: model.mentions, skills: model.skills, references: model.composition.picked, focused: focus,
             placeholder: model.working ? String(localized: "Add to queue…") : String(localized: "Message the agent…"),
             maximumHeight: maximumHeight,
@@ -248,7 +249,7 @@ struct ChatComposerView: View {
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
                         let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                        guard size <= ChatDraftLimits.bytes else {
+                        guard size <= MessageLimits.bytes else {
                             throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
                         }
                         return try Data(contentsOf: url, options: .mappedIfSafe)
@@ -368,7 +369,7 @@ private struct ChatDraftAttachment: View {
         .buttonStyle(.plain)
         .background(MobileStyle.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
         .task(id: upload.id) {
-            guard upload.mime.hasPrefix("image/") else { return }
+            guard ChatAttachmentText.isImage(upload.descriptor) else { return }
             let url = upload.url
             let thumbnail = await Task.detached { ChatThumbnail.image(at: url, maxPixel: 132) }.value
             if let thumbnail { image = UIImage(cgImage: thumbnail) }
@@ -411,6 +412,13 @@ struct ChatSuggestionRows: View {
     var limit = 5
     let choose: (ChatSuggestion) -> Void
 
+    private func heading(_ text: String, first: Bool) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, first ? 0 : 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+
     var body: some View {
         // The models and accounts of an `@` show while its files are still on the way, and stay beside a failed search.
         if model.searching && model.suggestions.isEmpty {
@@ -450,30 +458,23 @@ struct ChatSuggestionRows: View {
                     }
                 } else if let section = suggestion.section {
                     if index == 0 || shown[index - 1].section != section {
-                        Text(section)
-                            .font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == 0 ? 0 : 6)
-                            .accessibilityAddTraits(.isHeader)
+                        heading(section, first: index == 0)
                     }
                 } else if suggestion.kind == "@", index > 0, shown[index - 1].section != nil {
-                    Text("Files")
-                        .font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                        .accessibilityAddTraits(.isHeader)
+                    heading(String(localized: "Files"), first: false)
                 } else if let group = suggestion.referable?.group,
                     index == 0 || shown[index - 1].referable?.group != group
                 {
-                    Text(group == .canvas ? String(localized: "On this canvas") : String(localized: "Views"))
-                        .font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, index == 0 ? 0 : 6)
-                        .accessibilityAddTraits(.isHeader)
+                    heading(
+                        group == .canvas ? String(localized: "On this canvas") : String(localized: "Views"),
+                        first: index == 0)
                 }
                 Button {
                     choose(suggestion)
                 } label: {
                     HStack(spacing: 10) {
                         if let provider = suggestion.provider {
-                            ChatProviderMark(provider: provider, size: 18).foregroundStyle(MobileStyle.muted)
+                            ProviderMark(provider: provider, size: 18)
                         } else if suggestion.ruimte {
                             Image("RuimteMark").resizable().frame(width: 18, height: 18)
                                 .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)

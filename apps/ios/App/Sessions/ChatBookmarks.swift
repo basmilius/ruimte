@@ -15,18 +15,12 @@ struct ChatBookmark: Equatable, Identifiable {
     var id: String { itemID }
     var label: String { name ?? excerpt }
 
-    init(itemID: String, name: String? = nil, excerpt: String, createdAt: Double = 0) {
-        self.itemID = itemID
-        self.name = name
-        self.excerpt = excerpt
-        self.createdAt = createdAt
-    }
-
     init?(_ value: JSONValue) {
         guard let itemID = value["itemId"]?.stringValue, !itemID.isEmpty else { return nil }
-        self.init(
-            itemID: itemID, name: value["name"]?.stringValue, excerpt: value["excerpt"]?.stringValue ?? "",
-            createdAt: value["createdAt"]?.numberValue ?? 0)
+        self.itemID = itemID
+        name = value["name"]?.stringValue
+        excerpt = value["excerpt"]?.stringValue ?? ""
+        createdAt = value["createdAt"]?.numberValue ?? 0
     }
 }
 

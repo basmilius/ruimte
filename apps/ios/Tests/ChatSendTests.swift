@@ -3,11 +3,7 @@ import RuimtePulsar
 import RuimteTransport
 import XCTest
 
-#if canImport(Ruimte)
-    @testable import Ruimte
-#else
-    @testable import ComposerChecks
-#endif
+@testable import Ruimte
 
 @MainActor final class ChatSendTests: XCTestCase {
     private var root: URL!
@@ -209,6 +205,25 @@ import XCTest
         XCTAssertTrue(restored.deliveryUncertain)
     }
 
+    func testAMessageThatNoLongerFitsTheDraftSaysWhyItIsNotThere() async {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", createdAt: 0)
+        model.info = queueInfo([queued])
+        model.draft = "New thought"
+        client.failure = MachineClientError.disconnected
+        // Files shared to Ruimte may land in the draft while the machine is asked.
+        client.onRequest = { [model] in
+            model?.attachments = (0..<9).map { index in
+                let name = "\(index).txt"
+                return ChatUpload(
+                    descriptor: ChatUploadDescriptor(id: UUID(), name: name, mime: "text/plain", size: 1),
+                    url: URL(filePath: "/\(name)"))
+            }
+        }
+        await model.queueAction(queued, edit: true)
+        XCTAssertEqual(model.draft, "New thought")
+        XCTAssertEqual(model.queueProblem, "Choose up to 8 files per message.")
+    }
+
     func testEditOnAMachineThatAnswersSavesTheMessageWhereItStands() async throws {
         let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", skills: ["review"], createdAt: 0)
         model.info = queueInfo([queued, ChatInfoQueueItem(id: "next", text: "Next", createdAt: 1)])
@@ -362,6 +377,7 @@ import XCTest
 @MainActor private final class ComposerClientFake: MachineRequesting, MachineFeatures {
     var requests: [(WireRequest, JSONValue)] = []
     var failure: MachineClientError?
+    var onRequest: (() -> Void)?
     var holdSend = false
     var answered: Set<WireRequest> = []
     var replies: [WireRequest: JSONValue] = [:]
@@ -372,6 +388,7 @@ import XCTest
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         requests.append((type, payload))
+        onRequest?()
         if let failure { throw failure }
         if let reply = replies[type] { return reply }
         if type == .chatSend, holdSend {

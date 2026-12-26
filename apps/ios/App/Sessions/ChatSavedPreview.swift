@@ -13,7 +13,7 @@ enum ChatSavedPreview: Equatable {
     case image(file: Int)
     case pdf(file: Int)
 
-    /// Past this a file read whole is read only when a person opens it, so a long thread never pulls megabytes.
+    /// Past this a file other than an image is read only when a person opens it, so a long thread never pulls megabytes.
     static let maxBytes: Double = 256 * 1024
 
     static let maxImages = 4
@@ -25,7 +25,7 @@ enum ChatSavedPreview: Equatable {
         for (index, file) in version.files.enumerated() {
             let view = OutputFileView(file)
             guard view.inline else { continue }
-            // An image is drawn lazily; everything else is read whole.
+            // An image shows whatever its size, so it is read whole as soon as its row appears.
             if view != .image && file.bytes > maxBytes { return nil }
             switch view {
             case .page: return .page(file: index)
@@ -61,8 +61,7 @@ enum OutputFileView: Equatable {
 
     init(_ file: OutputFile) {
         let mime = file.mime
-        let name = file.shortName.lowercased()
-        let extensionName = name.contains(".") ? String(name[name.index(after: name.lastIndex(of: ".")!)...]) : ""
+        let extensionName = (file.shortName as NSString).pathExtension.lowercased()
         if Self.images.contains(mime) {
             self = .image
         } else if Self.videos.contains(mime) {
@@ -112,11 +111,7 @@ struct ChatSavedPreviewView: View {
     }
 
     private func read(_ file: Int) async throws -> Data {
-        let resource: JSONValue = .object([
-            "kind": .string("artifact"), "artifactId": .string(entry.artifactID),
-            "versionId": .string(entry.version.id), "file": .number(Double(file)),
-        ])
-        return try await client.readResource(resource, maxBytes: max(Int(entry.version.files[file].size), 1)).data
+        try await client.readArtifact(entry.artifactID, version: entry.version, file: file)
     }
 }
 

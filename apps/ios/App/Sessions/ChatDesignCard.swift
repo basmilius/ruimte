@@ -53,12 +53,9 @@ struct ChatDesignTaskCard: View {
         .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
-        .modifier(DesignListingWatch(client: workspace.client, folder: folder, watched: watched, listing: $listing))
-    }
-
-    /// The project folder sees the design's folder come; a folder outside it is watched itself.
-    private var watched: String {
-        folder.hasPrefix(workspace.folder + "/") ? workspace.folder : folder
+        .modifier(
+            DesignListingWatch(
+                client: workspace.client, folder: folder, projectFolder: workspace.folder, listing: $listing))
     }
 
     private func line(_ state: TaskRowState, pages: [String], _ inProgress: String?) -> String? {

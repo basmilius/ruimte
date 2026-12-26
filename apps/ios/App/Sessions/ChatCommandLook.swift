@@ -35,8 +35,6 @@ enum ChatShell {
     // Tools that run a program of a project's environment as `<tool> run <program>`.
     private static let runners: Set<String> = ["uv", "poetry", "pipenv"]
 
-    static func commands(_ line: String) -> [ChatShellCommand] { commands(Array(line.unicodeScalars)) }
-
     static func commands(_ source: [Unicode.Scalar]) -> [ChatShellCommand] {
         var parser = ChatShellParser(source)
         return parser.parse().map { command in
@@ -113,7 +111,9 @@ private struct ChatShellParser {
                 let strip = scalar(at: index + 2) == "-"
                 let delimiter = word(from: skipBlanks(index + (strip ? 3 : 2)))
                 if !delimiter.text.isEmpty {
-                    let quoted = source[delimiter.start..<delimiter.end].contains { $0 == "'" || $0 == "\"" || $0 == "\\" }
+                    let quoted = source[delimiter.start..<delimiter.end].contains {
+                        $0 == "'" || $0 == "\"" || $0 == "\\"
+                    }
                     pending.append((serial, delimiter.text, strip, quoted))
                 }
                 index = delimiter.end
@@ -340,7 +340,9 @@ struct ChatMcpCall: Equatable {
             found = titledCall(item.name, input: input, servers: longestFirst)
         }
         guard let found else { return nil }
-        return ChatMcpCall(server: found.server, tool: found.tool, input: found.input, output: ChatToolPresentation.resultText(item.output))
+        return ChatMcpCall(
+            server: found.server, tool: found.tool, input: found.input,
+            output: ChatToolPresentation.resultText(item.output))
     }
 
     /// The call as its name says it, whatever its input holds. `.some(nil)` where the name names a server that is not
@@ -397,7 +399,7 @@ struct ChatCommandName: Equatable {
 
 enum ChatCommandDetailPart: Equatable {
     case text(String)
-    case name(ChatCommandName, word: String)
+    case name(ChatCommandName)
 }
 
 /// A message this chat's agent sent another node, read from its call.
@@ -789,7 +791,7 @@ enum RuimteCommandLook {
         for word in run.words {
             guard let named = name(of: word, in: names) else { continue }
             if word.range.lowerBound > at { parts.append(.text(text(at..<word.range.lowerBound))) }
-            parts.append(.name(named, word: word.text))
+            parts.append(.name(named))
             at = word.range.upperBound
         }
         if at < scalars.count { parts.append(.text(text(at..<scalars.count))) }

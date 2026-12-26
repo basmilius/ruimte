@@ -1,4 +1,5 @@
 import AppIntents
+import RuimteShared
 import UIKit
 
 struct SendToChatIntent: AppIntent {
@@ -18,7 +19,7 @@ struct SendToChatIntent: AppIntent {
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw $message.needsValueError("What do you want to send?") }
-        guard text.utf16.count <= ChatDraftLimits.characters else { throw SendToChatError.tooLong }
+        guard text.utf16.count <= MessageLimits.characters else { throw SendToChatError.tooLong }
         let background = UIApplication.shared.beginBackgroundTask(withName: "Ruimte send to chat")
         defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
         let outcome = await ChatSender(runtime: NotificationAppDelegate.runtime).send(

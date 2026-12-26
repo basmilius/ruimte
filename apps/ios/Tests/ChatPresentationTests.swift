@@ -200,10 +200,13 @@ final class ChatPresentationTests: XCTestCase {
     }
 
     func testRevealWaitsForWordsAndFinishesWithoutSplittingEmoji() {
-        XCTAssertEqual(ChatReveal.boundary("Hello world", position: 8, finished: false), "Hello ")
-        XCTAssertEqual(ChatReveal.boundary("Hello world", position: 11, finished: false), "Hello ")
-        XCTAssertEqual(ChatReveal.boundary("Hello 🌍", position: 7, finished: true), "Hello 🌍")
-        XCTAssertEqual(ChatReveal.boundary("👩🏽‍💻 done", position: 1, finished: false), "👩🏽‍💻")
+        let shown = { (text: String, position: Int, finished: Bool) in
+            String(text.prefix(ChatReveal.boundaryCount(Array(text), position: position, finished: finished)))
+        }
+        XCTAssertEqual(shown("Hello world", 8, false), "Hello ")
+        XCTAssertEqual(shown("Hello world", 11, false), "Hello ")
+        XCTAssertEqual(shown("Hello 🌍", 7, true), "Hello 🌍")
+        XCTAssertEqual(shown("👩🏽‍💻 done", 1, false), "👩🏽‍💻")
     }
 
     @MainActor func testSettledTurnKeepsAnswerAndWarningVisible() {
@@ -248,7 +251,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries[1].kind, .message)
         presentation.toggleTurn("turn")
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tools-tool", "image", "reply"])
-        XCTAssertEqual(presentation.entries.filter { $0.id == "image" }.count, 1)
     }
 
     @MainActor func testSubagentTextBelongsToItsAgentAndDeltaRetainsStructure() {
@@ -302,7 +304,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(depth, ChatSubagentBranch.maxNesting)
     }
 
-    /// A settled sub-agent stays outside the fold of its turn, so the row to open is already there.
     @MainActor func testAgentTurnCanOpenTheSourceAgentOfAnEarlierTurn() {
         let presentation = ChatPresentation()
         let first = item("first", "turn").setting("turnId", .string("first")).setting("state", .string("done"))

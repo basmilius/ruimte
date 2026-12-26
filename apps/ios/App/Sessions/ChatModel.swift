@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RuimteIntelligentUI
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 
 @MainActor @Observable
@@ -214,12 +215,8 @@ final class ChatModel {
     }
 
     func compactionOffer(now: Date) -> ChatCompactionOffer? {
-        guard let info, let turn = compactionTurn,
-            now.timeIntervalSince1970 * 1000 >= ChatResume.dueAt(info: info, endedAt: turn.endedAt)
-        else { return nil }
-        return ChatCompactionOffer(
-            turnID: turn.id, tokens: info.usage.contextTokens,
-            reason: info.usage.cacheExpiresAt == nil ? .idle : .cacheExpired)
+        guard let info, let turn = compactionTurn else { return nil }
+        return ChatResume.compactionOffer(info: info, turn: turn, now: now.timeIntervalSince1970 * 1000)
     }
 
     func keepFullHistory(_ turnID: String) {
@@ -425,13 +422,7 @@ final class ChatModel {
         revision += 1
     }
 
-    /// An event that is not one the contracts know is dropped; a machine never sends one, since each is validated.
-    func receive(_ event: JSONValue) {
-        guard let typed = try? event.decoded(as: ChatEvent.self) else { return }
-        apply(typed)
-    }
-
-    private func apply(_ event: ChatEvent) {
+    func apply(_ event: ChatEvent) {
         switch event {
         case .reset(let reset):
             replace(info: reset.info, items: reset.items, history: nil, pending: [], bookmarks: [], visuals: [])
@@ -709,7 +700,7 @@ final class ChatModel {
         do {
             if edit {
                 recovered = try await stageAttachments(of: message)
-                if let problem = ChatDraftLimits.attachmentProblem(
+                if let problem = MessageLimits.attachmentProblem(
                     count: attachments.count + recovered.count,
                     bytes: (attachments + recovered).reduce(0) { $0 + $1.size })
                 {
@@ -727,6 +718,7 @@ final class ChatModel {
                 await composition.flush()
             }
         } catch {
+            var problem = error.localizedDescription
             if edit, requestedRemoval, Self.mayHaveArrived(error) {
                 do {
                     try composition.takeBack(incoming, uploads: recovered)
@@ -737,15 +729,15 @@ final class ChatModel {
                     await composition.flush()
                     if connected { attach() }
                     return
-                } catch { queueProblem = error.localizedDescription }
+                } catch { problem = error.localizedDescription }
             }
             for upload in recovered { await composition.files.discard(upload) }
-            queueProblem = error.localizedDescription
+            queueProblem = problem
         }
     }
 
     /// Whether Edit on a queued message changes it where it stands; an older machine takes it back into the draft.
-    var canEditQueued: Bool { (client as? MachineFeatures)?.answers(.chatEditQueued) == true }
+    var canEditQueued: Bool { client.machineAnswers(.chatEditQueued) }
 
     /// The queued message the composer holds while a person edits it.
     var editingQueued: String? { composition.editing?.messageID }
@@ -815,7 +807,7 @@ final class ChatModel {
         do {
             for stored in message.attachments ?? [] {
                 let resource = try await client.readResource(
-                    .chatAttachment(chatID: chatID, id: stored.id), maxBytes: ChatDraftLimits.bytes)
+                    .chatAttachment(chatID: chatID, id: stored.id), maxBytes: MessageLimits.bytes)
                 staged.append(
                     try await composition.files.stage(data: resource.data, name: stored.name, mime: stored.mime))
             }
@@ -828,7 +820,7 @@ final class ChatModel {
 
     /// What the machine offers of its other open projects; none when it cannot tell or does not answer.
     func refreshReachedProjects() async {
-        guard (client as? MachineFeatures)?.answers(.projectReferables) == true else { return }
+        guard client.machineAnswers(.projectReferables) else { return }
         reachedProjects = (try? await client.request(.projectReferables))?.list("projects") ?? []
     }
 

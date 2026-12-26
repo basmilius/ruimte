@@ -763,7 +763,6 @@ final class ChatPresentation {
         case .compaction? where row.kind == .message: true
         case .tool(let tool)? where row.kind == .message:
             UiGeneratedImage.isGeneration(tool) || tool.workflow != nil && tool.state == .running
-        case .compaction? where row.kind == .message: true
         case .subagent? where row.kind == .subagent: true
         case .note(let note)? where row.kind == .message: note.mcpServers?.isEmpty == false
         default: false
