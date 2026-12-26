@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_MACHINE, writeProject } from '../testing/extensions.ts';
 import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
 import { packExtension } from './pack.ts';
 import { ExtensionStore } from './store.ts';
@@ -10,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-'));
 const hosts: ExtensionHost[] = [];
 
 function hostIn(name: string, options: Partial<ExtensionHostOptions> = {}): ExtensionHost {
-    const host = new ExtensionHost({ store: new ExtensionStore(join(root, name)), ...options });
+    const host = new ExtensionHost({ ...NO_MACHINE, store: new ExtensionStore(join(root, name)), ...options });
 
     hosts.push(host);
 
@@ -18,12 +19,10 @@ function hostIn(name: string, options: Partial<ExtensionHostOptions> = {}): Exte
 }
 
 async function packOf(name: string, server: string, manifest: object = {}): Promise<string> {
-    const folder = join(root, `project-${name}`);
-
-    mkdirSync(join(folder, 'server'), { recursive: true });
-    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest }));
-    writeFileSync(join(folder, 'server', 'index.ts'), server);
-
+    const folder = writeProject(join(root, `project-${name}`), {
+        'manifest.json': JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest }),
+        'server/index.ts': server
+    });
     const { path } = await packExtension(folder);
 
     return readFileSync(path).toString('base64');
@@ -35,10 +34,11 @@ import { defineServer, storage } from '@ruimte/extension/server';
 export default defineServer({
     async add(left: number, right: number) { return left + right; },
     async remember(value: string) { await storage.set('value', value); return storage.get('value'); },
-    async fail() { throw new Error('On purpose'); },
-    async die() { process.exit(1); }
+    async fail() { throw new Error('On purpose'); }
 });
 `;
+
+const PING = `export default { async ping() { return 'pong'; } };`;
 
 const NOISY = `
 import { defineServer, secrets } from '@ruimte/extension/server';
@@ -114,8 +114,13 @@ describe('an extension with a server part', () => {
 
     test('does not run while it is off, and a removal takes it and its data away', async () => {
         const host = hostIn('off');
+        const data = new ExtensionStore(join(root, 'off')).dataFolder('acme.builds');
 
         await host.install(await packOf('off', SERVER));
+        await host.call('acme.builds', 'remember', ['kept']);
+
+        expect(existsSync(data)).toBe(true);
+
         await host.setEnabled('acme.builds', false);
 
         await expect(host.call('acme.builds', 'add', [1, 2])).rejects.toThrow('turned off');
@@ -124,9 +129,10 @@ describe('an extension with a server part', () => {
         await host.remove('acme.builds');
 
         expect(await host.list()).toEqual([]);
+        expect(existsSync(data)).toBe(false);
     });
 
-    test('refuses a pack for another API, and leaves the version in use alone', async () => {
+    test('refuses a file that is no pack, and leaves the version in use alone', async () => {
         const host = hostIn('api');
 
         await host.install(await packOf('api', SERVER));
@@ -138,13 +144,12 @@ describe('an extension with a server part', () => {
     test('the end of a dev link starts the installed version again, and every change takes the language servers of what ran', async () => {
         const dropped: string[] = [];
         const host = hostIn('unlink', { removeLanguageServers: async (id) => void dropped.push(id) });
-        const folder = join(root, 'unlinked');
+        const folder = writeProject(join(root, 'unlinked'), {
+            'manifest.json': JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: 1 }),
+            'server/index.js': PING
+        });
 
         await host.install(await packOf('unlink', SERVER, { autostart: true }));
-        mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: 1 }));
-        writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
-
         await host.linked(folder);
 
         expect((await host.list())[0]?.status).toBe('idle');
@@ -158,11 +163,10 @@ describe('an extension with a server part', () => {
 
     test('a dev link runs from its folder and reports a new revision on every save', async () => {
         const host = hostIn('link');
-        const folder = join(root, 'linked');
-
-        mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1 }));
-        writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
+        const folder = writeProject(join(root, 'linked'), {
+            'manifest.json': JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1 }),
+            'server/index.js': PING
+        });
 
         await host.linked(folder);
 

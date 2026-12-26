@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeProject } from '../testing/extensions.ts';
 import { TestHost } from './test-host.ts';
 
 const NOWHERE = join(tmpdir(), 'ruimte-no-extension');
@@ -44,6 +46,18 @@ describe('TestHost', () => {
         expect(host.nodes.has(again.id)).toBe(true);
         host.remove(['b']);
         expect(host.nodes.has(again.id)).toBe(false);
+    });
+
+    test.each(['manifest.json', 'locales/en.json'])('names a broken %s instead of running as if it were not there', (path) => {
+        const folder = mkdtempSync(join(tmpdir(), 'ruimte-broken-extension-'));
+
+        try {
+            writeProject(folder, { [path]: '{ "id": ' });
+
+            expect(() => new TestHost({}, folder)).toThrow(`${path} could not be read`);
+        } finally {
+            rmSync(folder, { recursive: true, force: true });
+        }
     });
 
     test('says a menu is no action instead of calling it busy', async () => {

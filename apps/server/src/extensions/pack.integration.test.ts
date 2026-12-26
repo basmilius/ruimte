@@ -3,20 +3,14 @@ import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { writeProject } from '../testing/extensions.ts';
 import { buildExtension, BUILD_FOLDER, packExtension } from './pack.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-pack-'));
 const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1 });
 
 function project(name: string, files: Record<string, string>): string {
-    const folder = join(root, name);
-
-    for (const [path, content] of Object.entries({ 'manifest.json': manifest, ...files })) {
-        mkdirSync(join(folder, path, '..'), { recursive: true });
-        writeFileSync(join(folder, path), content);
-    }
-
-    return folder;
+    return writeProject(join(root, name), { 'manifest.json': manifest, ...files });
 }
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));

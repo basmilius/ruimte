@@ -4,8 +4,6 @@
  * rules (`@ruimte/contracts/extension-client`): the permission of each call, the places of slots, a lazy component, a
  * shortcut and a path in the project. What it cannot know, the machine and the person, a test scripts under `answers`.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
@@ -15,29 +13,19 @@ import {
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
-import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
+import { DEFAULT_TITLES, gridPoint, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
-import { machineStorageOf, TestRefusal } from './test-server.ts';
+import { errorMessage } from './server-api.ts';
+import { machineStorageOf, manifestIn, projectJson, TestRefusal } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
-type ErrorCode = PublicClient.ExtensionErrorCode;
 type NodeInfo = PublicClient.NodeInfo;
 type Json = PublicClient.Json;
 type Options = PublicTesting.TestHostOptions;
 type Answers = PublicTesting.TestHostAnswers;
 type Listener = (payload: never) => void;
-
-/* Ends a call with a Result of this code, as the client host's own refusal does. */
-export class Refused extends Error {
-    readonly code: ErrorCode;
-
-    constructor(code: ErrorCode, message: string) {
-        super(message);
-        this.code = code;
-    }
-}
 
 interface HostNode {
     id: string;
@@ -78,12 +66,8 @@ const AGENT_KINDS = new Set(['terminal', 'chat', 'design']);
 
 type Bounds = HostNode['bounds'];
 
-function snapped(value: number): number {
-    return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
-}
-
 /* The size a new node of a built-in kind takes, as a person's click makes it. */
-export function sizeOfKind(kind: string): { width: number; height: number } {
+function sizeOfKind(kind: string): { width: number; height: number } {
     const size = (NODE_SIZE as Partial<Record<string, { w: number; h: number }>>)[kind];
 
     return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
@@ -116,34 +100,15 @@ export function wire<Value>(value: unknown): Value {
     return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
-function manifestIn(folder: string): { id?: string; name?: string; permissions?: Record<string, string> } {
-    try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { id?: string; name?: string; permissions?: Record<string, string> };
-    } catch {
-        return {};
-    }
-}
-
 function wordsIn(folder: string, language: string): ExtensionWords {
-    const read = (name: string): ExtensionWords => {
-        try {
-            return JSON.parse(readFileSync(join(folder, 'locales', `${name}.json`), 'utf8')) as ExtensionWords;
-        } catch {
-            return {};
-        }
-    };
+    const read = (name: string) => (projectJson(folder, `locales/${name}.json`) ?? {}) as ExtensionWords;
 
     return wordsOver(read('en'), read(language));
-}
-
-function errorText(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
 }
 
 export class TestHost {
     readonly id: string;
     readonly name: string;
-    readonly folder: string;
     readonly permissions: ReadonlySet<string>;
     readonly answers: Answers;
     readonly language: string;
@@ -205,7 +170,6 @@ export class TestHost {
 
         this.id = manifest.id ?? 'test.extension';
         this.name = manifest.name ?? this.id;
-        this.folder = folder;
         this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
@@ -357,7 +321,7 @@ export class TestHost {
 
     permit(permission: string): void {
         if (!this.permissions.has(permission)) {
-            throw new Refused('permission-denied', missingPermissionMessage(this.name, permission));
+            throw new TestRefusal('permission-denied', missingPermissionMessage(this.name, permission));
         }
     }
 
@@ -379,8 +343,7 @@ export class TestHost {
 
     /* A call that failed on the machine's side, recorded and logged: any throw there, a TypeError too, is a Result. */
     failure(what: string, args: unknown[], e: unknown): Result<never> {
-        const error =
-            e instanceof Refused || e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorText(e) };
+        const error = e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: 'failed' as const, message: errorMessage(e) };
 
         this.logs.push(`${what}: ${error.code}: ${error.message}`);
         this.calls.push({ method: what, args, result: { ok: false, error } });
@@ -428,12 +391,12 @@ export class TestHost {
             return fallback();
         }
 
-        throw new Refused('unavailable', `Nothing answers ${path} in this test. Give it under answers`);
+        throw new TestRefusal('unavailable', `Nothing answers ${path} in this test. Give it under answers`);
     }
 
     projectId(): string {
         if (this.project === null) {
-            throw new Refused('no-project', 'This needs an open project');
+            throw new TestRefusal('no-project', 'This needs an open project');
         }
 
         return this.project.id;
@@ -443,13 +406,13 @@ export class TestHost {
         const folder = this.project?.folder;
 
         if (folder === null || folder === undefined) {
-            throw new Refused('no-project', 'This needs a project with a folder');
+            throw new TestRefusal('no-project', 'This needs a project with a folder');
         }
 
         const full = extensionProjectPath(folder, path);
 
         if (full === null) {
-            throw new Refused('outside-project', `${path} is outside the project folder`);
+            throw new TestRefusal('outside-project', `${path} is outside the project folder`);
         }
 
         return full;
@@ -460,7 +423,7 @@ export class TestHost {
         const view = this.views.find((each) => each.id === this.activeViewId);
 
         if (view?.kind !== 'canvas') {
-            throw new Refused('no-canvas', 'This needs a canvas in front');
+            throw new TestRefusal('no-canvas', 'This needs a canvas in front');
         }
 
         return view.id;
@@ -470,7 +433,7 @@ export class TestHost {
         const found = this.nodes.get(node.id);
 
         if (found === undefined) {
-            throw new Refused('not-found', `No node ${node.id} on a canvas of this window`);
+            throw new TestRefusal('not-found', `No node ${node.id} on a canvas of this window`);
         }
 
         return found;
@@ -493,7 +456,7 @@ export class TestHost {
         details: Partial<HostNode>,
         size: { width: number; height: number } = sizeOfKind(kind)
     ): { id: string } {
-        const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
+        const bounds = { x: gridPoint(at.x - size.width / 2), y: gridPoint(at.y - size.height / 2), ...size };
 
         return this.placeNode(kind, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
     }
@@ -551,8 +514,7 @@ export class TestHost {
         return group;
     }
 
-    /* A chat the machine started in a view of its own, with no canvas in front to put it on. */
-    /* A hidden one is a chat of the project that no list of views shows, as the machine keeps one an extension draws. */
+    /* A chat in a view of its own or, when `hidden`, one no list of views shows, as the machine keeps a chat an extension draws. */
     addChatView(title: string, provider: string, hidden = false): { id: string } {
         const { id } = hidden ? { id: this.newId('chat') } : this.addView('chat', title);
 
@@ -858,7 +820,7 @@ export class TestHost {
                 order: details.order ?? 0
             };
         } catch (e) {
-            this.logs.push(`${entry.id}: ${errorText(e)}`);
+            this.logs.push(`${entry.id}: ${errorMessage(e)}`);
 
             return null;
         }
@@ -903,7 +865,7 @@ export class TestHost {
                 return { ok: true, value: undefined };
             }
 
-            const message = errorText(e);
+            const message = errorMessage(e);
 
             this.notifications.push({ text: title, detail: message, tone: 'error' });
             this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
@@ -962,7 +924,7 @@ export class TestHost {
 
             return { ok: true, value: this.rows(items, context, place) };
         } catch (e) {
-            const message = errorText(e);
+            const message = errorMessage(e);
 
             this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
 
@@ -999,7 +961,7 @@ export class TestHost {
 
                             return { ok: true, value: undefined };
                         } catch (e) {
-                            return { ok: false, error: { code: 'failed', message: errorText(e) } };
+                            return { ok: false, error: { code: 'failed', message: errorMessage(e) } };
                         }
                     }
                 }
