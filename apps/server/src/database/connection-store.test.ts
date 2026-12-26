@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,6 +167,20 @@ describe('DatabaseConnectionStore', () => {
         await writeFile(sharedPath(), '{ "version": 1, <<<<<<< HEAD');
         await expect(store.save('p1', 1, [docker()], 'c1')).rejects.toMatchObject({ code: 'rev-conflict' });
         expect(await readFile(sharedPath(), 'utf8')).toBe('{ "version": 1, <<<<<<< HEAD');
+    });
+
+    test('a file with merge conflicts is refused on the first read and left as it is', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        await writeFile(sharedPath(), conflicted);
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            await expect(store.read('p1', 'c1')).rejects.toMatchObject({ code: 'connections-invalid' });
+        } finally {
+            warned.mockRestore();
+        }
+
+        expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
     });
 
     test('a file from a newer Ruimte is refused and left as it is', async () => {

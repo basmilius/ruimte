@@ -613,13 +613,30 @@ describe('the files', () => {
         const { rev } = await store.put(PROJECT, 0, morning, true);
         const shared = join(folder, '.ruimte', 'routines.json');
         await writeFile(shared, '<<<<<<< HEAD\n');
-        await expect(store.put(PROJECT, rev, { ...morning, name: 'Later' }, true)).rejects.toMatchObject({ code: 'rev-conflict' });
+        await expect(store.put(PROJECT, rev, { ...morning, name: 'Later' }, true)).rejects.toMatchObject({ code: 'routines-invalid' });
         expect(await readFile(shared, 'utf8')).toBe('<<<<<<< HEAD\n');
 
         const own = join(folder, '.ruimte', 'private', 'routines.json');
         await writeFile(own, '<<<<<<< HEAD\n');
-        await expect(store.setLocal(PROJECT, morning.id, { pausedAt: 1 })).rejects.toMatchObject({ code: 'rev-conflict' });
+        await expect(store.setLocal(PROJECT, morning.id, { pausedAt: 1 })).rejects.toMatchObject({ code: 'routines-invalid' });
         expect(await readFile(own, 'utf8')).toBe('<<<<<<< HEAD\n');
+    });
+
+    test('a file a merge broke before the first read stays where it is and refuses a save', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        const shared = join(folder, '.ruimte', 'routines.json');
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(shared, conflicted);
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const { store } = await build();
+            await expect(store.put(PROJECT, 0, morning, true)).rejects.toMatchObject({ code: 'routines-invalid' });
+        } finally {
+            warned.mockRestore();
+        }
+
+        expect(await readFile(shared, 'utf8')).toBe(conflicted);
     });
 
     test('a routine is paused while a merge left the shared file broken, which stays as it is', async () => {

@@ -749,7 +749,7 @@ export class LaunchStore {
             settle: null
         };
         await this.recover(folder);
-        const [shared, own] = await readSides(folder, LAUNCH_SIDES);
+        const [shared, own] = await readSides(folder, LAUNCH_SIDES, { setAside: 'unless-conflicted' });
         takeShared(state, shared);
         takePrivate(state, own);
         this.loaded.set(projectId, state);
@@ -771,13 +771,16 @@ export class LaunchStore {
         return taken ? 'taken' : 'none';
     }
 
-    /* The same before a write, which refuses a file that a merge left broken: writing over it would lose what came in. */
+    /*
+     * The same before a write, which refuses a file that a merge left broken: writing over it would lose what came in.
+     * Never as a `rev-conflict`: a client answers that by reading again, and every next try would fail the same way.
+     */
     private async takeBeforeWrite(projectId: string, state: LoadedLaunches): Promise<boolean> {
         const outside = await this.takeOutsideEdits(projectId, state);
         if (outside === 'unreadable') {
             throw new LaunchError(
-                'rev-conflict',
-                'The launches.json of this project changed on disk and cannot be read, as after a merge conflict. Repair it, then save again.'
+                'launches-invalid',
+                'The launches.json of this project cannot be read, as after a merge conflict. Repair it, then save again.'
             );
         }
         return outside === 'taken';

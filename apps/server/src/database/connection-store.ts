@@ -298,7 +298,7 @@ export class DatabaseConnectionStore {
             return known;
         }
         await this.recover(folder);
-        const state = await readState(folder, true);
+        const state = await readState(folder, 'unless-conflicted');
         this.loaded.set(projectId, state);
         this.watch(projectId, state);
         return state;
@@ -376,7 +376,7 @@ function holdsConnections(path: string, schema: typeof DatabasesSharedFileSchema
     }
 }
 
-async function readState(folder: string, setAside: boolean): Promise<LoadedConnections> {
+async function readState(folder: string, setAside: false | 'unless-conflicted'): Promise<LoadedConnections> {
     const state = emptyState(folder);
     const [shared, own] = await readSides(folder, DATABASE_SIDES, { setAside });
     // Taken for empty, it would tell an agent that the project has no connections.

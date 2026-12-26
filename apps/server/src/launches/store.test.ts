@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import type { LaunchConfig, LaunchConfigEntry } from '@ruimte/contracts';
@@ -161,9 +161,30 @@ describe('LaunchStore', () => {
                 rev,
                 launches.map((entry) => ({ ...entry, name: 'Renamed' }))
             )
-        ).rejects.toMatchObject({ code: 'rev-conflict' });
-        await expect(store.saveByAgent('p1', launch, true)).rejects.toMatchObject({ code: 'rev-conflict' });
+        ).rejects.toMatchObject({ code: 'launches-invalid' });
+        await expect(store.saveByAgent('p1', launch, true)).rejects.toMatchObject({ code: 'launches-invalid' });
         expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
+    });
+
+    test('a file a merge broke before the first read stays where it is and refuses a save until it is repaired', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        await mkdir(dirname(sharedPath()), { recursive: true });
+        await writeFile(sharedPath(), conflicted);
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const { rev } = await store.read('p1');
+            await expect(store.save('p1', rev, [server])).rejects.toMatchObject({ code: 'launches-invalid' });
+            expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
+
+            await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+            await store.approveTogether('p1', () => null);
+            await store.save('p1', (await store.read('p1')).rev, [server]);
+        } finally {
+            warned.mockRestore();
+        }
+
+        expect((await store.read('p1')).launches.map((launch) => launch.id)).toEqual(['run-server']);
     });
 
     test('a shared launch the project does not have now keeps its overlay through a save', async () => {

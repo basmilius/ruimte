@@ -148,6 +148,18 @@ describe('reading', () => {
         expect(listed.project).toMatchObject({ live: [], postfix: [] });
         expect((await readdir(join(folder, '.ruimte'))).some((name) => name.startsWith('templates.json.corrupt-'))).toBe(true);
     });
+
+    test('a file with merge conflicts stays where it is and refuses a save', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(projectPath(), conflicted);
+        const { project } = await store.list('c1', 'p1');
+
+        await expect(store.save('c1', { scope: 'project', projectId: 'p1', revision: project!.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'templates-invalid'
+        });
+        expect(await readFile(projectPath(), 'utf8')).toBe(conflicted);
+    });
 });
 
 describe('writing', () => {

@@ -119,7 +119,7 @@ function parserOf(personal: boolean): (text: string) => JsonDocumentParse<Templa
 }
 
 /* A file from a newer Ruimte or one that breaks the schema is refused, never set aside: a later release or a person fixes it. */
-async function readTemplateFile(path: string, personal: boolean, setAside: boolean): Promise<JsonDocumentRead<TemplateDocument>> {
+async function readTemplateFile(path: string, personal: boolean, setAside: false | 'unless-conflicted'): Promise<JsonDocumentRead<TemplateDocument>> {
     const read = await readJsonDocument(path, parserOf(personal), { setAside });
 
     if (read.kind === 'too-new') {
@@ -545,7 +545,7 @@ export class TemplateStore {
     }
 
     private async readFile(path: string, personal: boolean): Promise<TemplateFile> {
-        const read = await readTemplateFile(path, personal, true);
+        const read = await readTemplateFile(path, personal, 'unless-conflicted');
 
         return {
             path,

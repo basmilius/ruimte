@@ -68,8 +68,16 @@ export type JsonDocumentRead<T> =
     | { kind: 'too-new'; version: number };
 
 export interface JsonDocumentReadOptions {
-    /* False for a read that follows someone else's write: a file caught halfway is whole on the next event. */
-    setAside?: boolean;
+    /*
+     * False for a read that follows someone else's write: a file caught halfway is whole on the next event.
+     * `unless-conflicted` also leaves a file a merge left broken, which git and the person still work on.
+     */
+    setAside?: boolean | 'unless-conflicted';
+}
+
+/* Whether a merge left its markers in the text, each at the start of a line. */
+function holdsConflict(text: string): boolean {
+    return /^<{7}(?: |\r?$)/m.test(text) && /^>{7}(?: |\r?$)/m.test(text);
 }
 
 /*
@@ -99,7 +107,7 @@ export async function readJsonDocument<T>(
     if (parsed.kind === 'invalid' || parsed.kind === 'too-new') {
         return parsed;
     }
-    if (options.setAside === false) {
+    if (options.setAside === false || (options.setAside === 'unless-conflicted' && holdsConflict(text))) {
         return { kind: 'unreadable' };
     }
     const setAside = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
@@ -234,6 +242,10 @@ export function readSides<Shared, Private>(
 
         if (read.kind === 'corrupt') {
             console.warn(`Set aside a ${sided.noun} that would not parse: ${read.setAside}`);
+        }
+
+        if (read.kind === 'unreadable' && options?.setAside === 'unless-conflicted') {
+            console.warn(`Left a ${sided.noun} with merge conflicts where it is: ${path}`);
         }
 
         return read;

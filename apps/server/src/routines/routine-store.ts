@@ -283,7 +283,7 @@ export class RoutineStore {
             watchers: [],
             settle: null
         };
-        const [shared, own] = await readSides(folder, ROUTINE_SIDES);
+        const [shared, own] = await readSides(folder, ROUTINE_SIDES, { setAside: 'unless-conflicted' });
         takeShared(state, shared);
         takePrivate(state, own);
         this.loaded.set(projectId, state);
@@ -316,13 +316,10 @@ export class RoutineStore {
     }
 }
 
-/* A write over a file that a merge left broken would lose what came in. */
+/* A write over a file that a merge left broken would lose what came in. Never a `rev-conflict`, which tells a person to try again. */
 function refuseUnreadable(unreadable: boolean): void {
     if (unreadable) {
-        throw new RoutineError(
-            'rev-conflict',
-            'The routines.json of this project changed on disk and cannot be read, as after a merge conflict. Repair it, then save again.'
-        );
+        throw new RoutineError('routines-invalid', 'The routines.json of this project cannot be read, as after a merge conflict. Repair it, then save again.');
     }
 }
 
