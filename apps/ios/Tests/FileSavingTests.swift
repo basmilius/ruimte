@@ -52,7 +52,7 @@ import XCTest
         XCTAssertFalse(model.saving)
     }
 
-    /// iOS ends an app that adds to the library without it, the share sheet's Save Image included.
+    /// iOS asks for no permission to add without these words.
     func testThisBuildSaysWhyItAddsToPhotos() throws {
         let words = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryAddUsageDescription") as? String
         XCTAssertFalse(try XCTUnwrap(words).isEmpty)
