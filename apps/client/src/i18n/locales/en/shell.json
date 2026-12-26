@@ -41,6 +41,8 @@
         "action": "Snooze",
         "unsnooze": "Unsnooze",
         "until": "Snoozed until {{time}}",
+        "failed": "Could not snooze",
+        "unsnoozeFailed": "Could not unsnooze",
         "choices": {
             "ten-minutes": "10 minutes",
             "hour": "1 hour",
@@ -173,6 +175,7 @@
         "built": "Measurement scene ready",
         "recording": "Recording until the next copy",
         "copied": "Measurements copied as JSON",
+        "copyFailed": "Could not copy the measurements. They are in the developer console.",
         "failed": "Could not build the measurement scene",
         "noMachine": "This window has no machine to build it on"
     },
@@ -558,6 +561,7 @@
             "suggested": "Suggested",
             "suggestedNote": "Folders a workspace file of this project names.",
             "failed": "Could not change the repositories of this project",
+            "unread": "Could not read the repositories of this project",
             "unsupported": "Update Ruimte on this machine to add repositories."
         }
     },
@@ -643,6 +647,7 @@
         "lookingAtFolder": "Looking at the folder…",
         "sharedNote": "The files stay as they are now. The agent knows they changed after this turn.",
         "noRepository": "This folder is not a git repository, so the fork works in the same folder.",
+        "folderUnread": "Could not look at the folder, so the fork works in the same folder. {{reason}}",
         "useWorktree": "Work in a git worktree",
         "branch": "Branch",
         "takeFiles": "Take uncommitted files along",
@@ -1035,6 +1040,7 @@
         "externalSessions": "Started outside Ruimte",
         "externalCount_one": "{{count}} session started outside Ruimte",
         "externalCount_other": "{{count}} sessions started outside Ruimte",
+        "externalFailed": "Could not list the sessions started outside Ruimte",
         "authorPerson": "You",
         "authorAgent": "Agent",
         "untitledChat": "Untitled chat",
@@ -1388,7 +1394,6 @@
             "link": "Link, not copied",
             "too-large": "Over 1 MB, not copied",
             "binary": "Not text, not copied",
-            "private": "Private, not copied to an older machine",
             "failed": "Could not copy"
         },
         "done": "{{machine}} has the project in {{path}}.",
@@ -1557,7 +1562,6 @@
             "discard": "Discard",
             "screenshotFailed": "Could not take the screenshot",
             "recordFailed": "Could not start the recording",
-            "saveFailed": "Could not save the recording",
             "saveAsFailed": "Could not save a copy",
             "showFailed": "Could not show the file",
             "endedBecause": "Recording stopped: {{reason}}",
@@ -1579,7 +1583,6 @@
             "sourceEnded": "what it recorded showed nothing anymore",
             "sourceGone": "what it recorded was closed",
             "sourceHidden": "what it recorded is no longer on screen",
-            "saveFailed": "Ruimte could not save the file.",
             "notOnScreen": "What you chose is not on screen. Bring it into view and try again.",
             "refused": "The desktop app did not allow this recording. Try again.",
             "notDrawn": "The window was not drawn. Bring it to the front and try again.",

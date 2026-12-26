@@ -3,13 +3,12 @@ import { captureErrorText, problemText } from './problems';
 import { CaptureError } from './recorder';
 
 describe('capture problems', () => {
-    test('says why a recording ended in words, and passes on what it does not know', () => {
+    test('says why a recording ended in words', () => {
         expect(problemText('source-gone')).toBe('what it recorded was closed');
         expect(problemText('source-hidden')).toBe('what it recorded is no longer on screen');
-        expect(problemText('Something else')).toBe('Something else');
     });
 
-    test('words the codes of the recorder, the sources and the shell', () => {
+    test('words the codes it knows and passes on what it does not', () => {
         expect(captureErrorText(new CaptureError('encoder-failed'))).toBe('This computer could not make the video.');
         expect(captureErrorText(new Error('capture-target-hidden'))).toBe('What you chose is not on screen. Bring it into view and try again.');
         for (const code of ['page-gone', 'page-hidden', 'page-not-drawn']) {

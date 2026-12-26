@@ -1,3 +1,5 @@
+import type { CaptureScaleChoice } from '@/state/settings';
+
 /*
  * The size of a recording, fixed when it starts. H.264 in an MP4 cannot change size halfway, needs even
  * sides, and level 5.2 carries at most 3840 by 2160, so a source larger than that is scaled down evenly
@@ -19,7 +21,12 @@ export interface CaptureSize {
     contentHeight: number;
 }
 
-/* `cssWidth` and `cssHeight` are the source as laid out, before any canvas zoom; `scale` is the device pixel ratio, or 1 for one to one. */
+/* Pixels per CSS pixel at a scale, given the device pixel ratio of the window. */
+export function pixelsPerCssPixel(scale: CaptureScaleChoice, devicePixelRatio: number): number {
+    return scale === 'screen' ? devicePixelRatio : 1;
+}
+
+/* `cssWidth` and `cssHeight` are the source as laid out, before any canvas zoom; `scale` is what `pixelsPerCssPixel` gives. */
 export function captureFrameSize(cssWidth: number, cssHeight: number, scale: number): CaptureSize {
     let contentWidth = Math.max(1, Math.round(cssWidth * scale));
     let contentHeight = Math.max(1, Math.round(cssHeight * scale));

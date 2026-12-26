@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { type CaptureSize, captureFrameSize } from '@/capture/capture-size';
 import {
     type Encoding,
-    FIRST_FRAME_TIMEOUT_MS,
     type FromWorker,
     fitRect,
     fitsShape,
@@ -194,7 +193,7 @@ function harness(options: { size?: CaptureSize; fps?: number; drawPointer?: bool
             for (let turn = 0; turn < 200; turn++) {
                 const last = posted.at(-1);
 
-                if (last && (last.type === 'done' || last.type === 'failed' || last.type === 'cancelled')) {
+                if (last && (last.type === 'done' || last.type === 'failed')) {
                     return last;
                 }
 
@@ -224,16 +223,10 @@ describe('fitRect', () => {
 
 describe('tickTimestamp', () => {
     test('puts tick n at exactly n / fps seconds, with no drift over five minutes', () => {
+        expect([0, 1, 2, 3].map((tick) => tickTimestamp(tick, 60))).toEqual([0, 16_667, 33_333, 50_000]);
+
         for (const fps of [24, 30, 60]) {
             expect(tickTimestamp(fps * 300, fps)).toBe(300_000_000);
-
-            let total = 0;
-
-            for (let tick = 0; tick < fps * 10; tick++) {
-                total += tickTimestamp(tick + 1, fps) - tickTimestamp(tick, fps);
-            }
-
-            expect(total).toBe(10_000_000);
         }
     });
 });
@@ -246,7 +239,7 @@ describe('serveRecorder', () => {
         run.start();
         const done = await run.ended();
 
-        expect(done).toMatchObject({ type: 'done', stats: { frames: 150, repeatedFrames: 0, sourceFrames: 1 } });
+        expect(done.type).toBe('done');
         expect(run.encoded).toHaveLength(150);
 
         run.encoded.forEach((frame, tick) => {
@@ -280,8 +273,9 @@ describe('serveRecorder', () => {
         run.start();
         const done = await run.ended();
 
+        expect(done.type).toBe('done');
         expect(run.drawn).toHaveLength(1);
-        expect(done).toMatchObject({ type: 'done', stats: { frames: 60, staleTicks: 59 } });
+        expect(run.encoded).toHaveLength(60);
     });
 
     test('draws each new frame once and closes the one it replaced', async () => {
@@ -436,14 +430,14 @@ describe('serveRecorder', () => {
         run.start();
         const done = await run.ended();
 
-        expect(done).toMatchObject({ type: 'done', stats: { frames: 150, repeatedFrames: 10 } });
+        expect(done.type).toBe('done');
         expect(run.encoded).toHaveLength(140);
 
         const timestamps = run.encoded.map((frame) => frame.timestamp);
         expect(timestamps).not.toContain(tickTimestamp(120, 60));
         // The key frame that was due goes on the first frame after the encoder caught up.
         expect(run.encoded.filter((frame) => frame.key).map((frame) => frame.timestamp)).toEqual([0, tickTimestamp(125, 60)]);
-        expect(run.posted.filter((message) => message.type === 'progress').at(-1)).toMatchObject({ repeatedFrames: 10 });
+        expect(run.posted.filter((message) => message.type === 'progress').at(-1)).toMatchObject({ frames: 150, repeatedFrames: 10 });
     });
 
     test('catches up after a late wake with every tick on its own timestamp', async () => {
@@ -464,8 +458,7 @@ describe('serveRecorder', () => {
         const done = await run.ended();
 
         expect(run.encoded.map((frame) => frame.timestamp)).toEqual(Array.from({ length: run.encoded.length }, (_, tick) => tickTimestamp(tick, 60)));
-        expect(done).toMatchObject({ type: 'done' });
-        expect((done as Extract<FromWorker, { type: 'done' }>).stats.lateTicks).toBeGreaterThan(0);
+        expect(done.type).toBe('done');
     });
 
     test('fails with no frames when the source gives none in time', async () => {
@@ -476,7 +469,6 @@ describe('serveRecorder', () => {
         expect(failed).toMatchObject({ type: 'failed', problem: 'no-frames' });
         expect(run.posted.some((message) => message.type === 'firstFrame')).toBe(false);
         expect(run.state.cancelled).toBe(true);
-        expect(FIRST_FRAME_TIMEOUT_MS).toBe(5_000);
     });
 
     test('fails as unsupported without an H.264 encoder for the size', async () => {
@@ -552,27 +544,13 @@ describe('serveRecorder', () => {
         expect(run.state.cancelled).toBe(true);
     });
 
-    test('a cancel ends without a file', async () => {
-        const run = harness();
-        run.controller.enqueue(sourceFrame(1));
-
-        run.onTick((encodedSoFar) => {
-            if (encodedSoFar >= 20) {
-                run.handle({ type: 'cancel' });
-            }
-        });
-
-        run.start();
-        expect(await run.ended()).toEqual({ type: 'cancelled' });
-        expect(run.state.finished).toBe(false);
-        expect(run.state.cancelled).toBe(true);
-    });
-
     test('a stop before the first frame ends without a file', async () => {
         const run = harness();
         run.start();
-        run.handle({ type: 'cancel' });
-        expect(await run.ended()).toEqual({ type: 'cancelled' });
+        run.handle({ type: 'stop' });
+        expect(await run.ended()).toMatchObject({ type: 'failed', problem: 'no-frames' });
+        expect(run.state.finished).toBe(false);
+        expect(run.state.cancelled).toBe(true);
     });
 
     test('takes one recording per worker', async () => {

@@ -95,7 +95,7 @@ function followRecorder(services: CaptureServices): () => void {
         }
     });
 
-    const offFinished = recorder.onFinished(finished);
+    const offFinished = recorder.onFinished((done) => finished(done, output));
 
     return () => {
         unsubscribe();

@@ -1,5 +1,5 @@
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
-import { captureFrameSize } from '@/capture/capture-size';
+import { captureFrameSize, pixelsPerCssPixel } from '@/capture/capture-size';
 import { desktop } from '@/desktop/bridge';
 import { captureFileName } from './capture-file';
 import { CaptureWriteAbandoned, forgetWritten, rememberWritten, writeCaptureFile } from './capture-output';
@@ -31,7 +31,7 @@ export const MAX_DURATION_MS = 5 * 60_000;
 export const TIME_WARNING_MS = 30_000;
 // What the encoded chunks of one recording may hold in memory; the heaviest clip measured was 6.2 MB per
 // 10 seconds, so this outlasts five minutes of all but the largest sizes.
-export const MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
+const MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
 export const MEMORY_WARNING_BYTES = Math.round(MEMORY_BUDGET_BYTES * 0.8);
 // Ends early enough that the bytes still to come before the stop and the index stay inside the budget.
 export const MEMORY_FINISH_BYTES = Math.round(MEMORY_BUDGET_BYTES * 0.9);
@@ -52,7 +52,7 @@ export interface RecorderWorkerLink {
     terminate(): void;
 }
 
-export interface RecorderDeps {
+interface RecorderDeps {
     createWorker(): RecorderWorkerLink;
 
     /* The frames of a video track as a stream the worker can take. */
@@ -68,7 +68,7 @@ export interface RecorderDeps {
     host: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
 }
 
-type WorkerEnd = Extract<FromWorker, { type: 'done' | 'failed' | 'cancelled' }>;
+type WorkerEnd = Extract<FromWorker, { type: 'done' | 'failed' }>;
 
 interface Session {
     state: RecordingState;
@@ -83,8 +83,8 @@ interface Session {
 
     readonly started: { resolve(): void; reject(error: Error): void };
 
-    /* Waits for the worker's last word once a stop asked for it. */
-    onEnd: ((end: WorkerEnd) => void) | null;
+    /* Waits for the worker's last word once a stop asked for it; null once a discard ended the worker. */
+    onEnd: ((end: WorkerEnd | null) => void) | null;
 
     /* The save in flight, so a second stop waits on the same one. */
     saving: Promise<SavedCapture | null> | null;
@@ -94,7 +94,6 @@ interface Session {
 
     file: Uint8Array | null;
     fileName: string | null;
-    repeatedFrames: number;
 }
 
 /* Listens only while a session exists, so it always holds the close. */
@@ -136,7 +135,7 @@ export class Recorder implements CaptureRecorder {
         const started = Promise.withResolvers<void>();
 
         const session: Session = {
-            state: { phase: 'starting', aim, label, startedAt: null, size: null, fps: settings.fps, repeatedFrames: 0, problem: null, warning: null },
+            state: { phase: 'starting', aim, label, startedAt: null, warning: null },
             settings,
             abort: new AbortController(),
             source: null,
@@ -148,8 +147,7 @@ export class Recorder implements CaptureRecorder {
             saving: null,
             endReason: null,
             file: null,
-            fileName: null,
-            repeatedFrames: 0
+            fileName: null
         };
 
         this.session = session;
@@ -186,7 +184,7 @@ export class Recorder implements CaptureRecorder {
         }
 
         session.source = source;
-        session.stopEnded = source.onEnded?.((reason) => this.onSourceEnded(session, reason)) ?? null;
+        session.stopEnded = source.onEnded((reason) => this.onSourceEnded(session, reason));
 
         const track = source.stream.getVideoTracks()[0];
 
@@ -200,15 +198,14 @@ export class Recorder implements CaptureRecorder {
 
         try {
             frames = this.deps.framesOf(track);
-        } catch {
+        } catch (error) {
+            console.warn('[capture] the frames of the source could not be read', error);
             this.failStart(session, 'unsupported');
 
             return started.promise;
         }
 
-        const size = captureFrameSize(source.cssWidth, source.cssHeight, settings.scale === 'screen' ? this.deps.pixelRatio() : 1);
-        this.update(session, { size });
-
+        const size = captureFrameSize(source.cssWidth, source.cssHeight, pixelsPerCssPixel(settings.scale, this.deps.pixelRatio()));
         const worker = this.deps.createWorker();
         session.worker = worker;
         worker.listen((message) => this.onWorker(session, message));
@@ -252,7 +249,7 @@ export class Recorder implements CaptureRecorder {
             return null;
         }
 
-        this.update(session, { phase: 'saving', problem: session.endReason });
+        this.update(session, { phase: 'saving' });
         session.saving = this.save(session);
 
         return session.saving;
@@ -291,7 +288,6 @@ export class Recorder implements CaptureRecorder {
                 return;
             case 'done':
             case 'failed':
-            case 'cancelled':
                 this.onWorkerEnd(session, message);
 
                 return;
@@ -332,26 +328,16 @@ export class Recorder implements CaptureRecorder {
             return;
         }
 
-        let warning: CaptureWarning | null = session.state.warning ?? null;
+        const nearLimit = duration >= MAX_DURATION_MS - TIME_WARNING_MS || bytes >= MEMORY_WARNING_BYTES;
+        const warning: CaptureWarning | null = nearLimit ? 'near-limit' : repeatedFrames > 0 ? 'falling-behind' : null;
 
-        if (repeatedFrames > session.repeatedFrames) {
-            warning = 'falling-behind';
-        }
-
-        if (duration >= MAX_DURATION_MS - TIME_WARNING_MS || bytes >= MEMORY_WARNING_BYTES) {
-            warning = 'near-limit';
-        }
-
-        session.repeatedFrames = repeatedFrames;
-
-        if (warning !== session.state.warning || repeatedFrames !== session.state.repeatedFrames) {
-            this.update(session, { warning, repeatedFrames });
+        if (warning !== session.state.warning) {
+            this.update(session, { warning });
         }
     }
 
     private endOnItsOwn(session: Session, reason: CaptureProblem): void {
         session.endReason = reason;
-        this.update(session, { problem: reason });
         session.saving = this.finish(session);
     }
 
@@ -373,9 +359,8 @@ export class Recorder implements CaptureRecorder {
 
             // The encoder failed mid-recording: nothing can be written.
             this.teardown(session);
-            const repeatedFrames = session.repeatedFrames;
             this.clear(session);
-            this.emitFinished({ label: session.state.label, saved: null, problem, repeatedFrames });
+            this.emitFinished({ saved: null, problem });
         }
     }
 
@@ -385,7 +370,7 @@ export class Recorder implements CaptureRecorder {
         session.stopPointer?.();
         session.stopPointer = null;
 
-        const ended = new Promise<WorkerEnd>((resolve) => {
+        const ended = new Promise<WorkerEnd | null>((resolve) => {
             session.onEnd = resolve;
         });
 
@@ -396,22 +381,19 @@ export class Recorder implements CaptureRecorder {
         session.worker?.terminate();
         session.worker = null;
 
-        if (this.session !== session) {
+        if (end === null || this.session !== session) {
             return null;
         }
 
-        if (end.type !== 'done') {
-            const problem = end.type === 'failed' ? end.problem : session.endReason;
+        if (end.type === 'failed') {
             this.clear(session);
-            this.emitFinished({ label: session.state.label, saved: null, problem, repeatedFrames: session.repeatedFrames });
+            this.emitFinished({ saved: null, problem: end.problem });
 
             return null;
         }
 
         session.file = new Uint8Array(end.file);
-        session.repeatedFrames = end.stats.repeatedFrames;
         session.fileName = captureFileName(session.state.label, new Date(session.state.startedAt ?? this.deps.now()), 'mp4');
-        this.update(session, { repeatedFrames: end.stats.repeatedFrames });
 
         return this.save(session);
     }
@@ -440,7 +422,7 @@ export class Recorder implements CaptureRecorder {
             }
 
             console.warn('[capture] the recording was not saved', error);
-            this.update(session, { phase: 'unsaved', problem: 'save-failed' });
+            this.update(session, { phase: 'unsaved' });
 
             return null;
         }
@@ -465,7 +447,7 @@ export class Recorder implements CaptureRecorder {
 
         if (this.session === session) {
             this.clear(session);
-            this.emitFinished({ label: session.state.label, saved, problem: session.endReason, repeatedFrames: session.repeatedFrames });
+            this.emitFinished({ saved, problem: session.endReason });
         }
 
         return saved;
@@ -480,12 +462,11 @@ export class Recorder implements CaptureRecorder {
     /* Stops whatever runs without a file, and lets go of a held one. */
     private cancel(session: Session): void {
         session.abort.abort();
-        session.worker?.post({ type: 'cancel' }, []);
         this.teardown(session);
         this.clear(session);
         session.started.resolve();
         // A stop waiting for the worker's file hears it is gone.
-        session.onEnd?.({ type: 'cancelled' });
+        session.onEnd?.(null);
     }
 
     private teardown(session: Session): void {
@@ -564,7 +545,7 @@ function workerLink(): RecorderWorkerLink {
     };
 }
 
-export function browserRecorderDeps(): RecorderDeps {
+function browserRecorderDeps(): RecorderDeps {
     return {
         createWorker: workerLink,
         framesOf: framesOfTrack,

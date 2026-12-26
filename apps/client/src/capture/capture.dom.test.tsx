@@ -10,7 +10,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, everything, installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
+import { button, buttonWithText, everything, installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import { fakeCapture, fakeCaptureShell, type FakeCapture, type FakeCaptureShell } from '../../testing/fake-capture';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -39,10 +39,6 @@ async function open(beside?: React.ReactNode): Promise<void> {
     await until(() => page.host.querySelector('[data-node-id="note-1"]') !== null);
 }
 
-function railButton(label: string): HTMLElement | null {
-    return document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
-}
-
 function picker(): HTMLElement | null {
     return document.querySelector<HTMLElement>('[data-capture-picker]');
 }
@@ -58,8 +54,26 @@ async function pointAt(x: number, y: number): Promise<void> {
 }
 
 async function openPicker(): Promise<void> {
-    await clickOn(railButton('Screenshot or recording'));
+    await clickOn(button('Screenshot or recording'));
     await until(() => picker() !== null);
+}
+
+/* Opens the workspace and records its whole window, up to the first frame. */
+async function startRecording(): Promise<void> {
+    await open();
+    await openPicker();
+    await clickOn(buttonWithText('Start recording'));
+    await until(() => capture.recorder.starts.length === 1);
+    await act(async () => capture.recorder.begin(NOW.getTime()));
+}
+
+/* A recording that was stopped and could not be written. */
+async function recordUnsaved(): Promise<void> {
+    await startRecording();
+    capture.recorder.nextSave = null;
+    await until(() => button('Stop recording') !== null);
+    await clickOn(button('Stop recording'));
+    await until(() => everything().includes('Recording not saved'));
 }
 
 let stopControls: () => void;
@@ -93,10 +107,10 @@ describe('the capture button in the rail', () => {
     test('is not there without a shell that can capture, nor before the recorder and sources are wired', async () => {
         provideCaptureServices(null);
         await open();
-        expect(railButton('Screenshot or recording')).toBeNull();
+        expect(button('Screenshot or recording')).toBeNull();
 
         await act(async () => provideCaptureServices(capture.services));
-        await until(() => railButton('Screenshot or recording') !== null);
+        await until(() => button('Screenshot or recording') !== null);
     });
 
     test('opens the picker, which marks what lies under the mouse and leaves on Escape', async () => {
@@ -138,7 +152,7 @@ describe('the capture button in the rail', () => {
         expect(capture.recorder.starts[0]!.label).toBe('Node note-1');
         expect(capture.recorder.starts[0]!.settings).toEqual({ fps: 30, scale: 'screen', copyAfter: true });
 
-        await until(() => railButton('Starting recording') !== null);
+        await until(() => button('Starting recording') !== null);
 
         await act(async () => capture.recorder.begin(NOW.getTime() - 65_000));
         const dot = (): HTMLElement | null => document.querySelector<HTMLElement>('button[aria-label^="Recording Node note-1"]');
@@ -149,7 +163,7 @@ describe('the capture button in the rail', () => {
         await clickOn(dot());
         await until(() => everything().includes('Recording copied'));
         expect(shell.controls.at(-1)).toBeNull();
-        expect(railButton('Screenshot or recording')).not.toBeNull();
+        expect(button('Screenshot or recording')).not.toBeNull();
 
         // A recorder that reports the same file again after its stop answered says nothing twice.
         await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true }, null));
@@ -168,7 +182,7 @@ describe('the capture button in the rail', () => {
         expect(capture.recorder.starts[0]!.aim).toEqual({ kind: 'window' });
 
         await act(async () => capture.recorder.begin(NOW.getTime()));
-        await until(() => railButton('Stop recording') !== null);
+        await until(() => button('Stop recording') !== null);
         expect(document.querySelector('button[aria-label^="Recording "]')).toBeNull();
 
         capture.recorder.nextSave = { path: '/Users/person/Downloads/Ruimte.mp4', copied: false };
@@ -199,15 +213,7 @@ describe('the capture button in the rail', () => {
     });
 
     test('a recording that could not be written is kept, and Try again saves it once more', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
-        capture.recorder.nextSave = null;
-        await until(() => railButton('Stop recording') !== null);
-        await clickOn(railButton('Stop recording'));
-        await until(() => everything().includes('Recording not saved'));
+        await recordUnsaved();
         expect(everything()).toContain('Ruimte could not write the file.');
         // Said once, by the stop, not again by the controls that saw it go unsaved.
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
@@ -219,20 +225,12 @@ describe('the capture button in the rail', () => {
     });
 
     test('an unsaved recording stays within reach once its notice is dismissed, and its notice goes with it', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
-        capture.recorder.nextSave = null;
-        await until(() => railButton('Stop recording') !== null);
-        await clickOn(railButton('Stop recording'));
-        await until(() => everything().includes('Recording not saved'));
+        await recordUnsaved();
         await act(async () => useToasts.setState({ toasts: [] }));
 
-        await clickOn(railButton('Recording not saved'));
+        await clickOn(button('Recording not saved'));
         await until(() => buttonWithText('Try again') !== null);
-        await clickOn(railButton('Recording not saved'));
+        await clickOn(button('Recording not saved'));
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
 
         // Nothing left to act on a recording that starts later.
@@ -241,11 +239,7 @@ describe('the capture button in the rail', () => {
     });
 
     test('a quit has the window save its recording, and the shell hears when it is free', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await startRecording();
         expect(shell.holds.at(-1)).toBe('recording');
 
         await act(async () => shell.answerHold('save'));
@@ -254,11 +248,7 @@ describe('the capture button in the rail', () => {
     });
 
     test('the floating controls say it before a limit ends the recording', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await startRecording();
         expect(shell.controls.at(-1)).toEqual({ startedAt: NOW.getTime(), label: 'Ruimte' });
 
         await act(async () => capture.recorder.warn('falling-behind'));
@@ -269,22 +259,14 @@ describe('the capture button in the rail', () => {
     });
 
     test('a recording that ended on its own says why, with the file to show', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await startRecording();
         await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Plan.mp4', copied: true }, 'source-gone'));
         await until(() => everything().includes('Recording stopped: what it recorded was closed'));
         expect(buttonWithText('Show in Finder')).not.toBeNull();
     });
 
     test('a recording lost on its own says why and offers no file', async () => {
-        await open();
-        await openPicker();
-        await clickOn(buttonWithText('Start recording'));
-        await until(() => capture.recorder.starts.length === 1);
-        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await startRecording();
         await act(async () => capture.recorder.endOnItsOwn(null, 'encoder-failed'));
         await until(() => everything().includes('Recording lost'));
         expect(everything()).toContain('This computer could not make the video.');
@@ -295,11 +277,7 @@ describe('the capture button in the rail', () => {
         const close = spyOn(window, 'close').mockImplementation(() => undefined);
 
         try {
-            await open();
-            await openPicker();
-            await clickOn(buttonWithText('Start recording'));
-            await until(() => capture.recorder.starts.length === 1);
-            await act(async () => capture.recorder.begin(NOW.getTime()));
+            await startRecording();
             await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
             await until(() => everything().includes('A recording is still running'));
             // A second try at closing does not stack another notice.
@@ -352,7 +330,7 @@ describe('a screenshot', () => {
         await until(() => everything().includes('Screenshot copied'));
 
         await act(async () => useSettings.getState().update({ captureCopyAfter: false }));
-        await clickOn(railButton('Screenshot or recording'));
+        await clickOn(button('Screenshot or recording'));
         await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
         await until(() => capture.screenshots.length === 2);
@@ -437,7 +415,7 @@ describe('a shortcut', () => {
 
     test("a page's bar opens the picker on its node", async () => {
         await open(<CapturePageButton id="note-1" disabled={false} />);
-        await clickOn(railButton('Screenshot or recording of this page'));
+        await clickOn(button('Screenshot or recording of this page'));
         await until(() => picker() !== null);
         expect(useCapturePicker.getState().preset).toEqual(NOTE_AIM);
     });
@@ -451,7 +429,7 @@ describe('a shortcut', () => {
         await pressKey(picker()!, 'Enter');
         await until(() => capture.recorder.starts.length === 1);
         await act(async () => capture.recorder.begin(NOW.getTime()));
-        await until(() => railButton('Stop recording') !== null);
+        await until(() => button('Stop recording') !== null);
         await pressKey(document.body, 'R', { ...mod(), shiftKey: true });
         await until(() => everything().includes('Recording copied'));
         expect(picker()).toBeNull();

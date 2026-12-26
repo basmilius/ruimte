@@ -40,11 +40,7 @@ class FakeWorker implements RecorderWorkerLink {
     }
 
     done(bytes = 10): void {
-        this.send({
-            type: 'done',
-            file: new Uint8Array(bytes).fill(7).buffer,
-            stats: { frames: 600, repeatedFrames: 0, sourceFrames: 1200, staleTicks: 0, lateTicks: 0 }
-        });
+        this.send({ type: 'done', file: new Uint8Array(bytes).fill(7).buffer });
     }
 }
 
@@ -203,14 +199,14 @@ describe('Recorder start', () => {
             SETTINGS
         );
 
-        expect(run.recorder.current()).toMatchObject({ phase: 'starting', aim: AIM, label: 'Canvas', startedAt: null, size: null, fps: 60 });
+        expect(run.recorder.current()).toMatchObject({ phase: 'starting', aim: AIM, label: 'Canvas', startedAt: null });
         expect(signal).not.toBeNull();
         expect(run.workers).toHaveLength(0);
 
         open(source.opened);
         await settle();
         const size = captureFrameSize(960, 540, 2);
-        expect(run.recorder.current()).toMatchObject({ phase: 'starting', size });
+        expect(run.recorder.current()?.phase).toBe('starting');
         expect(run.worker().received[0]).toMatchObject({ type: 'start', size, cssWidth: 960, fps: 60, drawPointer: true });
         expect(run.worker().transferred).toHaveLength(1);
 
@@ -233,7 +229,6 @@ describe('Recorder start', () => {
         const run = setup();
         await run.recording(fakeSource(), { ...SETTINGS, scale: 'standard', fps: 30 });
         expect(run.worker().received[0]).toMatchObject({ type: 'start', size: captureFrameSize(960, 540, 1), fps: 30 });
-        expect(run.recorder.current()?.fps).toBe(30);
     });
 
     test('takes at most one recording per window', async () => {
@@ -294,7 +289,7 @@ describe('Recorder start', () => {
         await expect(starting).resolves.toBeUndefined();
     });
 
-    test('a stop before the first frame cancels the worker and closes the source', async () => {
+    test('a stop before the first frame ends the worker and closes the source', async () => {
         const run = setup();
         const source = fakeSource();
         const starting = run.recorder.start(AIM, 'Canvas', async () => source.opened, SETTINGS);
@@ -303,7 +298,6 @@ describe('Recorder start', () => {
         expect(await run.recorder.stop()).toBeNull();
 
         await starting;
-        expect(run.worker().types()).toEqual(['start', 'cancel']);
         expect(run.worker().terminated).toBe(true);
         expect(source.closed).toBe(1);
 
@@ -347,10 +341,11 @@ describe('Recorder start', () => {
         expect(source.closed).toBe(1);
     });
 
-    test('a window that cannot read frames fails as unsupported', async () => {
+    test('a window that cannot read frames fails as unsupported, and logs why', async () => {
         const run = setup({ framesFail: true });
         await expect(run.recorder.start(AIM, 'Canvas', async () => fakeSource().opened, SETTINGS)).rejects.toMatchObject({ problem: 'unsupported' });
         expect(run.recorder.current()).toBeNull();
+        expect(warn.mock.calls).toEqual([[expect.any(String), new Error('No MediaStreamTrackProcessor')]]);
     });
 
     test('a window without an H.264 encoder fails as unsupported', async () => {
@@ -406,7 +401,7 @@ describe('Recorder stop and save', () => {
         expect(run.copied).toEqual([[`/Users/person/Downloads/${name}`]]);
         expect(run.worker().terminated).toBe(true);
         expect(run.recorder.current()).toBeNull();
-        expect(run.finished).toEqual([{ label: 'Canvas', saved, problem: null, repeatedFrames: 0 }]);
+        expect(run.finished).toEqual([{ saved, problem: null }]);
     });
 
     test('a second stop while saving waits for the same save', async () => {
@@ -452,7 +447,7 @@ describe('Recorder stop and save', () => {
         run.worker().done(100);
 
         expect(await stopping).toBeNull();
-        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved', problem: 'save-failed' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved' });
         expect(files.aborted).toEqual(['write-1']);
         expect(run.unloadHeld()).toBe(true);
         expect(run.finished).toEqual([]);
@@ -490,7 +485,7 @@ describe('Recorder stop and save', () => {
         const stopping = run.recorder.stop();
         run.worker().done();
         expect(await stopping).toBeNull();
-        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved', problem: 'save-failed' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved' });
     });
 
     test('a discard while the file is written stops the write and leaves nothing', async () => {
@@ -526,7 +521,7 @@ describe('Recorder stop and save', () => {
         const stopping = run.recorder.stop();
         run.recorder.discard();
         expect(await stopping).toBeNull();
-        expect(run.worker().types()).toEqual(['start', 'stop', 'cancel']);
+        expect(run.worker().terminated).toBe(true);
         expect(source.closed).toBe(1);
 
         // The file the worker still sends is dropped.
@@ -543,7 +538,7 @@ describe('Recorder stop and save', () => {
         expect(run.recorder.current()).toBeNull();
         expect(source.closed).toBe(1);
         expect(run.worker().terminated).toBe(true);
-        expect(run.finished).toEqual([{ label: 'Canvas', saved: null, problem: 'encoder-failed', repeatedFrames: 0 }]);
+        expect(run.finished).toEqual([{ saved: null, problem: 'encoder-failed' }]);
     });
 
     test('an encoder that fails at the stop loses the clip and says why', async () => {
@@ -552,7 +547,7 @@ describe('Recorder stop and save', () => {
         const stopping = run.recorder.stop();
         run.worker().send({ type: 'failed', problem: 'encoder-failed', message: 'Flush failed' });
         expect(await stopping).toBeNull();
-        expect(run.finished).toEqual([{ label: 'Canvas', saved: null, problem: 'encoder-failed', repeatedFrames: 0 }]);
+        expect(run.finished).toEqual([{ saved: null, problem: 'encoder-failed' }]);
     });
 });
 
@@ -571,12 +566,12 @@ describe('Recorder limits', () => {
         expect(run.recorder.current()).toMatchObject({ phase: 'recording', warning: 'near-limit' });
 
         progress(run, MAX_DURATION_MS / 1000);
-        expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'time-limit' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'saving' });
         expect(run.worker().types()).toEqual(['start', 'stop']);
 
         run.worker().done();
         await settle();
-        expect(run.finished).toEqual([{ label: 'Canvas', saved: expect.objectContaining({ copied: true }), problem: 'time-limit', repeatedFrames: 0 }]);
+        expect(run.finished).toEqual([{ saved: expect.objectContaining({ copied: true }), problem: 'time-limit' }]);
         expect(run.recorder.current()).toBeNull();
     });
 
@@ -587,7 +582,7 @@ describe('Recorder limits', () => {
         expect(run.recorder.current()?.warning).toBe('near-limit');
 
         progress(run, 11, MEMORY_FINISH_BYTES);
-        expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'memory-limit' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'saving' });
 
         const stopped = run.recorder.stop();
         run.worker().done();
@@ -595,25 +590,20 @@ describe('Recorder limits', () => {
         expect(run.finished[0]?.problem).toBe('memory-limit');
     });
 
-    test('warns when the encoder falls behind and counts the repeated frames', async () => {
+    test('warns once the encoder fell behind, until the recording is about to end', async () => {
         const run = setup();
         await run.recording();
         progress(run, 1, 0, 0);
         expect(run.recorder.current()?.warning).toBeNull();
 
         progress(run, 2, 0, 3);
-        expect(run.recorder.current()).toMatchObject({ warning: 'falling-behind', repeatedFrames: 3 });
+        expect(run.recorder.current()?.warning).toBe('falling-behind');
 
-        const stopping = run.recorder.stop();
+        progress(run, 3, 0, 3);
+        expect(run.recorder.current()?.warning).toBe('falling-behind');
 
-        run.worker().send({
-            type: 'done',
-            file: new ArrayBuffer(4),
-            stats: { frames: 120, repeatedFrames: 5, sourceFrames: 240, staleTicks: 0, lateTicks: 0 }
-        });
-
-        await stopping;
-        expect(run.finished[0]?.repeatedFrames).toBe(5);
+        progress(run, 4, MEMORY_WARNING_BYTES, 5);
+        expect(run.recorder.current()?.warning).toBe('near-limit');
     });
 
     test('a source that ends stops the recording once and saves it', async () => {
@@ -621,7 +611,7 @@ describe('Recorder limits', () => {
         await run.recording();
         run.worker().send({ type: 'sourceEnded' });
         run.worker().send({ type: 'sourceEnded' });
-        expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'source-ended' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'saving' });
         expect(run.worker().types()).toEqual(['start', 'stop']);
 
         run.worker().done();
@@ -635,7 +625,7 @@ describe('Recorder limits', () => {
         source.end('gone');
         // The tracks end right after, which the worker reports too; it is the same end.
         run.worker().send({ type: 'sourceEnded' });
-        expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'source-gone' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'saving' });
         expect(run.worker().types()).toEqual(['start', 'stop']);
         expect(source.closed).toBe(1);
         expect(source.endListeners.size).toBe(0);
@@ -674,7 +664,7 @@ describe('Recorder limits', () => {
         progress(run, MAX_DURATION_MS / 1000);
         run.worker().done();
         await settle();
-        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved', problem: 'save-failed' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'unsaved' });
 
         await run.recorder.retrySave();
         expect(run.finished[0]?.problem).toBe('time-limit');

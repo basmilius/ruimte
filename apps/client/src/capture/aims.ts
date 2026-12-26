@@ -26,12 +26,8 @@ function nodeOf(aim: CaptureAim): { kind: string; w: number } | null {
     return view === undefined ? null : (nodesOfView(view).find((node) => node.id === aim.nodeId) ?? null);
 }
 
-/* Whether the aim is a browser's page, in a node or as a view of its own. */
+/* Whether the aim is a browser node, whose page is captured on its own; a browser view is cut from the window. */
 export function aimIsPage(aim: CaptureAim): boolean {
-    if (aim.kind === 'view') {
-        return useDocument.getState().views.find((view) => view.id === aim.viewId)?.kind === 'browser';
-    }
-
     return nodeOf(aim)?.kind === 'browser';
 }
 
@@ -49,9 +45,9 @@ export function drawnScaleOf(aim: CaptureAim, drawn: DOMRect | null): number {
     return drawn.width / node.w;
 }
 
-export function sameAim(a: CaptureAim | null, b: CaptureAim | null): boolean {
-    if (a === null || b === null) {
-        return a === b;
+export function sameAim(a: CaptureAim, b: CaptureAim | null): boolean {
+    if (b === null) {
+        return false;
     }
 
     if (a.kind === 'window' || b.kind === 'window') {

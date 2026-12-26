@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react';
 import { captureServices, subscribeCaptureServices } from '@/capture/ports';
 import type { CaptureKind } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
-import { IS_STATION } from '@/station';
 
 /*
  * Whether this window can take a screenshot or a recording, each on its own: a shell that only captures
@@ -11,11 +10,11 @@ import { IS_STATION } from '@/station';
  */
 
 function shellCapturesWindow(): boolean {
-    return !IS_STATION && typeof desktop()?.captureWindow === 'function';
+    return typeof desktop()?.captureWindow === 'function';
 }
 
 function shellCapturesPages(): boolean {
-    return !IS_STATION && typeof desktop()?.capturePage === 'function';
+    return typeof desktop()?.capturePage === 'function';
 }
 
 export function canTakeScreenshots(): boolean {
@@ -26,7 +25,6 @@ export function canRecord(): boolean {
     const bridge = desktop();
 
     return (
-        !IS_STATION &&
         captureServices() !== null &&
         bridge !== null &&
         typeof bridge.armCapture === 'function' &&
