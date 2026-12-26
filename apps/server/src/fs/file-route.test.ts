@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MachineHome } from '../disk/machine-home.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
+import { asLocal, OPTIONS } from '../testing/local-requests.ts';
 import { FS_FILE_PATH, handleFsFileRequest } from './file-route.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
@@ -11,23 +12,12 @@ const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 // An MP4 head (a box length, `ftyp`, the brand) with enough bytes behind it to ask for a slice of.
 const MP4 = Buffer.concat([Buffer.from([0x00, 0x00, 0x00, 0x20]), Buffer.from('ftyp'), Buffer.from('isom'), Buffer.alloc(100, 0x2a)]);
 
-// What the desktop app on this machine presents; a loopback address alone gets nothing.
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
-
 let root: string;
 let machineHome: MachineHome;
 
 function ask(path: string, remote = '127.0.0.1', init?: RequestInit): Promise<Response> {
     const url = new URL(`http://127.0.0.1:4210${FS_FILE_PATH}?v=1-1&path=${encodeURIComponent(join(root, path))}`);
     return handleFsFileRequest(new Request(url, asLocal(init)), url, remote, OPTIONS, machineHome);
-}
-// Every request below carries the local secret unless a test says otherwise, the way the desktop app's does.
-function asLocal(init?: RequestInit): RequestInit {
-    return {
-        ...init,
-        headers: { authorization: `Bearer ${LOCAL_SECRET}`, ...(init?.headers as Record<string, string>) }
-    };
 }
 
 const newHome = tempHomes('ruimte-fs-file-route-');

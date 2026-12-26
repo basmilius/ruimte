@@ -27,7 +27,7 @@ function describe(identity: SigningIdentity) {
 }
 
 /* The machine agreeing to be listed on one account: `endpoint.signRegistration`, and the last step of `ruimte login`. */
-export function signRegistration(identity: SigningIdentity, brokerUrl: string | null, accountId: string, issuedAt = Date.now()): RegisterMachinePayload {
+function signRegistration(identity: SigningIdentity, brokerUrl: string | null, accountId: string, issuedAt = Date.now()): RegisterMachinePayload {
     const machine = describe(identity);
     return {
         ...machine,

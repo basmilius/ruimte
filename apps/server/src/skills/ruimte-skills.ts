@@ -4,7 +4,7 @@ import { bestEffort } from '../best-effort.ts';
 import type { SkillDisk, SkillFiles } from './skill-disk.ts';
 
 /* What every folder of a Ruimte skill starts with, which keeps it apart from a person's own skills in the same place. */
-export const RUIMTE_SKILL_PREFIX = 'ruimte-';
+const RUIMTE_SKILL_PREFIX = 'ruimte-';
 
 export const SKILL_FILE = 'SKILL.md';
 

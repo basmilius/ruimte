@@ -1,4 +1,5 @@
 import type { Cell, ResultColumn, RowsResult, ValueKind } from '@adecore/database/protocol';
+import { escapeHtml } from '../escape-html.ts';
 
 const NUMERIC: ReadonlySet<ValueKind> = new Set(['integer', 'decimal', 'float']);
 
@@ -17,16 +18,6 @@ const STYLE = [
     'p{margin:8px 0 0;color:var(--muted-foreground);font-size:12px}'
 ].join('\n');
 
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
-/* A binary value that fits the cell limit arrives as its hex alone, without the length a cut one carries. */
-export function binarySize(cell: { hex: string }): number {
-    const { length } = cell as { length?: number };
-    return length ?? cell.hex.length / 2;
-}
-
 function td(classes: readonly string[], text: string): string {
     return `<td${classes.length === 0 ? '' : ` class="${classes.join(' ')}"`}>${text}</td>`;
 }
@@ -40,7 +31,7 @@ function cellHtml(cell: Cell, numeric: boolean): string {
         return td(align, escapeHtml(String(cell)));
     }
     if (cell.kind === 'binary') {
-        return td(['quiet', ...align], `${binarySize(cell)} bytes of binary`);
+        return td(['quiet', ...align], `${cell.length} bytes of binary`);
     }
     return td(align, `${escapeHtml(cell.preview)}…`);
 }

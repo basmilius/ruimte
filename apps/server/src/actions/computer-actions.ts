@@ -74,7 +74,7 @@ function scalar(value: unknown): string | null {
 /* A state that came after an action, told as the agent asked: what changed, or all of it. */
 type StateSeen = (state: StateResult) => TreeView;
 
-export function outcomeOf(result: ActionResult, seen: StateSeen = () => ({ kind: 'full', reason: null })): ComputerOutcome {
+function outcomeOf(result: ActionResult, seen: StateSeen = () => ({ kind: 'full', reason: null })): ComputerOutcome {
     const details: Record<string, string> = {};
     for (const [key, value] of Object.entries(result)) {
         const text = SHARED.has(key) ? null : scalar(value);

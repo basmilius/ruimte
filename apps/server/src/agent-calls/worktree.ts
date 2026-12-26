@@ -91,7 +91,7 @@ export function refuseSetFields(source: WorktreeSource, fields: { machine: boole
  * of its repository (Bas, December 15, 2026). The members of the caller's worktree set, else the checkout its folder is
  * in. A repository the caller does not work in starts at HEAD of its own checkout.
  */
-export async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
+async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
     const { host } = call;
     const content = await host.projects.read(place.projectId).catch(() => null);
     const stored = storedCwd(content, call.caller, host.hiddenAgents);
