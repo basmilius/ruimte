@@ -94,7 +94,7 @@ export function RemoveWorktreeDialog() {
             // One after the other, stopping at a refusal that asks the person again so what follows it stays as it was.
             for (const worktree of shown.worktrees) {
                 const result = await perform('worktree.remove', {
-                    branch: worktree.branch,
+                    path: worktree.path,
                     force: question.force,
                     stopAgent: stopping
                 }).catch((error: unknown) => {

@@ -695,15 +695,21 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 }
             };
         },
-        'worktree.remove': async ({ branch, force, stopAgent }) => {
-            const worktree = await worktreeNamed(branch, false);
+        'worktree.remove': async ({ path, force, stopAgent }) => {
+            const worktree = (await worktreesOf(false)).find((candidate) => candidate.path === path);
+
+            if (!worktree) {
+                throw new ActionRefusal('unknown-worktree', `${path} is not a worktree of this project.`);
+            }
+
             const result = await ask('git.worktree-remove', {
                 repo: projectFolder(),
-                path: worktree.path,
+                path,
                 ...(force === true ? { force: true } : {}),
                 ...(stopAgent === true ? { stopAgent: true } : {})
             });
-            return { output: { branch, branchDeleted: result.branchDeleted ?? null, branchCommit: result.branchCommit ?? null } };
+
+            return { output: { branch: worktree.branch, branchDeleted: result.branchDeleted ?? null, branchCommit: result.branchCommit ?? null } };
         },
         'operation.cancel': async ({ operationId }, call) => {
             const mine = [...running].filter(([, actor]) => sameActor(actor, call.actor)).map(([run]) => run);
