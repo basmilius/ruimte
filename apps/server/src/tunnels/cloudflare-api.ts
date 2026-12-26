@@ -294,8 +294,8 @@ export class CloudflareApi {
             throw this.failure(response.status, what, envelope?.errors?.[0]?.message);
         }
 
-        // Cloudflare answers every request with an envelope, so one that broke off or came from a proxy says nothing of what was done.
-        if (envelope === undefined) {
+        // Cloudflare says it went well or hands a result back, so an answer that broke off or came from a proxy says nothing of what was done.
+        if (envelope === undefined || (envelope.success === undefined && envelope.result === undefined)) {
             throw new CloudflareError('unreachable', `${what} failed. Cloudflare's answer did not come through. Check the internet connection.`);
         }
 

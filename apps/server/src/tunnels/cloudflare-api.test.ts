@@ -78,7 +78,7 @@ describe('a call', () => {
                 })
             );
 
-        for (const answer of [cutOff, () => new Response('<html>Sign in</html>')]) {
+        for (const answer of [cutOff, () => new Response('<html>Sign in</html>'), () => Response.json({ error: 'offline' })]) {
             const api = new CloudflareApi(TOKEN, async () => answer());
 
             await expect(api.zones()).rejects.toMatchObject({ code: 'unreachable' });
