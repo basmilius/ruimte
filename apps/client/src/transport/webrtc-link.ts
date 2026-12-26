@@ -32,7 +32,7 @@ import {
 import { randomToken } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { fireAndForget } from '@/transport-api/transport';
-import { mergeIceServers, relayedFromStats } from './ice';
+import { CandidateTurns, hasCandidate, LateCandidates, mergeIceServers, relayedFromStats } from './ice';
 import { inflateRaw } from './inflate';
 import type { Link, LinkOpener } from './link-transport';
 import { protocolRefusal } from './protocol';
@@ -40,6 +40,12 @@ import { socketSignaling, type Signal, type Signaling, type SignalingOpener } fr
 
 // Offer to handshake; ICE with a STUN server that answers slowly still fits, a path that does not exist does not.
 const CONNECT_TIMEOUT_MS = 20_000;
+
+// How long the offer waits for more routes once it has one, so a TURN server that never answers does not hold it up.
+const INITIAL_GATHER_MS = 250;
+
+// How long ICE gets with the routes in the offer and the answer before later ones cost a signal each.
+const LATE_CANDIDATE_DELAY_MS = 250;
 
 // The same ceiling the daemon holds a channel to once it is in; the handshake frames are a few hundred bytes.
 const FRAME_CHARS = 16 * 1024 * 1024;
@@ -54,6 +60,8 @@ const INFLATED_FRAME_BYTES = FRAME_CHARS * 4;
 // How long a close waits for the channel to report closed before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
 
+const windowTurns = new CandidateTurns();
+
 export interface WebRtcLinkOptions {
     /* This client's own servers; the signaling route may add its own for the attempt (TURN from the broker). */
     iceServers: RTCIceServer[];
@@ -67,6 +75,14 @@ export interface WebRtcLinkOptions {
     signaling?(url: string): SignalingOpener;
     createPeer?(configuration: RTCConfiguration): RTCPeerConnection;
     createSocket?(url: string): WebSocket;
+    /*
+     * Whether the offer waits for every route, kept by whoever opens one attempt after another. True from an
+     * attempt that was answered on an offer without every route and got no channel, since a late route may have
+     * got lost, until a channel opens.
+     */
+    gathering?: { full: boolean };
+    /* The line late candidates wait in; the one of this window unless a test brings its own. */
+    candidateTurns?: CandidateTurns;
     timeoutMs?: number;
     gatherMs?: number;
     pingIdleMs?: number;
@@ -247,6 +263,8 @@ export class StreamInflater {
  * before reporting the link ready. Direct failures stay visible instead of falling back silently.
  */
 export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
+    const gathering = options.gathering ?? { full: false };
+
     return (url, events): Link => {
         const connectionId = randomToken(16);
         const assembler = new FrameAssembler();
@@ -264,8 +282,15 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         let sendBacklog = 0;
         let sent: Promise<void> = Promise.resolve();
         let offerSdp: string | null = null;
+        let offerPartial = false;
+        let channelOpened = false;
         let binding: string | null = null;
         let peer: RTCPeerConnection | null = null;
+        const closing = new AbortController();
+        const lateCandidates = new LateCandidates();
+        let lateTimer: ReturnType<typeof setTimeout> | null = null;
+        // True once later routes may go out: the machine knows the attempt, and ICE had its moment without them.
+        let lateAllowed = false;
         let channel: RTCDataChannel | null = null;
         let signaling: Signaling | null = null;
         let liveness: ChannelLiveness | null = null;
@@ -276,11 +301,40 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             signaling = null;
         };
 
+        const sendLateCandidate = (): boolean => {
+            if (signaling === null || peer?.iceConnectionState === 'connected' || peer?.iceConnectionState === 'completed') {
+                return false;
+            }
+
+            const late = lateCandidates.next(peer?.iceGatheringState !== 'complete');
+
+            if (late === null) {
+                return false;
+            }
+
+            signaling.send({ kind: 'candidate', candidate: late.candidate, sdpMid: late.sdpMid, sdpMLineIndex: late.sdpMLineIndex });
+
+            return true;
+        };
+
+        const askForTurn = (): void => {
+            if (lateAllowed) {
+                (options.candidateTurns ?? windowTurns).ask(sendLateCandidate);
+            }
+        };
+
         const end = (failure: string | null, absent = false): void => {
             if (ended) {
                 return;
             }
             ended = true;
+            if (failure !== null && binding !== null && offerPartial && !channelOpened) {
+                gathering.full = true;
+            }
+            closing.abort();
+            if (lateTimer !== null) {
+                clearTimeout(lateTimer);
+            }
             streamInflater?.close();
             streamInflater = null;
             clearTimeout(timer);
@@ -409,6 +463,14 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 binding = channelBinding(offerSdp, incoming.sdp);
                 void peer
                     .setRemoteDescription({ type: 'answer', sdp: incoming.sdp })
+                    .then(() => {
+                        if (!ended) {
+                            lateTimer = setTimeout(() => {
+                                lateAllowed = true;
+                                askForTurn();
+                            }, LATE_CANDIDATE_DELAY_MS);
+                        }
+                    })
                     .catch((e) => end(i18next.t('machines:direct.answerNotApplied', { reason: messageOf(e) })));
                 return;
             }
@@ -611,6 +673,10 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             peer = created;
             channel = created.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
             channel.binaryType = 'arraybuffer';
+            channel.onopen = () => {
+                channelOpened = true;
+                gathering.full = false;
+            };
             channel.onmessage = (message) => onPiece(message.data);
             channel.onclose = () => end(i18next.t(authenticated ? 'machines:direct.channelClosed' : 'machines:direct.channelClosedEarly'));
             created.onconnectionstatechange = () => {
@@ -622,8 +688,23 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                     );
                 }
             };
+            created.addEventListener(
+                'icecandidate',
+                ({ candidate }) => {
+                    // The browser marks the end of gathering with an empty candidate, which the machine has no use for.
+                    if (candidate !== null && candidate.candidate !== '') {
+                        lateCandidates.found(candidate);
+                        askForTurn();
+                    }
+                },
+                { signal: closing.signal }
+            );
+            // ICE may lose the pair it had before the channel is open, and then the routes held back count again.
+            created.addEventListener('iceconnectionstatechange', askForTurn, { signal: closing.signal });
+            created.addEventListener('icegatheringstatechange', askForTurn, { signal: closing.signal });
             await created.setLocalDescription(await created.createOffer());
-            await gathered(created, options.gatherMs ?? ICE_GATHER_TIMEOUT_MS);
+            const gatherMs = options.gatherMs ?? ICE_GATHER_TIMEOUT_MS;
+            await gatheredForOffer(created, gathering.full ? gatherMs : INITIAL_GATHER_MS, gatherMs, closing.signal);
             if (ended) {
                 return;
             }
@@ -631,6 +712,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             if (offerSdp === null) {
                 throw new Error(i18next.t('machines:direct.noOffer'));
             }
+            offerPartial = created.iceGatheringState !== 'complete';
+            lateCandidates.offered(offerSdp);
             signaling?.send({ kind: 'offer', sdp: offerSdp });
         };
 
@@ -682,24 +765,42 @@ async function statsOf(peer: RTCPeerConnection): Promise<{ bytes: number | null;
     }
 }
 
-/* Waits for ICE to finish gathering, so the offer carries every candidate and nothing has to trickle. */
-function gathered(peer: RTCPeerConnection, timeoutMs: number): Promise<void> {
+/*
+ * Waits until the offer has routes worth sending: ICE is done, or `initialMs` passed and there is at least
+ * one. Most offers carry every route, and what is found after it follows as `LateCandidates`.
+ * `closing` ends the wait early.
+ */
+function gatheredForOffer(peer: RTCPeerConnection, initialMs: number, timeoutMs: number, closing: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
-        if (peer.iceGatheringState === 'complete') {
+        if (closing.aborted || peer.iceGatheringState === 'complete') {
             resolve();
             return;
         }
+
+        let initialElapsed = false;
+
         const done = (): void => {
+            clearTimeout(initialTimer);
             clearTimeout(timer);
             peer.removeEventListener('icegatheringstatechange', check);
+            peer.removeEventListener('icecandidate', check);
+            closing.removeEventListener('abort', done);
             resolve();
         };
+
         const check = (): void => {
-            if (peer.iceGatheringState === 'complete') {
+            if (peer.iceGatheringState === 'complete' || (initialElapsed && hasCandidate(peer.localDescription?.sdp))) {
                 done();
             }
         };
+
+        const initialTimer = setTimeout(() => {
+            initialElapsed = true;
+            check();
+        }, initialMs);
         const timer = setTimeout(done, timeoutMs);
         peer.addEventListener('icegatheringstatechange', check);
+        peer.addEventListener('icecandidate', check);
+        closing.addEventListener('abort', done);
     });
 }

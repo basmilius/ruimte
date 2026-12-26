@@ -72,12 +72,14 @@ function routesOf(endpoint: Endpoint): { lan: SignalingOpener[]; broker: Signali
  * transport every session and chat client is already built on instead of replacing it.
  */
 function linkFor(endpointId: () => string): LinkOpener {
+    const gathering = { full: false };
+
     return (url, events) => {
         const endpoint = endpointById(endpointId());
         if (!endpoint || (endpoint.id === LOCAL_ENDPOINT_ID && endpoint.direct !== true)) {
             return socketLink(url, events);
         }
-        const options = directOptions(endpointId);
+        const options = { ...directOptions(endpointId), gathering };
         if (endpoint.id === LOCAL_ENDPOINT_ID) {
             return webRtcLink(options)(url, events);
         }

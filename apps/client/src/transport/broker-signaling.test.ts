@@ -138,6 +138,84 @@ describe('brokerSignaling', () => {
         expect(log.absent).toBe(true);
     });
 
+    test.each([
+        { refusal: { type: 'rate-limited', scope: 'key', retryAfterMs: 1_000 }, reason: 'The connection service is limiting this device' },
+        { refusal: { type: 'error', code: 'not-connected', message: 'Nobody with that key is connected' }, reason: 'The machine is not connected' }
+    ])('a candidate refused as $refusal.type leaves the attempt alive, an offer refused the same way ends it', async ({ refusal, reason }) => {
+        const { machine, attempt, announce, answerFrom } = setup();
+        const { signaling, log } = attempt('attempt-0001');
+        const socket = await announce();
+        const lastRelay = () => socket.sent.at(-1) as Extract<BrokerPeerFrame, { type: 'relay' }>;
+
+        signaling.send({ kind: 'candidate', candidate: 'candidate:1 1 udp 1 192.0.2.10 50000 typ host', sdpMid: '0', sdpMLineIndex: 0 });
+        await settle();
+        expect(lastRelay().envelope.signal.kind).toBe('candidate');
+        socket.deliver({ ...refusal, id: lastRelay().id });
+        await settle();
+        expect(log.failures).toEqual([]);
+        socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } }));
+        await settle();
+        expect(log.signals).toHaveLength(1);
+
+        signaling.send({ kind: 'offer', sdp: 'v=0' });
+        await settle();
+        socket.deliver({ ...refusal, id: lastRelay().id });
+        await settle();
+        expect(log.failures).toEqual([expect.stringContaining(reason)]);
+    });
+
+    test('a frame the broker drops for the pace of the address ends only an attempt whose offer may be that frame, and the socket stays', async () => {
+        const { sockets, machine, attempt, announce, answerFrom } = setup();
+        const [answered, delivered, unknown, gathering] = ['attempt-0001', 'attempt-0002', 'attempt-0003', 'attempt-0005'].map((id) => attempt(id));
+        const attempts = [answered!, delivered!, unknown!, gathering!];
+        const socket = await announce();
+
+        for (const { signaling } of attempts.slice(0, 3)) {
+            signaling.send({ kind: 'offer', sdp: 'v=0' });
+        }
+
+        await settle();
+        const relays = socket.sent.filter((frame) => frame.type === 'relay');
+        socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } }));
+        socket.deliver({ type: 'delivered', id: relays.find((relay) => relay.envelope.connectionId === 'attempt-0002')!.id });
+        await settle();
+        socket.deliver({ type: 'rate-limited', scope: 'ip', retryAfterMs: 50 });
+        await settle();
+        expect(attempts.map(({ log }) => log.failures)).toEqual([[], [], ['The connection service is limiting this device. Trying again in 1 seconds.'], []]);
+        expect(socket.closed).toBe(false);
+
+        socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null } }));
+        await settle();
+        expect(answered!.log.signals.map((signal) => signal.kind)).toEqual(['answer', 'candidate']);
+
+        const next = attempt('attempt-0004');
+        await settle();
+        expect(next.log.ready).toBe(1);
+        expect(sockets).toHaveLength(1);
+    });
+
+    test('a question for ICE servers the broker dropped is asked again by the next attempt', async () => {
+        const { machine, attempt, announce, answerFrom } = setup();
+        const turn = { urls: ['turn:turn.example.com:3478?transport=udp'], username: '1:c-x', credential: 'y' };
+        const first = attempt('attempt-0001');
+        const socket = await announce([turn]);
+        first.signaling.send({ kind: 'offer', sdp: 'v=0' });
+        socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } }));
+        await settle();
+        const questions = () => socket.sent.filter((frame) => frame.type === 'ice').length;
+
+        setSystemTime(NOW + 3_600_001);
+        const second = attempt('attempt-0002');
+        await settle();
+        expect(questions()).toBe(2);
+        socket.deliver({ type: 'rate-limited', scope: 'ip', retryAfterMs: 50 });
+        expect(second.log.failures).toHaveLength(1);
+
+        attempt('attempt-0003');
+        await settle();
+        expect(questions()).toBe(3);
+    });
+
     test('asks the broker for ICE servers before signals go out, and hands them to every attempt on the socket', async () => {
         const { sockets, attempt, announce } = setup();
         const turn = { urls: ['turn:turn.example.com:3478?transport=udp'], username: '1:c-x', credential: 'y' };
