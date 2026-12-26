@@ -112,6 +112,32 @@ describe('staged text', () => {
     });
 });
 
+describe('staged text and an editor that loses focus', () => {
+    const disk = { text: 'one', mtime: 1 };
+
+    test('is not written, with or without a save that was out when it came in', async () => {
+        drafts.stage(MACHINE, PATH, disk, 'renamed');
+        expect(await drafts.save(MACHINE, PATH, 'focusOut')).toBe(false);
+        expect(link.writes).toHaveLength(0);
+
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, renamed');
+        await link.land(2);
+        expect(await saving).toBe(false);
+
+        expect(await drafts.save(MACHINE, PATH, 'focusOut')).toBe(false);
+        expect(link.writes.map((write) => write.text)).toEqual(['typed']);
+
+        const manual = drafts.save(MACHINE, PATH);
+        await turnOver();
+        await link.land(3);
+        expect(await manual).toBe(true);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, renamed', expectedMtime: 2 });
+    });
+});
+
 describe('text staged while a save is out', () => {
     const disk = { text: 'one', mtime: 1 };
 

@@ -65,7 +65,7 @@ export const useTextDrafts = create<DraftsStore>(() => ({ rows: {} }));
 interface Pending {
     timer: ReturnType<typeof setTimeout> | null;
     saving: Promise<boolean> | null;
-    /* Text was staged while a save was out, so neither that save nor one that follows it by itself may write it. */
+    /* The unsaved text was staged, so no save that runs by itself may write it, one that was already out included. */
     staged: boolean;
     /* A read that came in while a save was out, weighed once the save settles. */
     heldRead: DiskText | null;
@@ -188,13 +188,14 @@ export class TextDrafts {
             this.patch(key, { text, problem: waitsForPerson(draft) ? draft.problem : null });
         }
 
-        if (this.isUnsaved(endpointId, path)) {
+        const unsaved = this.isUnsaved(endpointId, path);
+        if (unsaved) {
             this.noteProject(key);
         }
         this.clearTimer(key);
         const pending = this.pending.get(key);
         if (pending !== undefined) {
-            pending.staged = pending.saving !== null;
+            pending.staged = unsaved || pending.saving !== null;
         }
         this.dropIfIdle(key);
     }
@@ -249,10 +250,13 @@ export class TextDrafts {
     save(endpointId: string, path: string, reason: DraftSaveReason = 'manual'): Promise<boolean> {
         const key = endpointKey(endpointId, path);
         const pending = this.pendingOf(key);
+        const automatic = reason === 'afterDelay' || reason === 'focusOut';
         if (pending.saving !== null) {
             this.clearTimer(key);
-            const automatic = reason === 'afterDelay' || reason === 'focusOut';
             return pending.saving.then(() => (automatic && pending.staged ? !this.isUnsaved(endpointId, path) : this.save(endpointId, path, reason)));
+        }
+        if (automatic && pending.staged && this.isUnsaved(endpointId, path)) {
+            return Promise.resolve(false);
         }
         pending.staged = false;
         const draft = useTextDrafts.getState().rows[key];
@@ -377,7 +381,7 @@ export class TextDrafts {
             }
 
             this.put(key, { disk, mtime, text, saving: false, problem: null });
-            Object.assign(this.pendingOf(key), { projectId, kept: text });
+            Object.assign(this.pendingOf(key), { projectId, kept: text, staged });
 
             if (current !== undefined) {
                 this.weigh(key, { text: current.disk, mtime: current.mtime });
