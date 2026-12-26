@@ -101,11 +101,7 @@ function worktreeBranches(entries: readonly Listed[]): Map<string, string> {
     return new Map(entries.flatMap((entry) => (entry.branch === null ? [] : [[entry.branch, entry.path] as const])));
 }
 
-export function parseWorktreeBranches(output: string): Map<string, string> {
-    return worktreeBranches(parseWorktreeList(output));
-}
-
-/* One line per ref: its short name, the date of its tip, `*` for the one HEAD is on and its commit. */
+/* One line per ref, in `REF_FORMAT`. */
 export function parseRefs(output: string, kind: GitRef['kind'], worktrees: Map<string, string>, base: string | null): GitRef[] {
     const refs: GitRef[] = [];
     for (const line of output.split('\n')) {
@@ -114,18 +110,18 @@ export function parseRefs(output: string, kind: GitRef['kind'], worktrees: Map<s
         }
         const [name = '', at = '', head = '', commit = '', fullName = ''] = line.split(FIELD);
         // Git's own pointer at the remote's default branch is a symbolic ref, not a branch to check out. Newer git shortens it to the remote's bare name.
-        if (name === '' || name.endsWith('/HEAD') || (kind === 'remote' && fullName.endsWith('/HEAD'))) {
+        if (kind === 'remote' && fullName.endsWith('/HEAD')) {
             continue;
         }
         const worktree = worktrees.get(name);
         refs.push({
             name,
             kind,
-            ...(fullName === '' ? {} : { fullName }),
+            fullName,
             current: head === '*',
             isDefault: name === base,
             ...(worktree ? { worktree } : {}),
-            ...(commit === '' ? {} : { commit }),
+            commit,
             at: Number.parseInt(at, 10) || 0
         });
     }

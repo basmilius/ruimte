@@ -9,13 +9,6 @@ import { ignoredPaths } from './ignore.ts';
 import { repositoryRoot, rootAsAsked } from './run.ts';
 import { initializedSubmodules } from './worktree-submodules.ts';
 
-/*
- * How deep the scan looks for a repository beside the project's own. One level covers a folder full of
- * checkouts, which is what this is for; a second costs a readdir per folder on this one and only pays
- * off for a `packages/*` layout. Submodules never go through the scan, so their depth is git's.
- */
-const REPO_SCAN_DEPTH = 1;
-
 // Past this the panel draws more sections than anybody reads, and every one of them costs a status run.
 export const MAX_REPOS = 24;
 
@@ -98,31 +91,24 @@ function isCheckout(dir: string): Promise<boolean> {
     return fileExists(join(dir, '.git'));
 }
 
-/*
- * The repositories sitting in a folder, however the folder itself is arranged. A folder that is a
- * checkout is not walked into: what lies inside it is that repository's own business, and its
- * submodules come from git rather than from a scan.
- */
-async function scan(folder: string, dir: string, depth: number, found: Set<string>): Promise<void> {
+/* The checkouts directly in a folder. A second level would cost a readdir per folder and only pays off for a `packages/*` layout. */
+async function scan(folder: string): Promise<string[]> {
     let entries;
     try {
-        entries = await readdir(dir, { withFileTypes: true });
+        entries = await readdir(folder, { withFileTypes: true });
     } catch {
-        return;
+        return [];
     }
-    const candidates = entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)).map((entry) => join(dir, entry.name));
+    const candidates = entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)).map((entry) => join(folder, entry.name));
     // Outside a repository nothing is ignored, which is the answer `check-ignore` gives there anyway.
     const ignored = await ignoredPaths(candidates, folder);
+    const found: string[] = [];
     for (const path of candidates) {
-        if (ignored.has(path)) {
-            continue;
-        }
-        if (await isCheckout(path)) {
-            found.add(path);
-        } else if (depth > 1) {
-            await scan(folder, path, depth - 1, found);
+        if (!ignored.has(path) && (await isCheckout(path))) {
+            found.push(path);
         }
     }
+    return found;
 }
 
 /*
@@ -164,9 +150,7 @@ export async function listRepos(folder: string, outside: readonly string[] = [])
         await addSubmodules(folder, [root], add);
     }
 
-    const scanned = new Set<string>();
-    await scan(folder, folder, REPO_SCAN_DEPTH, scanned);
-    const nested = [...scanned].filter((path) => !known.has(path));
+    const nested = (await scan(folder)).filter((path) => !known.has(path));
     for (const path of nested) {
         add(path, 'nested');
     }

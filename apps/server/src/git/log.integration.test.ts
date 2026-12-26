@@ -79,6 +79,16 @@ describe('the log', () => {
         expect(await readLog(empty, 10)).toEqual({ commits: [], cursor: null });
     });
 
+    test('a history git cannot read is a failure and not an empty log', async () => {
+        const broken = join(root, 'broken');
+        await mkdir(broken);
+        await run(['init', '--quiet', '--initial-branch=main'], broken);
+        await run(['commit', '--quiet', '--allow-empty', '--message', 'one'], broken);
+        const head = (await run(['rev-parse', 'HEAD'], broken)).trim();
+        await rm(join(broken, '.git', 'objects', head.slice(0, 2), head.slice(2)), { force: true });
+        await expect(readLog(broken, 10)).rejects.toMatchObject({ code: 'git-failed' });
+    });
+
     test('a commit carries the date it was committed beside the one it was written', async () => {
         const dated = join(root, 'dated');
         await mkdir(dated);

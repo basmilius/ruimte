@@ -3,7 +3,15 @@ import { CodedError } from '@adecore/agents';
 import type { MergeHook, MergeProposal, MergeProposalStrategy } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
-import { cardLimitReached, findCard, idleCardsOf, MAX_CARDS_PER_CHAT, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
+import {
+    cardLimitReached,
+    findCard,
+    idleCardsOf,
+    MAX_CARDS_PER_CHAT,
+    type ProposalCardsOptions,
+    type ProposalChats,
+    type ProposalWake
+} from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
 
@@ -31,15 +39,6 @@ export interface MergeProposalAnswer {
     outcome: 'waiting';
 }
 
-interface MergeProposalsOptions {
-    chats: ProposalChats;
-    /* Absent in a test that only reads the cards. */
-    answered?(chatId: string, wake: ProposalWake): void;
-    now?: () => number;
-    timers?: Timers;
-    cardMs?: number;
-}
-
 interface Pending {
     proposal: MergeProposal;
     ask: MergeProposalAsk;
@@ -61,7 +60,7 @@ function mergeWords({ strategy, branch, into }: Pick<MergeProposal, 'strategy' |
 }
 
 /* The turn that tells the chat how the person answered its card and, after a confirm, how the merge ended. */
-export function mergeWake(
+function mergeWake(
     proposal: Pick<MergeProposal, 'strategy' | 'branch' | 'into'>,
     outcome: { declined: true } | { merged: string } | { refused: string }
 ): { text: string; label: string } {
@@ -107,16 +106,14 @@ export class MergeProposals {
     private readonly answered: (chatId: string, wake: ProposalWake) => void;
     private readonly now: () => number;
     private readonly timers: Timers;
-    private readonly cardMs: number;
     private readonly sinks = new ClientSinks();
     private readonly pending = new Map<string, Pending>();
 
-    constructor(options: MergeProposalsOptions) {
+    constructor(options: ProposalCardsOptions) {
         this.chats = options.chats;
-        this.answered = options.answered ?? (() => undefined);
+        this.answered = options.answered;
         this.now = options.now ?? Date.now;
         this.timers = options.timers ?? realTimers;
-        this.cardMs = options.cardMs ?? MERGE_PROPOSAL_CARD_MS;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -148,7 +145,7 @@ export class MergeProposals {
                 hooks: ask.hooks,
                 stale: false,
                 createdAt: now,
-                expiresAt: now + this.cardMs
+                expiresAt: now + MERGE_PROPOSAL_CARD_MS
             },
             ask,
             confirming: false,
@@ -170,7 +167,7 @@ export class MergeProposals {
             } else {
                 this.settle(pending);
             }
-        }, this.cardMs);
+        }, MERGE_PROPOSAL_CARD_MS);
         this.pending.set(key, pending);
         this.publish();
 
@@ -282,14 +279,8 @@ export class MergeProposals {
     }
 
     private close(pending: Pending): void {
-        const key = keyOf(pending.proposal.chatId, pending.ask.path);
-
-        if (this.pending.get(key) !== pending) {
-            return;
-        }
-
         pending.cancelExpiry();
-        this.pending.delete(key);
+        this.pending.delete(keyOf(pending.proposal.chatId, pending.ask.path));
         this.chats.release(pending.proposal.chatId, holdKeyOf(pending.proposal.proposalId));
     }
 

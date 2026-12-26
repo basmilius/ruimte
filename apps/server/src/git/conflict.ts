@@ -1,5 +1,6 @@
-import { readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileExists } from '@adecore/utils/fs';
 import type {
     GitActionPhase,
     GitActionResult,
@@ -13,7 +14,6 @@ import type {
 import { sha256 } from '../disk/hash.ts';
 import type { ProgressSink } from './actions.ts';
 import { parseNumstat } from './diff.ts';
-import { nativePath } from './native-path.ts';
 import { git, gitDirsOf, readGit, runGit, runGitBytes, streamGit, toplevel, GitError, type GitResult } from './run.ts';
 
 // A side larger than this is one nobody merges line by line; the file is then a choice between whole sides.
@@ -29,28 +29,6 @@ export function conflictSummary(count: number): string {
     return count === 1 ? '1 file conflicts.' : `${count} files conflict.`;
 }
 
-/* A path `--git-path` printed, which is relative to `cwd` unless git wrote it absolute. */
-function gitPathOf(cwd: string, printed: string): string {
-    return isAbsolute(printed) ? nativePath(printed) : join(cwd, printed);
-}
-
-async function exists(path: string): Promise<boolean> {
-    return await stat(path).then(
-        () => true,
-        () => false
-    );
-}
-
-/* Where git keeps a file of its own for this checkout, such as MERGE_HEAD, or null when it has none. */
-export async function gitPath(cwd: string, name: string): Promise<string | null> {
-    const printed = (await git(['rev-parse', '--git-path', name], cwd))?.trim();
-    if (!printed) {
-        return null;
-    }
-    const path = gitPathOf(cwd, printed);
-    return (await exists(path)) ? path : null;
-}
-
 /*
  * Which of these files of git's own exist for this checkout. Each is one a checkout keeps in its own git folder
  * (MERGE_HEAD, a rebase's folder, SQUASH_MSG), so a status read stats them there without starting git.
@@ -60,13 +38,14 @@ export async function existingGitPaths(cwd: string, names: readonly string[]): P
     if (dirs === null) {
         return new Set();
     }
-    const found = await Promise.all(names.map((name) => exists(join(dirs.own, name))));
+    const found = await Promise.all(names.map((name) => fileExists(join(dirs.own, name))));
     return new Set(names.filter((_name, i) => found[i]));
 }
 
+/* The text of such a file, or null when the checkout has none. */
 async function readGitFile(cwd: string, name: string): Promise<string | null> {
-    const path = await gitPath(cwd, name);
-    return path === null ? null : await readFile(path, 'utf8').catch(() => null);
+    const dirs = await gitDirsOf(cwd);
+    return dirs === null ? null : await readFile(join(dirs.own, name), 'utf8').catch(() => null);
 }
 
 export async function hasStaged(cwd: string): Promise<boolean> {
@@ -351,9 +330,9 @@ export async function abortOperation(cwd: string): Promise<{ operation: GitOpera
 
 /* The message git prepared for a squash, which would otherwise open as the draft of the next commit. */
 export async function dropSquashMessage(cwd: string): Promise<void> {
-    const message = await gitPath(cwd, 'SQUASH_MSG');
-    if (message !== null) {
-        await rm(message, { force: true });
+    const dirs = await gitDirsOf(cwd);
+    if (dirs !== null) {
+        await rm(join(dirs.own, 'SQUASH_MSG'), { force: true });
     }
 }
 

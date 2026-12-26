@@ -1,13 +1,12 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, test } from 'bun:test';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { discardPaths, stagePaths, unstagePaths } from './stage.ts';
-import { forgetBase, readStatus } from './status.ts';
-import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
+import { forgetBase, readStatusAt } from './status.ts';
+import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
-let template: RepoTemplate;
-let root: string;
+const currentRoot = repoPerTest('ruimte-stage', (dir) => initRepo(join(dir, 'repo'), { 'tracked.txt': 'one\n' }));
 let repo: string;
 
 function git(args: string[]): Promise<string> {
@@ -19,25 +18,12 @@ function write(name: string, body: string): Promise<void> {
 }
 
 async function statesOf(): Promise<string[]> {
-    return (await readStatus(repo)).files.map((file) => `${file.path} ${file.state}`);
+    return (await readStatusAt(repo)).files.map((file) => `${file.path} ${file.state}`);
 }
 
-beforeAll(async () => {
-    template = await repoTemplate('ruimte-stage', (dir) => initRepo(join(dir, 'repo'), { 'tracked.txt': 'one\n' }));
-});
-
-afterAll(async () => {
-    await template.dispose();
-});
-
-beforeEach(async () => {
-    root = await template.copy();
-    repo = join(root, 'repo');
+beforeEach(() => {
+    repo = join(currentRoot(), 'repo');
     forgetBase();
-});
-
-afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
 });
 
 describe('staging', () => {
@@ -55,7 +41,7 @@ describe('staging', () => {
     test('a file that is gone is staged as the deletion it is', async () => {
         await rm(join(repo, 'tracked.txt'));
         await stagePaths(repo, ['tracked.txt']);
-        expect((await readStatus(repo)).files).toMatchObject([{ path: 'tracked.txt', state: 'staged', status: 'D' }]);
+        expect((await readStatusAt(repo)).files).toMatchObject([{ path: 'tracked.txt', state: 'staged', status: 'D' }]);
     });
 
     test('a renamed file comes out of the index under both of its names', async () => {

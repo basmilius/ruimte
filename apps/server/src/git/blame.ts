@@ -25,9 +25,10 @@ export function parseBlame(output: string): GitBlameResult {
     const indexOf = new Map<string, number>();
     const lines: number[] = [];
     let current = -1;
-    let pending: Partial<GitBlameCommit> | null = null;
+    // Set only for a commit that is not in `commits` yet.
+    let pending: (Pick<GitBlameCommit, 'hash'> & Partial<GitBlameCommit>) | null = null;
     const settle = (): void => {
-        if (pending?.hash !== undefined && !indexOf.has(pending.hash) && !UNCOMMITTED.test(pending.hash)) {
+        if (pending !== null) {
             indexOf.set(pending.hash, commits.length);
             commits.push({
                 hash: pending.hash,

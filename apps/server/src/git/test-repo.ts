@@ -1,7 +1,11 @@
+import { afterAll, afterEach, beforeAll, beforeEach } from 'bun:test';
 import { appendFile, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { GitReposResult } from '@ruimte/contracts';
+import { listRepos } from './repos.ts';
 import type { WorktreeAgents } from './worktree-merge.ts';
+import { Worktrees } from './worktrees.ts';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Ada', GIT_AUTHOR_EMAIL: 'a@a', GIT_COMMITTER_NAME: 'Ada', GIT_COMMITTER_EMAIL: 'a@a' };
 
@@ -18,6 +22,22 @@ const TEST_GIT_CONFIG = {
 
 /* For a test of git alone, where no agent works in any worktree. */
 export const NO_WORKTREE_AGENTS: WorktreeAgents = { in: () => [], stop: async () => undefined };
+
+/* Worktrees that read the repositories of a project folder with `repos`, past the cache the daemon reads them through. */
+export function testWorktrees(
+    home: string,
+    repos: (folder: string) => Promise<GitReposResult> = (folder) => listRepos(folder),
+    agents: WorktreeAgents = NO_WORKTREE_AGENTS
+): Worktrees {
+    return new Worktrees(
+        home,
+        agents,
+        () => 1,
+        () => null,
+        undefined,
+        repos
+    );
+}
 
 export async function gitIn(cwd: string, args: string[]): Promise<string> {
     const proc = Bun.spawn(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, ...IDENTITY, ...TEST_GIT_CONFIG } });
@@ -104,4 +124,28 @@ export async function repoTemplate(prefix: string, build: (root: string) => Prom
             await rm(template, { recursive: true, force: true, maxRetries: 5 });
         }
     };
+}
+
+/* A `repoTemplate` copied for every test of the file or `describe` it is called in; answers the folder of the current copy. */
+export function repoPerTest(prefix: string, build: (root: string) => Promise<void>): () => string {
+    let template: RepoTemplate;
+    let root: string;
+
+    beforeAll(async () => {
+        template = await repoTemplate(prefix, build);
+    });
+
+    afterAll(async () => {
+        await template.dispose();
+    });
+
+    beforeEach(async () => {
+        root = await template.copy();
+    });
+
+    afterEach(async () => {
+        await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    });
+
+    return () => root;
 }

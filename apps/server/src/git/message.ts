@@ -1,7 +1,7 @@
 import type { GitSuggestMessageResult } from '@ruimte/contracts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { jsonObjectIn, oneShotProvider, runOneShot, type OneShotOptions } from './one-shot.ts';
-import { git, toplevel, GitError } from './run.ts';
+import { git, gitOrThrow, toplevel, GitError } from './run.ts';
 
 // Enough of the change for a subject line; a patch past this says nothing the first pages did not.
 const MAX_PATCH_BYTES = 24 * 1024;
@@ -28,7 +28,7 @@ export function buildMessagePrompt(nameStatus: string, patch: string): string {
         '- American English. No em dashes or en dashes.',
         '',
         'Files:',
-        nameStatus.trim() === '' ? '(none reported)' : nameStatus.trim(),
+        nameStatus.trim(),
         '',
         'Patch:',
         patch.trim() === '' ? '(empty)' : patch.trim()
@@ -56,8 +56,9 @@ export function parseSuggestion(output: string): GitSuggestMessageResult | null 
 /* What a commit message is written from: the staged patch, or the working tree when nothing is staged. */
 async function stagedInput(top: string): Promise<{ nameStatus: string; patch: string } | null> {
     for (const scope of [['--cached'], []]) {
-        const nameStatus = (await git(['diff', ...scope, '--name-status'], top)) ?? '';
+        const nameStatus = await gitOrThrow(['diff', ...scope, '--name-status'], top);
         if (nameStatus.trim() !== '') {
+            // The file list alone is enough for a subject, so a patch git cannot write goes out as an empty one.
             const patch = (await git(['diff', ...scope, '--no-color', '--no-ext-diff', '--unified=1'], top)) ?? '';
             return { nameStatus: nameStatus.slice(0, MAX_NAME_STATUS_BYTES), patch: patch.slice(0, MAX_PATCH_BYTES) };
         }

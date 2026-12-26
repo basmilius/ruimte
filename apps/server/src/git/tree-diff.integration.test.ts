@@ -1,32 +1,26 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test';
+import { beforeEach, expect, spyOn, test, type Mock } from 'bun:test';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { diffTrees } from './diff.ts';
-import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
+import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
 // Windows allows no tab or line break in a file name.
 const NAMES = ['a.txt', 'b.txt', ...(process.platform === 'win32' ? [] : ['tab\tname.txt', 'line\nname.txt']), 'café.txt'];
 
-let template: RepoTemplate;
-let root: string;
+const currentRoot = repoPerTest('ruimte-tree-diff', (dir) => initRepo(join(dir, 'repo'), Object.fromEntries(NAMES.map((name) => [name, 'old\n']))));
 let repo: string;
 
-beforeAll(async () => {
-    template = await repoTemplate('ruimte-tree-diff', (dir) => initRepo(join(dir, 'repo'), Object.fromEntries(NAMES.map((name) => [name, 'old\n']))));
+beforeEach(() => {
+    repo = join(currentRoot(), 'repo');
 });
 
-afterAll(async () => {
-    await template.dispose();
-});
-
-beforeEach(async () => {
-    root = await template.copy();
-    repo = join(root, 'repo');
-});
-
-afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
-});
+/* The git runs that read patches, not the lists `diffTrees` starts with. */
+function patchRuns(spawned: Mock<typeof Bun.spawn>): unknown[] {
+    return spawned.mock.calls.filter(
+        ([command]) =>
+            Array.isArray(command) && command[0] === 'git' && command.includes('diff') && !command.includes('--numstat') && !command.includes('--name-status')
+    );
+}
 
 test('one patch process reads a multi-file tree diff and preserves patches for quoted paths', async () => {
     await Promise.all(NAMES.map((name, index) => writeFile(join(repo, name), `new ${index}\n`)));
@@ -37,15 +31,7 @@ test('one patch process reads a multi-file tree diff and preserves patches for q
 
     try {
         diff = await diffTrees(repo, 'HEAD', tree);
-        const patches = spawned.mock.calls.filter(
-            ([command]) =>
-                Array.isArray(command) &&
-                command[0] === 'git' &&
-                command.includes('diff') &&
-                !command.includes('--numstat') &&
-                !command.includes('--name-status')
-        );
-        expect(patches).toHaveLength(1);
+        expect(patchRuns(spawned)).toHaveLength(1);
     } finally {
         spawned.mockRestore();
     }
@@ -95,15 +81,7 @@ test('long path lists use bounded argument batches and share one total patch bud
 
     try {
         diff = await diffTrees(repo, 'HEAD', tree, '', { files: 1000, fileLines: 100, fileBytes: 2048, totalBytes: 6000 });
-        const patches = spawned.mock.calls.filter(
-            ([command]) =>
-                Array.isArray(command) &&
-                command[0] === 'git' &&
-                command.includes('diff') &&
-                !command.includes('--numstat') &&
-                !command.includes('--name-status')
-        );
-        expect(patches).toHaveLength(process.platform === 'win32' ? 3 : 2);
+        expect(patchRuns(spawned)).toHaveLength(process.platform === 'win32' ? 3 : 2);
     } finally {
         spawned.mockRestore();
     }

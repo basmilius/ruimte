@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
 import type { ChatCheckpointDiff } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
+import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { addAll } from './add-all.ts';
 import { diffTrees } from './diff.ts';
@@ -69,12 +70,7 @@ async function trackedOffDisk(top: string): Promise<IndexEntries | null> {
 
 /* Git leaves an empty folder for a submodule it did not initialize; without that folder the submodule is deleted. */
 async function isUninitialized(path: string): Promise<boolean> {
-    const isFolder = await stat(path).then(
-        (found) => found.isDirectory(),
-        () => false
-    );
-
-    return isFolder && !(await fileExists(join(path, '.git')));
+    return (await isDirectory(path)) && !(await fileExists(join(path, '.git')));
 }
 
 async function isSparse(top: string): Promise<boolean> {

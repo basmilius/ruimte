@@ -2,19 +2,7 @@ import type { GitActionPayload, GitActionPhase, GitActionResult } from '@ruimte/
 import { conflictedFiles, conflictSummary } from './conflict.ts';
 import { readMergeHooks } from './merge-hooks.ts';
 import { localBranch } from './refs.ts';
-import {
-    LEAVE_NOTHING_OUT,
-    READ_ONLY_GIT,
-    git,
-    leavingOut,
-    runGit,
-    streamCommand,
-    toplevel,
-    verifyRev,
-    GitError,
-    type GitErrorCode,
-    type LeftOut
-} from './run.ts';
+import { LEAVE_NOTHING_OUT, git, leavingOut, streamCommand, toplevel, verifyRev, GitError, type GitErrorCode, type LeftOut } from './run.ts';
 import { stashStamp } from './stage.ts';
 
 // A push over a slow link is allowed to take this long before the daemon gives up on it, a pre-push hook included.
@@ -494,9 +482,4 @@ export function pushFailure(text: string, timedOut: boolean, prePushHook: boolea
 async function diverged(cwd: string): Promise<boolean> {
     const counts = (await git(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], cwd))?.trim().split(/\s+/);
     return Number.parseInt(counts?.[0] ?? '', 10) > 0 && Number.parseInt(counts?.[1] ?? '', 10) > 0;
-}
-
-export async function isDirty(cwd: string): Promise<boolean> {
-    const { code, stdout } = await runGit(['status', '--porcelain'], cwd, { env: READ_ONLY_GIT });
-    return code === 0 && stdout.trim() !== '';
 }

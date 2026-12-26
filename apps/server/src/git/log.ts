@@ -1,15 +1,15 @@
 import type { GitComparePage, GitCommit, GitLogResult } from '@ruimte/contracts';
-import { FIELD, GitError, git, toplevel } from './run.ts';
+import { FIELD, GitError, git, toplevel, verifyRev } from './run.ts';
 
-export const DEFAULT_LIMIT = 30;
+const DEFAULT_LIMIT = 30;
 
 const LOG_FORMAT = ['%H', '%h', '%an', '%at', '%ct', '%ae', '%D', '%s'].join(FIELD);
 
 /*
- * `log -z --format=...` writes one NUL terminated record per commit, the fields separated by the
- * one character a commit subject cannot hold. `%D` is the names pointing at the commit, comma
- * separated, with the arrow of `HEAD -> main` written out and, under `--decorate=full`, the
- * `refs/` prefix that tells a remote-tracking branch from a local one with a slash in its name.
+ * `log -z --format=...` writes one NUL terminated record per commit. A subject may hold the character
+ * that separates the fields, so it comes last and is joined back. `%D` is the names pointing at the
+ * commit, comma separated, with the arrow of `HEAD -> main` written out and, under `--decorate=full`,
+ * the `refs/` prefix that tells a remote-tracking branch from a local one with a slash in its name.
  */
 export function parseLog(output: string): GitCommit[] {
     const commits: GitCommit[] = [];
@@ -64,6 +64,10 @@ export async function readLog(cwd: string, limit: number = DEFAULT_LIMIT, cursor
     // One more than asked for, which is how the answer knows whether there is another page.
     const output = await git(['log', '-z', '--decorate=full', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, `--skip=${skip}`, from], top);
     if (output === null) {
+        if ((await verifyRev('HEAD', top)) !== null) {
+            throw new GitError('git-failed', 'Could not read the commit log.');
+        }
+
         // A repository without a commit has no HEAD to walk, which is an empty log and not a failure.
         return { commits: [], cursor: null };
     }

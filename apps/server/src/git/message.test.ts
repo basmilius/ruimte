@@ -11,10 +11,8 @@ describe('the prompt', () => {
         expect(prompt).toContain('imperative');
     });
 
-    test('an empty side is named instead of left blank, so the model does not fill it in', () => {
-        const prompt = buildMessagePrompt('', '');
-        expect(prompt).toContain('(none reported)');
-        expect(prompt).toContain('(empty)');
+    test('an empty patch is named instead of left blank, so the model does not fill it in', () => {
+        expect(buildMessagePrompt('M\tsrc/a.ts', '')).toContain('(empty)');
     });
 });
 

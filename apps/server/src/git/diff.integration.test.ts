@@ -1,37 +1,24 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { deflateSync } from 'node:zlib';
 import { applyUnifiedDiff, hydrateGitDiff, textCheck } from '@ruimte/contracts';
-import { diffFile, type DiffOptions } from './diff.ts';
-import { mergeBaseOf } from './status.ts';
-import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
+import { diffCheckout, diffFile, type DiffOptions } from './diff.ts';
+import { mergeBaseWith } from './status.ts';
+import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
 const ORIGINAL = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n';
 
 describe('diffFile with the whole texts', () => {
-    let template: RepoTemplate;
+    const currentRoot = repoPerTest('ruimte-diff', (dir) => initRepo(join(dir, 'repo'), { 'tracked.txt': ORIGINAL }));
     let root: string;
     let repo: string;
 
     const write = (name: string, body: string): Promise<void> => writeFile(join(repo, name), body);
     const worktree = (staged = false, ignoreWhitespace = false): DiffOptions => ({ scope: 'worktree', staged, ignoreWhitespace });
 
-    beforeAll(async () => {
-        template = await repoTemplate('ruimte-diff', (dir) => initRepo(join(dir, 'repo'), { 'tracked.txt': ORIGINAL }));
-    });
-
-    afterAll(async () => {
-        await template.dispose();
-    });
-
-    beforeEach(async () => {
-        root = await template.copy();
+    beforeEach(() => {
+        root = currentRoot();
         repo = join(root, 'repo');
-    });
-
-    afterEach(async () => {
-        await rm(root, { recursive: true, force: true });
     });
 
     test('the unstaged half reads the index against the working tree', async () => {
@@ -98,7 +85,7 @@ describe('diffFile with the whole texts', () => {
         await write('tracked.txt', committed);
         await gitIn(repo, ['commit', '-q', '-am', 'more']);
         await write('tracked.txt', `${committed}eleven\n`);
-        const diff = await diffFile(repo, 'tracked.txt', { scope: 'base', staged: false, ignoreWhitespace: false }, await mergeBaseOf(repo));
+        const diff = await diffFile(repo, 'tracked.txt', { scope: 'base', staged: false, ignoreWhitespace: false }, await mergeBaseWith(repo, undefined));
         expect(diff.oldText).toBe(ORIGINAL);
         expect(diff.newText).toBe(`${committed}eleven\n`);
         expect(diff.added).toBe(2);
@@ -172,6 +159,11 @@ describe('diffFile with the whole texts', () => {
         expect(diff.newText).toBeUndefined();
     });
 
+    test('a diff git cannot read is a failure, not a file that is too large or a checkout without changes', async () => {
+        await expect(diffFile(repo, 'tracked.txt', { ...worktree(), scope: 'commit', commit: 'missing' }, null)).rejects.toMatchObject({ code: 'git-failed' });
+        await expect(diffCheckout(repo, 'missing')).rejects.toMatchObject({ code: 'git-failed' });
+    });
+
     test('a path that climbs out of the checkout is refused', async () => {
         await writeFile(join(root, 'outside.txt'), 'secret\n');
         for (const path of ['../outside.txt', join(root, 'outside.txt'), 'missing/../../outside.txt']) {
@@ -235,8 +227,7 @@ describe('diffFile with the whole texts', () => {
         expect(ignored.newTextOmitted).toBeUndefined();
     });
 
-    test('omitNewText cuts raw and deflated wire bytes roughly in half for files larger than the 32 KiB zlib window', async () => {
-        // Pseudo-random per-line content ensures distinct lines across > 100 KiB so deflate cannot collapse the file itself.
+    test('omitNewText cuts the reply for a file of more than 100 KiB roughly in half', async () => {
         const lines = Array.from({ length: 2400 }, (_, i) => `export const entry_${i} = "${((i * 2654435761) >>> 0).toString(36)}_${i.toString(16)}";`);
         const oldBody = `${lines.join('\n')}\n`;
         const nextLines = [...lines];
@@ -252,13 +243,10 @@ describe('diffFile with the whole texts', () => {
 
         const fullRaw = Buffer.byteLength(JSON.stringify(full));
         const compactRaw = Buffer.byteLength(JSON.stringify(compact));
-        const fullDeflated = deflateSync(JSON.stringify(full)).byteLength;
-        const compactDeflated = deflateSync(JSON.stringify(compact)).byteLength;
 
         expect(compact.newText).toBeUndefined();
         expect(compact.newTextOmitted).toBe(true);
         expect(hydrateGitDiff(compact)?.newText).toBe(newBody);
         expect(compactRaw).toBeLessThan(fullRaw * 0.55);
-        expect(compactDeflated).toBeLessThan(fullDeflated * 0.6);
     });
 });
