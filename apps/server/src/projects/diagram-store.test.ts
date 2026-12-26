@@ -102,6 +102,26 @@ describe('DiagramStore', () => {
         ]);
     });
 
+    test('a project opened again hears a diagram folder that was removed and made anew, and what changed in it meanwhile', async () => {
+        await diagrams.open(projectId, 'view-a');
+        const deaf = fake.on(diagramsDir());
+        await rm(diagramsDir(), { recursive: true });
+        await mkdir(diagramsDir());
+        await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 2, ...graph([node('b')]) }));
+
+        await projects.openProject({ projectId });
+        await fake.settle();
+
+        expect(deaf.closed).toBe(true);
+        expect(events).toMatchObject([{ event: 'diagram.changed', payload: { viewId: 'view-a', document: { rev: 2 } } }]);
+
+        await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 3, ...graph([node('c')]) }));
+        fake.on(diagramsDir()).emit('view-a.json');
+        await fake.settle();
+
+        expect(events.at(-1)).toMatchObject({ payload: { document: { rev: 3 } } });
+    });
+
     test('a file that breaks a rule of a diagram is refused on open and stays where it is', async () => {
         await mkdir(diagramsDir(), { recursive: true });
         await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 1, ...graph([node('a')], [['a', 'nowhere']]) }));

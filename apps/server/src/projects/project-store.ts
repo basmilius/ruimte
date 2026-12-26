@@ -150,6 +150,8 @@ export interface ProjectViewFiles {
     readonly noun: 'drawing' | 'diagram';
     /* Deletes every file whose view is not in `keep`. The project need not be open, so its file's path comes along. */
     removeOrphans(projectId: string, documentPath: string, keep: Set<string>): Promise<void>;
+    /* Watches the folders of an open project anew: a watcher on a folder git removed and made again never hears of it. */
+    watchAgain(projectId: string): Promise<void>;
     closeProject(projectId: string): void;
 }
 
@@ -724,6 +726,7 @@ export class ProjectStore {
         await this.settleDesigns(entry.projectId, entry.folder, { views: document.views, shared: document.shared ?? [] });
         // Not the view files: another client may have some of them open.
         this.unload(entry.projectId);
+        await Promise.all(this.links.viewFiles().map((files) => files.watchAgain(entry.projectId)));
         const daemonSide = this.fromDisk(entry.projectId, document, entry.folder);
         this.index.set(entry.projectId, entry.folder, daemonSide);
         const state: OpenProject = {

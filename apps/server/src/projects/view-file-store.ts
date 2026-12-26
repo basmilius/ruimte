@@ -241,6 +241,25 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
         }
     }
 
+    async watchAgain(projectId: string): Promise<void> {
+        const state = this.states.get(projectId);
+        if (!state) {
+            return;
+        }
+        await this.makeFolders(state);
+        if (this.states.get(projectId) !== state) {
+            return;
+        }
+        for (const watcher of state.watchers) {
+            watcher.close();
+        }
+        this.startWatching(projectId, state);
+        // What changed while the old watcher was deaf.
+        for (const viewId of state.open.keys()) {
+            this.settleFor(state, projectId, viewId).nudge();
+        }
+    }
+
     closeProject(projectId: string): void {
         const state = this.states.get(projectId);
         if (!state) {
@@ -343,10 +362,14 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
             holders: new Map()
         };
         this.states.set(projectId, state);
-        await mkdir(state.dir, { recursive: true });
-        await mkdir(state.privateDir, { recursive: true });
+        await this.makeFolders(state);
         this.startWatching(projectId, state);
         return state;
+    }
+
+    private async makeFolders(state: OpenProjectFiles): Promise<void> {
+        await mkdir(state.dir, { recursive: true });
+        await mkdir(state.privateDir, { recursive: true });
     }
 
     /* The burst of one view file; a view keeps the same one for as long as the project is open. */
