@@ -4,7 +4,7 @@ import { ANSWER_WAKES_NOTE, type AgentHost } from '../agent-calls/host.ts';
 import { AGENT_TOOLKITS } from '../agent-features/list.ts';
 import { TIER_TOOLS } from '../mcp/external-tiers.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import type { TunnelAgentHost } from '../tunnels/agent-host.ts';
+import { tunnelAgentHost } from '../tunnels/agent-host.ts';
 import { TunnelProposals } from '../tunnels/tunnel-proposals.ts';
 import { TunnelService } from '../tunnels/tunnel-service.ts';
 import { tunnelStore } from '../tunnels/tunnel-store.ts';
@@ -51,8 +51,7 @@ beforeEach(async () => {
         discover: async () => [],
         changed: () => proposals.refresh(),
         random: (bytes) => String((counter += 1)).padStart(bytes * 2, '0'),
-        log: () => undefined,
-        stopWaitMs: 50
+        log: () => undefined
     });
     proposals = new TunnelProposals({
         tunnels: service,
@@ -70,15 +69,7 @@ beforeEach(async () => {
             }
         }
     });
-    const tunnels: TunnelAgentHost = {
-        state: () => service.state(),
-        rowsAsMeant: () => service.rowsAsMeant(),
-        zoneOf: (hostname) => service.zoneOf(hostname),
-        propose: (ask) => proposals.ask(ask),
-        of: (chatId) => proposals.of(chatId)
-    };
-
-    host = { projects: { locate: () => null }, tunnels } as unknown as AgentHost;
+    host = { projects: { locate: () => null }, tunnels: tunnelAgentHost(() => ({ service, proposals })) } as unknown as AgentHost;
 });
 
 async function readyTunnel(): Promise<void> {

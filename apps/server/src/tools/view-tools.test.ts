@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DrawingEditSchema } from '@adecore/drawing';
 import {
     DIAGRAM_SHAPES,
     DiagramDirectionSchema,
@@ -20,9 +21,20 @@ import { rawPrivateViews, setPrivateViews } from '../projects/project-file-test-
 import { MAX_PROJECT_VIEWS, VIEW_KINDS } from '../views/views.ts';
 import { agentHostFixture, type CanvasFixture, content, madeId, TOKENS } from './agent-host-fixture-test-helpers.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
-import { DIAGRAM_EXAMPLE, viewToolkit } from './view-tools.ts';
+import { viewToolkit } from './view-tools.ts';
 
 let fx: CanvasFixture;
+
+function guideOf(topic: string): readonly string[] {
+    return viewToolkit.guides.find((guide) => guide.name === topic)!.lines as readonly string[];
+}
+
+/* The example as an agent reads it from the guide. */
+function exampleOf(topic: string): string {
+    return guideOf(topic)
+        .find((line) => line.startsWith('example\t'))!
+        .slice('example\t'.length);
+}
 
 beforeEach(async () => {
     fx = await agentHostFixture();
@@ -530,7 +542,7 @@ describe('view diagram', () => {
         });
 
     const write = (viewId: string, document: string, token = 'term'): Promise<{ status: number; lines: string[] }> =>
-        fx.invoke('view_diagram', { view_id: viewId, document: `${document}` }, token);
+        fx.invoke('view_diagram', { view_id: viewId, document }, token);
 
     /* Nothing a tool makes is shared, so its diagram sits on the private side of the folder. */
     const diagramOnDisk = async (viewId: string, base = fx.folder): Promise<unknown> =>
@@ -539,7 +551,7 @@ describe('view diagram', () => {
             .catch(() => null);
 
     test('the diagram guide names every field of the document and every value a closed field takes', () => {
-        const lines = viewToolkit.guides.find((guide) => guide.name === 'diagram')!.lines as readonly string[];
+        const lines = guideOf('diagram');
         const shapes = {
             'meta.': DiagramMetaSchema.shape,
             'nodes[].': DiagramNodeSchema.shape,
@@ -561,7 +573,7 @@ describe('view diagram', () => {
 
     test('the example in the help is a document the tool takes', async () => {
         const id = await fx.made('Flow', { kind: 'diagram' });
-        expect((await write(id, DIAGRAM_EXAMPLE)).lines).toEqual([`${id}\t1\t3\t1\t2`]);
+        expect((await write(id, exampleOf('diagram'))).lines).toEqual([`${id}\t1\t3\t1\t2`]);
     });
 
     test('a valid document lands on disk at rev + 1 in a released project, and every client hears it', async () => {
@@ -660,14 +672,18 @@ describe('view diagram', () => {
 describe('a drawing an agent writes in', () => {
     const SUN = JSON.stringify({ add: [{ kind: 'ellipse', x: 620, y: 40, w: 90, h: 90, stroke: 'orange', fill: 'solid', fillColor: 'yellow' }] });
 
+    test('the example in the guide is an edit the schema takes', () => {
+        expect(DrawingEditSchema.safeParse(JSON.parse(exampleOf('drawing'))).error).toBeUndefined();
+    });
+
     test('takes a # to it, prints the new ids and tells every client', async () => {
-        const refused = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: `${SUN}` }, 'chat');
+        const refused = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: SUN }, 'chat');
         expect(refused.lines[0]).toStartWith('refused\tnot-linked\t');
         await fx.pointAt('chat-1', ['sketch-1']);
-        const dry = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', dry_run: true, edit: `${SUN}` }, 'chat');
+        const dry = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', dry_run: true, edit: SUN }, 'chat');
         expect(dry.lines[0]).toBe('sketch-1\t0\t1');
         expect(fx.drawingEvents).toEqual([]);
-        const drawn = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: `${SUN}` }, 'chat');
+        const drawn = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: SUN }, 'chat');
         expect(drawn.lines[0]).toBe('sketch-1\t1\t1');
         expect(drawn.lines[1]).toMatch(/^added\tel-[0-9a-f]{10}$/);
         expect(fx.drawingEvents.map((event) => event.event)).toEqual(['drawing.changed']);
@@ -691,14 +707,14 @@ describe('a drawing an agent writes in', () => {
         expect(hex.lines[0]).toStartWith('refused\tbad-edit\tadd[0].stroke ');
         const gone = await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: '{"remove":["el-x"]}' }, 'chat');
         expect(gone.lines[0]).toBe('refused\tbad-edit\tremove[0] the drawing has no element el-x');
-        expect((await fx.invoke('view_drawing', { view_id: 'sketch-1', edit: `${SUN}` }, 'chat')).lines[0]).toStartWith('refused\tbad-arguments\t');
+        expect((await fx.invoke('view_drawing', { view_id: 'sketch-1', edit: SUN }, 'chat')).lines[0]).toStartWith('refused\tbad-arguments\t');
     });
 
     test('takes a drawing the agent made itself, and a # to the canvas a drawing stands on is not enough', async () => {
         const mine = await fx.made('Mine', { kind: 'drawing' }, 'chat');
-        expect((await fx.invoke('view_drawing', { view_id: mine, revision: '0', edit: `${SUN}` }, 'chat')).lines[0]).toBe(`${mine}\t1\t1`);
+        expect((await fx.invoke('view_drawing', { view_id: mine, revision: '0', edit: SUN }, 'chat')).lines[0]).toBe(`${mine}\t1\t1`);
         await fx.pointAt('chat-1', ['main']);
-        expect((await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: `${SUN}` }, 'chat')).lines[0]).toStartWith('refused\tnot-linked\t');
+        expect((await fx.invoke('view_drawing', { view_id: 'sketch-1', revision: '0', edit: SUN }, 'chat')).lines[0]).toStartWith('refused\tnot-linked\t');
     });
 
     test('node color takes a node the person pointed at, with no view', async () => {
