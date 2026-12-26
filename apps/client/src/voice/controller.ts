@@ -1,6 +1,7 @@
 import { useChats } from '@adecore/agents-react/state';
 import { messageOf } from '@adecore/ui';
 import { localTimeZone } from '@adecore/ui/format';
+import { VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS } from '@ruimte/actions';
 import { isCanvasView, isOpenableView, sessionStatus, type AgentStatus } from '@ruimte/contracts';
 import {
     chatRunsTurn,
@@ -12,6 +13,7 @@ import {
     timeContext,
     VoiceCompletionDelivery,
     VoiceSessionWatch,
+    VoiceToolLoop,
     waitingPrompt,
     WAITING_COMMENTARY,
     type LiveEvent,
@@ -27,7 +29,6 @@ import { microphoneFailureText } from '@/audio/microphone-failure';
 import { claimMicrophone } from '@/audio/ownership';
 import { silentBands } from '@/audio/waveform';
 import { focusedCanvas } from '@/state/canvas';
-import { subscribeChatStatuses } from '@/state/chats';
 import { activeViewOf, useDocument } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
 import { splitKey } from '@/state/keys';
@@ -43,12 +44,13 @@ import { finishVoiceDiagnostics, noteVoiceError, startVoiceDiagnostics, voiceDel
 import { currentVoiceDomains } from '@/voice/domains';
 import { LiveSession } from '@/voice/live-session';
 import { voicePreferencesForStart } from '@/voice/machine-preferences';
-import { ResponseToolLoop } from '@/voice/response-tool-loop';
 import { addTranscriptDelta, useVoice } from '@/voice/state';
 import { VoiceToolQueue } from '@/voice/tool-queue';
 import { bypassesQueue, executeVoiceTool } from '@/voice/tools';
 import { voiceWorkspaceRevision } from '@/voice/workspace-context';
 import { chatClientFor } from '@/workspace/connections';
+
+const toolNames: ReadonlySet<string> = new Set([...VOICE_TOOL_ACTIONS.keys(), VOICE_CONTROL_TOOL]);
 
 let session: LiveSession | null = null;
 let releaseMicrophone: (() => void) | null = null;
@@ -56,7 +58,7 @@ let microphone: MicrophoneMonitor | null = null;
 let outputWaveform: WaveformMonitor | null = null;
 let completionDelivery: VoiceCompletionDelivery | null = null;
 let toolQueue: VoiceToolQueue | null = null;
-let toolLoop: ResponseToolLoop | null = null;
+let toolLoop: VoiceToolLoop | null = null;
 let unsubscribeDocument: (() => void) | null = null;
 let unsubscribeProject: (() => void) | null = null;
 const followUpReleases = new Map<string, () => void>();
@@ -363,11 +365,11 @@ export async function startVoice(): Promise<void> {
         }
         return execution.output;
     };
-    toolLoop = new ResponseToolLoop(
+    toolLoop = new VoiceToolLoop(
         (event) => next.send(event),
         // A cancel is for the run the queue is waiting on, so it cannot wait its turn behind it.
         (name, args) => (bypassesQueue(name, args) ? execute(name, args) : queue.run(() => execute(name, args))),
-        voiceDiagnosticsObserver
+        { toolNames, observer: voiceDiagnosticsObserver }
     );
     session = next;
     try {
@@ -378,7 +380,6 @@ export async function startVoice(): Promise<void> {
         }
         const [{ language, voice, speechEagerness }, domains] = await Promise.all([voicePreferencesForStart(), currentVoiceDomains()]);
         if (session !== next) {
-            next.close();
             return;
         }
         completionDelivery = new VoiceCompletionDelivery((event) => next.send(event), { language, observer: voiceDeliveryObserver });
@@ -403,12 +404,7 @@ export async function startVoice(): Promise<void> {
         });
         unsubscribeWaits = followChatWaits(completionDelivery, (key) => [...chatFollowUps.values()].some((followUp) => followUp.key === key));
         unsubscribeChats = useChats.subscribe(followChats);
-        const offChatStatuses = subscribeChatStatuses(checkSessions);
-        const offSessions = useSessions.subscribe(checkSessions);
-        unsubscribeStatuses = () => {
-            offChatStatuses();
-            offSessions();
-        };
+        unsubscribeStatuses = useSessions.subscribe(checkSessions);
         unsubscribeProject = useProject.subscribe((state, previous) => {
             if (state.current?.projectId !== previous.current?.projectId || state.currentEndpointId !== previous.currentEndpointId) {
                 forgetVoiceUndos();
@@ -417,7 +413,6 @@ export async function startVoice(): Promise<void> {
         });
     } catch (error) {
         if (session !== next) {
-            next.close();
             return;
         }
         releaseMicrophoneClaim();
@@ -454,7 +449,6 @@ export function stopVoice(): void {
     readingFollowUps.clear();
     chatFollowUps.clear();
     followedTurns.clear();
-    useVoice.setState({ phase: session ? 'closing' : 'idle' });
     session?.close();
     session = null;
     endSessionParts();
@@ -488,10 +482,7 @@ function endSessionParts(): void {
 }
 
 async function startMicrophone(): Promise<MediaStream> {
-    if (microphone !== null) {
-        return microphone.start();
-    }
-    const next = new MicrophoneMonitor(({ bands }) => useVoice.setState({ inputBands: bands }), useSettings.getState().voiceInputDeviceId);
+    const next = new MicrophoneMonitor((bands) => useVoice.setState({ inputBands: bands }), useSettings.getState().voiceInputDeviceId);
     microphone = next;
     try {
         return await next.start();

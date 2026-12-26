@@ -113,11 +113,10 @@ async function executed(name: ActionName, input: Record<string, unknown>): Promi
 
 /* Every prompt Voice sends is followed, since the speech model only asked for a report when a person happened to say so. */
 function sent(output: ActionOutput<'chat.send'>, prompt: string, endpointId: string, project: string): VoiceToolExecution {
-    const cannotFollow = output.turnId === undefined;
     const execution: VoiceToolExecution = {
         output: {
             ok: true,
-            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”.${cannotFollow ? ' Ruimte cannot report when it finishes until Ruimte on this machine is updated.' : ' Ruimte reports when it finishes or waits for the user.'}`,
+            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”. Ruimte reports when it finishes or waits for the user.`,
             ...output
         },
         action: {

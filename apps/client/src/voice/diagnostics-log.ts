@@ -1,13 +1,12 @@
 import type { ActionDomain } from '@ruimte/actions';
 import type { LiveEvent, ToolLoopObserver, VoiceDeliveryObserver } from '@ruimte/voice';
 import { VoiceDiagnosticsRecorder, voiceCodeOf } from '@/voice/diagnostics';
-import { summarizeVoiceSessions } from '@/voice/diagnostics-summary';
+import { summarizeVoiceSession } from '@/voice/diagnostics-summary';
 
 /* Measurements go to the developer console and nowhere else; nothing is kept once the window closes. */
 let recorder: VoiceDiagnosticsRecorder | null = null;
 
 export function startVoiceDiagnostics(domains: readonly ActionDomain[]): void {
-    finishVoiceDiagnostics();
     recorder = new VoiceDiagnosticsRecorder(domains, Date.now, (request) => console.debug('[voice] request', request));
 }
 
@@ -18,7 +17,7 @@ export function finishVoiceDiagnostics(): void {
     recorder.finish();
     const session = recorder.session;
     recorder = null;
-    console.debug('[voice] session', summarizeVoiceSessions([session]), session);
+    console.debug('[voice] session', summarizeVoiceSession(session), session);
 }
 
 /* The tool loop is built before the session knows its domains, so it reports to whichever recorder is current. */

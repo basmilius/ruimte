@@ -11,7 +11,7 @@ import { VOICE_PANEL } from '@/voice/panel';
 
 /*
  * The panels of the side column, in the order their buttons sit in the toolbar. A panel without a button
- * opens elsewhere: Processes and Problems from the Window menu, Launches from the launch chip, and Voice
+ * opens elsewhere: Processes and Problems from the View menu, Launches from the launch chip, and Voice
  * Control beside the palette's button.
  */
 export function installPanels(): void {

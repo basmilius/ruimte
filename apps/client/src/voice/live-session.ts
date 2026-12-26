@@ -162,25 +162,26 @@ export class LiveSession {
             void fireAndForget('audio.play', this.#audio.play());
         });
         this.#events.addEventListener('message', (message) => {
+            let event: unknown;
+
             try {
-                const event: unknown = JSON.parse(String(message.data));
-                if (typeof event === 'object' && event !== null && typeof (event as LiveEvent).type === 'string') {
-                    // On the machine route the backend's calls are the machine's to run.
-                    if (!this.#route.windowEvents && (event as LiveEvent).type === 'response.event') {
-                        return;
-                    }
-                    this.#onEvent(event as LiveEvent);
-                }
+                event = JSON.parse(String(message.data));
             } catch {
                 // A malformed service event cannot be acted on and does not end the audio session.
+                return;
+            }
+
+            if (typeof event === 'object' && event !== null && typeof (event as LiveEvent).type === 'string') {
+                // On the machine route the backend's calls are the machine's to run.
+                if (!this.#route.windowEvents && (event as LiveEvent).type === 'response.event') {
+                    return;
+                }
+                this.#onEvent(event as LiveEvent);
             }
         });
     }
 
     async start(stream: MediaStream, preferences: OpenAiLivePreferences): Promise<void> {
-        if (this.#route.windowEvents && !desktop()?.openAi?.createLiveSession) {
-            throw new Error('GPT-Live needs the Ruimte desktop app');
-        }
         for (const track of stream.getTracks()) {
             this.#peer.addTrack(track, stream);
         }

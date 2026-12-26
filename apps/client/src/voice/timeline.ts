@@ -6,10 +6,9 @@ export type VoiceTimelineEntry =
     | { kind: 'action-group'; items: VoiceAction[]; order: number };
 
 export function voiceTimeline(transcript: VoiceUtterance[], actions: VoiceAction[]): VoiceTimelineEntry[] {
-    const ordered: VoiceTimelineEntry[] = [
-        ...transcript.map((item): VoiceTimelineEntry => ({ kind: 'utterance', item })),
-        ...actions.map((item): VoiceTimelineEntry => ({ kind: 'action', item }))
-    ].sort((left, right) => ('item' in left ? left.item.order : left.order) - ('item' in right ? right.item.order : right.order));
+    const ordered = [...transcript.map((item) => ({ kind: 'utterance' as const, item })), ...actions.map((item) => ({ kind: 'action' as const, item }))].sort(
+        (left, right) => left.item.order - right.item.order
+    );
     const grouped: VoiceTimelineEntry[] = [];
     for (const entry of ordered) {
         const previous = grouped.at(-1);

@@ -4,13 +4,14 @@ import { desktop, type WindowPoint } from '@/desktop/bridge';
 import { locateView, viewIdsIn } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
+import { currentProjectKey } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { looseTabLabel } from '@/surface/panels/tab-label';
 import { fireAndForget } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
 import { idOf, itemsOf, letGo, placeItems, stands, type TakenItems } from './items';
-import { canMoveViews, ownWindowKey, postToWindow, projectKey, tellWindow, type WindowItem, type WindowMessage, type WindowPlace } from './messages';
+import { canMoveViews, ownWindowKey, postToWindow, tellWindow, type WindowItem, type WindowMessage, type WindowPlace } from './messages';
 
 /* The views for a window this one just opened, by that window's key, until it asks for them. */
 const pending = new Map<string, WindowItem[]>();
@@ -86,18 +87,18 @@ function flushProject(): void {
 }
 
 /* The new window asks for the views once it is up (`ready`). `at` is where its corner goes on the screen. */
-export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint): Promise<boolean> {
-    const project = projectKey();
+export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint): Promise<void> {
+    const project = currentProjectKey();
 
     if (project === null || !canMoveViews()) {
-        return false;
+        return;
     }
 
     const taken = itemsOf(ids);
     sayHeld(taken);
 
     if (taken.items.length === 0) {
-        return false;
+        return;
     }
 
     flushProject();
@@ -107,8 +108,6 @@ export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint):
     letGo(taken.items.map(idOf));
     keepLocal();
     desktop()?.openWindow?.(key, undefined, at);
-
-    return true;
 }
 
 export function isFollowing(): boolean {
@@ -121,7 +120,7 @@ export function isFollowing(): boolean {
  * end of the drag with it.
  */
 export function startFollowing(ids: readonly string[], items: WindowItem[]): void {
-    const project = projectKey();
+    const project = currentProjectKey();
     const drag = desktop()?.viewDrag;
 
     if (project === null || drag === undefined || following !== null) {
@@ -156,7 +155,7 @@ export async function endFollowing(keep: boolean): Promise<void> {
     // The views go first, so the window fills while this one is still letting go of them.
     if (taken !== null && moves) {
         if (ended.asked) {
-            tellWindow(ended.key, { type: 'give', items: taken.items, place: null });
+            tellWindow(ended.key, { type: 'give', items: taken.items });
         } else {
             pending.set(ended.key, taken.items);
         }
@@ -174,18 +173,18 @@ export async function endFollowing(keep: boolean): Promise<void> {
 }
 
 /* The views stay here until the window that has the project says it took them. */
-export async function moveToMainWindow(ids: readonly string[]): Promise<boolean> {
-    const project = projectKey();
+export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
+    const project = currentProjectKey();
 
     if (project === null || auxWindowId() === null || !canMoveViews()) {
-        return false;
+        return;
     }
 
     const taken = itemsOf(ids);
     sayHeld(taken);
 
     if (taken.items.length === 0) {
-        return false;
+        return;
     }
 
     flushProject();
@@ -195,17 +194,13 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<boolean>
     const given = taken.items.map(idOf);
     given.forEach((id) => unanswered.ids.add(id));
 
-    if (!(await postToWindow(project, { type: 'give', items: taken.items, place: null }))) {
+    if (!(await postToWindow(project, { type: 'give', items: taken.items }))) {
         given.forEach((id) => unanswered.ids.delete(id));
-
-        return false;
     }
-
-    return true;
 }
 
 export function runInMainWindow(command: string): void {
-    const project = projectKey();
+    const project = currentProjectKey();
 
     if (project === null) {
         return;
@@ -222,7 +217,7 @@ function askAgain(project: string): void {
     unanswered.ids = new Set(items.map(idOf));
 
     if (items.length > 0) {
-        tellWindow(project, { type: 'give', items, place: null });
+        tellWindow(project, { type: 'give', items });
     }
 
     for (const command of unanswered.commands) {
@@ -282,7 +277,7 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
                 return true;
             }
 
-            if (from === projectKey()) {
+            if (from === currentProjectKey()) {
                 askAgain(from);
 
                 return true;
@@ -290,14 +285,14 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
 
             const items = pending.get(from);
             pending.delete(from);
-            tellWindow(from, items === undefined ? { type: 'none' } : { type: 'give', items, place: null });
+            tellWindow(from, items === undefined ? { type: 'none' } : { type: 'give', items });
 
             return true;
         }
 
         case 'give':
             grant(message.items.map(idOf));
-            placeItems(message.items, message.place);
+            placeItems(message.items, null);
             keepLocal();
 
             return true;
@@ -323,6 +318,6 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
 }
 
 /* Whether `from` is another window of the project on screen. */
-export function isOfProject(from: string, project: string | null = projectKey()): boolean {
+export function isOfProject(from: string, project: string | null = currentProjectKey()): boolean {
     return project !== null && from !== ownWindowKey() && (from === project || splitAuxWindowKey(from)?.project === project);
 }

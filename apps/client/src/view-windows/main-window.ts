@@ -5,11 +5,11 @@ import { desktop } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { browserStorage } from '@/state/stored-json';
 import { provideViewHomes } from '@/state/view-homes';
 import { fireAndForget } from '@/transport-api/transport';
-import { postToWindow, projectKey, readWindowMessage, tellWindow } from './messages';
+import { readWindowMessage, tellWindow } from './messages';
 import { awayViewsOf, followAuxViews, pruneAuxViews } from './registry';
 import { answerWindow, isGranted, isOfProject, resetWindows, takeFromWindow, ungrant } from './windows';
 
@@ -32,7 +32,7 @@ interface MainWindowState {
 
 const state: MainWindowState = { project: null, alive: [], away: new Map() };
 
-export function awayWindowOf(viewId: string): string | null {
+function awayWindowOf(viewId: string): string | null {
     return isGranted(viewId) ? null : (state.away.get(viewId) ?? null);
 }
 
@@ -97,7 +97,7 @@ async function refresh(opened: boolean): Promise<void> {
 }
 
 function follow(): void {
-    const project = projectKey();
+    const project = currentProjectKey();
 
     if (project === state.project) {
         return;
@@ -143,7 +143,7 @@ function take(from: string, text: string): void {
     const message = readWindowMessage(text);
 
     if (message?.type === 'give') {
-        takeFromWindow(from, message.items, message.place);
+        takeFromWindow(from, message.items, null);
 
         return;
     }
@@ -258,7 +258,7 @@ export async function closeAuxWindowsOf(project: string): Promise<void> {
         });
 
         for (const aux of alive) {
-            void fireAndForget('postToWindow', postToWindow(auxWindowKey(project, aux), { type: 'leave' }));
+            tellWindow(auxWindowKey(project, aux), { type: 'leave' });
         }
     });
 

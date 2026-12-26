@@ -22,7 +22,8 @@ function localVoicePreferences(): Required<VoicePreferences> {
 }
 
 /* What a start of desktop Voice speaks: the machine of the window's, else this app's own. */
-export async function voicePreferencesForStart(endpointId: string = currentEndpointId()): Promise<VoicePreferences> {
+export async function voicePreferencesForStart(): Promise<VoicePreferences> {
+    const endpointId = currentEndpointId();
     const local = localVoicePreferences();
     if (!machineAnswers(pool.statusOf(endpointId), 'voice.preferences')) {
         return local;

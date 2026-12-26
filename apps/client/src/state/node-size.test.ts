@@ -11,7 +11,7 @@ afterEach(() => {
 
 function keepTerminalSize(): void {
     const endpointId = useEndpoints.getState().activeId;
-    useServers.getState().setIdentity(endpointId, { ...serverInfoOf(endpointId), nodeSizes: { terminal: { w: 800, h: 480 } } });
+    useServers.getState().setEndpoint(endpointId, { ...serverInfoOf(endpointId), nodeSizes: { terminal: { w: 800, h: 480 } } });
 }
 
 describe('the size a new node takes', () => {

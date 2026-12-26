@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { desktop } from '@/desktop/bridge';
 import type { CellAt, SplitZone } from '@/layout/split';
 import type { Tab } from '@/state/files';
-import { endpointKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
 
@@ -15,12 +14,6 @@ export const ItemSchema = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('loose'), tab: z.custom<Tab>((value) => typeof (value as { key?: unknown } | null)?.key === 'string') })
 ]);
 export type WindowItem = z.infer<typeof ItemSchema>;
-
-const PlaceSchema = z.object({
-    at: z.object({ column: z.number().int().nonnegative(), cell: z.number().int().nonnegative() }),
-    zone: z.enum(['left', 'right', 'up', 'down', 'center']),
-    index: z.number().int().nonnegative().nullable()
-});
 
 export interface WindowPlace {
     at: CellAt;
@@ -39,10 +32,10 @@ const MessageSchema = z.discriminatedUnion('type', [
     /* The answer to `ready` of a window that opened none. */
     z.object({ type: z.literal('none') }),
     /*
-     * Without a place the views join the tabs of the receiver's focused cell. The sender already let go of them, except
-     * when they go to the window that has the project, which answers with `took`.
+     * The views join the tabs of the receiver's focused cell. The sender already let go of them, except when they go to
+     * the window that has the project, which answers with `took`.
      */
-    z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1), place: PlaceSchema.nullable() }),
+    z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1) }),
     /* The sender has these now, out of a drag or a `give`, so the receiver lets go of them. */
     z.object({ type: z.literal('took'), ids: z.array(z.string().min(1)).min(1) }),
     z.object({ type: z.literal('show'), viewId: z.string().min(1) }),
@@ -65,16 +58,9 @@ export function readWindowMessage(text: string): WindowMessage | null {
     }
 }
 
-/* The key the shell knows the project on screen by, or null on the start screen. */
-export function projectKey(): string | null {
-    const { current, currentEndpointId } = useProject.getState();
-
-    return current !== null && currentEndpointId !== null ? endpointKey(currentEndpointId, current.projectId) : null;
-}
-
 /* The key this window claimed for the project on screen. */
 export function ownWindowKey(): string | null {
-    const project = projectKey();
+    const project = currentProjectKey();
     const aux = auxWindowId();
 
     return project === null || aux === null ? project : auxWindowKey(project, aux);

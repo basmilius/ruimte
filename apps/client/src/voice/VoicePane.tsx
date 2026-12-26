@@ -34,14 +34,12 @@ function descriptionFor(status: OpenAiCredentialStatus): string {
 
 export function VoicePane() {
     const { t } = useTranslation('settings');
-    const [status, setStatus] = useState<OpenAiCredentialStatus | null>(null);
     const [readError, setReadError] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
     const [draft, setDraft] = useState('');
     const [busy, setBusy] = useState(false);
     const bridge = desktop()?.openAi;
-    const sharedStatus = useVoice((state) => state.credential);
-    const displayStatus = sharedStatus ?? status;
+    const displayStatus = useVoice((state) => state.credential);
     const localVoice = useSettings((state) => state.liveVoice);
     const localLanguage = useSettings((state) => state.voiceLanguage);
     const localSpeechEagerness = useSettings((state) => state.voiceSpeechEagerness);
@@ -82,7 +80,6 @@ export function VoicePane() {
             .then((next) => {
                 if (current) {
                     setReadError(null);
-                    setStatus(next);
                     useVoice.getState().setCredential(next);
                 }
             })
@@ -98,7 +95,6 @@ export function VoicePane() {
 
     const adopt = (next: OpenAiCredentialStatus): void => {
         setReadError(null);
-        setStatus(next);
         useVoice.getState().setCredential(next);
         setDraft('');
     };

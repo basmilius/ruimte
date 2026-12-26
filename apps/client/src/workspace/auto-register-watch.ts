@@ -8,7 +8,7 @@ import { pool, transportFor } from '@/transport/index';
 import { usePulsarAccount, withAccessToken } from '../pulsar/account';
 import { accountRefusalText } from '../pulsar/account-refusal';
 import { AutoRegistrar, announcedRecordOf, registerRetryDelay } from '../pulsar/auto-register';
-import { refreshAccountMachines } from './account-machines';
+import { refreshAccountMachines, signRegistration } from './account-machines';
 
 /* Why a machine's last registration or record update failed, per machine id, while it waits for its retry. */
 export const useRegistrationFailures = create<{ byMachine: Record<string, string> }>(() => ({ byMachine: {} }));
@@ -26,12 +26,7 @@ export function startAutoRegistration(): () => void {
             if (!link) {
                 throw new Error(i18next.t('machines:link.notInList'));
             }
-            const { registration } = await link.request('endpoint.signRegistration', { accountId });
-            // Signing put the machine on the account; only the app on it was told it was on none.
-            if (serverInfoOf(endpointId).accountId !== undefined) {
-                useServers.getState().setAccount(endpointId, accountId);
-            }
-            return registration;
+            return signRegistration(link, endpointId, accountId);
         },
         register: async (payload) => {
             await withAccessToken((client, token) => client.registerMachine(token, payload));
