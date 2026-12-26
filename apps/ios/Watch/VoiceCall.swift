@@ -149,7 +149,10 @@
         private func connect() {
             guard active, let answer, let peer else { return }
             self.answer = nil
-            log("answer accepted: \(peer.accept(answer: answer))")
+            // On its own line, since a release build leaves out what a log line works out.
+            let accepted = peer.accept(answer: answer)
+            log("answer accepted: \(accepted)")
+            if !accepted { Task { await stop(.failed) } }
         }
 
         /// Voice processing takes the echo out, and where it leaves the engine without sound the call goes on without it.
