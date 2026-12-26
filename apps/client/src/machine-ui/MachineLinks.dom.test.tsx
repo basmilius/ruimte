@@ -82,6 +82,14 @@ describe('MachineLinks', () => {
         expect(machine.requests('peer.setCeiling')[0]).toEqual({ machineId: 'machine-b', projectId: 'atlas', ceiling: 'full-access' });
     });
 
+    test('a project the machine cannot name goes by its id, in the question of Unlink as well', async () => {
+        links = [{ ...LINK, projectName: '' }];
+        await show();
+        await until(() => button('Unlink atlas from MacBook Pro') !== null);
+        await clickOn(button('Unlink atlas from MacBook Pro'));
+        await until(() => everything().includes('Unlink atlas from MacBook Pro?'));
+    });
+
     test('Unlink asks first and then sends peer.unbind', async () => {
         await show();
         await until(() => everything().includes('Atlas'));

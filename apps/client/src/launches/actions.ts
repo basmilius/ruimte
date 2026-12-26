@@ -100,6 +100,22 @@ export function followStart(
     start: { restart: boolean; replace: boolean; approve: boolean; cards: boolean },
     result: LaunchStartResult
 ): void {
+    if (result.outcome === 'held' && start.cards && result.requestId === undefined) {
+        // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
+        useToasts.getState().show({
+            kind: 'error',
+            title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
+            description: i18next.t('launches:approval.noCardDescription')
+        });
+
+        return;
+    }
+
+    if (target(owner) === null) {
+        // The person went to another project meanwhile, where a yes acts on nothing; a card waits in its own.
+        return;
+    }
+
     const { setAsk } = useLaunches.getState();
 
     if (result.outcome === 'busy' && result.busy !== undefined) {
@@ -113,18 +129,8 @@ export function followStart(
         return;
     }
 
-    if (!start.cards) {
+    if (!start.cards || result.requestId === undefined) {
         setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
-    } else if (result.requestId === undefined) {
-        // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
-        useToasts.getState().show({
-            kind: 'error',
-            title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
-            description: i18next.t('launches:approval.noCardDescription')
-        });
-    } else if (target(owner) === null) {
-        // The person went to another project meanwhile; the card waits in its own.
-        return;
     } else if (promptStackShown()) {
         bringPromptToFront(launchApprovalPromptId(result.requestId));
     } else {

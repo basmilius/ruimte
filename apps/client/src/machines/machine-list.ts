@@ -91,7 +91,14 @@ export function currentPick(picked: MachinePick | null, entries: readonly Machin
     return { kind: 'account' };
 }
 
-const LOCAL_ONLY_TARGETS = ['machines.machine.keepRunning', 'machines.machine.stopRunning', 'machines.machine.direct'];
+/* The rows a machine's detail draws for this machine alone. */
+const LOCAL_ONLY_TARGETS = [
+    'machines.machine.keepRunning',
+    'machines.machine.stopRunning',
+    'machines.machine.direct',
+    'machines.machine.localServers',
+    'machines.machine.usageStats'
+];
 
 /*
  * Where a search result of the Account pane lands, or null for one of another pane. A row of a
@@ -122,7 +129,6 @@ export function pickForTarget(
     const local = entries.find((entry) => entry.local) ?? null;
     const windowEntry = entries.find((entry) => entry.endpoint !== null && entry.endpoint.id === windowEndpointId) ?? null;
     const opened = picked?.endpoint ? picked : (windowEntry ?? local ?? entries.find((entry) => entry.endpoint !== null) ?? null);
-    // Running in the background, stopping it and Direct are about this machine only.
     const entry = LOCAL_ONLY_TARGETS.includes(target) ? local : opened;
     return entry === null ? null : { kind: 'machine', id: entry.id };
 }

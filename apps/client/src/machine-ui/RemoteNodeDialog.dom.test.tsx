@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readChatPreferences, rememberChatPreferences } from '@adecore/agents-react/chat';
 import { REQUEST_SCHEMAS, type ProjectCanvasView, type ProjectNode, type RemoteLink, type RequestType } from '@ruimte/contracts';
 import type { PeerStatement } from '@ruimte/pulsar';
 import { act } from 'react';
@@ -9,11 +10,13 @@ import { linkPeer } from '@/pulsar/peer-link';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { setMachineProviders } from '@/transport/machine-providers';
 import { remoteMirror } from '@/workspace/connections';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
+import { FAKE_SIMULATOR } from '../../testing/fake-devices';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
-import { claudeProvider } from '../../testing/fake-provider';
+import { claudeProvider, fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { gitIdentity, projectSummary } from '../../testing/project-fixtures';
 
@@ -220,6 +223,42 @@ describe('a new node on another machine', () => {
         expect(here.requests('remote.connect')[0]).toMatchObject({ machineId: REMOTE, statement: { machineId: REMOTE } });
         expect(usePeerLapse.getState().lapsed[REMOTE]).toBeUndefined();
         await until(() => dialog() === null);
+    });
+
+    test.each([
+        ['the CLI of the default model, where the machine has it', [CLAUDE, fakeProvider('codex', 'Codex')], 'codex'],
+        ['a CLI the machine has, where it lacks that one', [fakeProvider('grok', 'Grok')], 'grok']
+    ])('a chat starts on %s', async (_case, providers, expected) => {
+        const { lastProvider } = readChatPreferences();
+        rememberChatPreferences({ lastProvider: 'codex' });
+        await act(async () => setMachineProviders(REMOTE, providers));
+        try {
+            await openDialog();
+            await until(() => button('Create')?.hasAttribute('disabled') === false);
+            await clickOn(button('Create'));
+            await until(() => dialog() === null);
+
+            const saved = here.requests('project.save').at(-1)!.content.views[0] as ProjectCanvasView;
+            expect(saved.nodes.find((node) => node.machine === REMOTE)).toMatchObject({ kind: 'chat', provider: expected });
+        } finally {
+            rememberChatPreferences({ lastProvider });
+        }
+    });
+
+    test('Try again reads the devices of the machine again as well', async () => {
+        const refuse = (): never => {
+            throw new Error('Connection refused');
+        };
+        there.answer('project.list', refuse);
+        there.answer('device.list', refuse);
+        await openDialog('device');
+        await until(() => dialog()?.textContent?.includes('MacBook Pro is not answering.') === true);
+
+        there.answer('project.list', () => ({ projects: [projectSummary('ruimte', 'ruimte', '/Users/b/ruimte')] }));
+        there.answer('device.list', () => ({ devices: [FAKE_SIMULATOR] }) as never);
+        await clickOn(button('Try again'));
+        await until(() => button('Create')?.hasAttribute('disabled') === false);
+        expect(dialog()?.textContent).toContain(FAKE_SIMULATOR.name);
     });
 
     test('closes once the node exists, however long the account takes to vouch for the link between the machines', async () => {

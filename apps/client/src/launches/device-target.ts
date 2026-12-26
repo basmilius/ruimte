@@ -10,8 +10,9 @@ export interface DeviceTarget {
 /* Flutter's targets that are no phone: the browser and the desktop. */
 const FLUTTER_NOT_A_DEVICE = new Set(['chrome', 'edge', 'web-server', 'macos', 'windows', 'linux']);
 
+/* A quote may open inside a word, as in `--device="iPhone 18 Pro"`; one that never closes is a character like any other. */
 function wordsOf(command: string): string[] {
-    return [...command.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? '');
+    return (command.match(/(?:"[^"]*"|'[^']*'|\S)+/g) ?? []).map((word) => word.replace(/"([^"]*)"|'([^']*)'/g, '$1$2'));
 }
 
 /* The value of a flag, written as `--flag value` or `--flag=value`. */
@@ -69,6 +70,12 @@ function xcodebuildTarget(words: readonly string[]): DeviceTarget | null {
             return [part.slice(0, at).trim(), part.slice(at + 1).trim()];
         })
     );
+
+    // `iOS` or `iOS Simulator`; `macOS` is the Mac itself.
+    if (parts.platform !== undefined && !parts.platform.startsWith('iOS')) {
+        return null;
+    }
+
     if (parts.id) {
         return { platform: 'ios', id: parts.id };
     }

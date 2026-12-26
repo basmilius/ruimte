@@ -6,21 +6,16 @@ import type { AgentKind, GitRefsResult, ModelSelection, ProjectAccounts, Worktre
 import { useEffect, useState } from 'react';
 import { perform } from '@/action-port/perform';
 import { useProjectRepos } from '@/controllers/git-repos';
-import { availableAgents } from '@/state/agent-availability';
+import { availableAgents, startingAgent } from '@/state/agent-availability';
 import { fireAndForget } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 import { proposedBranch } from '@/worktrees/new-worktree-chat';
 
 type BaseCommit = { ref: string; commit: string; subject: string } | 'missing' | null;
 
-/* The branches a linked worktree has out, which a start reuses; the first entry is the main checkout, and a worktree gone from disk is no place to start. */
+/* The branches a linked worktree has out, which a start reuses; a worktree gone from disk is no place to start. */
 export function reusableBranches(worktrees: readonly Pick<Worktree, 'branch' | 'missing'>[]): Set<string> {
-    return new Set(
-        worktrees
-            .slice(1)
-            .filter((worktree) => worktree.missing !== true && worktree.branch !== '(detached)')
-            .map((worktree) => worktree.branch)
-    );
+    return new Set(worktrees.filter((worktree) => worktree.missing !== true && worktree.branch !== '(detached)').map((worktree) => worktree.branch));
 }
 
 /* Makes the worktree a start describes: its branch from the base, or a reused branch as it stands. */
@@ -95,7 +90,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
     const base = typedBase ?? refs?.current ?? '';
     const baseName = base.trim();
     const preferences = readChatPreferences();
-    const provider = pick?.provider ?? pickable.find((entry) => entry.kind === defaultProvider(preferences))?.kind ?? pickable[0]?.kind ?? null;
+    const provider = pick?.provider ?? startingAgent(pickable, defaultProvider(preferences));
     const info = pickable.find((entry) => entry.kind === provider);
     const selection = pick?.selection ?? (info ? startingSelection(preferences, info) : null);
     const choice = useNewAccountChoice(provider, rule);

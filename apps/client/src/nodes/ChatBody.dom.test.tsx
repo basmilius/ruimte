@@ -114,6 +114,12 @@ describe('a chat view', () => {
         await pressKey(composer(first)!.contentDOM, 'Enter');
         await until(() => text(first) === 'Look at the failing test');
         expect(machine.requests('chat.send')).toHaveLength(1);
+        expect(page.host.textContent).toContain('The chat is busy');
+
+        machine.answer('chat.send', () => ({ queued: false, turnId: 'turn-1' }));
+        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await until(() => machine.requests('chat.send').length === 2);
+        expect(page.host.textContent).not.toContain('The chat is busy');
     });
 
     test('a message the machine never answered waits beside the box, since it may have arrived', async () => {

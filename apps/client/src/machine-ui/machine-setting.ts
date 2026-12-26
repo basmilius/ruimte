@@ -64,14 +64,16 @@ export async function saveMachineSetting(
     }
 }
 
-/* Saves one machine setting at a time; `busy` holds the control still until the machine answered. */
-export function useMachineSetting(endpoint: Endpoint): { busy: boolean; save(patch: MachineSettingPatch): Promise<void> } {
+/* Saves one machine setting at a time; `busy` holds the control still until the machine answered, and `save` says whether it took the setting. */
+export function useMachineSetting(endpoint: Endpoint): { busy: boolean; save(patch: MachineSettingPatch): Promise<boolean> } {
     const [busy, setBusy] = useState(false);
 
-    const save = async (patch: MachineSettingPatch): Promise<void> => {
+    const save = async (patch: MachineSettingPatch): Promise<boolean> => {
         setBusy(true);
-        await saveMachineSetting(endpoint, patch);
+        const saved = await saveMachineSetting(endpoint, patch);
         setBusy(false);
+
+        return saved;
     };
 
     return { busy, save };

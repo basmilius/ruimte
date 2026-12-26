@@ -110,26 +110,30 @@ export function BrokerRow({ endpoint, reason }: { endpoint: Endpoint; reason: st
     const { t } = useTranslation('settings');
     const info = useServers((s) => s.byEndpoint[endpoint.id]);
     const setting = info?.broker;
-    const [mode, setMode] = useState<BrokerMode>(setting?.mode ?? 'default');
-    const [draft, setDraft] = useState(setting?.mode === 'custom' ? setting.url : '');
+    const savedMode = setting?.mode ?? 'default';
+    const savedUrl = setting?.mode === 'custom' ? setting.url : '';
+    const [mode, setMode] = useState<BrokerMode>(savedMode);
+    const [draft, setDraft] = useState(savedUrl);
     const [problem, setProblem] = useState<string | null>(null);
     const { busy, save } = useMachineSetting(endpoint);
-    const [shown, setShown] = useState(setting);
+    const [shown, setShown] = useState({ mode: savedMode, url: savedUrl });
 
-    // Another client may change it while the detail is open; the row follows the machine during render rather than a render later.
-    if (shown !== setting) {
-        setShown(setting);
-        setMode(setting?.mode ?? 'default');
-        setDraft(setting?.mode === 'custom' ? setting.url : '');
+    // Another client may change it while the detail is open; the row follows the machine during render rather than a render later. Compared by value, since every other setting that changes brings a new object for this one as well.
+    if (shown.mode !== savedMode || shown.url !== savedUrl) {
+        setShown({ mode: savedMode, url: savedUrl });
+        setMode(savedMode);
+        setDraft(savedUrl);
         setProblem(null);
     }
 
-    const pick = (next: BrokerMode): void => {
+    const pick = async (next: BrokerMode): Promise<void> => {
         setMode(next);
         setProblem(null);
+
         // A custom broker needs its URL first; the field below saves it.
-        if (next !== 'custom') {
-            void save({ broker: { mode: next } });
+        if (next !== 'custom' && !(await save({ broker: { mode: next } }))) {
+            // Read after the wait, since another client may have changed it meanwhile.
+            setMode(useServers.getState().byEndpoint[endpoint.id]?.broker?.mode ?? 'default');
         }
     };
 
@@ -166,7 +170,7 @@ export function BrokerRow({ endpoint, reason }: { endpoint: Endpoint; reason: st
                     <Segmented
                         value={mode}
                         options={MODES.map((id) => ({ id, label: t(`machine.broker.modes.${id}`) }))}
-                        onValueChange={pick}
+                        onValueChange={(next) => void pick(next)}
                         label={t('machine.broker.selectLabel', { machine: endpoint.label })}
                         disabled={busy || reason !== null}
                     />
@@ -190,11 +194,7 @@ export function BrokerRow({ endpoint, reason }: { endpoint: Endpoint; reason: st
                                 }
                             }}
                         />
-                        <Button
-                            variant="secondary"
-                            disabled={busy || draft.trim() === '' || (setting?.mode === 'custom' && draft.trim() === setting.url)}
-                            onClick={saveCustom}
-                        >
+                        <Button variant="secondary" disabled={busy || draft.trim() === '' || draft.trim() === savedUrl} onClick={saveCustom}>
                             {t('common:action.save')}
                         </Button>
                     </div>
@@ -509,6 +509,11 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
     );
 }
 
+/* The machine sends an empty name for a project it no longer knows. */
+function projectOf(link: FromMachine<PeerLink>): string {
+    return link.projectName === '' ? link.projectId : link.projectName;
+}
+
 /* The projects on this machine that another machine of the account works in, each with the widest mode its agents may start in and a way to cut the link. */
 export function MachineLinks({ endpoint }: { endpoint: Endpoint }) {
     const { t } = useTranslation('settings');
@@ -564,7 +569,7 @@ export function MachineLinks({ endpoint }: { endpoint: Endpoint }) {
                     key={`${link.machineId}/${link.projectId}`}
                     label={
                         <span className="break-words">
-                            {link.projectName === '' ? link.projectId : link.projectName}
+                            {projectOf(link)}
                             <span className="ml-1.5 text-xs text-text-muted">{t('machine.links.from', { machine: link.label })}</span>
                         </span>
                     }
@@ -586,7 +591,7 @@ export function MachineLinks({ endpoint }: { endpoint: Endpoint }) {
                             <IconButton
                                 icon={Trash}
                                 label={t('machine.links.unlinkOne', {
-                                    project: link.projectName === '' ? link.projectId : link.projectName,
+                                    project: projectOf(link),
                                     machine: link.label
                                 })}
                                 tooltip={t('machine.links.unlink')}
@@ -599,7 +604,7 @@ export function MachineLinks({ endpoint }: { endpoint: Endpoint }) {
             <ConfirmDialog
                 open={target !== null}
                 onOpenChange={(next) => (next ? undefined : setTarget(null))}
-                title={t('machine.links.confirm.title', { project: target?.projectName ?? '', machine: target?.label ?? '' })}
+                title={t('machine.links.confirm.title', { project: target === null ? '' : projectOf(target), machine: target?.label ?? '' })}
                 description={t('machine.links.confirm.text', { machine: target?.label ?? '' })}
                 confirmLabel={t('machine.links.confirm.action')}
                 onConfirm={unlink}

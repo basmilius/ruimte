@@ -1,4 +1,5 @@
-import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
+import { defaultProvider, EMPTY_DRAFT, readChatPreferences, writeDraft } from '@adecore/agents-react/chat';
+import { useProviders } from '@adecore/agents-react/state';
 import { Button, Dialog, ErrorBoundary, FieldHint, FormError, Icon, Select, Skeleton, Switch, messageOf, useNow } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
 import type { DeviceInfo, ProjectNode } from '@ruimte/contracts';
@@ -18,10 +19,12 @@ import { useMachineIcon } from '@/machines/machine-icon';
 import { machineIdOf, nameOf } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useMachineEntry } from '@/machines/use-machine-entry';
+import { linksChanged } from '@/output/linked-machines';
 import { handOff } from '@/project/bundle-transfer';
 import type { RemoteCandidate } from '@/project/remote-candidates';
 import { createRemoteNode } from '@/project/remote-node';
 import { strandedBy } from '@/project/remote-relink';
+import { availableAgents, startingAgent } from '@/state/agent-availability';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { endpointById, endpointIdOfMachine, useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
@@ -119,7 +122,8 @@ function RemoteNodeForm({
     const [sending, setSending] = useState<number | null>(null);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
-    const { devices, failed: devicesFailed } = useRemoteDevices(request.machineId, kind === 'device' && !request.relink);
+    const { devices, failed: devicesFailed, retry: retryDevices } = useRemoteDevices(request.machineId, kind === 'device' && !request.relink);
+    const providersThere = useProviders((s) => s.providers);
 
     const candidates =
         checkouts.state === 'ready'
@@ -217,6 +221,7 @@ function RemoteNodeForm({
                 }
                 await there.request('peer.bind', { machineId: selfId, label: self?.label ?? selfId, projectId: candidate.projectId });
                 await workspace.connection.transport.request('remote.link', link);
+                linksChanged();
                 await remoteMirror()?.relink(request.machineId, candidate.projectId);
                 onDone();
                 return;
@@ -277,6 +282,7 @@ function RemoteNodeForm({
                 },
                 linkHere: async () => {
                     await workspace.connection.transport.request('remote.link', link);
+                    linksChanged();
                 },
                 makeWorktree: async () => {
                     const path = await placeCheckout();
@@ -303,7 +309,14 @@ function RemoteNodeForm({
                     if (canvas === null) {
                         return null;
                     }
-                    const provider = request.handoff?.provider ?? start?.provider ?? 'claude';
+                    const preferred = defaultProvider(readChatPreferences());
+                    const provider =
+                        request.handoff?.provider ??
+                        start?.provider ??
+                        startingAgent(availableAgents(providersThere, 'chat'), preferred) ??
+                        // The machine has not named its CLIs yet.
+                        preferred ??
+                        'claude';
                     // Picked for the CLI of the fields, so a handoff on another CLI leaves it out, as it does the model.
                     const account = provider === start?.provider ? (start.accounts?.picked ?? null) : null;
                     const nodeId = canvas.getState().addNode(kind, request.at ?? { x: 0, y: 0 }, {
@@ -393,7 +406,10 @@ function RemoteNodeForm({
                               }
                             : null
                     }
-                    onRetry={retry}
+                    onRetry={() => {
+                        retry();
+                        retryDevices();
+                    }}
                 />
             )}
             {!request.relink && candidate !== null && !browsing && (

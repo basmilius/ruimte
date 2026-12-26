@@ -21,11 +21,12 @@ import {
     type CopyOutcome,
     type RemoteProtocol
 } from '@/project/add-to-machine';
+import { joinFolder } from '@/project/move-chat-form';
 import { endpointById } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { machineAnswers } from '@/transport/features';
+import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { readFileContent } from '@/transport/file-content';
 import { pool, transportFor } from '@/transport/index';
 import { useWorkspace } from '@/workspace/connections';
@@ -51,21 +52,29 @@ type Step =
  */
 export function AddToMachineDialog() {
     const request = addToMachineDialog.useRequest((request) => request);
+    // A clone or a copy goes on without the dialog, out of reach of its Cancel button, so Escape and a click beside it wait for the end.
+    const [working, setWorking] = useState(false);
     const close = (): void => addToMachineDialog.set(null);
     return (
-        <Dialog.Root open={request !== null} onOpenChange={(open) => !open && close()}>
-            <Dialog.Popup size="sm">{request !== null && <AddToMachineBody request={request} onDone={close} />}</Dialog.Popup>
+        <Dialog.Root open={request !== null} onOpenChange={(open) => !open && !working && close()}>
+            <Dialog.Popup size="sm">{request !== null && <AddToMachineBody request={request} onDone={close} onWorking={setWorking} />}</Dialog.Popup>
         </Dialog.Root>
     );
 }
 
-function AddToMachineBody({ request, onDone }: { request: AddToMachineRequest; onDone(): void }) {
+interface AddToMachineProps {
+    request: AddToMachineRequest;
+    onDone(): void;
+    onWorking(working: boolean): void;
+}
+
+function AddToMachineBody({ request, onDone, onWorking }: AddToMachineProps) {
     const { t } = useTranslation('shell');
     return (
         <>
             <Dialog.Title>{t('addToMachine.title')}</Dialog.Title>
             <ErrorBoundary label={t('addToMachine.failedToRender')} resetKeys={[request.machineId]}>
-                <AddToMachineForm request={request} onDone={onDone} />
+                <AddToMachineForm request={request} onDone={onDone} onWorking={onWorking} />
             </ErrorBoundary>
         </>
     );
@@ -137,7 +146,7 @@ function percentOf(line: string): number | null {
     return match === null ? null : Number(match[1]);
 }
 
-function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; onDone(): void }) {
+function AddToMachineForm({ request, onDone, onWorking }: AddToMachineProps) {
     const { t } = useTranslation(['shell', 'common']);
     const workspace = useWorkspace();
     const project = useProject((s) => s.current);
@@ -147,7 +156,8 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
     const entry = machines.find((candidate) => candidate.id === machineId) ?? null;
     const machine = entry === null ? '' : nameOf(entry);
     const { there, endpointId, failed: unreachable } = useMachineLink(machineId);
-    const source = useSource(here, project?.folder ?? null);
+    const lists = useMachineAnswers(workspace?.connection.endpointId ?? '', 'git.ignoredFiles');
+    const source = useSource(lists ? here : null, project?.folder ?? null);
     const [parent, setParent] = useState<string | null>(null);
     const [browsing, setBrowsing] = useState(false);
     const [name, setName] = useState<string | null>(null);
@@ -166,9 +176,15 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
     const projectFolderIn = (clone: string): string => (prefix === '' ? clone : `${clone}/${prefix}`);
     const picked = checked ?? new Set(candidates.filter((file) => file.checked).map((file) => file.path));
     const clones = there !== null && machineAnswers(there.connection, 'git.clone');
-    const lists = here !== null && machineAnswers(here.connection, 'git.ignoredFiles');
     const filled = clones && url !== null && parent !== null && folderName.trim() !== '' && !folderName.includes('/');
-    const target = parent === null ? null : `${parent.replace(/\/+$/, '')}/${folderName.trim()}`;
+    const target = parent === null ? null : joinFolder(parent, folderName.trim());
+    const working = step.step === 'cloning' || step.step === 'copying';
+
+    useEffect(() => {
+        onWorking(working);
+
+        return () => onWorking(false);
+    }, [onWorking, working]);
 
     useEffect(() => {
         if (there === null || actionId === null) {
@@ -368,7 +384,7 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
                     {target !== null && folderName.trim() !== '' && <FieldHint>{t('addToMachine.into', { path: target })}</FieldHint>}
                 </div>
             )}
-            <SourceField source={source} url={url} protocol={protocol} disabled={cloning} onProtocol={setProtocolChoice} />
+            {lists && <SourceField source={source} url={url} protocol={protocol} disabled={cloning} onProtocol={setProtocolChoice} />}
             {cloning && (
                 <div className="mt-3 flex flex-col gap-1" role="status">
                     <Meter value={step.percent} label={t('addToMachine.cloning', { machine })} />

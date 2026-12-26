@@ -95,9 +95,16 @@ export function useRemoteCheckouts(
     return { checkouts, retry };
 }
 
-export function useRemoteDevices(machineId: string, enabled: boolean): { devices: DeviceInfo[] | null; failed: boolean } {
+export function useRemoteDevices(machineId: string, enabled: boolean): { devices: DeviceInfo[] | null; failed: boolean; retry(): void } {
     const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
     const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+
+    const retry = (): void => {
+        setFailed(false);
+        setAttempt((before) => before + 1);
+    };
+
     useEffect(() => {
         if (!enabled) {
             return;
@@ -119,8 +126,9 @@ export function useRemoteDevices(machineId: string, enabled: boolean): { devices
         return () => {
             current = false;
         };
-    }, [machineId, enabled]);
-    return { devices, failed };
+    }, [machineId, enabled, attempt]);
+
+    return { devices, failed, retry };
 }
 
 /* What this project's checkout holds, for the "Start from" choices: the branch, how many files changed and whether the branch has an upstream. */

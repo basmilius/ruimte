@@ -12,6 +12,7 @@ import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { transportFor } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { setMachineProviders } from '@/transport/machine-providers';
+import { detectedProviders } from '@/transport/provider-detection';
 
 interface ProvidersTaskProps {
     machine: string;
@@ -27,7 +28,7 @@ async function checkAgain(): Promise<void> {
         return;
     }
     const [{ providers }, accounts] = await Promise.all([
-        link.request('provider.list', {}),
+        detectedProviders(link),
         // The accounts are secondary: a refresh that fails keeps the providers.
         orNull('accounts.refresh', link.request('accounts.refresh', {}))
     ]);
