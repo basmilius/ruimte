@@ -1,18 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { concatBytes } from './device-test-helpers.ts';
-import {
-    controlMessages,
-    encodeKeyChord,
-    encodeScroll,
-    encodeSetClipboard,
-    encodeTouch,
-    metaStateOf,
-    ScrcpyDeviceMessageReader,
-    ScrcpyProtocolError,
-    ScrcpyVideoReader
-} from './scrcpy-protocol.ts';
+import { controlMessages, encodeKeyChord, encodeSetClipboard, metaStateOf, ScrcpyDeviceMessageReader, ScrcpyVideoReader } from './scrcpy-protocol.ts';
 
-const codecH264 = new Uint8Array([0x68, 0x32, 0x36, 0x34]);
+/* The dummy byte and the codec id of H.264. */
+const opening = new Uint8Array([0, 0x68, 0x32, 0x36, 0x34]);
 
 function session(width: number, height: number): Uint8Array {
     const bytes = new DataView(new ArrayBuffer(12));
@@ -37,16 +28,8 @@ const slice = [0, 0, 0, 1, 0x41, 0x9a];
 
 describe('ScrcpyVideoReader', () => {
     test('puts the codec configuration in front of every key frame', () => {
-        const reader = new ScrcpyVideoReader({ dummyByte: true });
-        const stream = concatBytes(
-            new Uint8Array([0]),
-            codecH264,
-            session(916, 2048),
-            packet(0x40, sps),
-            packet(0x20, idr),
-            packet(0x00, slice),
-            packet(0x20, idr)
-        );
+        const reader = new ScrcpyVideoReader();
+        const stream = concatBytes(opening, session(916, 2048), packet(0x40, sps), packet(0x20, idr), packet(0x00, slice), packet(0x20, idr));
 
         expect(reader.push(stream)).toEqual([
             { width: 916, height: 2048, keyFrame: true, data: new Uint8Array([...sps, ...idr]) },
@@ -56,17 +39,17 @@ describe('ScrcpyVideoReader', () => {
     });
 
     test('reads a stream that arrives one byte at a time', () => {
-        const reader = new ScrcpyVideoReader({ dummyByte: false });
-        const stream = concatBytes(codecH264, session(572, 1280), packet(0x40, sps), packet(0x20, idr));
+        const reader = new ScrcpyVideoReader();
+        const stream = concatBytes(opening, session(572, 1280), packet(0x40, sps), packet(0x20, idr));
         const frames = [...stream].flatMap((byte) => reader.push(new Uint8Array([byte])));
 
         expect(frames).toEqual([{ width: 572, height: 1280, keyFrame: true, data: new Uint8Array([...sps, ...idr]) }]);
     });
 
     test('a fragment spanning two packets preserves earlier frames and the original socket bytes', () => {
-        const reader = new ScrcpyVideoReader({ dummyByte: false });
+        const reader = new ScrcpyVideoReader();
         const payloads = [13, 4096, 750, 19, 2100].map((size, index) => Array<number>(size).fill(index));
-        const stream = concatBytes(codecH264, session(572, 1280), packet(0x40, sps), ...payloads.map((bytes) => packet(0x20, bytes)));
+        const stream = concatBytes(opening, session(572, 1280), packet(0x40, sps), ...payloads.map((bytes) => packet(0x20, bytes)));
         const original = stream.slice();
         const frames = [];
 
@@ -79,8 +62,8 @@ describe('ScrcpyVideoReader', () => {
     });
 
     test('takes the size of a new capture session and drops the old configuration', () => {
-        const reader = new ScrcpyVideoReader({ dummyByte: false });
-        reader.push(concatBytes(codecH264, session(916, 2048), packet(0x40, sps), packet(0x20, idr)));
+        const reader = new ScrcpyVideoReader();
+        reader.push(concatBytes(opening, session(916, 2048), packet(0x40, sps), packet(0x20, idr)));
 
         expect(reader.push(concatBytes(session(2048, 916), packet(0x20, idr)))).toEqual([
             { width: 2048, height: 916, keyFrame: true, data: new Uint8Array(idr) }
@@ -88,9 +71,9 @@ describe('ScrcpyVideoReader', () => {
     });
 
     test('refuses a codec other than H.264', () => {
-        const reader = new ScrcpyVideoReader({ dummyByte: false });
+        const reader = new ScrcpyVideoReader();
 
-        expect(() => reader.push(new Uint8Array([0x68, 0x32, 0x36, 0x35]))).toThrow(ScrcpyProtocolError);
+        expect(() => reader.push(new Uint8Array([0, 0x68, 0x32, 0x36, 0x35]))).toThrow('0x68323635 instead of H.264');
     });
 });
 
@@ -98,7 +81,8 @@ describe('control messages', () => {
     const screen = { width: 1000, height: 2000 };
 
     test('writes a touch in screen pixels with full pressure while down', () => {
-        const message = new DataView(encodeTouch(0, 1, 0.25, 0.5, screen).buffer);
+        const [, second] = controlMessages({ kind: 'multiPointer', phase: 'down', first: { x: 0, y: 0 }, second: { x: 0.25, y: 0.5 } }, screen);
+        const message = new DataView(second!.buffer);
 
         expect(message.byteLength).toBe(32);
         expect(message.getUint8(0)).toBe(2);
@@ -110,14 +94,16 @@ describe('control messages', () => {
     });
 
     test('lets go of a touch without pressure and keeps the edge on the screen', () => {
-        const message = new DataView(encodeTouch(1, 0, 1, 1, screen).buffer);
+        const [touch] = controlMessages({ kind: 'pointer', phase: 'up', x: 1, y: 1 }, screen);
+        const message = new DataView(touch!.buffer);
 
         expect([message.getInt32(10), message.getInt32(14)]).toEqual([999, 1999]);
         expect(message.getUint16(22)).toBe(0);
     });
 
     test('writes scroll steps as fixed point clamped to sixteen steps', () => {
-        const message = new DataView(encodeScroll(0.5, 0.5, 0, -40, screen).buffer);
+        const [scroll] = controlMessages({ kind: 'scroll', x: 0.5, y: 0.5, deltaX: 0, deltaY: 4800 }, screen);
+        const message = new DataView(scroll!.buffer);
 
         expect(message.byteLength).toBe(21);
         expect(message.getUint8(0)).toBe(3);
@@ -146,7 +132,7 @@ describe('typing messages', () => {
         expect([header.getUint8(0), header.getBigUint64(1), header.getUint8(9), header.getUint32(10)]).toEqual([9, 7n, 1, text.byteLength]);
         expect(message.slice(14)).toEqual(text);
         expect(encodeSetClipboard(1n, 'x', false)[9]).toBe(0);
-        expect(() => encodeSetClipboard(1n, 'x'.repeat(1 << 18), true)).toThrow(ScrcpyProtocolError);
+        expect(() => encodeSetClipboard(1n, 'x'.repeat(1 << 18), true)).toThrow(expect.objectContaining({ code: 'scrcpy-protocol' }));
     });
 
     test('presses a chord as Android key codes, let go in reverse, and refuses a key Android has no code for', () => {
@@ -198,6 +184,6 @@ describe('ScrcpyDeviceMessageReader', () => {
     });
 
     test('refuses a message it cannot size', () => {
-        expect(() => new ScrcpyDeviceMessageReader().push(new Uint8Array([9, 0]))).toThrow(ScrcpyProtocolError);
+        expect(() => new ScrcpyDeviceMessageReader().push(new Uint8Array([9, 0]))).toThrow('unknown type 9');
     });
 });

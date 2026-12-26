@@ -2,10 +2,9 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { ProjectContent } from '@ruimte/contracts';
-import type { AgentHost } from '../agent-calls/host.ts';
-import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import { DeviceDriver } from './agent-driver.ts';
+import { deviceToolCaller } from './device-suite-test-helpers.ts';
+import { OPEN_GATE } from './device-test-helpers.ts';
 import { IosSimulatorBackend } from './ios-simulator.ts';
 import { DeviceManager } from './manager.ts';
 import { physicalStreamHelperPath } from './physical-stream-source.ts';
@@ -22,54 +21,13 @@ const booted = simulators === null ? undefined : (await simulators.list().catch(
 
 const home = await mkdtemp(join(tmpdir(), 'ruimte-device-tree-'));
 const manager = new DeviceManager(simulators === null ? [] : [simulators]);
-const driver = new DeviceDriver({ home, manager });
+const driver = new DeviceDriver({ home, manager, gate: OPEN_GATE });
+const device = deviceToolCaller(home, driver, () => booted);
 
 afterAll(async () => {
     driver.releaseAll();
     await rm(home, { recursive: true, force: true });
 });
-
-function content(): ProjectContent {
-    return {
-        name: 'trial',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-1', kind: 'chat', title: 'Tester', x: 0, y: 0, w: 560, h: 360 },
-                    {
-                        id: 'phone-1',
-                        kind: 'device',
-                        title: 'Phone',
-                        x: 700,
-                        y: 0,
-                        w: 400,
-                        h: 800,
-                        device: { platform: 'ios', kind: 'simulator', name: booted?.name ?? '-', runtime: booted?.runtime ?? '-' }
-                    }
-                ],
-                texts: [],
-                edges: [{ id: 'edge-1', from: 'phone-1', to: 'chat-1' }],
-                layouts: []
-            }
-        ]
-    };
-}
-
-const host = {
-    projects: {
-        locate: () => ({ projectId: 'p1', folder: home, standing: 'node', canvasId: 'main' }),
-        read: async () => content()
-    },
-    devices: driver
-} as unknown as AgentHost;
-
-async function device(tool: string): Promise<string[]> {
-    return (await toolAnswer(tool, { device: 'phone-1' }, toolCall('chat-1', host))).lines;
-}
 
 describe.skipIf(booted === undefined)('device_state on a booted simulator', () => {
     test('prints the elements of the app in front, and reads them again quickly from the same bridge', async () => {

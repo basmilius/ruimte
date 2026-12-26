@@ -188,6 +188,9 @@ describe('DeviceHelperSource', () => {
                 return () => timers.splice(timers.indexOf(entry), 1);
             }
         );
+        await expect(source.call({ method: 'isFoldable' })).rejects.toMatchObject({ code: 'device-not-streaming' });
+        expect(timers).toEqual([]);
+
         const started = source.start(() => undefined);
         process.emit({ type: 'ready', width: 1179, height: 2556 });
         await started;

@@ -234,31 +234,6 @@ describe('DeviceManager', () => {
         manager.closeAll();
     });
 
-    test('a client that subscribed again keeps its newer sink when the older one lets go', async () => {
-        const backend = bootedBackend();
-        const manager = new DeviceManager([backend]);
-        const first: Array<LiveFrameHeader<'device.frame'>> = [];
-        const second: Array<LiveFrameHeader<'device.frame'>> = [];
-        const off = manager.subscribe('client-1', (event) => {
-            if (event.event === 'device.frame') {
-                first.push(event.payload);
-            }
-        });
-        manager.subscribe('client-1', (event) => {
-            if (event.event === 'device.frame') {
-                second.push(event.payload);
-            }
-        });
-        // A socket that reattaches subscribes before the old one lets go.
-        off();
-
-        await manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events');
-        backend.source.publish?.({ sequence: 1, width: 2, height: 3, data: new Uint8Array([1, 2, 3]) });
-
-        expect(first).toHaveLength(0);
-        expect(second).toHaveLength(1);
-    });
-
     test('makes a fresh source for a device opened again after its last viewer left or failed to open it', async () => {
         const backend = bootedBackend();
         const sources: FakeSource[] = [];
@@ -295,13 +270,13 @@ describe('DeviceManager', () => {
         await manager.open('simctl', 'ios', 'phone-1', 'client-2', 'events');
 
         manager.detachAll('client-1');
-        expect(manager.streams.has(opened.streamId)).toBe(true);
+        expect(manager.streams.format(opened.streamId)).not.toBeNull();
         expect(backend.source.stops).toBe(0);
 
         manager.detachAll('client-2');
         await Bun.sleep(0);
 
-        expect(manager.streams.has(opened.streamId)).toBe(false);
+        expect(manager.streams.format(opened.streamId)).toBeNull();
         expect(backend.source.stops).toBe(1);
         await expect(manager.input('simctl', 'phone-1', 'client-2', { kind: 'button', button: 'home' })).rejects.toEqual(
             new DeviceError('device-not-open', 'Open the device before sending input')
@@ -362,13 +337,13 @@ describe('DeviceManager', () => {
         await expect(manager.input('simctl', 'phone-1', 'agent:chat-1', { kind: 'button', button: 'home' })).rejects.toMatchObject({ code: 'device-not-open' });
     });
 
-    test('takes a picture for a person through the screenshot when the backend has no capture of its own', async () => {
+    test("answers the backend's screenshot, and refuses a recording the backend cannot make", async () => {
         const backend = new FakeBackend();
         const png = new Uint8Array([0x89, 0x50]);
         Object.assign(backend, { screenshot: () => Promise.resolve(png) });
         const manager = new DeviceManager([backend]);
 
-        expect(await manager.capture('simctl', 'ios', 'phone-1')).toBe(png);
+        expect(await manager.screenshot('simctl', 'ios', 'phone-1')).toBe(png);
         await expect(manager.startRecording('simctl', 'ios', 'phone-1', '/captures/clip.mp4')).rejects.toMatchObject({ code: 'device-action-unavailable' });
     });
 

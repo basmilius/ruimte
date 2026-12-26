@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { LiveStreamFrame } from '@ruimte/contracts';
 import { ScrcpySource, type ScrcpyHost } from './scrcpy-source.ts';
 
@@ -37,6 +37,8 @@ class FakeHost implements ScrcpyHost {
     connections = 0;
     killed = false;
     disconnectAt = 0;
+    /* The first bytes on the video socket. */
+    opening = opening;
     failWrite = false;
     /* Holds the video until `sendVideo`, as a device does that is slow with its first frame. */
     holdVideo = false;
@@ -82,7 +84,7 @@ class FakeHost implements ScrcpyHost {
                     handlers.data(opening.slice(0, 5));
                     this.video = handlers.data;
                 } else {
-                    handlers.data(opening);
+                    handlers.data(this.opening);
                 }
             }
 
@@ -112,11 +114,15 @@ class FakeHost implements ScrcpyHost {
         this.video?.(opening.slice(5));
     }
 
+    sendControl(bytes: Uint8Array) {
+        this.controlData?.(bytes);
+    }
+
     acknowledge(sequence: bigint) {
         const message = new DataView(new ArrayBuffer(9));
         message.setUint8(0, 1);
         message.setBigUint64(1, sequence);
-        this.controlData?.(new Uint8Array(message.buffer));
+        this.sendControl(new Uint8Array(message.buffer));
     }
 
     sendClipboard(text: string) {
@@ -124,12 +130,22 @@ class FakeHost implements ScrcpyHost {
         const message = new Uint8Array(5 + bytes.byteLength);
         new DataView(message.buffer).setUint32(1, bytes.byteLength);
         message.set(bytes, 5);
-        this.controlData?.(message);
+        this.sendControl(message);
     }
 
     markStarted() {
         this.started = true;
     }
+}
+
+/* A source that streams already, on a host set up this way before it started. */
+async function startedSource(setup: Partial<Pick<FakeHost, 'holdVideo' | 'wait'>> = {}): Promise<{ host: FakeHost; source: ScrcpySource }> {
+    const host = Object.assign(new FakeHost(), setup);
+    const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
+    await source.start(() => undefined);
+    host.markStarted();
+
+    return { host, source };
 }
 
 describe('ScrcpySource', () => {
@@ -173,10 +189,32 @@ describe('ScrcpySource', () => {
         ]);
     });
 
-    test('a failed clipboard request cannot take the answer to the next read', async () => {
+    test('a stream it cannot read rejects the start with the reason, and one that breaks later leaves it in the log', async () => {
         const host = new FakeHost();
+        host.opening = new Uint8Array([0, 0x68, 0x32, 0x36, 0x35]);
         const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
+
+        await expect(source.start(() => undefined)).rejects.toMatchObject({
+            code: 'scrcpy-protocol',
+            message: 'The device sent video in codec 0x68323635 instead of H.264'
+        });
+
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const running = await startedSource();
+            running.host.sendControl(new Uint8Array([9, 0]));
+
+            expect(running.host.killed).toBe(true);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0]![1]).toContain('unknown type 9');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    test('a failed clipboard request cannot take the answer to the next read', async () => {
+        const { host, source } = await startedSource();
         host.failWrite = true;
         await expect(source.readClipboard()).rejects.toThrow('Write failed');
 
@@ -205,9 +243,7 @@ describe('ScrcpySource', () => {
     });
 
     test('sends input in the pixels of the last frame and asks for a key frame', async () => {
-        const host = new FakeHost();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
+        const { host, source } = await startedSource();
 
         source.input({ kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 });
         source.requestKeyFrame();
@@ -218,12 +254,7 @@ describe('ScrcpySource', () => {
     });
 
     test('holds a touch sent before the first frame until that frame gives it its pixels', async () => {
-        const host = new FakeHost();
-        host.holdVideo = true;
-        host.wait = new Promise(() => undefined);
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { host, source } = await startedSource({ holdVideo: true, wait: new Promise(() => undefined) });
 
         const sent = source.input({ kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 });
         expect(host.control).toEqual([]);
@@ -235,21 +266,14 @@ describe('ScrcpySource', () => {
     });
 
     test('refuses a touch when no frame comes before the wait runs out', async () => {
-        const host = new FakeHost();
-        host.holdVideo = true;
-        host.wait = Promise.resolve();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { host, source } = await startedSource({ holdVideo: true, wait: Promise.resolve() });
 
         await expect(source.input({ kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 })).rejects.toThrow('The Android screen sent no picture yet');
         expect(host.control).toEqual([]);
     });
 
     test('ends the server and the forward when the last viewer leaves', async () => {
-        const host = new FakeHost();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
+        const { host, source } = await startedSource();
 
         await source.stop();
 
@@ -259,11 +283,7 @@ describe('ScrcpySource', () => {
     });
 
     test('pastes through the device clipboard and returns once the server acknowledged that write', async () => {
-        const host = new FakeHost();
-        host.wait = new Promise(() => undefined);
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { host, source } = await startedSource({ wait: new Promise(() => undefined) });
 
         let done = false;
         const pasted = source.paste('Grüße 🎉').then(() => {
@@ -283,11 +303,7 @@ describe('ScrcpySource', () => {
     });
 
     test('reads the device clipboard by asking the server for it, and writes it without pasting', async () => {
-        const host = new FakeHost();
-        host.wait = new Promise(() => undefined);
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { host, source } = await startedSource({ wait: new Promise(() => undefined) });
 
         const read = source.readClipboard();
         await Promise.resolve();
@@ -304,21 +320,13 @@ describe('ScrcpySource', () => {
     });
 
     test('reads an empty clipboard as empty, since the server sends nothing for it', async () => {
-        const host = new FakeHost();
-        host.wait = Promise.resolve();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { source } = await startedSource({ wait: Promise.resolve() });
 
         expect(await source.readClipboard()).toBe('');
     });
 
     test('says so when the server never acknowledges a paste, or the stream ends while it waits', async () => {
-        const host = new FakeHost();
-        host.wait = Promise.resolve();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
-        host.markStarted();
+        const { host, source } = await startedSource({ wait: Promise.resolve() });
         await expect(source.paste('hi')).rejects.toMatchObject({ code: 'scrcpy-failed' });
 
         host.wait = new Promise(() => undefined);
@@ -329,19 +337,14 @@ describe('ScrcpySource', () => {
     });
 
     test('refuses a key it does not know on Android, and sends none of the chord', async () => {
-        const host = new FakeHost();
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
+        const { host, source } = await startedSource();
 
         expect(() => source.keys([0xe1, 0x64])).toThrow('Ruimte cannot press one of these keys on an Android device');
         expect(host.control).toEqual([]);
     });
 
     test("sends a person's keys with the modifiers they hold, before the first frame too", async () => {
-        const host = new FakeHost();
-        host.holdVideo = true;
-        const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
-        await source.start(() => undefined);
+        const { host, source } = await startedSource({ holdVideo: true });
 
         await source.input({ kind: 'key', phase: 'down', usage: 0xe1 });
         await source.input({ kind: 'key', phase: 'down', usage: 0x04 });

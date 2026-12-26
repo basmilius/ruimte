@@ -1,7 +1,16 @@
 import type { DeviceAction, DeviceInfo, DeviceInput, DeviceSettings, LiveStreamFrame } from '@ruimte/contracts';
+import type { DeviceGate } from './agent-driver.ts';
 import type { DeviceTree, DeviceTreeNode } from './device-tree.ts';
 import type { DeviceBackend, DeviceKeyboard, DeviceSource } from './manager.ts';
 import { DeviceRecordings, type RecordingProcess } from './recordings.ts';
+
+/* A gate for a test about anything but the gate: it lets every step through. */
+export const OPEN_GATE: DeviceGate = { admit: () => null, recheck: () => null };
+
+/* Waits for the next turn of the timers, by when every promise that could settle has. */
+export function nextTurn(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 export function concatBytes(...chunks: Uint8Array[]): Uint8Array {
     const joined = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
@@ -14,7 +23,7 @@ export function concatBytes(...chunks: Uint8Array[]): Uint8Array {
 }
 
 /* The first bytes of a png of this size: the signature and a header chunk, which is all a size is read from. */
-export function pngOf(width: number, height: number): Uint8Array {
+export function pngOf(width: number, height: number): Uint8Array<ArrayBuffer> {
     const bytes = new Uint8Array(33);
     bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
     const view = new DataView(bytes.buffer);
@@ -215,11 +224,9 @@ export const SAMPLE_TREE: DeviceTree = {
 export class ReadingBackend extends RecordingBackend {
     screen: DeviceTree = SAMPLE_TREE;
     failure: Error | null = null;
-    reads = 0;
     readonly closed: string[] = [];
 
     tree(): Promise<DeviceTree> {
-        this.reads += 1;
         return this.failure === null ? Promise.resolve(this.screen) : Promise.reject(this.failure);
     }
 

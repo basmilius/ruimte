@@ -3,7 +3,8 @@ import { ClientSinks } from '../client-sinks.ts';
 import { PERSON_HOLD_CODES, type PersonHold } from '../person-hold.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
-import { AGENT_HOLD_IDLE_MS, deviceKey, type AgentStep, type DeviceGate } from './agent-driver.ts';
+import { AGENT_HOLD_IDLE_MS, type AgentStep, type DeviceGate } from './agent-driver.ts';
+import { deviceKey } from './device-claims.ts';
 
 type Mode = 'running' | PersonHold;
 
@@ -35,7 +36,7 @@ function held(mode: PersonHold, device: DeviceInfo): { code: string; message: st
 }
 
 /* A step in the words a client that does not know its kind still shows. */
-export function describeStep(step: AgentStep): string {
+function describeStep(step: AgentStep): string {
     switch (step.kind) {
         case 'button':
             return `button ${step.button}`;

@@ -2,11 +2,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    DeviceColorFilterSchema,
     DevicePermissionSchema,
     type DeviceAction,
     type DeviceButton,
     type DeviceInfo,
-    type DevicePermission,
     type DeviceSettings,
     type DeviceTextSize,
     type DeviceToggleSetting,
@@ -145,19 +145,6 @@ const IOS_TOGGLE_OPTIONS: Partial<Record<DeviceToggleSetting, string>> = {
     reduceTransparency: 'reduce-transparency',
     showBorders: 'show-borders',
     voiceOver: 'voiceover'
-};
-
-const IOS_PERMISSION_SERVICES: Record<DevicePermission, string> = {
-    camera: 'camera',
-    microphone: 'microphone',
-    photos: 'photos',
-    contacts: 'contacts',
-    calendar: 'calendar',
-    reminders: 'reminders',
-    location: 'location',
-    motion: 'motion',
-    'media-library': 'media-library',
-    faceid: 'faceid'
 };
 
 /* The capture of a foldable simulator, which follows its panel for as long as it runs. */
@@ -344,9 +331,7 @@ export class IosSimulatorBackend implements DeviceBackend {
         const reduceTransparency = onOff(ax['reduce-transparency']);
         const showBorders = onOff(ax['show-borders']);
         const voiceOver = onOff(ax.voiceover);
-        const colorFilter = ['none', 'grayscale', 'red-green', 'green-red', 'blue-yellow'].includes(ax['color-filter'] ?? '')
-            ? (ax['color-filter'] as DeviceSettings['colorFilter'])
-            : undefined;
+        const colorFilter = DeviceColorFilterSchema.safeParse(ax['color-filter']).data;
         return {
             ...(appearance === 'light' || appearance === 'dark' ? { appearance } : {}),
             ...(contentSize ? { textSize: textSizeFromIos(contentSize) } : {}),
@@ -478,7 +463,7 @@ export class IosSimulatorBackend implements DeviceBackend {
                 await this.command(['location', deviceId, 'clear']);
                 break;
             case 'setPermission':
-                await this.command(['privacy', deviceId, action.decision, IOS_PERMISSION_SERVICES[action.permission], action.appId]);
+                await this.command(['privacy', deviceId, action.decision, action.permission, action.appId]);
                 break;
             case 'openUrl':
                 await this.command(['openurl', deviceId, action.url]);

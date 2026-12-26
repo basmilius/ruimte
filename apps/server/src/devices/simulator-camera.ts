@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cancellableTimeout, type Timer } from '@adecore/utils/async';
+import { withDeadline, type DeadlineTimer } from '@adecore/utils/async';
 import { DeviceError } from './device-error.ts';
 import { isVideo, requireMedia } from './device-paths.ts';
 import { besideDaemon, serveSimFolder } from './serve-sim.ts';
@@ -78,10 +78,10 @@ export class SimulatorCamera {
     private readonly home: string;
     private readonly host: CameraHost;
     private readonly simctl: SimctlEnvRunner;
-    private readonly timer: Timer;
+    private readonly timer: DeadlineTimer | undefined;
     private readonly slots = new Map<string, Slot>();
 
-    constructor(home: string, host: CameraHost, simctl: SimctlEnvRunner, timer: Timer = cancellableTimeout) {
+    constructor(home: string, host: CameraHost, simctl: SimctlEnvRunner, timer?: DeadlineTimer) {
         this.home = home;
         this.host = host;
         this.simctl = simctl;
@@ -147,19 +147,7 @@ export class SimulatorCamera {
     }
 
     private sendWithin(socket: string, command: Record<string, string>): Promise<boolean> {
-        return new Promise((resolve) => {
-            const cancel = this.timer(CAMERA_SEND_TIMEOUT_MS, () => resolve(false));
-            this.host.send(socket, command).then(
-                (accepted) => {
-                    cancel();
-                    resolve(accepted);
-                },
-                () => {
-                    cancel();
-                    resolve(false);
-                }
-            );
-        });
+        return withDeadline(this.host.send(socket, command), CAMERA_SEND_TIMEOUT_MS, 'The camera helper did not answer', this.timer).catch(() => false);
     }
 
     private sourceCommand(source: 'placeholder' | 'file', path: string | undefined): { source: string; arg?: string } {

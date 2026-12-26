@@ -10,7 +10,7 @@ describe.skipIf(process.platform !== 'darwin' || !deviceId)('iPhone battery', ()
     test('a paired phone says its own level and whether it is on power', async () => {
         const { createPhysicalBatteryReader, IosPhysicalBackend } = await import('./ios-physical.ts');
         const reader = createPhysicalBatteryReader(join(import.meta.dir, '..', '..', '..', 'ios-device-bridge', 'target', 'release', 'ios-device-bridge'));
-        const backend = new IosPhysicalBackend(undefined, undefined, null, undefined, reader);
+        const backend = new IosPhysicalBackend(undefined, undefined, null, reader);
         expect(reader).not.toBeNull();
         const phone = (await backend.list()).find((device) => device.deviceId === deviceId && device.state === 'booted');
         expect(phone).toBeDefined();

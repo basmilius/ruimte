@@ -44,11 +44,14 @@ function fakeCamera(files: CameraHost['files'] = FILES): Fake {
             fake.simctl.push({ arguments_, env });
             return { exitCode: 0, stderr: '' };
         },
-        (_ms, run) => {
-            fake.timers.push(run);
-            return () => {
+        {
+            setTimeout: (run) => {
+                fake.timers.push(run);
+                return run;
+            },
+            clearTimeout: (run) => {
                 fake.timers = fake.timers.filter((candidate) => candidate !== run);
-            };
+            }
         }
     );
     return fake;

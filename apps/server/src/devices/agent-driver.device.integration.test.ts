@@ -1,25 +1,16 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import type { DeviceInfo, ProjectContent } from '@ruimte/contracts';
-import type { AgentHost } from '../agent-calls/host.ts';
-import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
+import { join } from 'node:path';
+import type { DeviceInfo } from '@ruimte/contracts';
 import { DeviceDriver } from './agent-driver.ts';
-import { AndroidBackend } from './android.ts';
-import { createDeviceHelperLauncher } from './helper-source.ts';
-import { IosSimulatorBackend } from './ios-simulator.ts';
+import { checkoutAndroidBackend, checkoutSimulatorBackend, deviceToolCaller } from './device-suite-test-helpers.ts';
+import { OPEN_GATE } from './device-test-helpers.ts';
 import { DeviceManager } from './manager.ts';
-import { ScrcpyServerFile, scrcpyServerDirectory } from './scrcpy-server.ts';
-import { adbScrcpyHost, ScrcpySource } from './scrcpy-source.ts';
 
 /* A simulator and an emulator somebody booted already: this suite never boots or shuts one down, and says so when there is none. */
-const simulators =
-    process.platform === 'darwin'
-        ? new IosSimulatorBackend(undefined, createDeviceHelperLauncher([process.execPath, resolve(import.meta.dir, '../main.ts'), 'device-helper']))
-        : null;
-const screenServer = new ScrcpyServerFile(scrcpyServerDirectory(false, process.execPath, resolve(import.meta.dir, '..', '..')), true);
-const emulators = new AndroidBackend({ createSource: (adb, serial) => new ScrcpySource(adbScrcpyHost(adb, serial), () => screenServer.path()) });
+const simulators = checkoutSimulatorBackend();
+const emulators = checkoutAndroidBackend();
 
 async function bootedOn(backend: { list(): Promise<DeviceInfo[]> } | null): Promise<DeviceInfo | undefined> {
     return backend === null ? undefined : (await backend.list().catch(() => [])).find((device) => device.state === 'booted' && device.kind === 'simulator');
@@ -30,7 +21,7 @@ const emulator = await bootedOn(emulators);
 
 const home = await mkdtemp(join(tmpdir(), 'ruimte-device-trial-'));
 const manager = new DeviceManager(simulators === null ? [emulators] : [simulators, emulators]);
-const driver = new DeviceDriver({ home, manager });
+const driver = new DeviceDriver({ home, manager, gate: OPEN_GATE });
 
 afterAll(async () => {
     driver.releaseAll();
@@ -39,49 +30,7 @@ afterAll(async () => {
 });
 
 let booted: DeviceInfo | undefined;
-
-function content(): ProjectContent {
-    return {
-        name: 'trial',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-1', kind: 'chat', title: 'Tester', x: 0, y: 0, w: 560, h: 360 },
-                    {
-                        id: 'phone-1',
-                        kind: 'device',
-                        title: 'Phone',
-                        x: 700,
-                        y: 0,
-                        w: 400,
-                        h: 800,
-                        device: { platform: booted?.platform ?? 'ios', kind: 'simulator', name: booted?.name ?? '-', runtime: booted?.runtime ?? '-' }
-                    }
-                ],
-                texts: [],
-                edges: [{ id: 'edge-1', from: 'phone-1', to: 'chat-1' }],
-                layouts: []
-            }
-        ]
-    };
-}
-
-const host = {
-    projects: {
-        locate: () => ({ projectId: 'p1', folder: home, standing: 'node', canvasId: 'main' }),
-        read: async () => content(),
-        machineOfNode: () => null
-    },
-    devices: driver
-} as unknown as AgentHost;
-
-async function device(tool: string, input: Record<string, unknown>): Promise<string[]> {
-    return (await toolAnswer(tool, { device: 'phone-1', ...input }, toolCall('chat-1', host))).lines;
-}
+const device = deviceToolCaller(home, driver, () => booted);
 
 /* The same run on each kind of device, against the Settings app of its platform. */
 for (const [name, target, settings] of [
@@ -93,12 +42,12 @@ for (const [name, target, settings] of [
             booted = target;
             expect((await device('device_input', { action: 'button', name: 'home' }))[0]).toStartWith('done\tbutton');
             await Bun.sleep(1500);
-            const [line] = await device('device_shot', {});
+            const [line] = await device('device_shot');
             const [, path, size] = line!.split('\t');
             const [width, height] = size!.split('x').map(Number);
             expect(width).toBeGreaterThan(0);
             const start = await readFile(path!);
-            const shotNow = async (): Promise<Buffer> => readFile((await device('device_shot', {}))[0]!.split('\t')[1]!);
+            const shotNow = async (): Promise<Buffer> => readFile((await device('device_shot'))[0]!.split('\t')[1]!);
             const swipe = (from: number, to: number) =>
                 device('device_input', { action: 'swipe', from: `${width! / 2},${height! * from}`, to: `${width! / 2},${height! * to}` });
 
@@ -109,7 +58,7 @@ for (const [name, target, settings] of [
             expect((await device('device_app', { action: 'launch', app: settings }))[0]).toStartWith('done\tlaunch');
             await Bun.sleep(1500);
             expect((await shotNow()).equals(start)).toBe(false);
-            const state = await device('device_state', {});
+            const state = await device('device_state');
             expect(state).toContain('state\tbooted');
             expect(state).toContain('can\ttype\tyes');
             // This suite gives a simulator no device bridge, so only an emulator reads its elements here.

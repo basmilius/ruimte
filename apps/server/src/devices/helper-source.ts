@@ -1,3 +1,4 @@
+import { CodedError } from '@adecore/agents';
 import { cancellableTimeout, type Timer } from '@adecore/utils/async';
 import { hevcKeyFrame, type DeviceInput, type LiveStreamFrame } from '@ruimte/contracts';
 import type { LiveFrameSource } from '../streams/live-stream.ts';
@@ -17,15 +18,7 @@ export interface DeviceHelperProcess {
 
 export type DeviceHelperLauncher = (deviceId: string) => DeviceHelperProcess;
 
-export class DeviceHelperFailure extends Error {
-    readonly code: string;
-
-    constructor(code: string, message: string) {
-        super(message);
-        this.name = 'DeviceHelperFailure';
-        this.code = code;
-    }
-}
+export class DeviceHelperFailure extends CodedError {}
 
 export function createDeviceHelperLauncher(command: string[]): DeviceHelperLauncher {
     return (deviceId) => {
@@ -174,21 +167,18 @@ export class DeviceHelperSource implements LiveFrameSource {
         this.send({ type: 'keys', usages: [...usages] }, 'Open the device stream before sending input');
     }
 
-    call(call: DeviceHelperCall): Promise<boolean | undefined> {
-        if (this.process === null || !this.ready) {
-            return Promise.reject(new DeviceHelperFailure('device-not-streaming', 'Open the device stream before using this tool'));
-        }
+    async call(call: DeviceHelperCall): Promise<boolean | undefined> {
         this.nextCall = (this.nextCall + 1) >>> 0;
         const id = this.nextCall;
-        const answered = new Promise<boolean | undefined>((resolve, reject) => {
+        this.send({ type: 'call', id, call }, 'Open the device stream before using this tool');
+
+        return new Promise<boolean | undefined>((resolve, reject) => {
             const cancel = this.timer(HELPER_CALL_TIMEOUT_MS, () => {
                 this.calls.delete(id);
                 reject(new DeviceHelperFailure('device-helper-timeout', 'The device helper did not answer the tool in time'));
             });
             this.calls.set(id, { resolve, reject, cancel });
         });
-        this.send({ type: 'call', id, call }, 'Open the device stream before using this tool');
-        return answered;
     }
 
     private send(message: DeviceHelperMessage, notStreaming: string): void {
@@ -217,7 +207,7 @@ export class DeviceHelperSource implements LiveFrameSource {
         }
         const exited = await Promise.race([child.exited.then(() => true), new Promise<false>((resolve) => setTimeout(() => resolve(false), this.stopGraceMs))]);
         if (exited) {
-            await this.outputTask?.catch(() => undefined);
+            await this.outputTask;
         } else {
             child.kill('SIGKILL');
         }

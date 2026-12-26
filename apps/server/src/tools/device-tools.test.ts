@@ -5,9 +5,9 @@ import { basename, dirname, join } from 'node:path';
 import type { DeviceInfo, ProjectContent, ProjectEdge, ProjectNode } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
-import { DEVICE_READY_WAIT_MS, DeviceDriver } from '../devices/agent-driver.ts';
-import { ReadingBackend, RecordingBackend, SIMULATOR, pngOf } from '../devices/device-test-helpers.ts';
-import { DeviceManager } from '../devices/manager.ts';
+import { DeviceDriver } from '../devices/agent-driver.ts';
+import { nextTurn, OPEN_GATE, pngOf, ReadingBackend, RecordingBackend, SIMULATOR } from '../devices/device-test-helpers.ts';
+import { DEVICE_READY_WAIT_MS, DeviceManager } from '../devices/manager.ts';
 import { deviceToolkit } from './device-tools.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
@@ -71,6 +71,7 @@ function driverWith(backends: RecordingBackend[], options: Partial<ConstructorPa
     return new DeviceDriver({
         home,
         manager: new DeviceManager(backends),
+        gate: OPEN_GATE,
         timers: new ManualTimers(),
         sleep: async () => undefined,
         tempFolders: [],
@@ -284,7 +285,6 @@ describe('device tools', () => {
         const timers = new ManualTimers();
         const waits: string[] = [];
         let finish: () => void = () => undefined;
-        const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
         host = { ...host, devices: driverWith([backend], { timers }) } as AgentHost;
         backend.info = { ...SIMULATOR, state: 'shutdown' };
         Object.assign(backend, {
@@ -298,12 +298,12 @@ describe('device tools', () => {
         });
 
         const first = run('device_start', { device: 'sim-1' });
-        await settle();
+        await nextTurn();
         finish();
         expect(await first).toEqual(['started\tsim-1\tiPhone 18 Pro\tbooted', 'next\tdevice_state\twhat the device can do now']);
 
         const second = run('device_start', { device: 'sim-1' });
-        await settle();
+        await nextTurn();
         timers.advance(DEVICE_READY_WAIT_MS);
         expect(await second).toEqual([
             'started\tsim-1\tiPhone 18 Pro\tstarting',

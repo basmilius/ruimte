@@ -47,7 +47,7 @@ export class DeviceRecordings {
     }
 
     /* Running, ended on its own but not stopped yet, or null for no recording at all. */
-    stateOf(deviceId: string): 'recording' | 'ended' | null {
+    private stateOf(deviceId: string): 'recording' | 'ended' | null {
         const recording = this.running.get(deviceId);
         if (recording === undefined) {
             return null;

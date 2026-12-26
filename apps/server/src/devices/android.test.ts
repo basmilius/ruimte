@@ -9,7 +9,6 @@ import {
     hingeOf,
     parseAdbDevices,
     readAvdFolder,
-    shellQuote,
     type AndroidBackendOptions,
     type AvdInfo,
     type EmulatorProcess
@@ -97,13 +96,6 @@ describe('parseAdbDevices', () => {
             { serial: '0A281FDD', state: 'unauthorized', model: null },
             { serial: 'HT7A1', state: 'no-permissions', model: null }
         ]);
-    });
-});
-
-describe('shellQuote', () => {
-    test('passes plain words and quotes the rest for the device shell', () => {
-        expect(shellQuote('com.example.app')).toBe('com.example.app');
-        expect(shellQuote("https://ruimte.app/?a=1&b='2'")).toBe("'https://ruimte.app/?a=1&b='\\''2'\\'''");
     });
 });
 
@@ -414,6 +406,30 @@ describe('AndroidBackend', () => {
         });
         await expect(backend.action('Pixel_9_Pro_API_35', { ...target, action: 'sendPush', appId: 'com.example.app', payload: 'Hi' })).rejects.toMatchObject({
             code: 'device-action-unavailable'
+        });
+    });
+
+    test('says an app has nothing to open only when the device says so, and passes any other failure on', async () => {
+        const target = { backendId: 'android', platform: 'android', deviceId: 'Pixel_9_Pro_API_35' } as const;
+        const launching = (failure: { stdout: string; stderr: string }) => {
+            const adb = new FakeAdb();
+            const backend = backendWith(adb, {
+                run: async (command, arguments_) =>
+                    arguments_[3]?.startsWith('monkey -p com.example.app ') === true ? { exitCode: 1, ...failure } : adb.run(command, arguments_)
+            });
+
+            return backend.action('Pixel_9_Pro_API_35', { ...target, action: 'launchApp', appId: 'com.example.app' });
+        };
+
+        await expect(
+            launching({ stdout: '  args: [-p, com.example.app]\n** No activities found to run, monkey aborted.\n', stderr: '' })
+        ).rejects.toMatchObject({
+            code: 'adb-failed',
+            message: 'com.example.app has no app to open on this device'
+        });
+        await expect(launching({ stdout: '', stderr: 'error: device offline' })).rejects.toMatchObject({
+            code: 'adb-failed',
+            message: 'error: device offline'
         });
     });
 

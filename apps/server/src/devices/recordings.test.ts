@@ -7,12 +7,12 @@ describe('DeviceRecordings', () => {
         const recordings = recorder.recordings();
 
         recordings.start('phone-1', '/captures/phone-1.mp4', ['record', 'phone-1'], null);
-        expect(recordings.stateOf('phone-1')).toBe('recording');
+        expect(recordings.settingsOf('phone-1')).toEqual({ recording: true });
         expect(() => recordings.start('phone-1', '/captures/again.mp4', ['record'], null)).toThrow('This device is already being recorded');
 
         expect(await recordings.stop('phone-1', (process) => process.interrupt())).toBe('/captures/phone-1.mp4');
         expect(recorder.signals).toEqual(['SIGINT']);
-        expect(recordings.stateOf('phone-1')).toBeNull();
+        expect(recordings.settingsOf('phone-1')).toEqual({ recording: false });
         await expect(recordings.stop('phone-1', () => undefined)).rejects.toMatchObject({ code: 'device-not-recording' });
     });
 
@@ -25,7 +25,6 @@ describe('DeviceRecordings', () => {
         await Promise.resolve();
 
         expect(recorder.signals).toEqual(['SIGINT']);
-        expect(recordings.stateOf('phone-1')).toBe('ended');
         expect(recordings.settingsOf('phone-1')).toEqual({ recording: true, recordingEnded: true });
         expect(await recordings.stop('phone-1', () => undefined)).toBe('/captures/phone-1.mp4');
         expect(recorder.signals).toEqual(['SIGINT']);
@@ -42,7 +41,7 @@ describe('DeviceRecordings', () => {
         expect(() => recordings.start('phone-1', '/captures/second.mp4', ['record'], null)).toThrow('was not saved yet');
         expect(await recordings.stop('phone-1', () => undefined)).toBe('/captures/first.mp4');
         recordings.start('phone-1', '/captures/second.mp4', ['record'], null);
-        expect(recordings.stateOf('phone-1')).toBe('recording');
+        expect(recordings.settingsOf('phone-1')).toEqual({ recording: true });
     });
 
     test('kills a recorder that does not finish its file and says the video was lost', async () => {
@@ -67,7 +66,7 @@ describe('DeviceRecordings', () => {
         await Promise.resolve();
 
         await expect(recordings.stop('phone-1', () => undefined)).rejects.toMatchObject({ code: 'device-capture-failed' });
-        expect(recordings.stateOf('phone-1')).toBeNull();
+        expect(recordings.settingsOf('phone-1')).toEqual({ recording: false });
     });
 
     test('drops every recording at once, for a daemon that stops', () => {
@@ -79,8 +78,8 @@ describe('DeviceRecordings', () => {
         recordings.dropAll();
 
         expect(recorder.signals).toEqual(['SIGINT', 'SIGINT']);
-        expect(recordings.stateOf('phone-1')).toBeNull();
-        expect(recordings.stateOf('phone-2')).toBeNull();
+        expect(recordings.settingsOf('phone-1')).toEqual({ recording: false });
+        expect(recordings.settingsOf('phone-2')).toEqual({ recording: false });
         expect(recorder.timers[0]?.cancelled).toBe(true);
     });
 });
