@@ -3,7 +3,9 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { isRecord } from '@adecore/utils/record';
 import type { LaunchConfigEnv } from '@ruimte/contracts';
-import { kindOfScript, portable, shellQuote, unsupported, type Built } from './detect.ts';
+import { toPosix } from '../disk/posix-path.ts';
+import { shellQuote } from '../shell-quote.ts';
+import { kindOfScript, unsupported, type Built } from './detect.ts';
 
 /*
  * The node launch configurations of a `.vscode/launch.json`. Only what a launch can say is read: a
@@ -99,9 +101,6 @@ function build(configuration: Record<string, unknown>, name: string, root: strin
             throw new Unsupported(field);
         }
     }
-    if (typeof configuration.args === 'string') {
-        throw new Unsupported('args');
-    }
     const variables = new Variables(root);
     const runtimeArgs = strings(configuration.runtimeArgs, 'runtimeArgs');
     const args = strings(configuration.args, 'args');
@@ -126,7 +125,7 @@ function build(configuration: Record<string, unknown>, name: string, root: strin
         }
         // Only a path a variable made absolute is the project's to place; an argument that happens to start with a slash is not.
         if (isAbsolute(expanded) && isWithin(folder, expanded)) {
-            const below = portable(relative(cwd, expanded)) || '.';
+            const below = toPosix(relative(cwd, expanded)) || '.';
             // A bare name would be looked up on the PATH instead of in the working folder.
             return shellQuote(executable && !below.includes('/') ? `./${below}` : below);
         }
@@ -139,7 +138,7 @@ function build(configuration: Record<string, unknown>, name: string, root: strin
         ...(configuration.program === undefined ? [] : [configuration.program]),
         ...args
     ]
-        .map((value, index) => part(value as string, index === 0))
+        .map((value, index) => part(value, index === 0))
         .join(' ');
     const env = envOf(configuration.env, variables);
     return {

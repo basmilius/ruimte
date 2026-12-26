@@ -8,8 +8,8 @@ import type { LaunchConfig, LaunchConfigEntry } from '@ruimte/contracts';
 import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
 import type { SessionEvent } from '../wire.ts';
-import { launchDigest, type LaunchStore, type WorktreeTaskChoices } from './store.ts';
-import { editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
+import { launchDigest, type LaunchStore } from './store.ts';
+import { choicesIn, editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
 
 let root: string;
 let folder: string;
@@ -463,26 +463,13 @@ describe('a save by an agent in Full access', () => {
     });
 });
 
-function choicesIn(chosen: Record<string, string>): WorktreeTaskChoices {
-    return {
-        choiceOf: (projectId) => (chosen[projectId] === undefined ? null : { launchId: chosen[projectId] }),
-        choose: async (projectId, launchId) => {
-            if (launchId === null) {
-                delete chosen[projectId];
-            } else {
-                chosen[projectId] = launchId;
-            }
-        }
-    };
-}
-
 describe('after a worktree chat settles', () => {
     let chosen: Record<string, string>;
     let choosing: LaunchStore;
 
     beforeEach(() => {
         chosen = {};
-        choosing = launchStoreFor(folder, approvals, fake, { afterSettle: choicesIn(chosen), beforeStart: choicesIn({}) });
+        choosing = launchStoreFor(folder, approvals, fake, { afterSettle: choicesIn(chosen) });
     });
 
     afterEach(() => {

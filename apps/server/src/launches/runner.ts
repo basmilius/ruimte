@@ -220,7 +220,7 @@ export class LaunchRunner {
      * period, SIGTERM.
      */
     async stop(projectId: string, launchId: string, options: { force?: boolean } = {}): Promise<number> {
-        const members = await this.membersOf(projectId, launchId);
+        const { members } = await this.launchAndMembers(projectId, launchId);
         const running = members.flatMap((member) => {
             const run = this.runs.get(launchSessionIdOf(projectId, member.launch.id));
             return run && run.state !== 'exited' ? [run] : [];
@@ -502,10 +502,6 @@ export class LaunchRunner {
         if (still) {
             throw new LaunchError('launch-stuck', `${still.name} did not stop within ${STOP_WAIT_MS / 1_000} seconds; Force stop ends it`);
         }
-    }
-
-    private async membersOf(projectId: string, launchId: string): Promise<ResolvedLaunch[]> {
-        return (await this.launchAndMembers(projectId, launchId)).members;
     }
 
     private async launchAndMembers(projectId: string, launchId: string): Promise<{ launch: ResolvedLaunch; members: ResolvedLaunch[] }> {

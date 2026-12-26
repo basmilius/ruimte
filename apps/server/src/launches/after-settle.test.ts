@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import type { ChatItem, LaunchStatus } from '@ruimte/contracts';
 import type { OutboxEntry, OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
+import { settle as flush } from '../testing/settle.ts';
 import { AfterSettleLaunches, AfterSettleStore, type AfterSettleDeps } from './after-settle.ts';
 import type { ResolvedLaunch } from './store.ts';
 
@@ -84,12 +85,6 @@ function deps(): AfterSettleDeps {
 
 function tell(chatId: string): void {
     settle.chatEvent({ event: 'chat.event', payload: { chatId, event: { type: 'info' } } } as never);
-}
-
-async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
 }
 
 async function choose(launchId: string | null, at = 1_500): Promise<void> {

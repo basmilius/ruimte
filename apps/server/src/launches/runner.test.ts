@@ -64,6 +64,21 @@ async function until(done: () => boolean): Promise<void> {
     }
 }
 
+function runnerWith(overrides: Partial<ConstructorParameters<typeof LaunchRunner>[0]> = {}): LaunchRunner {
+    return new LaunchRunner({
+        store,
+        sessions: managerSessions(manager, () => Promise.resolve(null)),
+        checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
+        clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
+        probe: (host, port) => {
+            probed.push(host);
+
+            return Promise.resolve(listening.has(port));
+        },
+        ...overrides
+    });
+}
+
 beforeEach(async () => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-runner-')));
     folder = join(root, 'repo');
@@ -77,17 +92,7 @@ beforeEach(async () => {
     timers = new ManualTimers();
     listening = new Set();
     probed = [];
-    runner = new LaunchRunner({
-        store,
-        sessions: managerSessions(manager, () => Promise.resolve(null)),
-        checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-        clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-        probe: (host, port) => {
-            probed.push(host);
-
-            return Promise.resolve(listening.has(port));
-        }
-    });
+    runner = runnerWith();
     statuses = [];
     runner.subscribe('c1', (event) => {
         if (event.event === 'launch.status') {
@@ -414,13 +419,7 @@ describe('LaunchRunner', () => {
         await store.save('p1', 0, [server]);
         runner.close();
         const probe = Promise.withResolvers<boolean>();
-        runner = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-            probe: () => probe.promise
-        });
+        runner = runnerWith({ probe: () => probe.promise });
         await runner.start('p1', 'run-server', { actor: 'person' });
         runner.close();
         probe.resolve(false);
@@ -435,8 +434,7 @@ describe('LaunchRunner', () => {
         const creating = Promise.withResolvers<void>();
         const resume = Promise.withResolvers<void>();
         const sessions = managerSessions(manager, () => Promise.resolve(null));
-        runner = new LaunchRunner({
-            store,
+        runner = runnerWith({
             sessions: {
                 ...sessions,
                 create: async (options) => {
@@ -444,8 +442,7 @@ describe('LaunchRunner', () => {
                     await resume.promise;
                     await sessions.create(options);
                 }
-            },
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([]))
+            }
         });
         const pending = runner.start('p1', 'run-tests', { actor: 'person' });
         await creating.promise;
@@ -471,12 +468,7 @@ describe('a run in a worktree', () => {
     beforeEach(async () => {
         worktree = join(root, 'wt');
         await mkdir(join(worktree, 'backend'), { recursive: true });
-        inWorktrees = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([worktree])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) }
-        });
+        inWorktrees = runnerWith({ checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([worktree])) });
         inWorktrees.subscribe('c1', (event) => {
             if (event.event === 'launch.status') {
                 statuses.push(event.payload);
@@ -521,14 +513,7 @@ describe('a held start', () => {
             now: () => timers.now,
             timers
         });
-        carded = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
-            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
-            probe: (_host, port) => Promise.resolve(listening.has(port)),
-            holds: cards
-        });
+        carded = runnerWith({ holds: cards });
     });
 
     afterEach(() => {
@@ -611,9 +596,7 @@ describe('a held start', () => {
     test('a start that approves by itself approves and runs nothing once the launch changed after it was read', async () => {
         await store.save('p1', 0, [tests], ['run-tests']);
         let changed = false;
-        const changing = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
+        const changing = runnerWith({
             checkCwd: async (inside, cwd) => {
                 if (!changed) {
                     changed = true;
@@ -623,8 +606,7 @@ describe('a held start', () => {
                 }
 
                 return checkCwd(inside, cwd, () => Promise.resolve([]));
-            },
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) }
+            }
         });
 
         await expect(changing.start('p1', 'run-tests', { actor: 'person', approve: true })).rejects.toMatchObject({ code: 'launch-changed' });
@@ -637,16 +619,13 @@ describe('a held start', () => {
         await store.save('p1', 0, [tests], ['run-tests']);
         const gate = Promise.withResolvers<void>();
         let reading = false;
-        const gated = new LaunchRunner({
-            store,
-            sessions: managerSessions(manager, () => Promise.resolve(null)),
+        const gated = runnerWith({
             checkCwd: async (inside, cwd) => {
                 reading = true;
                 await gate.promise;
 
                 return checkCwd(inside, cwd, () => Promise.resolve([]));
             },
-            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
             holds: cards
         });
         await gated.opened('p1');

@@ -6,6 +6,7 @@ import { makeChatFixture, retire } from '../chat/chat-manager.fixture.test.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { ChatRecorder } from '../chat/chat-test-helpers.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
+import { settle as flush } from '../testing/settle.ts';
 import { BeforeStartLaunches, BeforeStartStore, SETUP_LIMIT_MS, type BeforeStartDeps } from './before-start.ts';
 import type { WorktreeRun } from './runner.ts';
 import { LaunchError, type ResolvedLaunch } from './store.ts';
@@ -165,13 +166,6 @@ function queued(chatId = 'chat-1'): string[] {
 
 function notes(): string[] {
     return recorder.ofKind('note').map((note) => note.text);
-}
-
-/* Everything that waits on nothing but promises has run after this. */
-async function flush(): Promise<void> {
-    for (let i = 0; i < 50; i += 1) {
-        await Promise.resolve();
-    }
 }
 
 /* Checked again whenever the preparation starts a limit or a run, so a test waits exactly as long as that takes. */

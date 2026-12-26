@@ -1,10 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
 import { isRecord } from '@adecore/utils/record';
 import { freeSlug, type LaunchConfig, type LaunchConfigEnv, type LaunchConfigKind, type LaunchSuggestion } from '@ruimte/contracts';
+import { toPosix } from '../disk/posix-path.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { readVscodeLaunch } from './vscode.ts';
 
 /*
@@ -109,10 +111,6 @@ function optionOf(element: XmlElement, name: string): string | undefined {
     return childrenOf(element, 'option').find((option) => option.attributes.name === name)?.attributes.value;
 }
 
-export function shellQuote(value: string): string {
-    return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
-}
-
 function filled(value: string | undefined): value is string {
     return value !== undefined && value !== '';
 }
@@ -151,7 +149,7 @@ class PathScope {
             this.outside = true;
             return absolute;
         }
-        return portable(relative(this.cwd, absolute)) || '.';
+        return toPosix(relative(this.cwd, absolute)) || '.';
     }
 
     /* The program a command starts with: a bare name would be looked up on the PATH instead of in the working folder. */
@@ -177,7 +175,6 @@ class PathScope {
 
 interface RunFileContext {
     folder: string;
-    file: string;
     projectDir: string;
 }
 
@@ -324,11 +321,6 @@ export function unsupported(name: string, detail: string, reason: string): Built
     return { launch: { id: '', name, kind: 'task' }, detail, outside: false, unsupported: reason };
 }
 
-/* A path relative to the project folder with forward slashes, the form a project file holds on every machine. */
-export function portable(path: string): string {
-    return path.split(sep).join('/');
-}
-
 /* The package manager of a folder by its lockfile, looked for up to the project folder for a workspace. */
 async function packageRunner(folder: string, cwd: string): Promise<string> {
     for (let at = cwd; ; at = dirname(at)) {
@@ -373,7 +365,7 @@ async function readJson(path: string): Promise<Record<string, unknown> | null> {
 
 function scriptsOf(manifest: Record<string, unknown> | null): [string, string][] {
     const scripts = manifest?.scripts;
-    if (typeof scripts !== 'object' || scripts === null) {
+    if (!isRecord(scripts)) {
         return [];
     }
     return Object.entries(scripts).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value] as [string, string]] : []));
@@ -505,7 +497,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
             if (text === null) {
                 continue;
             }
-            const context = { folder, file, projectDir: await projectDirOf(file, root) };
+            const context = { folder, projectDir: await projectDirOf(file, root) };
             for (const built of readRunFile(text, context)) {
                 found.push({ built: { ...built, launch: { cwd: context.projectDir, ...built.launch } }, source: 'run-xml', path: file });
             }
@@ -533,7 +525,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
     return found.slice(0, MAX_SUGGESTIONS).map(({ built, source, path }) => {
         const id = freeSlug(built.launch.name, 'launch', taken);
         taken.add(id);
-        const cwd = built.launch.cwd === undefined ? undefined : portable(relative(folder, built.launch.cwd));
+        const cwd = built.launch.cwd === undefined ? undefined : toPosix(relative(folder, built.launch.cwd));
         const launch: LaunchConfig = { ...built.launch, id };
         if (cwd === undefined || cwd === '') {
             delete launch.cwd;
@@ -546,7 +538,7 @@ export async function detectLaunches(folder: string, checkouts: readonly string[
         return {
             launch,
             source,
-            path: portable(relative(folder, path)),
+            path: toPosix(relative(folder, path)),
             detail: built.detail,
             private: built.outside,
             ...(built.unsupported === undefined ? {} : { unsupported: built.unsupported })

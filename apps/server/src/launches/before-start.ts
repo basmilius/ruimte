@@ -8,11 +8,11 @@ import type { LaunchStatus, Worktree } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
-import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
 import { endedText } from './after-settle.ts';
 import type { LaunchClock, LaunchRunner } from './runner.ts';
-import { LaunchError, type LaunchStore, type ResolvedLaunch, type WorktreeTaskChoices } from './store.ts';
+import { LaunchError, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import { WorktreeChoicesSchema, WorktreeChoiceStore } from './worktree-choices.ts';
 
 const SETUP_LIMIT_MINUTES = 10;
 export const SETUP_LIMIT_MS = SETUP_LIMIT_MINUTES * 60_000;
@@ -23,44 +23,23 @@ const OUTPUT_CHARS = 3_000;
 
 const FileSchema = z.object({
     // The task each project runs in a new worktree, and when a person chose it.
-    choices: z.record(z.string(), z.object({ launchId: z.string().min(1), chosenAt: z.number() })),
+    choices: WorktreeChoicesSchema,
     // By path, the worktrees it ran in and when each was made, since a new worktree may take the path of one that is gone.
     prepared: z.record(z.string(), z.object({ projectId: z.string().min(1), madeAt: z.number() }))
 });
-type BeforeStartFile = z.infer<typeof FileSchema>;
 
 /*
  * What a person chose to run in a new worktree before its first chat starts, and where it ran. Under
  * `$RUIMTE_HOME` and never in a project file, for the reason `AfterSettleStore` gives.
  */
-export class BeforeStartStore implements WorktreeTaskChoices {
-    private readonly store: JsonFileStore<BeforeStartFile>;
-    private readonly now: () => number;
-    private readonly file: BeforeStartFile;
-
-    constructor(options: { path?: string; now?: () => number } = {}) {
-        this.store = new JsonFileStore(options.path, FileSchema, 'no launch prepares a new worktree until a person chooses one again');
-        this.now = options.now ?? Date.now;
-        this.file = this.store.read() ?? { choices: {}, prepared: {} };
-    }
-
-    choiceOf(projectId: string): { launchId: string; chosenAt: number } | null {
-        return this.file.choices[projectId] ?? null;
+export class BeforeStartStore extends WorktreeChoiceStore<z.infer<typeof FileSchema>> {
+    constructor(options: { path: string; now?: () => number }) {
+        super(options, FileSchema, { choices: {}, prepared: {} }, 'no launch prepares a new worktree until a person chooses one again');
     }
 
     /* The projects that chose a task. */
     projects(): string[] {
         return Object.keys(this.file.choices);
-    }
-
-    async choose(projectId: string, launchId: string | null): Promise<void> {
-        if (launchId === null) {
-            delete this.file.choices[projectId];
-        } else {
-            this.file.choices[projectId] = { launchId, chosenAt: this.now() };
-        }
-
-        this.save();
     }
 
     isPrepared(worktree: string, madeAt: number): boolean {
@@ -85,10 +64,6 @@ export class BeforeStartStore implements WorktreeTaskChoices {
         }
 
         this.save();
-    }
-
-    private save(): void {
-        this.store.write(this.file);
     }
 }
 

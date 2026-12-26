@@ -36,15 +36,15 @@ import { chatFolders, shotFolders } from '../disk/agent-folders.ts';
 import { errorText } from '../error-text.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
 import { FS_FILE_PATH, handleFsFileRequest } from '../fs/file-route.ts';
-import { PAIRING_REMOVED } from '../handlers/auth.ts';
 import { answerRoute, type Route } from '../http-routes.ts';
 import type { Tool } from '../mcp/catalog.ts';
-import { handleMcpRequest, MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../mcp/mcp-route.ts';
+import { handleMcpRequest } from '../mcp/mcp-route.ts';
 import { handleProjectRequest, PROJECTS_PATH } from '../projects/icon-route.ts';
 import { standsOffCanvas } from '../projects/project-index.ts';
 import { hookTellsTools } from '../providers/launch.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { handleMachineNotify } from '../push/notify-route.ts';
+import { MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../ruimte-mcp.ts';
 import { HOOKS_PATH, handleHookRequest } from '../sessions/hook-receiver.ts';
 import { handleLiveStreamRequest, LIVE_STREAM_PATH } from '../streams/http-stream.ts';
 import { refuseTunnelled } from '../tunnels/external-gate.ts';
@@ -63,8 +63,6 @@ import type { ProjectsBundle } from './projects.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { VoiceBundle } from './voice.ts';
 
-// Where a client of before account-only paired and signed for a ticket over HTTP; each answers that pairing links are gone.
-const LEGACY_PAIRING_PATHS = ['/auth/pair', '/auth/pairing-token', '/auth/challenge', '/auth/ticket'];
 const RegistrationRequestSchema = z.object({ accountId: AccountSchema.shape.id });
 // `owner` is the token of one `extension dev` run, so its Ctrl-C ends only the link it set itself.
 const ExtensionLinkSchema = z.object({ folder: z.string().min(1), owner: z.string().min(1).optional() });
@@ -75,7 +73,7 @@ const MAX_REQUEST_BODY_BYTES = 24 * 1024 * 1024;
 // A model an agent attaches, 50 MiB as base64 with its other fields; the MCP route checks the token before it reads the body. Also the server's ceiling.
 const MAX_MCP_BODY_BYTES = 72 * 1024 * 1024;
 
-export type SocketData = ClientAccess & { protocolRefused: boolean; ticket: string | null };
+type SocketData = ClientAccess & { protocolRefused: boolean; ticket: string | null };
 
 export interface HttpInput {
     requestStop: () => void;
@@ -128,8 +126,6 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
             exact: [MACHINE_PROOF_PATH],
             handle: ({ request, server }) => handleLocalProofRequest(request, { localSecret: access.localSecret, port: server.port ?? config.port })
         },
-        // todo(bas): drop with `PAIRING_REMOVED` one release after pairing links went.
-        { exact: LEGACY_PAIRING_PATHS, handle: () => new Response(PAIRING_REMOVED, { status: 410 }) },
         { exact: ['/auth/local-ticket'], handle: ({ request }) => handleLocalTicketRequest(request, access, handshake) },
         {
             exact: [MACHINE_WORK_PATH],

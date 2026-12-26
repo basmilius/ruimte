@@ -2,7 +2,7 @@ import type { ExternalCaller } from '../agent-calls/external-caller.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { EXTERNAL_PROJECT_TOOLS } from '../tools/external-project-tools.ts';
 import type { Tool as KitTool } from '../tools/tool.ts';
-import { listed, type InputSchema, type Tool } from './catalog.ts';
+import { listed, type Tool } from './catalog.ts';
 import { APPROVAL_TOOLS, MACHINE_WIDE_TOOLS, tierHas } from './external-tiers.ts';
 
 const PROJECT_FIELD = { type: 'string', description: 'The id of the project to work in; project_list lists them' } as const;
@@ -13,16 +13,16 @@ function withProject(tool: Tool): Tool {
         return tool;
     }
 
-    const schema = tool.inputSchema as InputSchema & { properties?: Record<string, unknown>; required?: string[] };
+    const schema = tool.inputSchema;
     const required = [...new Set(['project', ...(schema.required ?? [])])];
 
-    return { ...tool, inputSchema: { ...schema, properties: { project: PROJECT_FIELD, ...schema.properties }, required } as InputSchema };
+    return { ...tool, inputSchema: { ...schema, properties: { project: PROJECT_FIELD, ...schema.properties }, required } };
 }
 
 const built = new WeakMap<readonly Tool[], readonly Tool[]>();
 
 /* Every tool a client elsewhere can ever be offered, in the daemon's catalog order. The tiers and the box choose among them. */
-export function externalCatalog(tools: readonly Tool[]): readonly Tool[] {
+function externalCatalog(tools: readonly Tool[]): readonly Tool[] {
     let made = built.get(tools);
 
     if (made === undefined) {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { CodedError, SYSTEM_WATCH, type DirectoryWatcher, type Settled, type WatchSeams } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
 import { climbsOut, isWithin } from '@adecore/utils/path';
@@ -26,24 +26,26 @@ import {
     type LaunchesSharedFile
 } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { errorText } from '../error-text.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { PairedWriteRaced, PairedWriteStuck, recoverPaired, writePaired, type PairedFile } from '../projects/paired-write.ts';
 import {
     PROJECT_FILE,
-    readJsonDocument,
+    rawOf,
+    readSides,
     readTextOf,
     inPersonalOrder,
     restOf,
     serializeJson as serialize,
-    tooNewMessage,
+    sidePathsIn,
     versionedParser,
     takeMovedFiles,
     watchOutsideEdits,
     writeGitignoreIfMissing,
-    type JsonDocumentParse,
     closeLoaded,
-    type JsonDocumentRead
+    type JsonDocumentRead,
+    type TwoSidedFile
 } from '../projects/project-files.ts';
 import type { ProjectWriteIO } from '../projects/project-write.ts';
 import type { SessionSink } from '../wire.ts';
@@ -58,14 +60,10 @@ type LaunchErrorCode =
     | 'launches-invalid'
     | 'rev-conflict'
     | 'cwd-outside-project'
-    | 'bad-cwd'
-    | 'launch-held'
     | 'launch-closed'
     | 'launch-stuck'
     | 'launch-not-a-task'
-    | 'launch-changed'
-    | 'no-after-settle'
-    | 'no-before-start';
+    | 'launch-changed';
 
 export class LaunchError extends CodedError<LaunchErrorCode> {}
 
@@ -156,20 +154,18 @@ interface LoadedLaunches {
     settle: Settled | null;
 }
 
-function sharedPathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, LAUNCHES_FILE);
-}
-
-function privatePathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, PRIVATE_DIR, LAUNCHES_FILE);
-}
-
 function pendingPathIn(folder: string): string {
     return join(folder, PROJECT_DIR, PRIVATE_DIR, PENDING_FILE);
 }
 
-const parseShared = versionedParser<LaunchesSharedFile>(LaunchesSharedFileSchema, LAUNCHES_VERSION);
-const parsePrivate = versionedParser<LaunchesPrivateFile>(LaunchesPrivateFileSchema, LAUNCHES_VERSION);
+const LAUNCH_SIDES: TwoSidedFile<LaunchesSharedFile, LaunchesPrivateFile> = {
+    file: LAUNCHES_FILE,
+    noun: 'launch file',
+    version: LAUNCHES_VERSION,
+    parseShared: versionedParser<LaunchesSharedFile>(LaunchesSharedFileSchema, LAUNCHES_VERSION),
+    parsePrivate: versionedParser<LaunchesPrivateFile>(LaunchesPrivateFileSchema, LAUNCHES_VERSION),
+    refusal: (message) => new LaunchError('launches-invalid', message)
+};
 
 const SHARED_KEYS = ['version', 'launches'];
 
@@ -177,10 +173,6 @@ const PRIVATE_KEYS = ['version', 'rev', 'order', 'launches', 'overlays'];
 
 function launchesOf(entries: readonly LaunchFileEntry[]): LaunchConfig[] {
     return entries.flatMap((entry) => ('launch' in entry ? [entry.launch] : []));
-}
-
-function rawOf(entries: readonly LaunchFileEntry[]): unknown[] {
-    return entries.flatMap((entry) => ('raw' in entry ? [entry.raw] : []));
 }
 
 function stripEntry(entry: LaunchConfigEntry): LaunchConfig {
@@ -213,7 +205,7 @@ function worktreesDigestOf(resolved: Pick<ResolvedLaunch, 'folder' | 'command' |
     if (climbsOut(inside)) {
         return null;
     }
-    return JSON.stringify(['worktrees', resolved.command, inside.split(sep).join('/'), sortedEnv(resolved.env)]);
+    return JSON.stringify(['worktrees', resolved.command, toPosix(inside), sortedEnv(resolved.env)]);
 }
 
 function sortedEnv(env: Record<string, string>): [string, string][] {
@@ -280,8 +272,8 @@ export class LaunchStore {
     private readonly projects: LaunchProjects;
     private readonly approvals: LaunchApprovals;
     private readonly secrets: LaunchSecrets | null;
-    private readonly afterSettle: WorktreeTaskChoices | null;
-    private readonly beforeStart: WorktreeTaskChoices | null;
+    private readonly afterSettle: WorktreeTaskChoices;
+    private readonly beforeStart: WorktreeTaskChoices;
     private readonly seams: WatchSeams;
     private readonly io: ProjectWriteIO | undefined;
     private readonly sinks = new ClientSinks();
@@ -292,16 +284,16 @@ export class LaunchStore {
         projects: LaunchProjects;
         approvals: LaunchApprovals;
         secrets?: LaunchSecrets;
-        afterSettle?: WorktreeTaskChoices;
-        beforeStart?: WorktreeTaskChoices;
+        afterSettle: WorktreeTaskChoices;
+        beforeStart: WorktreeTaskChoices;
         seams?: WatchSeams;
         io?: ProjectWriteIO;
     }) {
         this.projects = options.projects;
         this.approvals = options.approvals;
         this.secrets = options.secrets ?? null;
-        this.afterSettle = options.afterSettle ?? null;
-        this.beforeStart = options.beforeStart ?? null;
+        this.afterSettle = options.afterSettle;
+        this.beforeStart = options.beforeStart;
         this.seams = options.seams ?? SYSTEM_WATCH;
         this.io = options.io;
     }
@@ -461,13 +453,14 @@ export class LaunchStore {
         next: { shared?: readonly LaunchConfig[]; own: readonly LaunchConfig[]; order: string[]; overlays: Record<string, LaunchConfigOverlay> }
     ): Promise<void> {
         const { folder } = state;
+        const paths = sidePathsIn(folder, LAUNCHES_FILE);
         const files: PairedFile[] = [];
         const sharedFile = next.shared && { version: LAUNCHES_VERSION, ...state.sharedRest, launches: [...next.shared, ...rawOf(state.shared)] };
         const sharedText = sharedFile === undefined ? state.sharedText : serialize(sharedFile);
         // A project that never shared a launch gets no file for git to see.
         const writesShared = sharedText !== state.sharedText && (state.sharedText !== '' || next.shared?.length !== 0);
         if (writesShared) {
-            files.push({ path: sharedPathIn(folder), before: state.sharedText || null, after: sharedText });
+            files.push({ path: paths.shared, before: state.sharedText || null, after: sharedText });
         }
         const privateFile = {
             version: LAUNCHES_VERSION,
@@ -479,7 +472,7 @@ export class LaunchStore {
         };
         const privateText = serialize(privateFile);
         // Last, since it carries the rev: a recovery that finds it written knows the whole save landed.
-        files.push({ path: privatePathIn(folder), before: state.privateText || null, after: privateText });
+        files.push({ path: paths.own, before: state.privateText || null, after: privateText });
         await writeGitignoreIfMissing(join(folder, PROJECT_DIR, PROJECT_FILE));
         try {
             await writePaired(pendingPathIn(folder), files, this.io);
@@ -505,7 +498,7 @@ export class LaunchStore {
     /* Finishes a save that was cut off between its two files. */
     private async recover(folder: string): Promise<void> {
         try {
-            await recoverPaired(pendingPathIn(folder), { root: folder, paths: [sharedPathIn(folder), privatePathIn(folder)] }, this.io);
+            await recoverPaired(pendingPathIn(folder), { root: folder, paths: Object.values(sidePathsIn(folder, LAUNCHES_FILE)) }, this.io);
         } catch (e) {
             if (e instanceof PairedWriteStuck) {
                 throw new LaunchError('launches-invalid', e.message);
@@ -563,18 +556,10 @@ export class LaunchStore {
      * did. A launch edited between the list and the yes stays unapproved.
      */
     approveIfUnchanged(projectId: string, launchId: string, digest: string): Promise<boolean> {
-        return this.writes.run(async () => {
-            const state = await this.load(projectId);
-            const resolved = this.resolvedAll(projectId, state).find((entry) => entry.launch.id === launchId);
+        return this.approveTogether(projectId, (all) => {
+            const resolved = all.find((entry) => entry.launch.id === launchId);
 
-            if (resolved === undefined || resolved.launch.kind === 'group' || launchDigest(resolved) !== digest) {
-                return false;
-            }
-
-            await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(resolved));
-            this.emitChanged(projectId, state);
-
-            return true;
+            return resolved === undefined || resolved.launch.kind === 'group' || launchDigest(resolved) !== digest ? null : [resolved];
         });
     }
 
@@ -607,21 +592,13 @@ export class LaunchStore {
      * none. Choosing one approves its command and environment for the project's worktrees as they
      * stand now, the way a save approves what it changes.
      */
-    async chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
-        if (this.afterSettle === null) {
-            throw new LaunchError('no-after-settle', 'This machine runs no launch after a chat settles');
-        }
-
-        await this.chooseForWorktrees(this.afterSettle, projectId, launchId);
+    chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
+        return this.chooseForWorktrees(this.afterSettle, projectId, launchId);
     }
 
     /* The same choice for the task that runs in a new worktree before the first chat in it starts. */
-    async chooseBeforeStart(projectId: string, launchId: string | null): Promise<void> {
-        if (this.beforeStart === null) {
-            throw new LaunchError('no-before-start', 'This machine runs no launch before a chat starts');
-        }
-
-        await this.chooseForWorktrees(this.beforeStart, projectId, launchId);
+    chooseBeforeStart(projectId: string, launchId: string | null): Promise<void> {
+        return this.chooseForWorktrees(this.beforeStart, projectId, launchId);
     }
 
     private chooseForWorktrees(choices: WorktreeTaskChoices, projectId: string, launchId: string | null): Promise<void> {
@@ -772,7 +749,7 @@ export class LaunchStore {
             settle: null
         };
         await this.recover(folder);
-        const [shared, own] = await Promise.all([readLaunchFile(sharedPathIn(folder), parseShared), readLaunchFile(privatePathIn(folder), parsePrivate)]);
+        const [shared, own] = await readSides(folder, LAUNCH_SIDES);
         takeShared(state, shared);
         takePrivate(state, own);
         this.loaded.set(projectId, state);
@@ -783,10 +760,7 @@ export class LaunchStore {
     /* Takes in a write the watcher has not reported yet; `unreadable` when a file does not parse, whatever the other one held. */
     private async takeOutsideEdits(projectId: string, state: LoadedLaunches): Promise<'none' | 'taken' | 'unreadable'> {
         await this.recover(state.folder);
-        const [shared, own] = await Promise.all([
-            readLaunchFile(sharedPathIn(state.folder), parseShared, false),
-            readLaunchFile(privatePathIn(state.folder), parsePrivate, false)
-        ]);
+        const [shared, own] = await readSides(state.folder, LAUNCH_SIDES, { setAside: false });
         const taken = takeMovedFiles(state, shared, own, takeShared, takePrivate);
         if (taken) {
             this.emitChanged(projectId, state);
@@ -838,18 +812,6 @@ function secretSlotsOf(launches: readonly ResolvedLaunch[], overlays: Readonly<R
     );
 }
 
-/* A file from a newer Ruimte is refused, never set aside: a later release reads it. */
-async function readLaunchFile<T>(path: string, parse: (text: string) => JsonDocumentParse<T>, setAside = true): Promise<JsonDocumentRead<T>> {
-    const read = await readJsonDocument(path, parse, { setAside });
-    if (read.kind === 'too-new') {
-        throw new LaunchError('launches-invalid', tooNewMessage('launch file', read.version, LAUNCHES_VERSION));
-    }
-    if (read.kind === 'corrupt') {
-        console.warn(`Set aside a launch file that would not parse: ${read.setAside}`);
-    }
-    return read;
-}
-
 function takeShared(state: LoadedLaunches, read: JsonDocumentRead<LaunchesSharedFile>): void {
     if (read.kind !== 'ok') {
         if (read.kind === 'missing') {
@@ -891,7 +853,7 @@ function ordered(state: LoadedLaunches): LaunchConfig[] {
  * The first rule a list of launches breaks, or null. A folder is held to the project here as far as
  * the words go; the start holds it to the real path again, since a symlink can move in between.
  */
-export function problemIn(folder: string, worktrees: readonly string[], launches: readonly LaunchConfigEntry[]): string | null {
+function problemIn(folder: string, worktrees: readonly string[], launches: readonly LaunchConfigEntry[]): string | null {
     const ids = new Set<string>();
     for (const launch of launches) {
         if (ids.has(launch.id)) {
