@@ -262,8 +262,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
         },
         'usage.summary': async ({ from, to }) => {
             const now = machine.now();
+            const last = to === null ? now : new Date(`${to}T00:00`);
             const payload: UsageSummaryPayload = {
-                from: from ?? dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))),
+                from: from ?? dayOf(new Date(last.getFullYear(), last.getMonth(), last.getDate() - (DEFAULT_DAYS - 1))),
                 to: to ?? dayOf(now),
                 resolution: 'day',
                 timeZone: machine.timeZone()

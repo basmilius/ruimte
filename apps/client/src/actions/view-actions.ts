@@ -4,7 +4,6 @@ import {
     flagOf,
     freeDesignFolder,
     isCanvasView,
-    isChatHostView,
     isDiagramView,
     isDrawingView,
     isExtensionView,
@@ -24,7 +23,7 @@ import {
     type ProviderInfo,
     viewIconOf,
     viewImageOf,
-    nodeChats
+    sessionNodesOfView
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import type { CreatableViewKind } from '@/action-port/perform';
@@ -204,7 +203,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             const state = document.getState();
             const view = existingView(state, viewId);
             if (!isOpenableView(view)) {
-                throw new ActionRefusal('never-opens', `“${view.name}” is a ${view.kind} and cannot be focused.`);
+                throw new ActionRefusal('never-opens', `“${view.name ?? viewId}” is a ${view.kind} and cannot be focused.`);
             }
             const previousViewId = state.activeViewId;
             const shown = state.showView(viewId);
@@ -327,18 +326,13 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             if (!confirmed) {
                 const nodes = nodesOfView(view).length;
-                const sessions = isCanvasView(view)
-                    ? nodesOfView(view).reduce((count, node) => count + (node.kind === 'terminal' ? 1 : nodeChats(node).length), 0)
-                    : isChatHostView(view) || view.kind === 'terminal'
-                      ? 1
-                      : 0;
                 const facts = await viewDeletionFacts(view, document.getState().exportViews(), viewDeletion);
                 return {
                     confirmation: {
-                        title: `Delete “${view.name}”?`,
+                        title: `Delete ${view.name === undefined ? `this ${kindOf(view)}` : `“${view.name}”`}?`,
                         consequences: [
                             nodes === 0 ? 'The view will be removed.' : `The view and its ${nodes} ${nodes === 1 ? 'node' : 'nodes'} will be removed.`,
-                            ...sessionsEnded(sessions),
+                            ...sessionsEnded(sessionNodesOfView(view).length),
                             ...deletionConsequences(facts, 'this view')
                         ]
                     }
@@ -350,7 +344,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             // Saving waits on the machine, and the view may have gone in the meantime.
             if (!exported()) {
-                throw new ActionRefusal('unknown-view', `“${view.name}” is no longer in this project.`);
+                throw new ActionRefusal('unknown-view', `“${view.name ?? viewId}” is no longer in this project.`);
             }
             const output = { viewId, view: view.name ?? viewId, kind: kindOf(view) };
             if (actor.kind !== 'person') {
@@ -375,7 +369,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!isCanvasView(source) && !isDrawingView(source) && !isDiagramView(source)) {
                 throw new ActionRefusal(
                     'view-not-duplicable',
-                    `“${source.name}” is a ${source.kind} view; only a canvas, drawing or diagram can be duplicated.`
+                    `“${source.name ?? viewId}” is a ${source.kind} view; only a canvas, drawing or diagram can be duplicated.`
                 );
             }
             const copyId = state.duplicateView(viewId);
@@ -411,7 +405,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!isSessionView(view)) {
                 throw new ActionRefusal(
                     'view-not-placeable',
-                    `“${view.name}” is a ${view.kind} view; only a chat, terminal, browser or device view becomes a node.`
+                    `“${view.name ?? viewId}” is a ${view.kind} view; only a chat, terminal, browser or device view becomes a node.`
                 );
             }
             const target = canvasViewId == null ? canvasInReach(state) : namedCanvas(state, canvasViewId);
@@ -441,7 +435,10 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             const state = document.getState();
             const view = existingView(state, viewId);
             if (!isDrawingView(view) && !isDiagramView(view)) {
-                throw new ActionRefusal('view-not-mirrorable', `“${view.name}” is a ${view.kind} view; only a drawing or diagram is shown on a canvas.`);
+                throw new ActionRefusal(
+                    'view-not-mirrorable',
+                    `“${view.name ?? viewId}” is a ${view.kind} view; only a drawing or diagram is shown on a canvas.`
+                );
             }
             const target = canvasInReach(state);
             if (target === null) {
@@ -449,7 +446,6 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             state.showView(target.id);
             const { canvas } = canvasOnScreen(document, target.id);
-            const depth = canvas.past.length;
             const nodeId = canvas.addNode(view.kind, centerWorld(canvas), { title: view.name, viewId });
             if (nodeId === null) {
                 throw new ActionRefusal('node-create-failed', `Ruimte could not show “${view.name}” on “${target.name}”.`);
@@ -457,7 +453,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             canvasNow(document, target.id).goToNode(nodeId);
             return {
                 output: { viewId, view: view.name, canvasViewId: target.id, canvas: target.name, nodeId },
-                undo: historyUndo(target.id, depth + 1, hasNode(nodeId))
+                undo: historyUndo(target.id, hasNode(nodeId))
             };
         },
         'view.share': ({ viewId, shared }) => {

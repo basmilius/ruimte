@@ -15,7 +15,7 @@ import {
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import type { StoreApi } from 'zustand';
-import { isOnScreen, unknownCanvas } from '@/actions/action-reach';
+import { canvasNow, isOnScreen, lastStep, unknownCanvas } from '@/actions/action-reach';
 import { asksFirst } from '@/actions/developer-actions';
 import { plural } from '@/actions/words';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
@@ -96,10 +96,13 @@ function editorOf<State>(
     return { view, store, name: view.name ?? viewId };
 }
 
-/* A step back through the editor's own history, honest only while nothing came after it. */
-function historyUndo<State extends { past: readonly unknown[]; undo(): void }>(store: StoreApi<State>, depth: number, name: string) {
+/* Takes back the step an action just made, honest only while nothing came after it. */
+function historyUndo<State extends { past: readonly unknown[]; undo(): void }>(store: StoreApi<State>, name: string) {
+    // The array itself: every step replaces it, and its length stays the same once the history is full.
+    const { past } = store.getState();
+
     return () => {
-        if (store.getState().past.length !== depth) {
+        if (store.getState().past !== past) {
             throw new ActionRefusal('stale-undo', `“${name}” changed after this action, so it cannot be safely undone here.`);
         }
         store.getState().undo();
@@ -136,9 +139,7 @@ function drawnElement(spec: DrawnSpec, style: DrawingStyle): DrawingElement {
             return spec.color === null ? line : { ...line, stroke: spec.color };
         }
         case 'text': {
-            const text = { ...textElement({ x: spec.x, y: spec.y }, style, id, seed), text: spec.text ?? '', align: style.align } as DrawingElement & {
-                kind: 'text';
-            };
+            const text = { ...textElement({ x: spec.x, y: spec.y }, style, id, seed), text: spec.text ?? '' } as DrawingElement & { kind: 'text' };
             const colored = spec.color === null ? text : { ...text, stroke: spec.color };
             return { ...colored, ...fitTextBox(colored) };
         }
@@ -236,9 +237,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
 
     /* One history step over the elements, with the undo that takes exactly that step back. */
     const edited = (store: StoreApi<DrawingState>, view: string, next: DrawingElement[], elementIds: string[], viewId: string) => {
-        const depth = store.getState().past.length;
         store.getState().replaceElements(next);
-        return { output: { viewId, view, elementIds }, undo: historyUndo(store, depth + 1, view) };
+        return { output: { viewId, view, elementIds }, undo: historyUndo(store, view) };
     };
 
     const copied = async (format: 'png' | 'svg', png: () => Promise<Blob | null>, svg: () => Promise<string>): Promise<void> => {
@@ -285,13 +285,13 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (next === body) {
                 return { output };
             }
-            const depth = canvas.past.length;
             canvas.updateNode(nodeId, { body: next }, true);
+            const made = lastStep(canvasNow(document, viewId));
             return {
                 output,
                 undo: () => {
                     const current: CanvasState | null = liveCanvas(viewId);
-                    if (current === null || current.past.length !== depth + 1 || current.nodes[nodeId]?.body !== next) {
+                    if (current === null || lastStep(current) !== made || current.nodes[nodeId]?.body !== next) {
                         throw new ActionRefusal('stale-undo', 'The note changed after this was written, so it cannot be safely undone here.');
                     }
                     current.undo();
@@ -315,6 +315,9 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
         'drawing.addElements': ({ viewId, elements, copies }) => {
             const { store, name } = drawing(viewId);
             const state = store.getState();
+            if (elements?.some((spec) => spec.kind === 'text' && (spec.text ?? '').trim() === '')) {
+                throw new ActionRefusal('empty-text', 'A text element shows nothing without words; give it a text.');
+            }
             const added = copies != null ? copies.map(offsetCopy) : (elements ?? []).map((spec) => drawnElement(spec, state.style));
             if (added.length === 0) {
                 throw new ActionRefusal('nothing-to-draw', 'Name at least one element to draw.');
@@ -361,7 +364,14 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (changedIds.length === 0) {
                 return { output: { viewId, view: name, elementIds: [] } };
             }
-            return edited(store, name, next, changedIds, viewId);
+            // As in the editor: an empty text takes itself off the drawing, and an empty note is still a sheet of paper.
+            const kept = text?.trim() === '' ? next.filter((element) => element.kind !== 'text' || !changedIds.includes(element.id)) : next;
+            const result = edited(store, name, kept, changedIds, viewId);
+            if (kept.length < next.length) {
+                const left = new Set(kept.map((element) => element.id));
+                store.setState({ selection: store.getState().selection.filter((id) => left.has(id)), editingTextId: null });
+            }
+            return result;
         },
         'drawing.deleteElements': ({ viewId, elementIds }) => {
             const { store, name } = drawing(viewId);
@@ -442,10 +452,9 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
                     }
                 };
             }
-            const depth = store.getState().past.length;
             store.getState().replaceElements(content.elements);
             store.setState({ selection: [], editingTextId: null });
-            return { output: { viewId, view: name, elements: content.elements.length }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, elements: content.elements.length }, undo: historyUndo(store, name) };
         },
         'drawing.copy': async ({ viewId, format }) => {
             const { view, store, name } = drawing(viewId);
@@ -524,11 +533,17 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
                     }
                 };
             }
-            const depth = store.getState().past.length;
             store.getState().replaceContent(content);
             return {
-                output: { viewId, rev: store.getState().rev, nodes: content.nodes.length, groups: content.groups.length, edges: content.edges.length },
-                undo: historyUndo(store, depth + 1, name)
+                output: {
+                    viewId,
+                    view: name,
+                    rev: store.getState().rev,
+                    nodes: content.nodes.length,
+                    groups: content.groups.length,
+                    edges: content.edges.length
+                },
+                undo: historyUndo(store, name)
             };
         },
         'diagram.updateNode': ({ viewId, diagramNodeId, label, tone }) => {
@@ -542,9 +557,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (next.label === node.label && next.tone === node.tone) {
                 return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: false } };
             }
-            const depth = state.past.length;
             state.replaceContent(withDiagramNode(state.content, diagramNodeId, next));
-            return { output: { viewId, view: name, diagramNodeId, label: next.label, changed: true }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, diagramNodeId, label: next.label, changed: true }, undo: historyUndo(store, name) };
         },
         'diagram.resetPosition': ({ viewId, diagramNodeId }) => {
             const { store, name } = diagram(viewId);
@@ -553,9 +567,8 @@ export function contentActions(document: StoreApi<DocumentState>, overrides: Par
             if (node.pos === undefined) {
                 return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: false } };
             }
-            const depth = state.past.length;
             state.resetPosition(diagramNodeId);
-            return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: true }, undo: historyUndo(store, depth + 1, name) };
+            return { output: { viewId, view: name, diagramNodeId, label: node.label, changed: true }, undo: historyUndo(store, name) };
         },
         'diagram.copy': async ({ viewId, format }) => {
             const { view, store, name } = diagram(viewId);

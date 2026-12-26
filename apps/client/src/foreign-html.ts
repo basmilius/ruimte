@@ -269,21 +269,67 @@ function escapedCodePoint(value: number): string {
     return value === 0 || (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff ? '�' : String.fromCodePoint(value);
 }
 
+const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f]|$)|([\s\S]))/giu;
+
+/*
+ * Escapes in one form: a character a name is made of stands as itself, so no keyword hides behind one, and every other
+ * character stays escaped, since written out it would mean something else.
+ */
+function withPlainNames(css: string): string {
+    return css.replace(ESCAPE, (_, hex: string | undefined, end: string | undefined, literal: string | undefined) => {
+        // A backslash before a line break or the end goes on with the text and adds nothing to it.
+        if (end !== undefined) {
+            return '';
+        }
+
+        const char = hex === undefined ? literal! : escapedCodePoint(Number.parseInt(hex, 16));
+        return /[-_a-z\u0080-\u{10ffff}]/iu.test(char) ? char : `\\${char.codePointAt(0)!.toString(16)} `;
+    });
+}
+
+/*
+ * The tokens a browser reads without looking inside: a comment, a string, a url with a quoted or a bare address, a url
+ * that is not well formed or never closed, and a name, which keeps the end of `my-url(` or `#url(` from passing for a url.
+ */
+const OPAQUE =
+    /\/\*[\s\S]*?(?:\*\/|$)|"[^"\n\r\f]*"?|'[^'\n\r\f]*'?|url\([ \t\n\r\f]*(?:"([^"\n\r\f]*)"|'([^'\n\r\f]*)'|([^\s"'()]*))[ \t\n\r\f]*\)|url\([^)]*\)?|[#@]?(?:[-\w\u0080-\uffff]|\\[0-9a-f]+ )+/gi;
+
+function withoutOutsideUrls(css: string): string {
+    return css.replace(OPAQUE, (token: string, double?: string, single?: string, bare?: string) => {
+        if (token.startsWith('/*')) {
+            return '';
+        }
+
+        if (!/^url\(/i.test(token)) {
+            return token;
+        }
+
+        const url = double ?? single ?? bare ?? '';
+        return url.startsWith('#') || DATA_IMAGE.test(url) || /^data:font\//i.test(url) ? token : 'none';
+    });
+}
+
 /*
  * CSS of a foreign source without what reaches out: no `@import`, and every `url()` that is no data URL or fragment
- * becomes `none`. What remains only styles. Escapes are resolved first, so `u\72l(` cannot hide a URL.
+ * becomes `none`. What remains only styles. Taking something out can join what stood around it into something new, so it
+ * is cleaned again until it stays the same.
  */
 export function sanitizeForeignCss(css: string): string {
-    const plain = css
-        .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => escapedCodePoint(Number.parseInt(hex, 16)))
-        .replace(/\\(.)/g, '$1')
-        .replace(/\/\*[\s\S]*?\*\//g, '');
+    let current = cleanForeignCss(css);
+    for (let pass = 0; pass < 5; pass++) {
+        const next = cleanForeignCss(current);
+        if (next === current) {
+            return current;
+        }
+        current = next;
+    }
+    return '';
+}
+
+function cleanForeignCss(css: string): string {
     return (
-        plain
+        withoutOutsideUrls(withPlainNames(css))
             .replace(/@import[^;]*;?/gi, '')
-            .replace(/url\(\s*(['"]?)(.*?)\1\s*\)/gi, (whole, _quote: string, url: string) =>
-                url.startsWith('#') || DATA_IMAGE.test(url) || /^data:font\//i.test(url) ? whole : 'none'
-            )
             // Each loads or runs something without a `url()`; made invalid, the declaration is dropped.
             .replace(/(image-set|-webkit-image-set|expression)\s*\(/gi, 'invalid(')
             .replace(/-moz-binding|behavior\s*:/gi, 'invalid:')

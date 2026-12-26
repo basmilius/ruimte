@@ -742,13 +742,11 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             return { output: { chatId, chat, requestId } };
         },
         'computer.answerApproval': async ({ requestId, choice }) => {
-            // Gone already is an answer, not a failure: another client was first, or the card ran out.
+            // Gone already is an answer, not a failure: the machine says `accepted: false` when another client was first or the card ran out.
             // The card is the machine's whose list holds it, which is not this project's machine for an agent on another.
             const holder = Object.entries(useComputer.getState().approvals).find(([, cards]) => cards.some((card) => card.requestId === requestId))?.[0];
-            const accepted = await (holder === undefined ? connected() : (machineFor(holder)?.transport ?? connected()))
-                .request('computer.answer', { requestId, choice })
-                .then((result) => result.accepted)
-                .catch(() => false);
+            const transport = holder === undefined ? connected() : (machineFor(holder)?.transport ?? connected());
+            const { accepted } = await refusing(transport.request('computer.answer', { requestId, choice }));
             return { output: { requestId, accepted } };
         },
         'terminal.stop': async ({ terminalId }, call) => {

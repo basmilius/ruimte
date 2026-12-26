@@ -129,6 +129,8 @@ export interface Snapshot {
     lines?: Record<string, ProjectCanvasLine>;
     edges: Edge[];
     layouts: ProjectLayout[];
+    /* Tells the step from every other one: another writer's change replaces the step's object and keeps this. */
+    mark: object;
     /*
      * Set on the step of a move between canvases, which both canvases hold under the same id. The step
      * is the canvas as the move left it, so putting it back alone changes nothing: the undo and redo keys
@@ -384,7 +386,8 @@ export function snapshotOf(s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'e
         texts: s.texts,
         lines: s.lines,
         edges: s.edges,
-        layouts: s.layouts
+        layouts: s.layouts,
+        mark: {}
     };
 }
 

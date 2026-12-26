@@ -181,6 +181,8 @@ describe('machine actions', () => {
             type: 'usage.summary',
             payload: { from: '2026-09-17', to: '2026-09-23', resolution: 'day', timeZone: 'Europe/Amsterdam' }
         });
+        await registry.execute('usage.summary', { from: null, to: '2026-09-03' }, VOICE_ACTION_CALL);
+        expect(requests[1]).toMatchObject({ payload: { from: '2026-08-28', to: '2026-09-03' } });
         expect(await registry.execute('usage.summary', { from: '2026-09-23', to: '2026-09-01' }, VOICE_ACTION_CALL)).toMatchObject({
             error: { code: 'backwards' }
         });

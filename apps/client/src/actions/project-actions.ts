@@ -4,7 +4,6 @@ import {
     isRecentProject,
     type ChatMovePayload,
     type ChatMoveResult,
-    type ProjectClosingResult,
     type ProjectIconChoice,
     type ProjectIconName,
     type ProjectSummary
@@ -14,7 +13,7 @@ import { asksFirst } from '@/actions/developer-actions';
 import { asRefusal, refusing } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import type { ProjectClient } from '@/clients/project/project-client';
-import { sessionNodesOf } from '@/clients/project/project-sessions';
+import { sessionNodesOf, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { closingProject, deleteProject, openFolderOn, openProject, projectSwitch } from '@/project/open';
 import type { SwitchOutcome } from '@/project/project-switch';
 import { closeProjectOn } from '@/project/windows';
@@ -47,8 +46,9 @@ export interface ProjectMachine {
     open(endpointId: string, projectId: string): Promise<SwitchOutcome>;
     openFolder(endpointId: string, folder: string, createFolder: boolean): Promise<SwitchOutcome>;
     /* What closing would end, asked of the machine; null for a machine that cannot be reached. */
-    closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ProjectClosingResult | null>;
-    close(endpointId: string, summary: ProjectSummary): Promise<void>;
+    closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ClosingAnswer | null>;
+    /* False when the project stays open; `letGo` runs once nothing can keep it open any more. */
+    close(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean>;
     remove(endpointId: string, projectId: string, removeFiles: boolean): Promise<void>;
     rename(project: ListedProject, name: string): Promise<void>;
     setColor(project: ListedProject, color: string): Promise<void>;
@@ -129,7 +129,7 @@ const LIVE_MACHINE: ProjectMachine = {
 };
 
 /* In the words the close dialog uses, so Voice asks what a person reads. */
-function closeConsequences(answer: ProjectClosingResult | null): string[] {
+function closeConsequences(answer: ClosingAnswer | null): string[] {
     if (answer === null) {
         return ['Its machine cannot be reached, so only this window lets go of it.'];
     }
@@ -137,6 +137,9 @@ function closeConsequences(answer: ProjectClosingResult | null): string[] {
         return [
             `${plural(answer.otherClients, 'other client')} still ${answer.otherClients === 1 ? 'has' : 'have'} it open, so nothing stops running. It moves to Recent here only.`
         ];
+    }
+    if (answer.sessions === null) {
+        return ['The machine did not say what is running in it. Every running session ends: a terminal loses its scrollback and an agent stops.'];
     }
     return answer.sessions === 0
         ? ['Nothing in it is running. It moves to Recent just as it was left.']
@@ -193,9 +196,13 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
             if (asksFirst(call)) {
                 return { confirmation: { title: `Close “${project.name}”?`, consequences: closeConsequences(answer) } };
             }
-            // Before the close, since the machine keeps a project running while one of its auxiliary windows still has it.
-            await closeAuxWindowsOf(endpointKey(endpointId, projectId));
-            await machine.close(endpointId, project.summary);
+            // The machine keeps a project running while one of its auxiliary windows still has it, so those go before it hears of the close.
+            if (!(await machine.close(endpointId, project.summary, () => closeAuxWindowsOf(endpointKey(endpointId, projectId))))) {
+                throw new ActionRefusal(
+                    'still-open',
+                    `“${project.name}” is still open: its save conflict was not left behind, or the tab beside it did not open. Do not claim it is closed.`
+                );
+            }
             return { output: { ...projectOutput(project), sessions: answer?.sessions ?? null, otherClients: answer?.otherClients ?? null } };
         },
         'project.create': async ({ endpointId, folder, createFolder }) => {

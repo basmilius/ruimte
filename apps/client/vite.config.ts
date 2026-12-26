@@ -129,7 +129,8 @@ function pdfjsAssets(): Plugin {
         configureServer: (server) => {
             server.middlewares.use(`/${base}`, (request, response, next) => {
                 const relative = normalize(decodeURIComponent((request.url ?? '').split('?')[0] ?? '')).replace(/^[/\\]+/, '');
-                const [folder = '', name = '', ...rest] = relative.split('/');
+                // `normalize` writes the separator of the system it runs on.
+                const [folder = '', name = '', ...rest] = relative.split(sep);
                 const file = join(root, folder, name);
                 if (rest.length > 0 || !folders.includes(folder) || name === '' || !shipped(name) || !existsSync(file)) {
                     next();

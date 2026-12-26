@@ -193,7 +193,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
                 throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
             }
             const state = useChats.getState().byKey[endpointKey(endpointOfNodeId(chatId), chatId)];
-            if (state) {
+            // A chat nobody opened here has a row too, with its status alone.
+            if (state && !state.historyPending) {
                 return { output: { chatId, chat, ...recentChatMessages(state.items, state.order, limit ?? 20) } };
             }
             // Voice says the rest of a long answer is a read away, also of a chat on a view nobody opened.

@@ -42,7 +42,7 @@ async function closeShownProject(): Promise<void> {
 
     const workspace = windowWorkspace();
 
-    if (!workspace || !(await confirmLeavingConflict())) {
+    if (!workspace) {
         return;
     }
 
@@ -53,26 +53,34 @@ async function closeShownProject(): Promise<void> {
     }
 }
 
-// The daemon can close a background project without switching the window to it.
-export async function closeProjectOn(endpointId: string, summary: ProjectSummary): Promise<void> {
-    if (isOpenHere(endpointId, summary.projectId)) {
-        const key = endpointKey(endpointId, summary.projectId);
-        const next = tabAfterClosing(key);
+/*
+ * The daemon can close a background project without switching the window to it. Answers false when the
+ * project stays open: the person kept an open conflict, or the tab beside it did not open. `letGo`
+ * runs once nothing can keep it open any more, before the machine hears of the close.
+ */
+export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
+    const key = endpointKey(endpointId, summary.projectId);
+    const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
 
-        if (next === null) {
-            // The switcher gives each project the whole window.
-            const tabs = useSettings.getState().projectNavigation === 'tabs';
-            await (!tabs || isOnlyTab(key) ? closeShownProject() : closeProject());
-
-            return;
-        }
-
+    if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
         const { endpointId: nextEndpointId, id: nextProjectId } = splitKey(next);
 
         if ((await openProject(nextEndpointId, nextProjectId)) !== 'done' || isOpenHere(endpointId, summary.projectId)) {
-            return;
+            return false;
         }
+    } else if (isOpenHere(endpointId, summary.projectId) && !(await confirmLeavingConflict())) {
+        return false;
+    }
+
+    await letGo();
+
+    if (isOpenHere(endpointId, summary.projectId)) {
+        // The switcher gives each project the whole window.
+        const tabs = useSettings.getState().projectNavigation === 'tabs';
+        await (!tabs || isOnlyTab(key) ? closeShownProject() : closeProject());
+
+        return true;
     }
 
     const transport = transportFor(endpointId);
@@ -83,6 +91,8 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
 
     // This client can close its copy even while the machine is offline.
     closeListedProjectLocally(endpointId, summary);
+
+    return true;
 }
 
 /* Cmd-click on macOS, Ctrl-click elsewhere: a project opens in a window of its own, the way a link opens in a new tab. */

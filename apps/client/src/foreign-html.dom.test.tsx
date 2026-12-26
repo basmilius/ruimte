@@ -188,6 +188,38 @@ describe('foreign css', () => {
     });
 });
 
+describe('foreign css that hides an outside url', () => {
+    const OUTSIDE = 'https://x.example/t.png';
+
+    test.each([
+        ['never closed', `body{background:url(${OUTSIDE}`],
+        ['never closed, in quotes', `body{background:url("${OUTSIDE}`],
+        ['an escaped backslash before an escape', `a{background:\\5c\\5c 75rl(${OUTSIDE})}`],
+        ['a backslash before an escape', `a{background:\\5c 75rl(${OUTSIDE})}`],
+        ['a line break escaped inside the quotes', 'a{background:url("https://x.\\\nexample/t.png")}'],
+        ['a comment inside the name', `a{background:u/**/rl(${OUTSIDE})}`],
+        ['an import inside the name', `a{background:u@import x;rl(${OUTSIDE})}`],
+        ['a data url that ends the string around it', `a{content:"url("data:image/png,;background:url(${OUTSIDE})")"}`],
+        ['a comment opened in what only looks like a url', `a{b:xurl(data:image/png,/*)"*/;background:url(${OUTSIDE})"}`]
+    ])('%s', (_, css) => {
+        const clean = sanitizeForeignCss(css);
+
+        // What a browser still reads as text of a string loads nothing.
+        expect(clean.replace(/"[^"\n]*"/g, '""')).not.toMatch(/url\((?!data:)/i);
+        expect(sanitizeForeignCss(clean)).toBe(clean);
+    });
+
+    test('goes from a style attribute too', () => {
+        const fragment = foreignHtmlFragment(`<p style="color: red; background: url(${OUTSIDE}">Hi</p>`, document, 1);
+
+        expect(fragment.querySelector('p')?.getAttribute('style')).toBe('color: red; background: none');
+    });
+
+    test('and an escape that is part of a name or a string keeps its meaning', () => {
+        expect(sanitizeForeignCss(String.raw`.md\:flex { content: "a\"b"; }`)).toBe(String.raw`.md\3a flex { content: "a\22 b"; }`);
+    });
+});
+
 describe('foreign css on the stage', () => {
     test('holds only inside the element that draws it, with the page itself read as that element', () => {
         const scoped = scopeForeignCss(

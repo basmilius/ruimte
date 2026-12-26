@@ -520,6 +520,21 @@ describe('answering', () => {
     });
 });
 
+describe('answering a computer use card', () => {
+    const answer = (answers: Answers) =>
+        fake(answers).registry.execute('computer.answerApproval', { requestId: 'computer-1', choice: 'once' }, PERSON_ACTION_CALL);
+
+    test('a link that drops is a failure to try again after, never a card that is gone', async () => {
+        const dropped = await answer({
+            'computer.answer': () => {
+                throw new TransportError('timeout', 'The machine did not answer.');
+            }
+        });
+        expect(dropped).toMatchObject({ status: 'failed', error: { code: 'timeout' } });
+        expect(await answer({ 'computer.answer': () => ({ accepted: false }) })).toMatchObject({ status: 'completed', output: { accepted: false } });
+    });
+});
+
 describe('reading', () => {
     test('a chat says what waits in it, approvals included, so Voice can tell the user', async () => {
         const { registry } = fake({}, { chat: () => rowOf(info({ queue: [{ id: 'm1', text: 'And the docs', createdAt: 3 }] })) });

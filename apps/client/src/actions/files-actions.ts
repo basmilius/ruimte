@@ -171,7 +171,9 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
             let text = wanted.join('\n');
             const cut = text.length > MAX_READ_CHARACTERS;
             if (cut) {
-                text = text.slice(0, MAX_READ_CHARACTERS);
+                // At the last whole line, so a read from `toLine + 1` skips nothing; only a first line too long by itself is cut inside.
+                const end = text.lastIndexOf('\n', MAX_READ_CHARACTERS);
+                text = text.slice(0, end === -1 ? MAX_READ_CHARACTERS : end);
             }
             const toLine = from - 1 + (cut ? text.split('\n').length : wanted.length);
             return {

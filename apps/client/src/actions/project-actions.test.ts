@@ -58,6 +58,7 @@ function fake(projects: ListedProject[], overrides: Partial<ProjectMachine> = {}
         closing: async () => ({ sessions: 2, otherClients: 0 }),
         close: async (_endpointId, row) => {
             calls.closed.push(row.projectId);
+            return true;
         },
         remove: async (_endpointId, projectId) => {
             calls.removed.push(projectId);
@@ -180,6 +181,14 @@ describe('project actions', () => {
             error: { code: 'already-closed' }
         });
         expect(calls.closed).toEqual(['atlas']);
+    });
+
+    test('a project the person chose to stay in is not said to be closed', async () => {
+        const { registry } = fake([listed('atlas', 'Atlas')], { close: async () => false });
+        expect(await registry.execute('project.close', { endpointId: 'mac', projectId: 'atlas' }, PERSON_ACTION_CALL)).toMatchObject({
+            status: 'failed',
+            error: { code: 'still-open' }
+        });
     });
 
     test('Voice renames and marks a project, and never uploads an image, creates or deletes one', async () => {

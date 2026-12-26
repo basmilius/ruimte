@@ -120,10 +120,6 @@
     --editor-whitespace: color-mix(in srgb, var(--text) 30%, transparent);
     /* The diagonal lines of the bands that frame the block a peek draws between the lines. */
     --editor-hatch: color-mix(in srgb, var(--text) 12%, transparent);
-    /* What the editor marks against the committed version: lines added, lines changed, and where lines were removed. */
-    --editor-added: var(--status-idle);
-    --editor-modified: var(--accent);
-    --editor-deleted: var(--status-error);
     /* The agent palette: the bar beside the lines an agent wrote and its cursor with its name. Six hues apart from the change colors above, each with enough contrast for `--agent-ink` on it. */
     --agent-1: #c4602f;
     --agent-2: #7c4dd8;
@@ -160,10 +156,8 @@
     /* The word beside the icon at the top of the sidebar, between the text and its muted tone. */
     --wordmark: #52525e;
     /* The ten colors a drawing may name. The file holds the name, never the value, so a sketch
-       reads in both themes and follows the accent when it asks for it. */
-    --draw-ink: var(--text);
-    --draw-muted: var(--text-muted);
-    --draw-accent: var(--accent);
+       reads in both themes and follows the accent when it asks for it. Ink, muted and accent are
+       the theme's own, declared for both themes at once below. */
     --draw-red: #d64545;
     --draw-orange: #d97706;
     --draw-yellow: #b7860b;
@@ -183,17 +177,6 @@
     --draw-paper-blue: #dbe9ff;
     --draw-paper-purple: #eadffb;
     --draw-paper-pink: #fde2ea;
-    /* The edge of that sheet: the same paper, a step deeper into its own color. */
-    --draw-edge-ink: color-mix(in oklab, var(--draw-paper-ink) 80%, var(--draw-ink));
-    --draw-edge-muted: color-mix(in oklab, var(--draw-paper-muted) 80%, var(--draw-muted));
-    --draw-edge-accent: color-mix(in oklab, var(--draw-paper-accent) 80%, var(--draw-accent));
-    --draw-edge-red: color-mix(in oklab, var(--draw-paper-red) 80%, var(--draw-red));
-    --draw-edge-orange: color-mix(in oklab, var(--draw-paper-orange) 80%, var(--draw-orange));
-    --draw-edge-yellow: color-mix(in oklab, var(--draw-paper-yellow) 80%, var(--draw-yellow));
-    --draw-edge-green: color-mix(in oklab, var(--draw-paper-green) 80%, var(--draw-green));
-    --draw-edge-blue: color-mix(in oklab, var(--draw-paper-blue) 80%, var(--draw-blue));
-    --draw-edge-purple: color-mix(in oklab, var(--draw-paper-purple) 80%, var(--draw-purple));
-    --draw-edge-pink: color-mix(in oklab, var(--draw-paper-pink) 80%, var(--draw-pink));
 }
 
 /* The same tokens in the dark theme; a value that does not change between themes is not repeated here. */
@@ -264,6 +247,31 @@
     --draw-paper-blue: #182f4b;
     --draw-paper-purple: #2e2148;
     --draw-paper-pink: #43212c;
+}
+
+/* What reads another token of its theme. A variable resolves where it is declared, so a part of the page in the other
+   theme, as an export draws, would inherit the colors of the window from a block for one theme. */
+:root,
+[data-theme] {
+    /* What the editor marks against the committed version: lines added, lines changed, and where lines were removed. */
+    --editor-added: var(--status-idle);
+    --editor-modified: var(--accent);
+    --editor-deleted: var(--status-error);
+    /* The drawing colors that follow the theme's own. */
+    --draw-ink: var(--text);
+    --draw-muted: var(--text-muted);
+    --draw-accent: var(--accent);
+    /* The edge of a sticky note's sheet: the same paper, a step deeper into its own color. */
+    --draw-edge-ink: color-mix(in oklab, var(--draw-paper-ink) 80%, var(--draw-ink));
+    --draw-edge-muted: color-mix(in oklab, var(--draw-paper-muted) 80%, var(--draw-muted));
+    --draw-edge-accent: color-mix(in oklab, var(--draw-paper-accent) 80%, var(--draw-accent));
+    --draw-edge-red: color-mix(in oklab, var(--draw-paper-red) 80%, var(--draw-red));
+    --draw-edge-orange: color-mix(in oklab, var(--draw-paper-orange) 80%, var(--draw-orange));
+    --draw-edge-yellow: color-mix(in oklab, var(--draw-paper-yellow) 80%, var(--draw-yellow));
+    --draw-edge-green: color-mix(in oklab, var(--draw-paper-green) 80%, var(--draw-green));
+    --draw-edge-blue: color-mix(in oklab, var(--draw-paper-blue) 80%, var(--draw-blue));
+    --draw-edge-purple: color-mix(in oklab, var(--draw-paper-purple) 80%, var(--draw-purple));
+    --draw-edge-pink: color-mix(in oklab, var(--draw-paper-pink) 80%, var(--draw-pink));
 }
 
 @theme {

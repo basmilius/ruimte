@@ -83,6 +83,18 @@ describe('file actions', () => {
         });
     });
 
+    test('a read over the character limit ends on a whole line, unless its first line is over it alone', async () => {
+        const reading = (text: string) => fakes({ 'fs.read': () => ({ kind: 'text', text, encoding: 'utf-8', size: text.length, mtime: 0 }) }).registry;
+        const input = { path: 'src/a.ts', fromLine: null, lines: null };
+        const lines = Array.from({ length: 400 }, () => 'x'.repeat(150));
+        const read = completed(await reading(lines.join('\n')).execute('file.read', input, VOICE_ACTION_CALL)).output;
+        expect(read).toMatchObject({ toLine: 264, totalLines: 400, truncated: true });
+        expect(read.text).toBe(lines.slice(0, 264).join('\n'));
+        const long = completed(await reading(`${'x'.repeat(50_000)}\nend`).execute('file.read', input, VOICE_ACTION_CALL)).output;
+        expect(long).toMatchObject({ toLine: 1, totalLines: 2, truncated: true });
+        expect(long.text).toHaveLength(40_000);
+    });
+
     test('searches run in the project folder, with a small default for Voice and the panel’s own limit for a person', async () => {
         const { registry, asked } = fakes({
             'fs.search': () => ({ files: ['src/a.ts'], truncated: false }),

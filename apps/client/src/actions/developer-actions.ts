@@ -23,6 +23,7 @@ import {
     type RequestType,
     type Worktree,
     hydrateGitDiff,
+    isAbsolutePath,
     isPathBelow,
     relativeTo
 } from '@ruimte/contracts';
@@ -63,6 +64,14 @@ interface Checkout {
     label: string;
 }
 
+/* A git run while it goes. One over several repositories is several requests, so a cancel is kept here for the ones still to come. */
+interface Run {
+    actor: ActionActor;
+    canceled: boolean;
+    /* Whether `git.cancel` can end it. */
+    stoppable: boolean;
+}
+
 type GitRun = ActionOutput<'git.publishBranch'>;
 type GitRuns = ActionOutput<'git.push'>;
 type Call = ActionCall<void> & { confirmed: boolean };
@@ -70,10 +79,6 @@ type Call = ActionCall<void> & { confirmed: boolean };
 /* A person's own dialogs already asked; everyone else answers the action's question first. */
 export function asksFirst(call: Call): boolean {
     return !call.confirmed && call.actor.kind !== 'person';
-}
-
-function isAbsolutePath(value: string): boolean {
-    return /^(\/|[A-Za-z]:[\\/])/.test(value);
 }
 
 /* What the panel calls a checkout: its path under the project folder, or its own name when it sits elsewhere. */
@@ -108,8 +113,9 @@ function remoteOf(status: GitStatus): string {
     return followsOwnBranch(status) ? status.upstream : 'the remote';
 }
 
+/* Every path once: git lists a file that is staged and changed again since in both groups. */
 function changedFiles(status: GitStatus, staged: boolean): string[] {
-    return status.files.filter((file) => (staged ? file.state === 'staged' : true)).map((file) => file.path);
+    return [...new Set(status.files.filter((file) => (staged ? file.state === 'staged' : true)).map((file) => file.path))];
 }
 
 function filesLine(paths: readonly string[]): string {
@@ -126,7 +132,7 @@ function filesLine(paths: readonly string[]): string {
  */
 export function developerActions(document: StoreApi<DocumentState>, overrides: Partial<DeveloperMachine> = {}): ActionHandlers<void> {
     const machine: DeveloperMachine = { ...LIVE_MACHINE, ...overrides };
-    const running = new Map<string, ActionActor>();
+    const running = new Map<string, Run>();
 
     const connected = (): Requester => {
         const transport = machine.transport();
@@ -202,12 +208,21 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
     const statusesOf = (checkouts: readonly Checkout[]): Promise<{ checkout: Checkout; status: GitStatus }[]> =>
         Promise.all(checkouts.map(async (checkout) => ({ checkout, status: await statusOf(checkout) })));
 
+    /* The id a request goes out under, refused once a cancel came in: the machine forgets one for a request it has not got yet. */
+    const actionIdOf = (run: string | null | undefined): string => {
+        const actionId = run ?? machine.runId();
+        if (running.get(actionId)?.canceled) {
+            throw new ActionRefusal('canceled', 'The action was canceled before git started here.');
+        }
+        return actionId;
+    };
+
     const runKind = async (
         checkout: Checkout,
         kind: GitActionKind,
         extra: Omit<GitActionPayload, 'cwd' | 'actionId' | 'kind'> = {},
         run: string | null | undefined = null
-    ): Promise<GitRun> => runOutput(checkout, await ask('git.action', { cwd: checkout.path, actionId: run ?? machine.runId(), kind, ...extra }));
+    ): Promise<GitRun> => runOutput(checkout, await ask('git.action', { cwd: checkout.path, actionId: actionIdOf(run), kind, ...extra }));
 
     /*
      * One checkout after another, never two at once. Named on its own, a refusal is the action's; over
@@ -368,7 +383,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             } else {
                 checkout = await checkoutOf(repository, call);
             }
-            const suggestion = await ask('git.suggestMessage', { cwd: checkout.path, actionId: run ?? machine.runId() });
+            const suggestion = await ask('git.suggestMessage', { cwd: checkout.path, actionId: actionIdOf(run) });
             return { output: { repository: checkout.label, ...suggestion } };
         },
         'git.commit': async ({ repository, message, body, push, stageAll, run, amend }, call) => {
@@ -478,13 +493,14 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 return { output: await runKind(checkout, 'checkout', { ref: branch, ...(stashFirst === true ? { stash: true } : {}) }, run) };
             }
             const status = await statusOf(checkout);
-            const dirty = status.files.length > 0;
+            const files = changedFiles(status, false);
+            const dirty = files.length > 0;
             if (dirty && !call.confirmed) {
                 return {
                     confirmation: {
                         title: `Switch ${checkout.label} to ${branch}?`,
                         consequences: [
-                            `${checkout.label} has ${plural(status.files.length, 'changed file')} on ${branchOf(status)}: ${filesLine(changedFiles(status, false))}.`,
+                            `${checkout.label} has ${plural(files.length, 'changed file')} on ${branchOf(status)}: ${filesLine(files)}.`,
                             'They go into a stash first, which git.popStash brings back.'
                         ]
                     }
@@ -548,7 +564,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             return { output: await runKind(checkout, 'stash-pop', { ref: stash }, run) };
         },
         'git.proposeResolution': async ({ repository, path, run }, call) => ({
-            output: await ask('git.resolveAi', { cwd: (await checkoutOf(repository, call)).path, path, actionId: run ?? machine.runId() })
+            output: await ask('git.resolveAi', { cwd: (await checkoutOf(repository, call)).path, path, actionId: actionIdOf(run) })
         }),
         'git.resolveConflict': async ({ repository, path, content, take, hash }, call) => {
             if ((content == null) === (take == null)) {
@@ -585,7 +601,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                     }
                 };
             }
-            const result = await ask('git.operation', { cwd: checkout.path, actionId: run ?? machine.runId(), action: step });
+            const result = await ask('git.operation', { cwd: checkout.path, actionId: actionIdOf(run), action: step });
             return { output: runOutput(checkout, result) };
         },
         'worktree.list': async () => {
@@ -671,7 +687,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             const result = await ask('git.worktree-merge', {
                 repo: folder,
                 path: worktree.path,
-                actionId: run ?? machine.runId(),
+                actionId: actionIdOf(run),
                 strategy,
                 subject,
                 ...(body == null ? {} : { body }),
@@ -695,18 +711,21 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 }
             };
         },
-        'worktree.remove': async ({ branch, force, stopAgent }) => {
-            const worktree = await worktreeNamed(branch, false);
+        'worktree.remove': async ({ path, force, stopAgent }) => {
+            const worktree = (await worktreesOf(false)).find((candidate) => candidate.path === path);
+            if (!worktree) {
+                throw new ActionRefusal('unknown-worktree', `${path} is not a worktree of this project.`);
+            }
             const result = await ask('git.worktree-remove', {
                 repo: projectFolder(),
-                path: worktree.path,
+                path,
                 ...(force === true ? { force: true } : {}),
                 ...(stopAgent === true ? { stopAgent: true } : {})
             });
-            return { output: { branch, branchDeleted: result.branchDeleted ?? null, branchCommit: result.branchCommit ?? null } };
+            return { output: { branch: worktree.branch, branchDeleted: result.branchDeleted ?? null, branchCommit: result.branchCommit ?? null } };
         },
         'operation.cancel': async ({ operationId }, call) => {
-            const mine = [...running].filter(([, actor]) => sameActor(actor, call.actor)).map(([run]) => run);
+            const mine = [...running].filter(([, { actor }]) => sameActor(actor, call.actor)).map(([run]) => run);
             if (operationId !== null && !operationId.startsWith(GIT_OPERATION)) {
                 throw new ActionRefusal(
                     'unknown-operation',
@@ -720,7 +739,18 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             const runs = run === null ? mine : [run];
             const operations = [];
             for (const each of runs) {
-                const going = running.has(each);
+                const going = running.get(each);
+                if (going?.stoppable === false) {
+                    operations.push({
+                        operationId: `${GIT_OPERATION}${each}`,
+                        status: 'left' as const,
+                        detail: 'Finishing an operation or taking one back cannot be stopped halfway, so git goes on with it.'
+                    });
+                    continue;
+                }
+                if (going) {
+                    going.canceled = true;
+                }
                 await ask('git.cancel', { actionId: each });
                 operations.push({
                     operationId: `${GIT_OPERATION}${each}`,
@@ -739,10 +769,10 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
      * one here, and the run is remembered under its caller until it answers.
      */
     const tracked =
-        <Name extends ActionName>(handler: ActionHandler<void, Name>): ActionHandler<void, Name> =>
+        <Name extends ActionName>(name: Name, handler: ActionHandler<void, Name>): ActionHandler<void, Name> =>
         async (input, call) => {
             const run = (input as { run?: string | null }).run ?? machine.runId();
-            running.set(run, call.actor);
+            running.set(run, { actor: call.actor, canceled: false, stoppable: name !== 'git.operation' });
             try {
                 return await handler({ ...input, run }, call);
             } finally {
@@ -752,7 +782,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
     return Object.fromEntries(
         Object.entries(handlers).map(([name, handler]) => [
             name,
-            'run' in ACTION_DEFINITIONS[name as ActionName].input.shape ? tracked(handler as ActionHandler<void, ActionName>) : handler
+            'run' in ACTION_DEFINITIONS[name as ActionName].input.shape ? tracked(name as ActionName, handler as ActionHandler<void, ActionName>) : handler
         ])
     ) as ActionHandlers<void>;
 }

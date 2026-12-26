@@ -77,10 +77,18 @@ export function hasNode(id: string) {
     return (canvas: CanvasState): boolean => canvas.nodes[id] !== undefined;
 }
 
-export function historyUndo(viewId: string, expectedDepth: number, stillThere?: (canvas: CanvasState) => boolean, steps = 1) {
+/* The last step of a canvas's history. Never its depth, which stays the same once the history is full. */
+export function lastStep(canvas: CanvasState): object | undefined {
+    return canvas.past.at(-1)?.mark;
+}
+
+/* Takes back the step an action just made, so it is called right after that action. */
+export function historyUndo(viewId: string, stillThere?: (canvas: CanvasState) => boolean, steps = 1) {
+    const made = lastStep(canvasNow(useDocument, viewId));
+
     return () => {
         const current = canvasNow(useDocument, viewId);
-        if (current.past.length !== expectedDepth || (stillThere && !stillThere(current))) {
+        if (lastStep(current) !== made || (stillThere && !stillThere(current))) {
             throw new ActionRefusal('stale-undo', 'The canvas changed after this action, so it cannot be safely undone here.');
         }
         for (let i = 0; i < steps; i++) {
