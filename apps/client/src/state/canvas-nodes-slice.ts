@@ -1,6 +1,6 @@
 import { DEFAULT_TITLES, emptyCanvasGroupIds, groupFrame, isUnknownNode, nodeColorPatch, withMemberIds } from '@ruimte/contracts';
 import { snapToGrid } from '@/canvas-model/math';
-import { arrangeGroupMembers } from '@/state/arrange-group';
+import { arrangedPlacement, arrangeGroupMembers } from '@/state/arrange-group';
 import type { CanvasState } from '@/state/canvas';
 import {
     anchorOf,
@@ -88,6 +88,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [copyId]: copy } }, [copyId]),
                 order: [...s.order, copyId],
                 selection: [copyId],
+                navigationId: copyId,
                 ...remember(s)
             }));
         },
@@ -115,6 +116,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [id]: { id, kind: 'unknown', title, ...frame, raw } as CanvasNode } }, [id]),
                 order: [...s.order, id],
                 selection: [id],
+                navigationId: id,
                 ...remember(s)
             }));
 
@@ -177,6 +179,7 @@ export function createCanvasNodesSlice(
                 nodes: droppedIntoGroups({ ...s, nodes: { ...s.nodes, [id]: added } }, [id]),
                 order: [...s.order, id],
                 selection: [id],
+                navigationId: id,
                 ...remember(s)
             }));
             return id;
@@ -205,7 +208,7 @@ export function createCanvasNodesSlice(
                 lines
             };
             placed.nodes = droppedIntoGroups(placed, members, id);
-            set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], ...remember(s) }));
+            set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], navigationId: id, ...remember(s) }));
             return id;
         },
         arrangeGroup(id) {
@@ -213,7 +216,7 @@ export function createCanvasNodesSlice(
             if (state.locks.move) {
                 return { refused: 'locked' };
             }
-            const result = arrangeGroupMembers(id, state.nodes, state.texts);
+            const result = arrangeGroupMembers(id, state);
             if ('refused' in result) {
                 return result;
             }
@@ -223,19 +226,7 @@ export function createCanvasNodesSlice(
             if (moved.length === 0 && !grew) {
                 return { moved };
             }
-            set((s) => {
-                const nodes = { ...s.nodes };
-                const texts = { ...s.texts };
-                for (const [movedId, to] of Object.entries(result.moves)) {
-                    if (nodes[movedId] !== undefined) {
-                        nodes[movedId] = { ...nodes[movedId], ...to };
-                    } else if (texts[movedId] !== undefined) {
-                        texts[movedId] = { ...texts[movedId], ...to };
-                    }
-                }
-                nodes[id] = { ...nodes[id]!, w: result.frame.w, h: result.frame.h };
-                return { nodes, texts, ...remember(s) };
-            });
+            set((s) => ({ ...arrangedPlacement(id, s, result.moves, result.frame), ...remember(s) }));
             return { moved };
         },
         deleteSelected() {

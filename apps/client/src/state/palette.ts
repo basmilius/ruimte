@@ -152,10 +152,8 @@ export function applyPalette(input: PaletteInput, options: { preview?: boolean }
         }
         return;
     }
-    // The picked colors, or the end of a preview: everything follows at once.
-    if (changed) {
+    // A picked swatch is in the stylesheet since its preview, so the end of a preview counts without a change too.
+    if (changed || usePalette.getState().previewing) {
         nextRevision(false);
-    } else if (usePalette.getState().previewing) {
-        usePalette.setState({ previewing: false });
     }
 }

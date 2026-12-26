@@ -8,7 +8,7 @@ import { storedIdLists } from '@/state/stored-json';
  * and not in the project's local file, since a field written there would be a new stored field, which
  * an older release drops. A loose tab keeps its pin in the pool (`state/files.ts`).
  */
-const VIEW_PINS_STORAGE_KEY = 'ruimte.tabs.pinnedViews';
+export const VIEW_PINS_STORAGE_KEY = 'ruimte.tabs.pinnedViews';
 
 const storedPins = storedIdLists(VIEW_PINS_STORAGE_KEY);
 
@@ -34,6 +34,11 @@ export const useViewPins = create<ViewPinsState>((set) => ({
         });
     }
 }));
+
+/* Every project shares the key, so a window that kept its first reading would write over the pins of the others. */
+export function reloadViewPins(): void {
+    useViewPins.setState({ pins: storedPins.read() ?? {} });
+}
 
 /* The project on screen, as the key its pins are under; null on the start screen. */
 function currentProjectKey(): string | null {

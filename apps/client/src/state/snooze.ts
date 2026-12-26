@@ -101,9 +101,16 @@ export const useSnoozes = create<SnoozeStore>((set, get) => {
             machines.get(endpointId)?.clear(nodeId);
         },
         receive(endpointId, snoozes) {
-            const byKey: Record<string, number> = dropEndpoint(get().byKey, endpointId);
+            const held = get().byKey;
+            const byKey: Record<string, number> = dropEndpoint(held, endpointId);
             for (const { nodeId, until } of snoozes) {
                 byKey[endpointKey(endpointId, nodeId)] = until;
+            }
+            // The machine does not know these yet, so its list says nothing about them.
+            for (const key of unsent) {
+                if (isOfEndpoint(key, endpointId) && held[key] !== undefined) {
+                    byKey[key] = held[key];
+                }
             }
             put(byKey);
         },

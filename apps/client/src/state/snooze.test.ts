@@ -118,11 +118,15 @@ class FakeTransport implements Transport {
         return () => this.statusHandlers.delete(handler);
     }
 
-    open(): void {
-        this.status = 'open';
+    setStatus(status: TransportStatus): void {
+        this.status = status;
         for (const handler of this.statusHandlers) {
-            handler('open');
+            handler(status);
         }
+    }
+
+    open(): void {
+        this.setStatus('open');
     }
 
     emit<E extends EventType>(event: E, payload: EventMap[E]): void {
@@ -182,7 +186,7 @@ describe('snoozes a machine keeps', () => {
         stop = watchSnoozes('Xk3p', transport);
         transport.open();
         await settle();
-        transport.status = 'closed';
+        transport.setStatus('closed');
         useSnoozes.getState().snooze('Xk3p', 't1', later);
         // One that ran out before the link came back goes nowhere.
         useSnoozes.getState().snooze('Xk3p', 't2', now - 1);
@@ -194,5 +198,15 @@ describe('snoozes a machine keeps', () => {
             { type: 'snooze.set', payload: { nodeId: 't1', until: later } },
             { type: 'snooze.clear', payload: { nodeId: 't3' } }
         ]);
+    });
+
+    test('a snooze set while the link was down goes over too when another change comes before the list', async () => {
+        stop = watchSnoozes('Xk3p', transport);
+        useSnoozes.getState().snooze('Xk3p', 't1', later);
+        transport.open();
+        transport.emit('snooze.changed', { snoozes: [{ projectId: 'p1', nodeId: 't2', until: later }] });
+        expect(useSnoozes.getState().byKey).toEqual({ 'Xk3p:t1': later, 'Xk3p:t2': later });
+        await settle();
+        expect(transport.sent).toContainEqual({ type: 'snooze.set', payload: { nodeId: 't1', until: later } });
     });
 });

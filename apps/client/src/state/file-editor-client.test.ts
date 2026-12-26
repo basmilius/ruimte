@@ -123,6 +123,8 @@ class FakeTransport implements Transport {
     forgotten = false;
     /* Set to refuse every save for a reason other than the rev, the way a full disk would. */
     failOnSave = false;
+    /* Set to refuse every open the way a link that is down does. */
+    failOnOpen = false;
     /* Requests of one kind for one view that wait until the test lets them through. */
     private readonly gates = new Map<string, Promise<void>>();
     private readonly arrivals = new Map<string, (call: Call) => void>();
@@ -165,6 +167,9 @@ class FakeTransport implements Transport {
 
     private answer<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
         if (type === `${this.channel}.open`) {
+            if (this.failOnOpen) {
+                return Promise.reject(new TransportError('not-connected', 'no link'));
+            }
             this.forgotten = false;
             return Promise.resolve({ document: this.document } as RequestMap[T]['result']);
         }
@@ -538,6 +543,20 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
             expect(harness.current().dirty).toBe(false);
         });
 
+        test('a view that came on screen while the link was down is opened by the resume', async () => {
+            harness.transport.failOnOpen = true;
+            harness.transport.reconnect();
+            documents().getState().setActiveView('view-1');
+            await tick();
+            expect(harness.editorOf('view-1').viewId).toBeNull();
+
+            harness.transport.failOnOpen = false;
+            await harness.client.resume();
+            await tick();
+            expect(kind.ids(harness.editorOf('view-1'))).toEqual(['a']);
+            expect(harness.editorOf('view-1').error).toBeNull();
+        });
+
         test('a cell closed while the link is down keeps its edits, and the resume writes them before the file closes', async () => {
             await open();
             harness.transport.status = 'closed';
@@ -897,6 +916,31 @@ describe('a drawing edited while an agent writes', () => {
         expect(DRAWING.ids(harness.current())).toEqual(['a', 'b']);
         harness.current().undo();
         expect(DRAWING.ids(harness.current())).toEqual(['a']);
+    });
+
+    test('a newer file over work drawn before the file arrived waits in the banner, and nothing is written', async () => {
+        const release = harness.transport.hold('open', 'view-1');
+        await open();
+        harness.editorOf('view-1').addElement(rect('x'));
+        release();
+        await tick();
+        harness.transport.changed('view-1', { version: 1, rev: 6, elements: [rect('a'), rect('b')] });
+        await tick(20);
+        expect(harness.current().conflict).toMatchObject({ rev: 6 });
+        expect(DRAWING.ids(harness.current())).toEqual(['x']);
+        expect(harness.transport.of('save')).toHaveLength(0);
+
+        // Once a person kept theirs, the drawing is theirs over that file, and the next change goes under it again.
+        const answered = harness.transport.hold('save', 'view-1');
+        const resolved = harness.client.resolveConflict('mine');
+        await tick();
+        harness.transport.changed('view-1', { version: 1, rev: 8, elements: [rect('x'), sun()] });
+        harness.current().addElement(rect('y'));
+        answered();
+        await resolved;
+        await tick(20);
+        expect(harness.current().conflict).toBeNull();
+        expect(DRAWING.ids(harness.current())).toEqual(['x', 'y', 'sun']);
     });
 
     test('only an element both sides changed goes to the banner, and nothing is written', async () => {

@@ -158,5 +158,5 @@ export function missingNotesNotice(releases: Release[], version: string | null, 
     if (version === null || loading || releases.some((release) => release.version === version)) {
         return null;
     }
-    return { text: `Notes for version ${version} are not available yet`, url: `${RELEASES_PAGE}/tag/v${version}` };
+    return { text: i18next.t('state:releaseNotes.missing', { version }), url: `${RELEASES_PAGE}/tag/v${version}` };
 }

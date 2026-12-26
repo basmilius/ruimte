@@ -118,14 +118,14 @@ export function openEditors(
 }
 
 /* Where a view on screen stands. A drawing and a diagram keep their camera in their own editor, a canvas in its own. */
-export function localOfView(view: ProjectView | undefined, peers: DocumentPeers): ProjectViewLocal {
-    if (view && isDrawingView(view)) {
+export function localOfView(view: ProjectView, peers: DocumentPeers): ProjectViewLocal {
+    if (isDrawingView(view)) {
         return { camera: peers.drawings.peek(view.id)?.getState().viewCamera() ?? null, focusedNodeId: null };
     }
-    if (view && isDiagramView(view)) {
+    if (isDiagramView(view)) {
         return { camera: peers.diagrams.peek(view.id)?.getState().viewCamera() ?? null, focusedNodeId: null };
     }
-    const canvas = canvasOf(view?.id, peers);
+    const canvas = canvasOf(view.id, peers);
     if (canvas === null) {
         return { camera: null, focusedNodeId: null };
     }

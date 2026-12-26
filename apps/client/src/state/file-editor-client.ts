@@ -85,7 +85,7 @@ interface OpenFile<TState, TDocument> {
     loaded: boolean;
     /* The rev a refused save was already tried again on, so a refusal never turns into a circle. */
     retriedRev: number | null;
-    /* The file as the daemon has it at the editor's rev, which unsaved work is rebased from. */
+    /* The file as the daemon has it at the editor's rev, which unsaved work is rebased from; null while that work did not grow from the file. */
     base: TDocument | null;
     /* A newer file that came while a save was out, taken up once that save is answered. */
     newer: TDocument | null;
@@ -188,6 +188,8 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             return;
         }
         this.reconnecting = false;
+        // A view that came on screen while the link was down could not open its file and is not held.
+        this.reconcile();
         await Promise.all(this.held().map((file) => this.reopen(file)));
     }
 
@@ -212,11 +214,11 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             return;
         }
         state.setConflict(null);
+        file.base = conflict;
         if (choice === 'theirs') {
             // The edit that caused the conflict still has a save waiting; it would write their file back as ours.
             this.cancelSave(file);
             state.applyDocument(conflict);
-            file.base = conflict;
             return;
         }
         state.setRev(conflict.rev);
@@ -488,7 +490,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         const early = before.dirty || before.edits > 0 ? before.exportContent() : null;
         before.load(file.viewId, document, local);
         file.loaded = true;
-        file.base = document;
+        file.base = early === null ? document : null;
         if (early !== null) {
             const state = file.store.getState();
             state.applyDocument(withContent(document, early));

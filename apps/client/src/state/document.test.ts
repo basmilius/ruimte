@@ -856,6 +856,12 @@ describe('a drawing view', () => {
     });
 });
 
+test('deleting a canvas on screen leaves no local record of it', () => {
+    useDocument.getState().deleteView('a');
+    expect(useDocument.getState().viewLocal.a).toBeUndefined();
+    expect(useDocument.getState().exportLocal().views.a).toBeUndefined();
+});
+
 describe('a view in the trash', () => {
     afterEach(() => {
         useDocument.getState().purgeTrash();

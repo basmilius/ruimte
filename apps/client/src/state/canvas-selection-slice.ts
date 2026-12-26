@@ -3,6 +3,7 @@ import { intersects } from '@/canvas-model/math';
 import { cameraToReveal } from '@/canvas-model/node-navigation';
 import type { CanvasState } from '@/state/canvas';
 import { maximizedNodeOf, type CanvasGet, type CanvasSet } from '@/state/canvas-model';
+import { textRect } from '@/state/edge-lines';
 import { announceActivation } from '@/state/node-activation';
 import { mergeSelection } from '@/state/selection';
 
@@ -32,7 +33,7 @@ export function createCanvasSelectionSlice(
                     .filter((node) => !hidden.has(node.id) && intersects(node, rect))
                     .map((node) => node.id),
                 ...Object.values(texts)
-                    .filter((text) => !hidden.has(text.id) && intersects({ x: text.x, y: text.y, w: text.size * 8, h: text.size * 1.4 }, rect))
+                    .filter((text) => !hidden.has(text.id) && intersects(textRect(text), rect))
                     .map((text) => text.id),
                 ...Object.values(lines)
                     .filter((line) => !hidden.has(line.id) && intersects(lineBounds(line), rect))

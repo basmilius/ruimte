@@ -4,10 +4,12 @@ import { BUILT_INS_DISABLED_KEY, followDisabledBuiltIns } from '@/extensions/bui
 import { applyStoredExtensionTheme, EXTENSION_THEME_STORAGE_KEY } from '@/extensions/themes';
 import { followLanguageAndRegion } from '@/i18n/index';
 import { ENDPOINTS_STORAGE_KEY, useEndpoints } from '@/state/endpoints';
+import { LAST_SEEN_STORAGE_KEY, reloadLastSeen } from '@/state/last-seen';
 import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
 import { reloadRoutineFailures, ROUTINE_FAILURES_KEY } from '@/state/routine-failures';
 import { SETTINGS_STORAGE_KEY, useSettings } from '@/state/settings';
 import { THEME_STORAGE_KEY, useTheme } from '@/state/theme';
+import { reloadViewPins, VIEW_PINS_STORAGE_KEY } from '@/state/view-pins';
 import { reloadOverrides, SHORTCUT_OVERRIDES_KEY } from '@/surface/shortcut-overrides';
 
 /* A language or a region picked in another window redraws this one too; reading the setting alone would not. */
@@ -23,8 +25,8 @@ function reloadSettings(): void {
 
 /*
  * The keys a person means for the whole app: the machines this client knows (with the keys it
- * pinned for them), the settings, the theme, the keys they rebound, the defaults a new agent starts with, the prompts they stashed, how the usage
- * page reads, which built-ins are off and which failed routines they looked at. What a window keeps for itself (the open view, the camera,
+ * pinned for them) and when each last had a link, the settings, the theme, the keys they rebound, the defaults a new agent starts with, the prompts they stashed, how the usage
+ * page reads, which built-ins are off, which failed routines they looked at and which views they pinned. What a window keeps for itself (the open view, the camera,
  * the panels) stays out of it.
  */
 export function startSharedStorage(target?: StorageTarget | null): () => void {
@@ -38,7 +40,9 @@ export function startSharedStorage(target?: StorageTarget | null): () => void {
         followOtherWindows(CHAT_PREFERENCES_KEY, reloadChatPreferences, target),
         followOtherWindows(CHAT_STASH_KEY, reloadStash, target),
         followOtherWindows(USAGE_PREFERENCES_KEY, reloadUsagePreferences, target),
-        followOtherWindows(ROUTINE_FAILURES_KEY, reloadRoutineFailures, target)
+        followOtherWindows(ROUTINE_FAILURES_KEY, reloadRoutineFailures, target),
+        followOtherWindows(LAST_SEEN_STORAGE_KEY, reloadLastSeen, target),
+        followOtherWindows(VIEW_PINS_STORAGE_KEY, reloadViewPins, target)
     ];
     return () => stops.forEach((stop) => stop());
 }

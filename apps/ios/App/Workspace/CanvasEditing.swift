@@ -153,16 +153,71 @@ enum CanvasEditing {
         }
     }
 
-    /// What the collapsed groups put out of sight, through the groups inside them.
+    /// The free texts and drawn lines a group holds, by the same rule as `members`: a text by the point it sits on, a
+    /// line by its center.
+    private static func marks(of group: JSONValue, in canvas: JSONValue) -> [JSONValue] {
+        let texts = canvas.list("texts")
+        let lines = canvas.list("lines")
+        if spellsOutMembers(group) {
+            let ids = Set(group.list("memberIds").compactMap(\.stringValue))
+            return (texts + lines).filter { ids.contains($0.stableID) }
+        }
+        let frame = rect(group)
+        return texts.filter { frame.contains(CGPoint(x: $0.number("x"), y: $0.number("y"))) }
+            + lines.filter {
+                frame.contains(
+                    CGPoint(
+                        x: ($0.number("x") + $0.number("endX")) / 2, y: ($0.number("y") + $0.number("endY")) / 2))
+            }
+    }
+
+    /// The ids of everything a group takes along, through the groups inside it; none for another node.
+    static func carried(by id: String, in canvas: JSONValue) -> Set<String> {
+        var carried = Set<String>()
+        var pending = canvas.list("nodes").filter { $0.stableID == id }
+        while let node = pending.popLast() {
+            guard node.text("kind") == "group" else { continue }
+            for member in members(of: node, in: canvas)
+            where member.stableID != id && carried.insert(member.stableID).inserted {
+                pending.append(member)
+            }
+            carried.formUnion(marks(of: node, in: canvas).map(\.stableID))
+        }
+        return carried
+    }
+
+    /// What the collapsed groups put out of sight: exactly what each would carry.
     static func hiddenIDs(in canvas: JSONValue) -> Set<String> {
-        var hidden = Set<String>()
-        var pending = canvas.list("nodes").filter { $0.text("kind") == "group" && $0["collapsed"]?.boolValue == true }
-        while let group = pending.popLast() {
-            for member in members(of: group, in: canvas) where hidden.insert(member.stableID).inserted {
-                if member.text("kind") == "group" { pending.append(member) }
+        canvas.list("nodes").filter { $0.text("kind") == "group" && isFolded($0) }.reduce(into: []) {
+            $0.formUnion(carried(by: $1.stableID, in: canvas))
+        }
+    }
+
+    /// The canvas with a node at the frame a drag left it at. A move keeps the size and takes along what a group
+    /// carries; a resize leaves that where it stands.
+    static func placing(_ canvas: JSONValue, id: String, at frame: CGRect) -> JSONValue {
+        guard let node = canvas.list("nodes").first(where: { $0.stableID == id }) else { return canvas }
+        let before = rect(node)
+        let carried = before.size == frame.size ? carried(by: id, in: canvas) : []
+        let across = Double(frame.minX - before.minX)
+        let down = Double(frame.minY - before.minY)
+        func shifted(_ item: JSONValue) -> JSONValue {
+            guard carried.contains(item.stableID) else { return item }
+            let steps = [("x", across), ("y", down), ("endX", across), ("endY", down)]
+            return steps.reduce(item) { moved, step in
+                let (key, distance) = step
+                return moved[key] == nil ? moved : moved.setting(key, .number(moved.number(key) + distance))
             }
         }
-        return hidden
+        let nodes = canvas.list("nodes").map { item in
+            guard item.stableID == id else { return shifted(item) }
+            return item.setting("x", .number(frame.minX)).setting("y", .number(frame.minY))
+                .setting("w", .number(frame.width)).setting("h", .number(frame.height))
+        }
+        let placed = canvas.setting("nodes", .array(nodes))
+        return ["texts", "lines"].reduce(placed) { result, key in
+            result[key] == nil ? result : result.setting(key, .array(result.list(key).map(shifted)))
+        }
     }
 
     /// The smallest open group in sight whose frame holds `point`, as a drop on the desktop picks it (`groupUnder`).
@@ -330,11 +385,16 @@ enum CanvasEditing {
 
     static func layoutNames(_ canvas: JSONValue) -> [String] { canvas.list("layouts").map { $0.text("name") } }
 
-    /// Where every node and text stands now, under a name; a layout of the same name gives way to it.
+    /// The height of a node folded to its header, as `COLLAPSED_NODE_PX` of the desktop has it.
+    private static let foldedHeight = 40.0
+
+    /// Where every node and text stands now, under a name; a layout of the same name gives way to it. A folded node
+    /// is kept at the height it opens to.
     static func savingLayout(_ canvas: JSONValue, name: String) -> JSONValue {
         var nodes: [String: JSONValue] = [:]
         for node in canvas.list("nodes") {
-            let box = rect(node)
+            var box = rect(node)
+            if isFolded(node) { box.size.height = node.number("expandedHeight", fallback: box.height) }
             nodes[node.stableID] = .object([
                 "x": .number(box.minX), "y": .number(box.minY), "w": .number(max(1, box.width)),
                 "h": .number(max(1, box.height)),
@@ -358,7 +418,14 @@ enum CanvasEditing {
                 return keys.reduce(item) { result, key in place[key].map { result.setting(key, $0) } ?? result }
             }
         }
-        return canvas.setting("nodes", .array(placed(canvas.list("nodes"), layout["nodes"], ["x", "y", "w", "h"])))
+        let nodes = placed(canvas.list("nodes"), layout["nodes"], ["x", "y", "w"]).map { node in
+            // An older version stored the header of a folded node, which says nothing of the height it opens to.
+            guard let height = layout["nodes"]?[node.stableID]?["h"], (height.numberValue ?? 0) > foldedHeight else {
+                return node
+            }
+            return node.setting(isFolded(node) ? "expandedHeight" : "h", height)
+        }
+        return canvas.setting("nodes", .array(nodes))
             .setting("texts", .array(placed(canvas.list("texts"), layout["texts"], ["x", "y"])))
     }
 

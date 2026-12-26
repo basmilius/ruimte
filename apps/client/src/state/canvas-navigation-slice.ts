@@ -41,7 +41,8 @@ export function createCanvasNavigationSlice(set: CanvasSet, get: CanvasGet): Pic
                 ...(next === null ? { pendingCamera: fit ? { kind: 'node', id, fit } : { kind: 'node', id } } : { camera: next, pendingCamera: null }),
                 // Another node would land under the maximized one.
                 ...(maximizedId !== id ? { maximizedId: null } : {}),
-                selection: [id]
+                selection: [id],
+                navigationId: id
             });
         },
         zoomToNode(id) {

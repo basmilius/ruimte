@@ -440,6 +440,35 @@ describe('the store and the tab hosts', () => {
         });
     });
 
+    describe('a close that waits at its question', () => {
+        const asked = (): Promise<boolean> => {
+            useFiles.getState().show({ tabs: [...useFiles.getState().tabs, ORDERS], active: ORDERS.key }, 5);
+            useFiles.getState().setUnsubmitted(ORDERS.key, true);
+            const closing = useFiles.getState().closeGuarded(ORDERS.key);
+            expect(useFiles.getState().discarding).toBe(ORDERS.key);
+            return closing;
+        };
+
+        test('stops when another project loads', async () => {
+            const closing = asked();
+            useFiles.getState().load('other', { tabs: [], expandedDirs: [] });
+            expect(await closing).toBe(false);
+        });
+
+        test('is done once the tab went another way, and the question goes with it', async () => {
+            const released = asked();
+            useFiles.getState().release(ORDERS.key);
+            expect(await released).toBe(true);
+            expect(useFiles.getState().discarding).toBeNull();
+            useDocument.getState().closeLoose(ORDERS.key);
+
+            const pruned = asked();
+            useDocument.getState().closeLoose(ORDERS.key);
+            expect(await pruned).toBe(true);
+            expect(useFiles.getState().discarding).toBeNull();
+        });
+    });
+
     describe('a project that opens', () => {
         test('brings the tabs the layout stands in cells, and drops the rest', () => {
             const a = tab('/p/a.ts');

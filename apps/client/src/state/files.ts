@@ -444,6 +444,15 @@ interface FilesStore extends TabPool {
     setExpandedDirs(dirs: string[]): void;
 }
 
+/* Who waits on the answer of a close that may ask a question first. */
+const waiting = new Map<string, ((closed: boolean) => void)[]>();
+
+function settle(key: string, closed: boolean): void {
+    const resolvers = waiting.get(key);
+    waiting.delete(key);
+    resolvers?.forEach((resolve) => resolve(closed));
+}
+
 /*
  * The files, diffs, commits and database views a person opened, with what the tree has unfolded.
  * Machine state in the project's local file (`project/panels-port.ts`), never in `project.json`. The
@@ -455,13 +464,6 @@ export const useFiles = create<FilesStore>((set, get) => {
         const at = layout === null ? null : locateView(layout, key);
         const cell = layout === null || at === null ? null : cellAt(layout, at);
         return cell === null ? [] : cellViewIds(cell).flatMap((id) => get().tabs.find((entry) => entry.key === id) ?? []);
-    };
-    /* Who waits on the answer of a close that may ask a question first. */
-    const waiting = new Map<string, ((closed: boolean) => void)[]>();
-    const settle = (key: string, closed: boolean): void => {
-        const resolvers = waiting.get(key);
-        waiting.delete(key);
-        resolvers?.forEach((resolve) => resolve(closed));
     };
     /* Leaves the pool and the cell that holds the tab, and goes where a closed tab goes. A view of the project only leaves its cell. */
     const closeNow = (key: string): void => {
@@ -550,6 +552,7 @@ export const useFiles = create<FilesStore>((set, get) => {
         load(projectId, state) {
             const { layout } = useDocument.getState();
             const placed = new Set(layout === null ? [] : viewIdsIn(layout));
+            const asked = [...waiting.keys()];
             set({
                 projectId,
                 tabs: state.tabs.filter((tab) => placed.has(tab.key)),
@@ -562,6 +565,8 @@ export const useFiles = create<FilesStore>((set, get) => {
                 createRequest: null,
                 recent: []
             });
+            // The tabs went with their project, so a close that goes on would act on the grid of the next one.
+            asked.forEach((key) => settle(key, false));
         },
         /* An open shows the file where the person works, like any view: a tab of a focused host, else in the
            place of the cell's view. Tabs beside it come from a drag. */
@@ -660,7 +665,8 @@ export const useFiles = create<FilesStore>((set, get) => {
         },
         release(key) {
             const { [key]: _dropped, ...unsubmitted } = get().unsubmitted;
-            set({ ...closeTab(get(), key), unsubmitted });
+            set({ ...closeTab(get(), key), unsubmitted, discarding: get().discarding === key ? null : get().discarding });
+            settle(key, true);
         },
         confirmDiscard() {
             const key = get().discarding;
@@ -737,7 +743,7 @@ export const useFiles = create<FilesStore>((set, get) => {
 function pruneLoose(): void {
     const { layout } = useDocument.getState();
     const placed = new Set(layout === null ? [] : viewIdsIn(layout));
-    const { tabs, unsubmitted, recent } = useFiles.getState();
+    const { tabs, unsubmitted, discarding, recent } = useFiles.getState();
     const gone = tabs.filter((tab) => !placed.has(tab.key));
     if (gone.length === 0) {
         return;
@@ -746,8 +752,10 @@ function pruneLoose(): void {
     useFiles.setState({
         tabs: tabs.filter((tab) => placed.has(tab.key)),
         unsubmitted: rest as Record<string, true>,
+        discarding: gone.some((tab) => tab.key === discarding) ? null : discarding,
         recent: gone.reduceRight((list, tab) => rememberClosed(list, tab), recent)
     });
+    gone.forEach((tab) => settle(tab.key, true));
 }
 
 // A project that loads is no close: its pool comes with it (`load`), and the stale one goes there.

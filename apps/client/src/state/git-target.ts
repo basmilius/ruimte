@@ -1,4 +1,4 @@
-import type { GitRepo, Worktree, WorktreeSet } from '@ruimte/contracts';
+import { groupRect, type GitRepo, type Worktree, type WorktreeSet } from '@ruimte/contracts';
 import { basenameOf } from '@/paths/file-path';
 import { carriedByGroups, type CanvasNode } from '@/state/canvas';
 import { shownChatOfNode } from '@/state/design-chat';
@@ -26,13 +26,14 @@ function boundGroupOf(nodes: Record<string, CanvasNode>, id: string): CanvasNode
     if (node.kind === 'group' && node.worktree) {
         return node;
     }
-    for (const group of Object.values(nodes)) {
-        // Held through a group inside it counts too, since a node made there starts in the same checkout.
-        if (group.kind === 'group' && group.worktree && carriedByGroups(nodes, {}, [group.id]).has(id)) {
-            return group;
-        }
-    }
-    return null;
+    // Held through a group inside it counts too, and the smallest one wins, since that is where a node made there starts.
+    const holding = Object.values(nodes).filter((group) => group.kind === 'group' && group.worktree && carriedByGroups(nodes, {}, [group.id]).has(id));
+    return holding.sort((a, b) => areaOf(a) - areaOf(b))[0] ?? null;
+}
+
+function areaOf(group: CanvasNode): number {
+    const { w, h } = groupRect(group);
+    return w * h;
 }
 
 /*

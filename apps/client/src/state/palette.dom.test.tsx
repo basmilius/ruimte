@@ -99,3 +99,13 @@ test('the end of a preview counts as a change of the picked colors, which is wha
     jest.advanceTimersByTime(200);
     expect(usePalette.getState().revision).toBe(before + 1);
 });
+
+test.each([10, 100])('picking a swatch that was previewed for %d ms counts as a new revision', (rested) => {
+    jest.useFakeTimers();
+    applyPalette({ light: { accent: '#123456' }, dark: { accent: '#123456' } });
+    applyPalette({ light: { accent: '#aa0000' }, dark: { accent: '#aa0000' } }, { preview: true });
+    jest.advanceTimersByTime(rested);
+    const before = usePalette.getState().revision;
+    applyPalette({ light: { accent: '#aa0000' }, dark: { accent: '#aa0000' } });
+    expect(usePalette.getState()).toMatchObject({ revision: before + 1, previewing: false });
+});

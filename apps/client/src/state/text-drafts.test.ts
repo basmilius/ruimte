@@ -126,6 +126,64 @@ describe('staged text', () => {
     });
 });
 
+describe('text staged while a save is out', () => {
+    const disk = { text: 'one', mtime: 1 };
+
+    test('is not written once that save lands, nor by the editor losing focus, but by a person', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await flush();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        const blurred = drafts.save(MACHINE, PATH, 'focusOut');
+        await link.land(2);
+        expect(await saving).toBe(false);
+        expect(await blurred).toBe(false);
+        expect(link.writes.map((write) => write.text)).toEqual(['typed']);
+        expect(draft()).toMatchObject({ disk: 'typed', text: 'typed, staged', mtime: 2, problem: null });
+
+        const manual = drafts.save(MACHINE, PATH);
+        await flush();
+        await link.land(3);
+        expect(await manual).toBe(true);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, staged', expectedMtime: 2 });
+    });
+
+    test('is not carried by a save that still waits for its participant', async () => {
+        const participant = deferred<void>();
+        const off = drafts.participate(MACHINE, PATH, () => participant.promise);
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await flush();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        participant.resolve();
+        expect(await saving).toBe(false);
+        expect(link.writes).toHaveLength(0);
+        expect(draft()).toMatchObject({ text: 'typed, staged', saving: false });
+        off();
+    });
+
+    test('is not written by a machine that is back after that save failed', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        void drafts.save(MACHINE, PATH, 'afterDelay');
+        await flush();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        await link.refuse('not-connected');
+        drafts.retry(MACHINE);
+        await flush();
+        expect(link.writes).toHaveLength(1);
+    });
+
+    test('goes along once a person typed on', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        void drafts.save(MACHINE, PATH, 'afterDelay');
+        await flush();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        drafts.edit(MACHINE, PATH, 'typed, staged, typed');
+        await link.land(2);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, staged, typed', expectedMtime: 2 });
+    });
+});
+
 describe('autosave', () => {
     test('saves once the typing has paused, over the mtime it read', async () => {
         drafts.edit(MACHINE, PATH, 'one two');
@@ -721,6 +779,8 @@ describe('the version that moved under unsaved text', () => {
         drafts.received(MACHINE, PATH, { text: 'theirs 2', mtime: 10 });
         expect(draft()?.incoming).toEqual({ text: 'theirs 2', mtime: 10 });
         drafts.discard(MACHINE, PATH);
+        // Another surface still shows the file, which is what is on disk now.
+        expect(draft()).toMatchObject({ disk: 'theirs 2', text: 'theirs 2', mtime: 10, problem: null });
         expect(draft()?.incoming).toBeUndefined();
     });
 });
