@@ -18,7 +18,8 @@ const AS_FILE = '';
 
 /* The text of the editor as it is now, or what the file read as while there is no editor, such as on a touch screen. */
 function useEditorText(editor: Editor | null, fallback: string): string {
-    const subscribe = (listener: () => void) => (editor === null ? () => undefined : editor.onChange(listener));
+    // Not `onChange`, which leaves out a reload, and a run would then send the SQL from before it.
+    const subscribe = (listener: () => void) => (editor === null ? () => undefined : editor.onTextChange(listener));
     return useSyncExternalStore(subscribe, () => editor?.getText() ?? fallback);
 }
 
