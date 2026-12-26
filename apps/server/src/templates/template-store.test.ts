@@ -149,9 +149,9 @@ describe('reading', () => {
         expect((await readdir(join(folder, '.ruimte'))).some((name) => name.startsWith('templates.json.corrupt-'))).toBe(true);
     });
 
-    test('a file with merge conflicts stays where it is and refuses a save', async () => {
-        // Longer than usual, as a repository with `conflict-marker-size` has them.
-        const conflicted = '<<<<<<<<<< HEAD\n{ "version": 1 }\n==========\n{}\n>>>>>>>>>> main\n';
+    // Git writes seven characters, unless `conflict-marker-size` says otherwise.
+    test.each([3, 7, 10])('a file with merge conflicts of %i characters stays where it is and refuses a save', async (size) => {
+        const conflicted = `${'<'.repeat(size)} HEAD\n{ "version": 1 }\n${'='.repeat(size)}\n{}\n${'>'.repeat(size)} main\n`;
         await mkdir(join(folder, '.ruimte'), { recursive: true });
         await writeFile(projectPath(), conflicted);
         const { project } = await store.list('c1', 'p1');
