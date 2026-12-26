@@ -51,10 +51,12 @@ type Inlining = {
     total: number;
     readonly texts: Map<string, string>;
     readonly copies: Map<string, readonly PageCopy[]>;
+    /* How many more second copies may be built. */
+    spare: number;
 };
 
-/* Pages that all frame each other have a copy for every way in, which doubles with each page; past this the first copy stands in. */
-const MAX_COPIES_PER_PAGE = 8;
+/* Pages that all frame each other have a copy for every way in, which doubles with each page; past this many the first copy stands in. */
+const MAX_SECOND_COPIES = 24;
 
 const FRAME_REFERENCE = /\bsrc\s*=\s*(["'])([^"']*)\1/gi;
 
@@ -72,7 +74,7 @@ const FRAME_REFERENCE = /\bsrc\s*=\s*(["'])([^"']*)\1/gi;
  */
 export async function inlineDesignPage(files: DesignFiles, file: string): Promise<string> {
     const page = await files.readPage(file);
-    const inlining: Inlining = { files, total: page.size, texts: new Map(), copies: new Map() };
+    const inlining: Inlining = { files, total: page.size, texts: new Map(), copies: new Map(), spare: MAX_SECOND_COPIES };
 
     return inlinePage(inlining, file, page.text, [file], { cut: new Set(), held: new Set() });
 }
@@ -173,11 +175,15 @@ async function pageUrl(inlining: Inlining, path: string, chain: readonly string[
     const copies = inlining.copies.get(path) ?? [];
     let copy = copies.find(({ cut, held }) => [...cut].every((page) => chain.includes(page)) && !chain.some((page) => held.has(page)));
 
-    if (copy === undefined && (frames === null || copies.length >= MAX_COPIES_PER_PAGE)) {
+    if (copy === undefined && (frames === null || inlining.spare === 0)) {
         copy = copies[0];
     }
 
     if (copy === undefined) {
+        if (copies.length > 0) {
+            inlining.spare--;
+        }
+
         copy = await framedPage(inlining, path, [...chain, path]);
         inlining.copies.set(path, [...copies, copy]);
     }

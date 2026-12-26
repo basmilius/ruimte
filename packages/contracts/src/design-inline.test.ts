@@ -78,6 +78,25 @@ describe('a page that frames another page of its folder', () => {
         expect([...reads.values()]).toEqual([1, 1, 1]);
     });
 
+    test('builds a bounded number of copies when many pages all frame each other', async () => {
+        const names = Array.from({ length: 12 }, (_, i) => `p${i}.html`);
+        const { files } = folder(
+            Object.fromEntries(names.map((name) => [name, names.map((other) => `<iframe src="${other}"></iframe>`).join('') + '<img src="a.png">']))
+        );
+        let built = 0;
+        const counted: DesignFiles = {
+            ...files,
+            readAsset: async () => {
+                built++;
+                throw new Error('not there');
+            }
+        };
+
+        await inlineDesignPage(counted, names[0]!);
+
+        expect(built).toBeLessThanOrEqual(names.length + 24);
+    });
+
     test('leaves a page that is not there, or past the bounds of a visual, as the path it was', async () => {
         const big = 'x'.repeat(DESIGN_PAGE_MAX_BYTES);
         const { files } = folder({ 'Overview.html': '<iframe src="gone.html"></iframe><iframe src="big.html"></iframe>', 'big.html': big });
