@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import type { Command } from '@/commands/behavior';
 import { runAction } from '@/extensions/action-runs';
 import { useInstalledExtensions } from '@/extensions/loader';
@@ -14,7 +15,7 @@ export function extensionCommands({ commands, slotEntries }: ExtensionRows): Com
         ? [
               {
                   id: 'extension:slots',
-                  label: useSlotOutlines.getState().on ? 'Hide extension slots' : 'Show extension slots',
+                  label: i18next.t(useSlotOutlines.getState().on ? 'shell:extensions.hideSlots' : 'shell:extensions.showSlots'),
                   run: () => useSlotOutlines.setState(({ on }) => ({ on: !on }))
               }
           ]
@@ -46,7 +47,7 @@ export function extensionCommands({ commands, slotEntries }: ExtensionRows): Com
                 ? [
                       {
                           id: `extension:${entry.id}`,
-                          label: entry.addsNode === true ? `Add ${title}` : title,
+                          label: entry.addsNode === true ? i18next.t('shell:extensions.addNode', { name: title }) : title,
                           run: () => void runAction({ ...entry, title }, context, 'commandPalette')
                       }
                   ]

@@ -2,10 +2,11 @@ import type { ExtensionManifest, ExtensionTheme } from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import { z } from 'zod';
 import type { LoadedExtension } from '@/extensions/host/client-api';
-import { useInstalledExtensions } from '@/extensions/installed';
+import { extensionFailed, useInstalledExtensions } from '@/extensions/installed';
 import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { contribute } from '@/state/extension-registry';
 import { storedJson } from '@/state/stored-json';
+import { fireAndForget } from '@/transport-api/transport';
 
 type Loads = typeof import('@/extensions/host/loads');
 
@@ -50,7 +51,12 @@ function writeDisabled(id: string, disabled: boolean): void {
 }
 
 function loadsModule(): Promise<Loads> {
-    loads ??= import('@/extensions/host/loads');
+    loads ??= import('@/extensions/host/loads').catch((e: unknown) => {
+        // Asked for again by the next start, or one failed download keeps every built-in off until a reload.
+        loads = null;
+
+        throw e;
+    });
 
     return loads;
 }
@@ -66,11 +72,23 @@ function nextRun(id: string): number {
 async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']>): Promise<void> {
     const { id } = builtIn.manifest;
     const run = nextRun(id);
-    const { registerExtension, forgetExtension } = await loadsModule();
+    let module: Loads;
+
+    try {
+        module = await loadsModule();
+    } catch (e) {
+        if (runs.get(id) === run) {
+            extensionFailed(id, e);
+        }
+
+        return;
+    }
 
     if (runs.get(id) !== run) {
         return;
     }
+
+    const { registerExtension, forgetExtension } = module;
 
     const extension: LoadedExtension = {
         manifest: builtIn.manifest,
@@ -96,7 +114,7 @@ async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']
         }
 
         forgetExtension(id);
-        useInstalledExtensions.setState((state) => ({ failures: { ...state.failures, [id]: e instanceof Error ? e.message : String(e) } }));
+        extensionFailed(id, e);
     }
 }
 
@@ -125,7 +143,7 @@ function followerOf(builtIn: BuiltIn): (enabled: boolean) => void {
 
         if (!wanted) {
             if (builtIn.activate !== undefined) {
-                void stop(id);
+                void fireAndForget('stop built-in', stop(id));
             }
 
             return;

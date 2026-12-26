@@ -103,6 +103,11 @@ export function installPack(bytes: Uint8Array): Promise<PackInstall> {
 export async function installFromStore(entry: ExtensionStoreEntry, fetcher: typeof fetch = fetch): Promise<PackInstall> {
     const link = machineInFront();
     const response = await fetcher(`${STORE_BASE}${entry.path}`);
+
+    if (!response.ok) {
+        throw new Error(`This pack could not be downloaded (${response.status})`);
+    }
+
     const bytes = new Uint8Array(await response.arrayBuffer());
 
     if ((await sha256Hex(bytes)) !== entry.sha256) {

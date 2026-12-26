@@ -649,7 +649,7 @@ export function clientApi(host: TestHost) {
                 return null;
             }
 
-            const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+            const agent = host.agentOf(chatId, host.nodes.get(chatId)?.viewId ?? '');
 
             return {
                 id: chatId,
@@ -1406,16 +1406,21 @@ export function clientApi(host: TestHost) {
             // A person confirms, as anywhere a node goes away.
             remove: (nodes: NodeRef[]) =>
                 host.settle('canvas.remove', [nodes], () => {
-                    host.canvasInFront();
+                    const viewId = host.canvasInFront();
+                    const ids = nodes.map((node) => node.id).filter((id) => host.nodes.get(id)?.viewId === viewId);
 
-                    const title = removeTitle(nodes.length);
-                    const body = removeBody(nodes.length, host.name);
+                    if (ids.length === 0) {
+                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                    }
+
+                    const title = removeTitle(ids.length);
+                    const body = removeBody(ids.length, host.name);
 
                     if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
                         throw new Refused('refused', 'The person kept them');
                     }
 
-                    host.remove(nodes.map((node) => node.id));
+                    host.remove(ids);
                 }),
             group: (nodes: NodeRef[]) =>
                 host.attempt('canvas.group', [nodes], () => {
@@ -1429,7 +1434,16 @@ export function clientApi(host: TestHost) {
                 }),
             link: (from: NodeRef, to: NodeRef) =>
                 host.attempt('canvas.link', [from, to], () => {
-                    host.nodeOnCanvas(from);
+                    const { viewId } = host.nodeOnCanvas(from);
+
+                    if (host.nodes.get(to.id)?.viewId !== viewId) {
+                        throw new Refused('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+                    }
+
+                    if (from.id === to.id) {
+                        throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+                    }
+
                     host.addEdge(from.id, to.id);
                     host.changed();
                 }),

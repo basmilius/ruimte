@@ -17,8 +17,14 @@ function announce(): void {
     }
 }
 
-/* False when the browser refused it, so the caller can say the value was not kept. */
+/* False when the browser refused it, so the caller can say the value was not kept. Undefined clears the key, as it does on a machine. */
 export function writeExtensionStorage(key: string, value: unknown): boolean {
+    if (value === undefined) {
+        removeExtensionStorage(key);
+
+        return true;
+    }
+
     const kept = storedJson(key, z.unknown()).write(value);
 
     announce();
@@ -57,7 +63,15 @@ export function subscribeStorage(listener: () => void): () => void {
     };
 }
 
-/* What a key holds now, or undefined for none: the same object for the same stored text. */
+function jsonOf(text: string): unknown {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+}
+
+/* What a key holds now, or undefined for none and for text that is no JSON: the same object for the same stored text. */
 export function readExtensionStorage(key: string): unknown {
     const text = storedText(key).read();
 
@@ -73,7 +87,7 @@ export function readExtensionStorage(key: string): unknown {
         return known.value;
     }
 
-    const value: unknown = JSON.parse(text);
+    const value = jsonOf(text);
 
     parsed.set(key, { text, value });
 

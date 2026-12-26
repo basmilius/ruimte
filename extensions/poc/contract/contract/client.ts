@@ -693,7 +693,11 @@ export function clientContract(open: OpenClientWorld): void {
                 ]
             });
 
-            world.api.canvas.link(REF, REF);
+            expect(world.api.canvas.link(REF, REF)).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(world.api.canvas.link(REF, { id: 'gone' })).toStrictEqual({
+                ok: false,
+                error: { code: 'not-found', message: 'No node gone on the canvas of note-1' }
+            });
             world.api.canvas.link({ id: 'shell-1' }, { id: 'chat-1' });
 
             expect(world.links()).toEqual([
@@ -708,6 +712,10 @@ export function clientContract(open: OpenClientWorld): void {
 
             world.select(['note-1', 'shell-1']);
 
+            expect(await api.canvas.remove([{ id: 'gone' }])).toStrictEqual({
+                ok: false,
+                error: { code: 'not-found', message: 'None of these nodes is on the canvas in front' }
+            });
             expect(await api.canvas.remove([REF])).toStrictEqual({ ok: true, value: undefined });
 
             const Selected = () => h('p', null, `selected ${api.useSelection().length}`);

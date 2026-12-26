@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { act } from 'react';
+import { BUILT_INS_DISABLED_KEY, defineBuiltIn } from '@/extensions/built-ins';
 import { ExtensionsPane } from '@/extensions/ExtensionsPane';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { useToasts } from '@/state/toasts';
@@ -56,6 +57,26 @@ afterEach(async () => {
     await mounted.unmount();
     windowWithBridge.ruimteDesktop = before;
     useInstalledExtensions.setState({ installed: [], failures: {} });
+});
+
+test('shows for each built-in whether that one is on, also right after another', async () => {
+    const takeOuts = ['Dawn', 'Dusk'].map((name) => defineBuiltIn({ manifest: { id: `acme.${name.toLowerCase()}`, name, version: '1.0.0', api: 1 } }));
+    const toggle = () => mounted.host.querySelector('[role="switch"]');
+
+    try {
+        await mounted.render(<ExtensionsPane />);
+        await clickOn(buttonNamed(mounted.host, 'Dawn') ?? null);
+        await clickOn(toggle());
+
+        expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+
+        await clickOn(buttonNamed(mounted.host, 'Dusk') ?? null);
+
+        expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    } finally {
+        takeOuts.forEach((takeOut) => takeOut());
+        localStorage.removeItem(BUILT_INS_DISABLED_KEY);
+    }
 });
 
 function manifestOf(permissions: Record<string, string>) {

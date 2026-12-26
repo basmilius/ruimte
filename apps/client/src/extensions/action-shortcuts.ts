@@ -1,3 +1,4 @@
+import { matchesShortcut, type KeyLike, type Shortcut } from '@adecore/ui';
 import { shortcutProblem } from '@ruimte/contracts';
 import { runAction } from '@/extensions/action-runs';
 import { baseContext, nodeInfoOf } from '@/extensions/slots';
@@ -15,20 +16,23 @@ export function assertShortcut(shortcut: string): void {
     }
 }
 
-export function matchesExtensionShortcut(
-    shortcut: string,
-    event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>,
-    apple: boolean
-): boolean {
-    const parts = shortcut.toLowerCase().split('+');
-    const key = parts.find((part) => !MODIFIERS.has(part));
+/* An extension writes its key in any case, `enter` as well as `Enter`, so it takes the spelling of `other`, the key it is held against. */
+export function extensionShortcut(written: string, other: string): Shortcut {
+    const parts = written.toLowerCase().split('+');
+    const key = parts.find((part) => !MODIFIERS.has(part)) ?? '';
 
-    return (
-        key === event.key.toLowerCase() &&
-        parts.includes('mod') === (apple ? event.metaKey : event.ctrlKey) &&
-        parts.includes('shift') === event.shiftKey &&
-        parts.includes('alt') === event.altKey
-    );
+    return {
+        mod: parts.includes('mod'),
+        ctrl: false,
+        meta: false,
+        alt: parts.includes('alt'),
+        shift: parts.includes('shift'),
+        key: other.toLowerCase() === key ? other : key.toUpperCase()
+    };
+}
+
+export function matchesExtensionShortcut(shortcut: string, event: KeyLike, apple: boolean): boolean {
+    return matchesShortcut(extensionShortcut(shortcut, event.key), event, apple);
 }
 
 /* Asked by the app's one listener, so a key an extension took is that listener's to swallow. */

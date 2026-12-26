@@ -43,6 +43,21 @@ function hasCommand(id: string): boolean {
 }
 
 describe('loading the extensions of the machine in front, on Station', () => {
+    test('takes back that the files of an extension did not come once a later sync has them', async () => {
+        const off = { ...writeExtension(folder, 'acme.off', ''), enabled: false };
+
+        useEndpoints.setState({ activeId: 'machine-files' });
+        answers.set('machine-files', Promise.resolve({ installed: [off], failures: { 'acme.off': 'The build is not done' } }));
+        await syncExtensions();
+
+        expect(useInstalledExtensions.getState().failures).toEqual({ 'acme.off': 'The build is not done' });
+
+        answers.set('machine-files', Promise.resolve({ installed: [off], failures: {} }));
+        await syncExtensions();
+
+        expect(useInstalledExtensions.getState().failures).toEqual({});
+    });
+
     test('takes down what the machine before had once another is in front, also while its list fails', async () => {
         const entry = writeExtension(
             folder,

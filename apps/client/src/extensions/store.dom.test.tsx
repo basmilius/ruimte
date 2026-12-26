@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { EXTENSION_PACK_MAX_UNPACKED_BYTES, type ExtensionInfo } from '@ruimte/contracts';
-import { installPack, readPack, removeExtension, setExtensionEnabled } from '@/extensions/store';
+import { installFromStore, installPack, readPack, removeExtension, setExtensionEnabled } from '@/extensions/store';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { TransportError } from '@/transport';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
@@ -101,6 +101,15 @@ describe('a change to an installed extension', () => {
 
         expect(await installPack(new Uint8Array([1]))).toEqual({ onMachine: false, machineFailure: 'The disk is full' });
     });
+});
+
+test('says a pack from the store could not be downloaded, rather than that it is another one', async () => {
+    const down = (async () => new Response('Not found', { status: 404 })) as unknown as typeof fetch;
+    const entry = { id: 'acme.counter', name: 'Counter', version: '1.0.0', path: 'packs/counter.rex', sha256: 'abc' };
+
+    machineWith([]);
+
+    await expect(installFromStore(entry, down)).rejects.toThrow('This pack could not be downloaded (404)');
 });
 
 describe('reading a pack from a file', () => {

@@ -284,7 +284,7 @@ describe('loading extensions', () => {
                 list: async () => installed,
                 link: async (devFolder: string) => {
                     if (devFolder === 'refused') {
-                        throw new Error('unknown permission');
+                        throw new Error("Error invoking remote method 'extensions:link': Error: unknown permission");
                     }
 
                     installed = [{ ...entry, dev: true }];
@@ -293,13 +293,17 @@ describe('loading extensions', () => {
         });
 
         try {
-            await followDevLinks([
-                { manifest: { ...entry.manifest, id: 'acme.refused' }, enabled: true, hash: 'dev-1', devFolder: 'refused', revision: 1 } as ExtensionInfo,
-                { manifest: entry.manifest, enabled: true, hash: 'dev-1', devFolder: folder, revision: 1 } as ExtensionInfo
-            ]);
+            const refused = { manifest: { ...entry.manifest, id: 'acme.refused' }, enabled: false, hash: 'dev-1', devFolder: 'refused', revision: 1 };
+            const next = { manifest: entry.manifest, enabled: true, hash: 'dev-1', devFolder: folder, revision: 1 };
+
+            await followDevLinks([refused, next] as ExtensionInfo[]);
 
             expect(hasCommand('acme.devnext')).toBe(true);
             expect(useInstalledExtensions.getState().failures['acme.refused']).toBe('unknown permission');
+
+            await followDevLinks([{ ...refused, devFolder: 'repaired', revision: 2 }, next] as ExtensionInfo[]);
+
+            expect(useInstalledExtensions.getState().failures['acme.refused']).toBeUndefined();
         } finally {
             installDesktop({ extensions: { list: async () => installed } as never });
         }
@@ -316,6 +320,25 @@ describe('loading extensions', () => {
 
         void syncExtensions();
         await until(() => hasCommand('acme.free'));
+    });
+
+    test('loads a new build in place of one whose top-level await never ends', async () => {
+        const stuck = writeExtension('acme.repaired', 'globalThis.__repairedBegan = true;\nawait new Promise(() => undefined);\n');
+        const fixed = writeFolderExtension(
+            join(folder, 'next'),
+            'acme.repaired',
+            "globalThis.__ruimteExtension.for('acme.repaired').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
+        );
+        const scope = globalThis as { __repairedBegan?: boolean };
+
+        installed = [stuck];
+        void syncExtensions();
+        await until(() => scope.__repairedBegan === true);
+        delete scope.__repairedBegan;
+        installed = [fixed];
+        await syncExtensions();
+
+        expect(hasCommand('acme.repaired')).toBe(true);
     });
 
     test('runs the code only once its stylesheet loaded', async () => {

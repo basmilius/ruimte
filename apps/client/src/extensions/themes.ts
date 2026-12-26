@@ -98,8 +98,13 @@ function paintColors(stored: StoredTheme | null): void {
     }
 }
 
-/* Before the first render, so the first pixel is already the chosen theme. Safe mode starts without one. */
+/* Moves on every choice, here or in another window, and every refresh, so a refresh that waited on the theme files never undoes a later one. */
+let generation = 0;
+
+/* Before the first render, so the first pixel is already the chosen theme, and again when another window chose one. Safe mode starts without one. */
 export function applyStoredExtensionTheme(): void {
+    generation += 1;
+
     if (!new URLSearchParams(window.location.search).has('safe-mode')) {
         paint(readStoredTheme());
     }
@@ -165,9 +170,6 @@ export async function listExtensionThemes(installed: readonly InstalledClientExt
 
     return [...builtInThemes(), ...loaded.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))];
 }
-
-/* Moves on every choice and every refresh, so a refresh that waited on the theme files never undoes a later one. */
-let generation = 0;
 
 export function chooseExtensionTheme(choice: ThemeChoice | null): void {
     generation += 1;

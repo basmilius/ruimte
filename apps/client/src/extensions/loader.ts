@@ -1,9 +1,10 @@
+import { messageOf } from '@adecore/ui';
 import { EXTENSION_ICON_PATH, type ExtensionInfo } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { desktop } from '@/desktop/bridge';
 import { wantsLoading, watchActivation } from '@/extensions/activation';
 import type { LoadedExtension } from '@/extensions/host/client-api';
-import { useInstalledExtensions } from '@/extensions/installed';
+import { extensionFailed, useInstalledExtensions } from '@/extensions/installed';
 import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { machineExtensions } from '@/extensions/station-files';
 import { refreshExtensionTheme } from '@/extensions/themes';
@@ -22,8 +23,6 @@ const loaded = new Map<string, string>();
  * chunk of an earlier load reaches the one in place.
  */
 let loads = 0;
-// By id, while its stylesheet and module load.
-const loading = new Set<string>();
 // How long a stylesheet may take to answer and load, past which its extension runs unstyled.
 const STYLESHEET_DEADLINE_MS = 15_000;
 let stopActivation: (() => void) | null = null;
@@ -31,6 +30,9 @@ let stopActivation: (() => void) | null = null;
 let syncs = 0;
 // On Station, the machine whose list this window runs, or null while it runs no machine's.
 let runningFor: string | null = null;
+// Why files did not come, as the last sync heard it, and which dev links the shell refused in the last round, both by id.
+let fileFailures: Readonly<Record<string, string>> = {};
+let linkFailures: Readonly<Record<string, string>> = {};
 
 export { extensionsInSafeMode };
 
@@ -38,8 +40,13 @@ export function extensionIconUrl(entry: InstalledClientExtension): string | null
     return entry.hasIcon === true ? `${entry.base}${EXTENSION_ICON_PATH}` : null;
 }
 
-function failed(id: string, e: unknown): void {
-    useInstalledExtensions.setState((state) => ({ failures: { ...state.failures, [id]: e instanceof Error ? e.message : String(e) } }));
+/* Puts what one round found in place of what the round before it found, and leaves every other failure, such as of a load, as it is. */
+function replaceFailures(before: Readonly<Record<string, string>>, next: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+    useInstalledExtensions.setState(({ failures }) => ({
+        failures: { ...Object.fromEntries(Object.entries(failures).filter(([id, reason]) => before[id] !== reason)), ...next }
+    }));
+
+    return next;
 }
 
 /*
@@ -122,10 +129,7 @@ export async function syncExtensions(): Promise<void> {
     }
 
     useInstalledExtensions.setState({ installed, listed: true });
-
-    for (const [id, failure] of Object.entries(answer.failures)) {
-        failed(id, failure);
-    }
+    fileFailures = replaceFailures(fileFailures, answer.failures);
 
     if (extensionsInSafeMode()) {
         return;
@@ -157,8 +161,8 @@ export async function syncExtensions(): Promise<void> {
         }
     }
 
-    // A load still under way that was taken down settles first, and syncs again once it has.
-    const fresh = wanted.filter((entry) => !loaded.has(entry.manifest.id) && !loading.has(entry.manifest.id));
+    // A load that was taken down may still be under way, or never end; the one that takes its place does not wait for it.
+    const fresh = wanted.filter((entry) => !loaded.has(entry.manifest.id));
 
     // Each on its own, so a module whose top-level await never ends holds up only itself.
     await Promise.all(fresh.map((entry) => load(entry, runtime)));
@@ -177,44 +181,35 @@ async function load(entry: InstalledClientExtension, { registerExtension, forget
     const root = `${entry.base.slice(0, -1)}~${++loads}/`;
     const current = registerExtension(extension, root);
 
-    let failedToLoad = false;
-
     loaded.set(id, entry.base);
-    loading.add(id);
 
     try {
-        await linkStylesheet(id, entry.base);
+        await linkStylesheet(id, entry.base, current);
 
         if (!current()) {
-            dropStylesheet(id);
-
             return;
         }
 
         await import(/* @vite-ignore */ `${root}client/index.js`);
-        useInstalledExtensions.setState(({ failures: { [id]: _cleared, ...failures } }) => ({ failures }));
+
+        if (current()) {
+            useInstalledExtensions.setState(({ failures: { [id]: _cleared, ...failures } }) => ({ failures }));
+        }
     } catch (e) {
         // Taken down while it loaded: what failed is a load nobody wants any more.
         if (!current()) {
             return;
         }
 
-        failedToLoad = true;
         forgetExtension(id);
         dropStylesheet(id);
         loaded.delete(id);
-        failed(id, e);
+        extensionFailed(id, e);
 
         if (entry.dev) {
             const { sendDevLog } = await import('@/extensions/dev-log');
 
             sendDevLog(id, 'error', [e]);
-        }
-    } finally {
-        loading.delete(id);
-
-        if (!failedToLoad && !current()) {
-            void syncExtensions();
         }
     }
 }
@@ -226,9 +221,10 @@ function stylesheetId(id: string): string {
 /*
  * The CSS the client part imported, bundled into one file. Linked and loaded before the code runs, so its first frame
  * is styled. A sheet that fails to load, or neither loads nor fails within the deadline, leaves the code to run unstyled
- * rather than not at all, and never keeps its extension loading.
+ * rather than not at all, and never keeps its extension loading. A load no longer `current` links none, since the page
+ * holds one sheet per extension and that is the one of the load in place.
  */
-async function linkStylesheet(id: string, base: string): Promise<void> {
+async function linkStylesheet(id: string, base: string, current: () => boolean): Promise<void> {
     const href = `${base}client/index.css`;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -245,7 +241,7 @@ async function linkStylesheet(id: string, base: string): Promise<void> {
             () => false
         );
 
-        if (!(await Promise.race([answered, deadline]))) {
+        if (!(await Promise.race([answered, deadline])) || !current()) {
             return;
         }
 
@@ -284,15 +280,18 @@ export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]
         await bridge.unlink(entry.manifest.id);
     }
 
+    const refused: Record<string, string> = {};
+
     // On or off as the machine keeps it, in the link itself: no window ever hears of a link a person turned off as on.
     for (const entry of linked) {
         try {
             await bridge.link(entry.devFolder as string, entry.revision ?? 0, entry.enabled);
         } catch (e) {
             // The shell refuses a manifest it cannot read, such as one from another branch, and the links after it still load.
-            failed(entry.manifest.id, e);
+            refused[entry.manifest.id] = messageOf(e);
         }
     }
 
+    linkFailures = replaceFailures(linkFailures, refused);
     await syncExtensions();
 }

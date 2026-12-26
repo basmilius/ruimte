@@ -327,6 +327,7 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
 function BuiltInDetail({ id }: { id: string }) {
     const { t } = useTranslation('settings');
     const entry = useContributions((state) => state.builtIns.find((each) => each.id === id));
+    const failure = useInstalledExtensions((state) => state.failures[id]);
     const [enabled, setEnabled] = useState(() => !readDisabled().includes(id));
 
     if (entry === undefined) {
@@ -343,6 +344,7 @@ function BuiltInDetail({ id }: { id: string }) {
                 badge={t('extensions.builtIn')}
                 description={entry.manifest.description}
             />
+            {failure !== undefined && <p className="text-sm text-status-error">{failure}</p>}
             <SettingsSection>
                 <SettingsRow
                     label={t('extensions.enabled')}
@@ -523,7 +525,7 @@ export function ExtensionsPane() {
                     ) : selected === DISK ? (
                         <DiskDetail onShown={setSelected} />
                     ) : builtIns.some((entry) => entry.id === selected) ? (
-                        <BuiltInDetail id={selected} />
+                        <BuiltInDetail key={selected} id={selected} />
                     ) : (
                         <InstalledDetail id={selected} onRemoved={() => setSelected(BROWSE)} />
                     )}

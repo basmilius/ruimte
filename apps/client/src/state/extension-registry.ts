@@ -141,7 +141,7 @@ interface SlashCommandContribution {
     expand: (args: string) => Promise<string>;
 }
 
-interface ReferenceContribution {
+export interface ReferenceContribution {
     id: string;
     title: string;
     list: () => Promise<readonly { id: string; name: string }[]>;

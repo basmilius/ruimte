@@ -1061,7 +1061,7 @@ export type NodeColor =
 export const canvas: {
     createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Result<NodeRef>;
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Result<void>;
-    /** A person confirms first; `refused` when they did not. */
+    /** A person confirms first; `refused` when they did not. `not-found` when none of the nodes is on the canvas in front. */
     remove(nodes: NodeRef[]): Promise<Result<void>>;
     createFile(path: string, options?: { near?: NodeRef[] }): Result<NodeRef>;
     createBrowser(url: string, options?: { near?: NodeRef[] }): Result<NodeRef>;
@@ -1070,6 +1070,7 @@ export const canvas: {
     update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Result<void>;
     writeNote(node: NodeRef, text: string): Result<void>;
     group(nodes: NodeRef[]): Result<NodeRef>;
+    /** `not-found` when the two are not on one canvas, `refused` for a node to itself or a folded one. Two that are linked already are fine. */
     link(from: NodeRef, to: NodeRef): Result<void>;
     unlink(from: NodeRef, to: NodeRef): Result<void>;
     select(nodes: NodeRef[]): void;

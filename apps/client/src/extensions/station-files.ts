@@ -102,7 +102,10 @@ async function cached(link: Link, info: ExtensionInfo, root: string): Promise<{ 
 
     const base = dev ? `${root}${info.manifest.id}/dev-${await digestOf(files)}/` : kept;
 
-    await put(cache, base, files);
+    // A put that fails drops the version, which for a dev link may be the one this window runs.
+    if ((await cache.match(`${base}${COMPLETE}`)) === undefined) {
+        await put(cache, base, files);
+    }
 
     return { base, hasIcon: files['assets/icon.svg'] !== undefined };
 }

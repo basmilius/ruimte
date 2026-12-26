@@ -41,11 +41,20 @@ function MenuItems({ kit: Kit, items, context, slot }: { kit: MenuKit; items: re
 
         if ('actionId' in item) {
             const action = entries.find((entry) => entry.id === item.actionId);
-            // What the action's own slot here says, when it has one, also whether it can run.
-            const disabled = action === undefined ? false : (resolveSlot([action], slot, context)[0]?.disabled ?? false);
 
-            return action === undefined ? null : (
-                <Kit.Item key={action.id} disabled={disabled} onClick={() => void runAction(action, context, slot)}>
+            if (action === undefined) {
+                return null;
+            }
+
+            const answer = resolveSlot([action], slot, context)[0];
+
+            // Without a slot of its own here, the menu alone decides that the action shows.
+            if (answer === undefined && action.slots[slot] !== undefined) {
+                return null;
+            }
+
+            return (
+                <Kit.Item key={action.id} disabled={answer?.disabled ?? false} onClick={() => void runAction(action, context, slot)}>
                     {action.icon !== undefined && <Icon icon={action.icon} size={14} />} {action.title}
                 </Kit.Item>
             );

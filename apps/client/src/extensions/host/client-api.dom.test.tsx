@@ -8,6 +8,7 @@ import { folderWatches } from '@/controllers/fs-watch';
 import type { OpenedFile } from '@/desktop/bridge';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
+import { HostDialogs } from '@/extensions/host/host-dialogs';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { nodeInfoOf } from '@/extensions/slots';
 import { provideRender } from '@/render-port/render-port';
@@ -456,9 +457,9 @@ describe('the client API', () => {
     test('asks a person in their own words before it removes nodes, and answers refused when they keep them', async () => {
         const { api } = loaded({ 'canvas.write': 'Tidies up' });
 
-        focusedCanvas().setState({ viewId: 'view-1' });
+        focusedCanvas().setState({ viewId: 'view-1', nodes: { one: { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 320, h: 200 } as CanvasNode } });
 
-        const removing = api.canvas.remove([{ id: 'one' }]);
+        const removing = api.canvas.remove([{ id: 'one' }, { id: 'elsewhere' }]);
 
         await until(() => useHostDialog.getState().request !== null);
 
@@ -468,6 +469,106 @@ describe('the client API', () => {
         useHostDialog.getState().request?.answer(null);
 
         expect(await removing).toMatchObject({ ok: false, error: { code: 'refused' } });
+    });
+
+    test('answers not-found for nodes that are not on the canvas in front, asks nothing and leaves the selection', async () => {
+        const { api } = loaded({ 'canvas.write': 'Tidies up' });
+
+        focusedCanvas().setState({
+            viewId: 'view-1',
+            nodes: { one: { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 320, h: 200 } as CanvasNode },
+            selection: ['one']
+        });
+
+        expect(await api.canvas.remove([{ id: 'elsewhere' }])).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        expect(useHostDialog.getState().request).toBeNull();
+        expect(focusedCanvas().getState().selection).toEqual(['one']);
+    });
+
+    test('says when it drew no line, and is content with one that is there already', () => {
+        const { api } = loaded({ 'canvas.write': 'Links' });
+        const at = (id: string, collapsed?: boolean) => ({ id, kind: 'note', title: id, x: 0, y: 0, w: 320, h: 200, collapsed }) as CanvasNode;
+
+        const canvas = defaultCanvases.of('view-link');
+
+        canvas.setState({ viewId: 'view-link', nodes: { one: at('one'), two: at('two'), folded: at('folded', true) }, edges: [] });
+
+        try {
+            expect(api.canvas.link({ id: 'one' }, { id: 'gone' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+            expect(api.canvas.link({ id: 'one' }, { id: 'folded' })).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(api.canvas.link({ id: 'one' }, { id: 'two' })).toEqual({ ok: true, value: undefined });
+            expect(api.canvas.link({ id: 'one' }, { id: 'two' })).toEqual({ ok: true, value: undefined });
+            expect(canvas.getState().edges).toHaveLength(1);
+        } finally {
+            defaultCanvases.release('view-link');
+        }
+    });
+
+    test('answers the item a person picked when two share a label, and starts the next question at its first item', async () => {
+        const { api } = loaded();
+        const choose = async (row: number): Promise<void> => {
+            await clickOn(document.querySelector('[role="combobox"]'));
+            await until(() => document.querySelectorAll('[role="option"]').length === 2);
+            await clickOn(document.querySelectorAll('[role="option"]')[row] ?? null);
+        };
+        const ok = async (): Promise<void> => clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'OK') ?? null);
+        const files = [{ path: 'a/index.ts' }, { path: 'b/index.ts' }];
+
+        mounted = mount();
+        await mounted.render(<HostDialogs />);
+
+        const file = api.host.pick({ title: 'Which file?', items: files, label: () => 'index.ts' });
+
+        await until(() => document.querySelector('[role="combobox"]') !== null);
+        await choose(1);
+        await ok();
+
+        expect(await file).toBe(files[1] as { path: string });
+
+        const next = api.host.pick({ title: 'Which one now?', items: files, label: () => 'index.ts' });
+
+        await until(() => document.body.textContent?.includes('Which one now?') ?? false);
+        await ok();
+
+        expect(await next).toBe(files[0] as { path: string });
+    });
+
+    test('holds nothing of a listener the extension stopped itself', () => {
+        const { extension, api } = loaded();
+        const stops = [api.onEvent('view.changed', () => undefined), api.storage.watch('count', () => undefined)];
+
+        expect(extension.disposers).toHaveLength(2);
+
+        stops.forEach((stop) => stop());
+
+        expect(extension.disposers).toHaveLength(0);
+    });
+
+    test('clears a key on this computer that is set to undefined, and reads text that is no JSON as nothing', async () => {
+        const { api } = loaded();
+
+        function Choice() {
+            const [choice, setChoice] = api.useStorage<string | undefined>('choice', undefined);
+
+            return <button onClick={() => setChoice(choice === undefined ? 'kept' : undefined)}>{choice ?? 'none'}</button>;
+        }
+
+        localStorage.setItem('ruimte.extension.acme.probe.choice', 'undefined');
+        api.defineSidebarCard({ id: 'choice', title: 'Choice', component: async () => ({ default: Choice }) });
+
+        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/choice');
+
+        mounted = mount();
+        await mounted.render(createElement(card?.component as ComponentType));
+        await until(() => mounted?.host.textContent === 'none');
+        await clickOn(mounted.host.querySelector('button'));
+
+        expect(mounted.host.textContent).toBe('kept');
+
+        await clickOn(mounted.host.querySelector('button'));
+
+        expect(mounted.host.textContent).toBe('none');
+        expect(localStorage.getItem('ruimte.extension.acme.probe.choice')).toBeNull();
     });
 
     test('moves what an older version of a node stored up before it draws, and saves it with the version it is now', async () => {
@@ -700,6 +801,53 @@ describe('the client API', () => {
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.other', key: 'count', value: 9 }));
 
         expect(mounted.host.textContent).toBe('count 0');
+    });
+
+    test("keeps what was typed while the machine tells of an earlier write, and shows another client's write once its own are answered", async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+        const replies: (() => void)[] = [];
+        const tell = (value: string) => act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'text', value }));
+        const reply = () => act(async () => replies.shift()?.());
+
+        machine.answer('extension.storageGet', () => ({}));
+        machine.answer('extension.storageSet', () => new Promise((resolve) => replies.push(() => resolve({}))));
+        disconnect = connectFakeMachine(machine);
+
+        function Field() {
+            const [text, setText] = api.useStorage('text', '', 'machine');
+
+            return <button onClick={() => setText(`${text}x`)}>text {text}</button>;
+        }
+
+        api.defineSidebarCard({ id: 'text', title: 'Text', component: async () => ({ default: Field }) });
+
+        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/text');
+
+        mounted = mount();
+        await mounted.render(createElement(card?.component as ComponentType));
+        await until(() => mounted?.host.textContent === 'text ');
+        await clickOn(mounted.host.querySelector('button'));
+        await clickOn(mounted.host.querySelector('button'));
+        await tell('x');
+
+        expect(mounted.host.textContent).toBe('text xx');
+
+        await reply();
+        await clickOn(mounted.host.querySelector('button'));
+
+        expect(machine.requests('extension.storageSet').map(({ value }) => value)).toEqual(['x', 'xx', 'xxx']);
+
+        await tell('xx');
+        await reply();
+        await tell('xxx');
+        await tell('from elsewhere');
+
+        expect(mounted.host.textContent).toBe('text xxx');
+
+        await reply();
+
+        expect(mounted.host.textContent).toBe('text from elsewhere');
     });
 
     test('goes back to what the machine holds when it refuses a write, and says so', async () => {
