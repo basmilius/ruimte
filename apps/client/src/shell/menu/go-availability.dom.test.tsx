@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { Editor } from '@adecore/editor';
-import { isApplePlatform } from '@adecore/ui';
-import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
+import type { ProjectNode } from '@ruimte/contracts';
 import type { MenuNode } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { registerFocusedLanguage } from '@/language/focused-language';
@@ -12,12 +11,13 @@ import { focusedCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { registerFocusedEditor } from '@/surface/panels/focused-editor';
 import { openCanvasPage, type CanvasPage } from '../../../testing/canvas-page';
-import { until } from '../../../testing/dom';
+import { MOD, until } from '../../../testing/dom';
 import { FakeMachine } from '../../../testing/fake-machine';
+import { emptyCanvas } from '../../../testing/project-fixtures';
 import { menuContext } from './context';
 import { menuModel } from './model';
 
-const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] };
+const MAIN = emptyCanvas();
 const LEFT: ProjectNode = { id: 'left', kind: 'note', title: 'Left', body: '', x: 0, y: 0, w: 200, h: 100 };
 let canvas: CanvasPage;
 
@@ -179,12 +179,11 @@ test('a menu read finds the active cell editor without stealing keyboard focus',
 
 test('empty view, focus and camera keys stay free while node keys prevent browser history navigation', async () => {
     const surface = canvas.page.host.querySelector<HTMLElement>('[data-canvas-surface]')!;
-    const mod = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
     for (const init of [
-        { key: '[', code: 'BracketLeft', shiftKey: true, ...mod },
-        { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, ...mod },
-        { key: '[', code: 'BracketLeft', altKey: true, ...mod }
+        { key: '[', code: 'BracketLeft', shiftKey: true, ...MOD },
+        { key: 'ArrowLeft', code: 'ArrowLeft', altKey: true, ...MOD },
+        { key: '[', code: 'BracketLeft', altKey: true, ...MOD }
     ]) {
         const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
         await act(async () => {
@@ -215,7 +214,7 @@ test('empty view, focus and camera keys stay free while node keys prevent browse
 
     const targetCamera = { x: 777, y: 200, zoom: 1 };
     setHistory('main', { back: [{ camera: targetCamera, nodeId: null }], forward: [], at: null, burst: null });
-    const back = new KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', altKey: true, ...mod, bubbles: true, cancelable: true });
+    const back = new KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', altKey: true, ...MOD, bubbles: true, cancelable: true });
     await act(async () => {
         surface.dispatchEvent(back);
     });

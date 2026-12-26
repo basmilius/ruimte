@@ -25,7 +25,7 @@ import {
 import { canDragTabs, canOpenWindows, endTabDrag, openInNewWindow, startWindowDrag, tearOffTab, tearOutTab, wantsNewWindow } from '@/project/windows';
 import { sidebarWaitingCount, useWaitingCount } from '@/state/attention';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { splitKey } from '@/state/keys';
+import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList, type ProjectRow } from '@/state/project-list';
 import { useServers } from '@/state/server';
@@ -67,7 +67,7 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                 rows
                     .filter(
                         (row) =>
-                            tabs.keys.includes(`${row.endpointId}:${row.summary.projectId}`) &&
+                            tabs.keys.includes(endpointKey(row.endpointId, row.summary.projectId)) &&
                             !(row.endpointId === currentEndpointId && row.summary.projectId === current?.projectId)
                     )
                     .map((row) => row.endpointId)
@@ -83,7 +83,7 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
     const servers = useServers((s) => s.byEndpoint);
     const [menuKey, setMenuKey] = useState<string | null>(null);
 
-    const byKey = new Map<string, ProjectRow>(rows.map((row) => [`${row.endpointId}:${row.summary.projectId}`, row]));
+    const byKey = new Map<string, ProjectRow>(rows.map((row) => [endpointKey(row.endpointId, row.summary.projectId), row]));
     const shown = tabs.keys.filter((key) => byKey.has(key));
     const menuRow = menuKey === null ? null : (byKey.get(menuKey) ?? null);
 

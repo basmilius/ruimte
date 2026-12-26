@@ -15,16 +15,14 @@ export function ProjectStartScreen() {
         <ScrollArea className="absolute inset-0 bg-surface" viewportClassName="flex p-6">
             <section className="m-auto flex w-full max-w-2xl flex-col gap-8" aria-labelledby="project-start-title">
                 <div className="flex flex-col items-center gap-3 text-center">
-                    <span style={{ color: project.color }}>
-                        <ProjectGlyph
-                            projectId={project.projectId}
-                            endpointId={endpointId ?? undefined}
-                            icon={project.icon}
-                            color={project.color}
-                            size={48}
-                            scratch={isScratchProject(project)}
-                        />
-                    </span>
+                    <ProjectGlyph
+                        projectId={project.projectId}
+                        endpointId={endpointId ?? undefined}
+                        icon={project.icon}
+                        color={project.color}
+                        size={48}
+                        scratch={isScratchProject(project)}
+                    />
                     <div className="flex min-w-0 max-w-full flex-col gap-1">
                         <h1 id="project-start-title" className="break-words text-xl font-semibold text-balance text-text">
                             {project.name}

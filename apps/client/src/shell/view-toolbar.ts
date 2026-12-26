@@ -10,9 +10,9 @@ import { isLooseView, type CellView } from '@/surface/cell-view';
 import { useNodeHost, type NodeHost } from '@/surface/nodes/node-host';
 import { useSessionPortControl } from '@/terminal/session-port-controls';
 
-export const KINDS_WITH_TOOLBAR = new Set<ProjectViewKind>(['browser', 'device', 'terminal', 'file', 'diagram', 'chat', 'artifact', 'design']);
+const KINDS_WITH_TOOLBAR = new Set<ProjectViewKind>(['browser', 'device', 'terminal', 'file', 'diagram', 'chat', 'artifact', 'design']);
 
-export function chatIdOf(view: CellView | null): string {
+function chatIdOf(view: CellView | null): string {
     return view?.kind === 'chat' || view?.kind === 'design' ? view.id : '';
 }
 
@@ -57,12 +57,12 @@ export function useViewToolbarLeads(view: CellView | null): boolean {
 }
 
 /* Whether the agent of this chat or terminal operates the machine right now. */
-export function useOperatesComputer(view: CellView | null): boolean {
+function useOperatesComputer(view: CellView | null): boolean {
     const endpointId = useEndpointId();
 
     return useNodeComputerSession(endpointId, view?.kind === 'terminal' ? view.id : chatIdOf(view)) !== null;
 }
 
-export function useIsFork(view: CellView | null): boolean {
+function useIsFork(view: CellView | null): boolean {
     return useChatRow(chatIdOf(view), (row) => row?.info.forkOf !== undefined);
 }

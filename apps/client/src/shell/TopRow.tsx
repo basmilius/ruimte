@@ -18,7 +18,7 @@ const ProjectTabs = lazyNamed(() => import('@/shell/ProjectTabs'), 'ProjectTabs'
 
 /*
  * The band above the work: the project, and beside it the bar of a lone cell, which the cell draws in
- * the row's slot. Its tools went to the rail, so nothing else stands here.
+ * the row's slot.
  */
 export function TopRow() {
     const { t } = useTranslation('shell');
@@ -61,7 +61,7 @@ export function TopRow() {
             }
         >
             {tabs ? (
-                <ErrorBoundary label={t('projectTabs.failed')} resetKeys={[tabs]} className="flex min-w-0 grow">
+                <ErrorBoundary label={t('projectTabs.failed')} className="flex min-w-0 grow">
                     <LazyBoundary fallback={<div className="grow" />}>
                         <ProjectTabs dirty={dirty} />
                     </LazyBoundary>

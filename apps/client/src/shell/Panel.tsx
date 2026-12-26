@@ -4,17 +4,15 @@ import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasOverlayControls } from '@/desktop/bridge';
 import { SlotRow } from '@/extensions/SlotSurfaces';
-import { closesFromRail, usePanelEntries } from '@/shell/panels';
+import { closesFromRail, panelLabel, usePanelEntries } from '@/shell/panels';
 import { useShownPanel, useUi } from '@/state/ui';
 import { usePanelGap } from '@/surface/panel-layout';
 import { PanelHeaderProvider } from '@/surface/PanelHeaderSlot';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { useInstantWidth } from '@/surface/useInstantWidth';
-import { useWindowWidth } from '@/surface/useWindowWidth';
+import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
 
 const DEFAULT_WIDTH = 540;
-// A drag stops here instead of squeezing the canvas away.
-const MIN_CANVAS_WIDTH = 360;
 
 /* Keep the inner column at its stored width while the outer split animates, avoiding content reflow. */
 export function Panel() {
@@ -37,7 +35,7 @@ export function Panel() {
 
     const instant = useInstantWidth();
 
-    const label = entry === undefined ? t('panel.fallback') : entry.label !== undefined ? entry.label() : t(`panel.names.${entry.kind}`);
+    const label = entry === undefined ? t('panel.fallback') : panelLabel(entry);
 
     return (
         <SlidingColumn

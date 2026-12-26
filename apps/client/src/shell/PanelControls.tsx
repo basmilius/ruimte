@@ -5,7 +5,7 @@ import { useFolderInRepo } from '@/controllers/git-repos';
 import { useGitStatus } from '@/controllers/git-watch';
 import { useRoutineList } from '@/routines/routine-list';
 import { RoutinesButton } from '@/routines/RoutinesButton';
-import { useToolbarPanels, type PanelGroup } from '@/shell/panels';
+import { panelLabel, useToolbarPanels, type PanelGroup } from '@/shell/panels';
 import { useEndpointId } from '@/state/current-endpoint';
 import { isThisMachine } from '@/state/local-machine';
 import { isScratchProject, useProject } from '@/state/project';
@@ -46,19 +46,12 @@ export function PanelControls() {
                             <IconButton
                                 key={entry.kind}
                                 icon={entry.icon}
-                                label={
-                                    dirty
-                                        ? t('panel.gitChanges', { count: changes })
-                                        : entry.label !== undefined
-                                          ? entry.label()
-                                          : t(`panel.names.${entry.kind}`)
-                                }
+                                label={dirty ? t('panel.gitChanges', { count: changes }) : panelLabel(entry)}
                                 tooltipSide="left"
                                 active={panel.open && panel.kind === entry.kind}
                                 className={dirty || badge !== null ? 'relative' : undefined}
                                 onClick={() => useUi.getState().togglePanel(entry.kind)}
                             >
-                                {/* Gray as the unsaved dot is: it says there is something to commit, not that something is wrong. */}
                                 {badge !== null && (
                                     <span
                                         aria-hidden="true"
@@ -67,6 +60,7 @@ export function PanelControls() {
                                         {badge}
                                     </span>
                                 )}
+                                {/* Gray as the unsaved dot is: it says there is something to commit, not that something is wrong. */}
                                 {dirty && (
                                     <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-text-faint" />
                                 )}

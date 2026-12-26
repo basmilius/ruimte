@@ -1,7 +1,6 @@
 import { statusLookOf, useSubagentView } from '@adecore/agents-react/chat';
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { cameThroughPortal, Tooltip, Icon, Input, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
-import { MAX_TITLE_LENGTH } from '@ruimte/actions';
+import { Tooltip, Icon, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import type { AgentKind, AgentStatus, CanvasNodeKind } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, TriangleAlert, Users } from 'lucide-react';
@@ -38,8 +37,11 @@ import { useServers } from '@/state/server';
 import { CellViewContext } from '@/state/workspace-stores';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
 import { Favicon } from '@/surface/Favicon';
+import { FoldChevron } from '@/surface/FoldChevron';
 import { resetTitle } from '@/surface/nodes/node-host';
 import { useUnsavedStoredPath } from '@/surface/panels/use-unsaved';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
+import { RenameInput } from '@/surface/RenameInput';
 import {
     heaviestWork,
     snoozeTargetOf,
@@ -110,46 +112,6 @@ function MaybeTooltip({ label, children }: { label: string | null | undefined; c
         <Tooltip label={label} side="right">
             {children}
         </Tooltip>
-    );
-}
-
-/*
- * Ends on blur, so a menu that opened it must not give the keyboard back as it closes: its row is gone
- * by then, and Base UI hands the focus to whatever had it before some earlier popup (`finalFocus` on
- * each menu with a Rename).
- */
-function RenameField({ value, placeholder, onDone }: { value: string; placeholder?: string; onDone(next: string | null | undefined): void }) {
-    // An automatic title may arrive while the field is open, and the field goes on showing this one.
-    const [opened] = useState(value);
-
-    return (
-        <Input
-            autoFocus
-            defaultValue={opened}
-            placeholder={placeholder}
-            maxLength={MAX_TITLE_LENGTH}
-            size="sm"
-            className="min-w-0 grow text-sm"
-            onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => {
-                const next = e.currentTarget.value.trim();
-                // Undefined is no rename: sending the old name would pin it against automatic titles.
-                onDone(next === opened.trim() ? undefined : next || null);
-            }}
-            onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.nativeEvent.isComposing) {
-                    return;
-                }
-                if (e.key === 'Enter') {
-                    e.currentTarget.blur();
-                }
-                if (e.key === 'Escape') {
-                    e.currentTarget.value = opened;
-                    e.currentTarget.blur();
-                }
-            }}
-        />
     );
 }
 
@@ -229,7 +191,8 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
                 <span className={ICON_SLOT}>
                     <RowIcon id={node.id} kind={node.kind} provider={node.provider} className="text-text-muted" />
                 </span>
-                <RenameField
+                <RenameInput
+                    className="text-sm"
                     value={node.title}
                     onDone={(next) => {
                         if (next) {
@@ -429,7 +392,8 @@ export function SubheaderRow({ row, tabbable, onDelete, onDrag }: Omit<ViewRowPr
     if (renaming) {
         return (
             <div className={clsx('flex h-8 w-full items-center px-2', inset)}>
-                <RenameField
+                <RenameInput
+                    className="text-sm"
                     value={view.name}
                     onDone={(next) => {
                         // An empty field is not a heading, so the one it had stands.
@@ -511,7 +475,7 @@ export function UnknownViewRow({ row, tabbable, onDelete }: Omit<ViewRowProps, '
     );
 }
 
-export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
+export function ViewRow({ row, tabbable, onToggle, onDrag }: Omit<ViewRowProps, 'onDelete'>) {
     const { t } = useTranslation(['shell', 'common']);
     const { view } = row;
     const endpointId = useEndpointId();
@@ -525,24 +489,26 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
     // An open row lists its nodes or sub-agents under it, each with its own; a folded one speaks for them.
     const childWait = row.expanded ? null : view.self ? view.self.childWait : view.nodes.find((node) => node.childWait)?.childWait;
     const inset = useInset(false);
+    const glyph = (className: string): ReactNode => (
+        <ViewGlyph
+            id={view.id}
+            kind={view.kind}
+            icon={view.icon}
+            image={view.image}
+            projectId={row.target?.projectId}
+            endpointId={row.target?.endpointId}
+            provider={view.provider}
+            path={view.path}
+            className={className}
+        />
+    );
 
     if (renaming) {
         return (
             <ListRow variant="inset" className={clsx(ROW, inset)}>
-                <span className={ICON_SLOT}>
-                    <ViewGlyph
-                        id={view.id}
-                        kind={view.kind}
-                        icon={view.icon}
-                        image={view.image}
-                        projectId={row.target?.projectId}
-                        endpointId={row.target?.endpointId}
-                        provider={view.provider}
-                        path={view.path}
-                        className="text-text-muted"
-                    />
-                </span>
-                <RenameField
+                <span className={ICON_SLOT}>{glyph('text-text-muted')}</span>
+                <RenameInput
+                    className="text-sm"
                     value={view.name}
                     onDone={(next) => {
                         if (next) {
@@ -611,24 +577,8 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                         }
                     }}
                 >
-                    <ViewGlyph
-                        id={view.id}
-                        kind={view.kind}
-                        icon={view.icon}
-                        image={view.image}
-                        projectId={row.target?.projectId}
-                        endpointId={row.target?.endpointId}
-                        provider={view.provider}
-                        path={view.path}
-                        className={clsx('col-start-1 row-start-1', row.expandable && 'group-hover:hidden group-focus-visible:hidden')}
-                    />
-                    {row.expandable && (
-                        <Icon
-                            icon={ChevronRight}
-                            size={14}
-                            className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', row.expanded && 'rotate-90')}
-                        />
-                    )}
+                    {glyph(clsx('col-start-1 row-start-1', row.expandable && 'group-hover:hidden group-focus-visible:hidden'))}
+                    {row.expandable && <FoldChevron open={row.expanded} />}
                 </span>
                 <span className="min-w-0 truncate">{view.kind === 'browser' ? title : view.name}</span>
                 {/* Color alone would say nothing to a screen reader, and a view standing in another
@@ -733,11 +683,7 @@ export function ProjectHeading({
                             color={group.summary.color}
                             className="col-start-1 row-start-1 group-hover:hidden group-focus-visible:hidden"
                         />
-                        <Icon
-                            icon={ChevronRight}
-                            size={14}
-                            className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', !group.collapsed && 'rotate-90')}
-                        />
+                        <FoldChevron open={!group.collapsed} />
                     </span>
                     <span className="min-w-0 grow truncate">{group.summary.name}</span>
                     <Tooltip label={group.machineLabel}>
@@ -778,7 +724,8 @@ export function ProjectSeparatorRow({
     if (renaming) {
         return (
             <div className="mt-3 mb-1 flex h-8 w-full items-center px-2">
-                <RenameField
+                <RenameInput
+                    className="text-sm"
                     value={separator.label}
                     placeholder={t('sidebar.separatorLabel')}
                     onDone={(next) => {
@@ -828,7 +775,7 @@ export function ProjectSeparatorRow({
                             {separator.label}
                         </SectionLabel>
                         <span className="h-px grow bg-border-soft" />
-                        {folds && <Icon icon={ChevronRight} size={14} className={clsx('shrink-0 text-text-faint', open && 'rotate-90')} />}
+                        <Icon icon={ChevronRight} size={14} className={clsx('shrink-0 text-text-faint', open && 'rotate-90')} />
                     </>
                 ) : (
                     <span className="-mx-2 h-px grow bg-border-soft" />
@@ -851,7 +798,7 @@ export function ProjectSeparatorRow({
 /*
  * The plus under a project's views, so it is plain which project a new view lands in. Another project
  * is switched to first, and its menu opens once it is on screen, since every row of it acts on the
- * project the window shows. Without a group it is the plus of the one project on screen.
+ * project the window shows.
  */
 export function NewViewRow({ group, rowId, tabbable }: RowProps & { group: SidebarGroup; rowId: string }) {
     const { t } = useTranslation('shell');
@@ -948,10 +895,8 @@ export function BackgroundRow({
     const expanded = row.type === 'view' && row.expanded;
     const extraName = row.type === 'node' ? viewNameOf(row) : null;
     const unindented = row.type === 'node' && row.viewName === null;
-    const targetEndpoint = row.target?.endpointId;
-    const targetProject = row.target?.projectId;
-    const targetView = row.target?.viewId;
-    const targetNode = row.target?.nodeId;
+    const projectId = group.summary.projectId;
+    const targetViewId = row.type === 'view' ? row.view.id : row.viewId;
     if (row.type === 'view' && viewKind === 'separator') {
         // The same line as in the open project, so a project keeps its height when another one opens.
         return (
@@ -984,17 +929,11 @@ export function BackgroundRow({
     const status = row.type === 'view' ? row.status : row.node.status;
 
     const open = (): void => {
-        if (!inert && targetEndpoint !== undefined && targetProject !== undefined && targetView !== undefined) {
-            void openSidebarTarget({
-                endpointId: targetEndpoint,
-                projectId: targetProject,
-                viewId: targetView,
-                ...(targetNode === undefined ? {} : { nodeId: targetNode })
-            });
+        if (!inert) {
+            void openSidebarTarget({ endpointId, projectId, viewId: targetViewId, ...(itemId === undefined ? {} : { nodeId: itemId }) });
         }
     };
 
-    const opens = !inert && row.target !== undefined && row.target !== null;
     // The node a person is asked about: the row's own, or the one a standalone view is.
     const asked = item ?? view?.self ?? null;
     const childWait = expanded ? null : asked ? asked.childWait : view?.nodes.find((node) => node.childWait)?.childWait;
@@ -1034,13 +973,7 @@ export function BackgroundRow({
                         }
                     }}
                 >
-                    {foldsAsChat && (
-                        <Icon
-                            icon={ChevronRight}
-                            size={14}
-                            className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', expanded && 'rotate-90')}
-                        />
-                    )}
+                    {foldsAsChat && <FoldChevron open={expanded} />}
                     {expandable && !foldsAsChat ? (
                         <Icon icon={ChevronRight} size={14} className={clsx(expanded && 'rotate-90')} />
                     ) : viewId !== undefined && viewKind !== undefined ? (
@@ -1052,8 +985,8 @@ export function BackgroundRow({
                                 kind={viewKind}
                                 icon={icon}
                                 image={image}
-                                projectId={targetProject}
-                                endpointId={targetEndpoint ?? endpointId}
+                                projectId={projectId}
+                                endpointId={endpointId}
                                 provider={provider}
                                 path={path}
                                 className={clsx('col-start-1 row-start-1', foldsAsChat && 'group-hover:hidden group-focus-visible:hidden')}
@@ -1086,21 +1019,13 @@ export function BackgroundRow({
             button
         );
 
-    if (!opens) {
+    if (inert) {
         return shown;
     }
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                render={<div />}
-                onContextMenu={(event) => {
-                    // The snooze button's menu is a child here as well, and a right-click in it is not one on the row.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger render={<div />} onContextMenu={ignorePortalContextMenu}>
                 {shown}
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
