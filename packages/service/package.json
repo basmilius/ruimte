@@ -10,7 +10,7 @@
         "./runtime": "./src/runtime.ts"
     },
     "scripts": {
-        "typecheck": "bun check --no-script"
+        "typecheck": "bun check --no-script --incremental"
     },
     "devDependencies": {
         "@ruimte/pulsar": "workspace:*",

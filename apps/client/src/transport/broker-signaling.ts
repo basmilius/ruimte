@@ -65,10 +65,11 @@ function secondsOf(ms: number): number {
 }
 
 /*
- * One socket per broker for every attempt this page makes at once. The broker lets a key hold one
- * socket and replaces the older one when it announces again, and this client signs in with one key
- * for every machine, so two machines coming up together would otherwise knock each other off. The
- * socket closes `BROKER_IDLE_MS` after the last attempt left it.
+ * One socket per broker for every attempt this page makes at once. This client signs in with one key
+ * for every machine and in every window, and the broker counts announcements per key and keeps eight
+ * sockets of a client's key, so a socket per attempt would run through both. Other windows have their
+ * own, and a signal for one reaches them all; an attempt takes only what carries its connection id.
+ * The socket closes `BROKER_IDLE_MS` after the last attempt left it.
  */
 export class BrokerSockets {
     private readonly open = new Map<string, Shared>();

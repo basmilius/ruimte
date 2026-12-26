@@ -48,3 +48,20 @@ test('a worktree whose folder has to go by hand is named, and the other ones are
     expect(machine.requests('git.worktree-remove').map((request) => request.path)).toEqual([FORGOTTEN.path, CLEAN.path]);
     await until(() => buttonWithText('Remove anyway') === null);
 });
+
+test('counts only the worktree asked about, and leaves out what an older machine answers beside it', async () => {
+    await act(async () => worktreeRemovalDialog.set({ folder: '/work/atlas', paths: [CLEAN.path] }));
+    await until(() => document.body.textContent?.includes('Remove worktree parser?') === true);
+
+    expect(machine.requests('git.worktree-list').filter((request) => request.inspect)).toEqual([{ repo: '/work/atlas', inspect: true, paths: [CLEAN.path] }]);
+    await clickOn(buttonWithText('Remove'));
+    await until(() => machine.requests('git.worktree-remove').length === 1);
+    expect(machine.requests('git.worktree-remove')[0]?.path).toBe(CLEAN.path);
+});
+
+test('a worktree the machine no longer has is already gone', async () => {
+    machine.answer('git.worktree-list', () => ({ worktrees: [] }));
+    await act(async () => worktreeRemovalDialog.set({ folder: '/work/atlas', paths: ['/worktrees/gone'] }));
+
+    await until(() => document.body.textContent?.includes('This worktree is already gone.') === true);
+});

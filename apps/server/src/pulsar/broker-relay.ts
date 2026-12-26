@@ -10,6 +10,7 @@ import {
 } from '@ruimte/pulsar';
 import type { Relay } from '../auth/relay.ts';
 import { errorText } from '../error-text.ts';
+import { SLEPT_AFTER_MS } from '../timers.ts';
 import type { SignalGate } from './signal-gate.ts';
 
 // The first retry after a lost broker, doubling up to the second; a broker that is down is not hammered.
@@ -69,6 +70,9 @@ export class BrokerRelay implements Relay {
     private retryTimer: ReturnType<typeof setTimeout> | null = null;
     private silenceTimer: ReturnType<typeof setInterval> | null = null;
     private lastHeardAt = 0;
+    // The last check, or the last sign of the broker if that came later, since a sleep before it is no part of the silence.
+    private checkedAt = 0;
+    private sleptMs = 0;
     private stopped = false;
     // Said once per outage rather than on every retry.
     private announcedFailure = false;
@@ -168,16 +172,14 @@ export class BrokerRelay implements Relay {
             }
         });
         this.peer = peer;
-        this.lastHeardAt = Date.now();
+        this.heard();
         socket.onopen = () => peer.start();
         socket.onmessage = (message) => {
-            this.lastHeardAt = Date.now();
+            this.heard();
             void peer.receive(String(message.data));
         };
         // Bun's client hears the broker's heartbeat as a ping event; a silent socket is a dead one.
-        socket.addEventListener('ping', () => {
-            this.lastHeardAt = Date.now();
-        });
+        socket.addEventListener('ping', () => this.heard());
         socket.onclose = () => {
             if (this.socket === socket) {
                 this.lost('The broker closed the connection');
@@ -185,14 +187,38 @@ export class BrokerRelay implements Relay {
         };
         socket.onerror = () => undefined;
         const silenceMs = this.options.silenceMs ?? SILENCE_MS;
-        this.silenceTimer = setInterval(
-            () => {
-                if (Date.now() - this.lastHeardAt > silenceMs) {
-                    this.lost('The broker went silent');
-                }
-            },
-            Math.max(10, Math.floor(silenceMs / 6))
-        );
+        const checkMs = Math.max(10, Math.floor(silenceMs / 6));
+
+        this.silenceTimer = setInterval(() => this.checkSilence(silenceMs, checkMs), checkMs);
+    }
+
+    private heard(): void {
+        this.lastHeardAt = Date.now();
+        this.checkedAt = this.lastHeardAt;
+        this.sleptMs = 0;
+    }
+
+    private checkSilence(silenceMs: number, checkMs: number): void {
+        const now = Date.now();
+        const lateMs = now - this.checkedAt - checkMs;
+        this.checkedAt = now;
+
+        // Added up, since after a short sleep it is a later check, on time itself, that finds the silence.
+        if (lateMs > SLEPT_AFTER_MS) {
+            this.sleptMs += lateMs;
+        }
+
+        const silentMs = now - this.lastHeardAt;
+
+        if (silentMs <= silenceMs) {
+            return;
+        }
+
+        if (silentMs - this.sleptMs <= silenceMs) {
+            this.lost('This machine slept, so the broker connection is stale', true);
+        } else {
+            this.lost('The broker went silent');
+        }
     }
 
     private refused(frame: BrokerError | BrokerRateLimited): void {
@@ -223,7 +249,7 @@ export class BrokerRelay implements Relay {
         this.lost(`The broker refused this machine: ${frame.message}`);
     }
 
-    private lost(reason: string): void {
+    private lost(reason: string, slept = false): void {
         if (!this.socket && !this.peer) {
             return;
         }
@@ -232,8 +258,15 @@ export class BrokerRelay implements Relay {
             return;
         }
         if (!this.announcedFailure) {
-            this.announcedFailure = true;
-            this.log.warn(`${reason}; reconnecting to ${this.options.url}`);
+            const line = `${reason}; reconnecting to ${this.options.url}`;
+
+            if (slept) {
+                // A sleep is no failure to announce, so a reconnect that fails after it still warns.
+                this.log.log(line);
+            } else {
+                this.announcedFailure = true;
+                this.log.warn(line);
+            }
         }
         const min = this.options.backoffMinMs ?? BACKOFF_MIN_MS;
         const max = this.options.backoffMaxMs ?? BACKOFF_MAX_MS;

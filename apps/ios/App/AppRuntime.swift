@@ -53,7 +53,7 @@ final class AppRuntime {
     private(set) var connectionRevision = 0
 
     init(
-        client: AddressBookClient = AddressBookClient(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
+        client: AddressBookClient = addressBook(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
         connections: MachineConnections? = nil, pairings: StatementPairings? = nil, lanDoors: LanDoors? = nil,
         deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
         pushStore: @escaping @Sendable () throws -> SharedPushStore = { try SharedPushStore() }
@@ -67,6 +67,13 @@ final class AppRuntime {
         self.connections = connections ?? MachineConnections()
         self.pairings = pairings ?? StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
         self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
+    }
+
+    private static func addressBook() -> AddressBookClient {
+        #if DEBUG && targetEnvironment(simulator)
+            if let url = PhoneRig.addressBook { return AddressBookClient(baseURL: url) }
+        #endif
+        return AddressBookClient()
     }
 
     /// The session of a machine still on the account; nil once it left.
@@ -131,7 +138,7 @@ final class AppRuntime {
                         return try DeviceKey(rawRepresentation: bytes)
                     })
             }
-            let restored = try await vault?.restore()
+            let restored = try await restoreSession()
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
             account = restored?.account
@@ -159,6 +166,17 @@ final class AppRuntime {
                 initialized = false
             }
         }
+    }
+
+    private func restoreSession() async throws -> RestoredSession? {
+        if let restored = try await vault?.restore() { return restored }
+        #if DEBUG && targetEnvironment(simulator)
+            if PhoneRig.addressBook != nil, let vault {
+                try await PhoneRig.signIn(client: client, vault: vault, label: Self.deviceLabel)
+                return try await vault.restore()
+            }
+        #endif
+        return nil
     }
 
     private func cancelStartup() {

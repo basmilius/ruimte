@@ -395,6 +395,36 @@ describe('Worktrees', () => {
         expect(await fileExists(worktree.path)).toBe(false);
     });
 
+    test('asked for some paths, answers only those, each with its work and as the whole list has it', async () => {
+        const locked = await lexer();
+        await writeFile(join(locked.path, 'draft.md'), 'draft');
+        await git(['worktree', 'lock', locked.path]);
+        const detached = (await worktrees.add(repo, 'detached')).worktree;
+        await gitIn(detached.path, ['checkout', '--quiet', '--detach']);
+        await gitIn(detached.path, ['commit', '--quiet', '--allow-empty', '--message', 'nowhere else']);
+        const forgotten = (await worktrees.add(repo, 'forgotten')).worktree;
+        await gitIn(forgotten.path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        await git(['worktree', 'remove', '--force', forgotten.path]);
+
+        const answered = async (...paths: string[]): Promise<Worktree[]> => await worktrees.list(repo, { inspect: true, paths });
+
+        expect(await answered(locked.path)).toEqual([{ ...locked, locked: true, work: { changed: 0, untracked: 1, ahead: 0 } }]);
+        expect(await answered(detached.path)).toEqual([{ ...detached, branch: '(detached)', work: { changed: 0, untracked: 0, ahead: 1 } }]);
+        expect(await answered(forgotten.path)).toEqual([{ ...forgotten, missing: true, work: { changed: 0, untracked: 0, ahead: 1 } }]);
+        expect(await answered(forgotten.path, locked.path, detached.path)).toEqual(await worktrees.list(repo, { inspect: true }));
+        expect(await answered(join(root, 'nowhere'))).toEqual([]);
+        expect(await answered()).toEqual([]);
+    });
+
+    test('a worktree git cannot count fails the question about it, and no question about another one', async () => {
+        const broken = await lexer();
+        const parser = (await worktrees.add(repo, 'parser')).worktree;
+        await writeFile(join(repo, '.git', 'worktrees', 'lexer', 'index'), 'no index');
+
+        await expect(worktrees.list(repo, { inspect: true, paths: [broken.path] })).rejects.toThrow('index');
+        expect(await worktrees.list(repo, { inspect: true, paths: [parser.path] })).toMatchObject([{ path: parser.path, work: { changed: 0 } }]);
+    });
+
     test('a worktree whose agent switched to another branch keeps both branches', async () => {
         const worktree = await lexer();
         await gitIn(worktree.path, ['checkout', '--quiet', '-b', 'other']);

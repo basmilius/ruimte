@@ -74,6 +74,8 @@ export interface TestDaemon {
     pruned(): Promise<void>;
     /* Resolves once `check` holds, looked at again on every event and every task written. */
     until(check: () => boolean): Promise<void>;
+    /* Resolves once the chats a restart cut off are taken up, `chatId` loaded among them if it was one. */
+    recovered(chatId: string): Promise<void>;
     /* Flips switches of the machine, as a person does in its settings. */
     setSwitches(flags: { resumeAtReset?: boolean; visualReplies?: boolean }): Promise<void>;
     stop(): Promise<void>;
@@ -100,6 +102,8 @@ interface TestDaemonOptions {
     accounts?: ProviderAccountsService;
     /* The environment every CLI starts from. */
     env?: Record<string, string | undefined>;
+    /* What names a chat after its first turn; nothing unless a test gives one. */
+    nameChat?: TestSeams['nameChat'];
     /* What a running turn says about the plan of its account. */
     onLimits?: (update: Parameters<TestSeams['observers']['limits']>[0]) => void;
     /* How pages are previewed and measured; without it a preview is refused and a page shown without heights. */
@@ -157,7 +161,8 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(accounts ? { accounts: () => accounts } : {}),
         ...(remote ? { remote: { connections: () => remote.connections, reconnect: () => remote.reconnect } } : {}),
         ...(peer ? { peerNotify: () => peer.notify } : {}),
-        ...(options.skillDisk ? { skillDisk: options.skillDisk } : {})
+        ...(options.skillDisk ? { skillDisk: options.skillDisk } : {}),
+        ...(options.nameChat ? { nameChat: options.nameChat } : {})
     };
     const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
     const { stores, agents, work, agentHost: host, machine: machineBundle } = wired.bundles;
@@ -218,6 +223,14 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
             await Promise.all(fakes.drops);
         },
         until: fakes.until,
+        recovered: async (chatId) => {
+            await chats.recoverInterrupted();
+
+            // The start recovers beside the daemon answering, and the call above passes by a chat that one is still loading.
+            if (chats.isLoading(chatId)) {
+                await chats.create({ chatId });
+            }
+        },
         setSwitches: (flags) => machineBundle.identity.setSwitches(flags),
         stop: async () => {
             await wired.stop();

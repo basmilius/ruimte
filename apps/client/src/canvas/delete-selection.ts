@@ -63,12 +63,16 @@ export function deleteSelectionAsking(
         ];
         const leftBy = (worktrees: readonly Worktree[]): Worktree[] =>
             worktreesLeftBy(worktrees, worktreeSessionsOf(going.map((id) => nodes[id]).filter((node) => node !== undefined)), worktreeSessionsOf(staying));
-        // Counting the work runs git status in every worktree, seconds in a repository with dozens, so it waits until one is left behind.
+        // Counting the work runs git status in each worktree, so it waits until one is left behind and counts only those.
         const listed = await transport.request('git.worktree-list', { repo: folder });
-        if (leftBy(listed.worktrees).length === 0) {
+        const left = leftBy(listed.worktrees);
+
+        if (left.length === 0) {
             return { folder, worktrees: [] };
         }
-        const { worktrees } = await transport.request('git.worktree-list', { repo: folder, inspect: true });
+
+        const { worktrees } = await transport.request('git.worktree-list', { repo: folder, inspect: true, paths: left.map((worktree) => worktree.path) });
+
         return { folder, worktrees: leftBy(worktrees) };
     };
     const files = going.flatMap((id) => {

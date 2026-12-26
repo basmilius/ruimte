@@ -130,6 +130,7 @@ interface NodeState {
 const TITLE_MAX = 160;
 const NEEDS_YOU_BODY = 'The agent needs your attention.';
 const BODY_MAX = 500;
+const REASON_MAX = 250;
 /* How long a client's report of a person at it holds; the client renews it well within that. */
 const PRESENCE_LEASE_MS = 60_000;
 const HOLD_MS = 60_000;
@@ -144,6 +145,19 @@ const ALERT_RETRY_DELAYS_MS = [5_000, 15_000, 45_000];
 // The address book has an activity go stale 15 minutes after its last update, and Apple may hold a low-priority one back a while.
 const ACTIVITY_REFRESH_MS = 10 * 60_000;
 const ACTIVITY_RETRY_MS = 2 * 60_000;
+
+/* A person may allow from the lock screen, so it names the tool, what it is for and why it asks; a long description leaves the reason its room. */
+function approvalBody({ toolName, description, reason }: Extract<ChatItem, { kind: 'approval' }>): string {
+    const what = description === null || description === toolName ? toolName : `${toolName}: ${description}`;
+
+    if (!reason) {
+        return clipText(what, BODY_MAX);
+    }
+
+    const why = clipText(reason, REASON_MAX);
+
+    return `${clipText(what, BODY_MAX - why.length - 1)}\n${why}`;
+}
 
 function holdMs(content: PushAlertContent): number {
     return content.kind === 'approval' ? APPROVAL_HOLD_MS : HOLD_MS;
@@ -397,7 +411,7 @@ export class PushService {
             target: 'chat',
             nodeId: chatId,
             title: this.titleOf(chatId, this.nodes.get(chatId)?.title ?? 'Agent needs permission'),
-            body: clipText(item.description ?? item.toolName, BODY_MAX),
+            body: approvalBody(item),
             requestId: item.requestId,
             choices: [
                 { id: 'allow', kind: 'allow', label: 'Allow' },
@@ -1051,8 +1065,9 @@ export class PushService {
                 if (
                     (sessions !== undefined && !sessions.includes(sessionId)) ||
                     (ledger && this.attention.isRead(content.nodeId, issuedAt)) ||
-                    this.connectedSessions.has(sessionId) ||
                     (content.kind === 'approval' ? !subscription.approvals : !subscription.followAll && !subscription.follow.includes(content.nodeId)) ||
+                    // The card shares its collapse id with the wait it causes, which would take its place on the phone, buttons and all.
+                    (delivery.wait && subscription.approvals && this.approvals.get(content.nodeId)?.size) ||
                     !notifyKinds(subscription, projectId).includes(preference)
                 ) {
                     continue;
@@ -1067,6 +1082,13 @@ export class PushService {
                     }
 
                     this.newestAlerts.set(key, newest);
+                }
+
+                // A phone that answered from its lock screen holds a socket for seconds with nobody looking, so what it missed is tried again.
+                if (this.connectedSessions.has(sessionId)) {
+                    failed.push(sessionId);
+
+                    continue;
                 }
 
                 const quiet = delivery.asked ? null : this.quietHoursOf(subscription);
@@ -1181,13 +1203,14 @@ export class PushService {
 
     private async sendCurrent(sessionId: string, subscription: PushSubscribePayload, push: PushEnvelope): Promise<SendOutcome> {
         const current = (await this.options.auth.pushSubscriptions()).find((entry) => entry.sessionId === sessionId);
-        // A revoke, changed destination, or resumed foreground connection wins over queued delivery.
-        if (
-            !current ||
-            JSON.stringify(current.subscription) !== JSON.stringify(subscription) ||
-            (push.pushType === 'alert' && this.connectedSessions.has(sessionId))
-        ) {
+        // A revoke or changed destination wins over queued delivery.
+        if (!current || JSON.stringify(current.subscription) !== JSON.stringify(subscription)) {
             return 'refused';
+        }
+
+        // As for one that was connected before this alert.
+        if (push.pushType === 'alert' && this.connectedSessions.has(sessionId)) {
+            return 'failed';
         }
 
         let status: number;
