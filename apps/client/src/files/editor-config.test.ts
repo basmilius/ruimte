@@ -112,6 +112,7 @@ describe('loading', () => {
         expect(editorConfigDirs('/repo/a/b/c.ts', roots)).toEqual(['/repo/a/b', '/repo/a', '/repo']);
         expect(editorConfigDirs('/elsewhere/x/c.ts', roots)).toEqual(['/elsewhere/x']);
         expect(editorConfigDirs('/repo/c.ts', roots)).toEqual(['/repo']);
+        expect(editorConfigDirs('/a/b/c.ts', ['/'])).toEqual(['/a/b', '/a', '/']);
     });
 
     function reader(files: Record<string, string>): { read: (path: string) => Promise<FsReadResult>; asked: string[] } {

@@ -25,7 +25,7 @@ import { nodeInfoOf } from '@/extensions/slots';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { useLocalDaemonId, usePage } from '@/nodes/use-page';
 import { useEndpointId } from '@/state/current-endpoint';
-import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpointLabel } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useServers } from '@/state/server';
 import { useNodeHost } from '@/surface/nodes/node-host';
@@ -54,7 +54,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
     // A local server of another machine: the address stays localhost, and the bar says whose it is.
     useMachineAnswers(endpointId, 'port.open');
     const onMachine = native && current !== '' && machinePageRouteAvailable(endpointId, current, host?.browserOwner);
-    const machine = useEndpoints((store) => store.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const secure = url.startsWith('https://');
     const scaleLimit = browserStreamScaleLimit();
     const scale = clampBrowserStreamScale(preferredScale, scaleLimit);
@@ -282,7 +282,7 @@ export function BrowserFallback({ id, className }: { id: string; className?: str
     const far = usePageFar(id);
     const endpointId = useEndpointId();
     const localDaemonId = useLocalDaemonId();
-    const machine = useEndpoints((store) => store.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const localServersOff = useServers((store) => store.byEndpoint[endpointId]?.devicesOpenLocalServers === false);
     // The machine said no to every device: that is the person's switch there, not a page that failed.
     if (isDesktop() && localServersOff && endpointId !== LOCAL_ENDPOINT_ID && isMachinePageUrl(normalizeUrl(saved))) {

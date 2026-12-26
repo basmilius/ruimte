@@ -56,7 +56,7 @@ import { KindTile, OutputProjectGlyph } from '@/output/look';
 import { openArtifact, useOutputRequest } from '@/output/open';
 import { RemoveArtifactDialog, RemoveArtifactsDialog, type RemoveArtifactRequest, type RemoveArtifactsRequest } from '@/output/RemoveArtifactDialog';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
+import { useEndpointIdOfMachine, useEndpointLabel } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
@@ -315,7 +315,7 @@ function LinkedMachineOutput({ link, filters, query, now }: { link: RemoteLink; 
     const { t } = useTranslation('output');
     const endpointId = useEndpointIdOfMachine(link.machineId);
     const answers = useMachineAnswers(endpointId, 'artifact.list');
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label) ?? link.label;
+    const machine = useEndpointLabel(endpointId) ?? link.label;
     const list = useArtifactList(endpointId, { projectId: link.remoteProjectId }, answers);
     const shown = list?.status === 'ready' ? list.artifacts.filter((artifact) => matchesFilters(artifact, filters, query, now)) : NO_ARTIFACTS;
     if (shown.length === 0) {

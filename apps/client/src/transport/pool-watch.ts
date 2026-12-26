@@ -1,6 +1,7 @@
 import type { ReadEventMap, EventType, ReadRequestMap } from '@ruimte/contracts';
 import { pool } from '@/transport';
 import { readOnEveryOpen, type Transport, fireAndForget } from '../transport-api/transport';
+import { machineAnswers } from './features';
 import type { BareRequest } from './machine-watch';
 
 export interface LinkWatch {
@@ -93,4 +94,28 @@ export function joinWatches(...parts: LinkWatch[]): LinkWatch {
         },
         subscriptions: parts.flatMap((part) => part.subscriptions)
     };
+}
+
+/*
+ * The cards of one kind on every machine this client holds a socket for. The machine tells every socket the
+ * whole list whenever it changes, in an event with the name of the request; a socket that opens asks once,
+ * unless the machine is older than the request.
+ */
+export function watchCards<N extends BareRequest & EventType>(
+    name: N,
+    apply: (endpointId: string, payload: ReadRequestMap[N]['result'] | ReadEventMap[N]) => void,
+    forget: (endpointId: string) => void
+): () => void {
+    return watchPool((link, endpointId) =>
+        joinWatches(
+            snapshotWatch(
+                link,
+                name,
+                name,
+                (payload) => apply(endpointId, payload),
+                () => machineAnswers(link.connection, name)
+            ),
+            { subscriptions: [() => forget(endpointId)] }
+        )
+    );
 }

@@ -97,7 +97,6 @@
     "copyHere": {
         "action": "Kopiëren naar deze machine",
         "copying": "Kopiëren",
-        "tip": "Bewaart hier een kopie in Output van {{project}}.",
         "copied": "Gekopieerd naar deze machine",
         "copiedDetail": "In Output van {{project}}.",
         "failed": "Niet gekopieerd",

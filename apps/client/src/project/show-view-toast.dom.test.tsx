@@ -5,6 +5,7 @@ import { useDocument } from '@/state/document';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -15,14 +16,6 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 let stopWatch: () => void;
-
-function buttonNamed(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
-function onScreen(text: string): boolean {
-    return document.body.textContent?.includes(text) === true;
-}
 
 async function agentOpens(viewId: string): Promise<void> {
     await act(async () => machine.emit('project.showView', { projectId: 'project-atlas', viewId, by: 'term-1' }));
@@ -50,24 +43,24 @@ describe('a view an agent opens', () => {
     test('with switching on, the window shows it and a toast leads back', async () => {
         useSettings.setState({ agentsShowViews: true });
         await agentOpens('board');
-        await until(() => onScreen('An agent showed Board where you were working'));
+        await until(() => everything().includes('An agent showed Board where you were working'));
         expect(useDocument.getState().activeViewId).toBe('board');
 
-        await clickOn(buttonNamed('Back'));
+        await clickOn(buttonWithText('Back'));
 
         expect(useDocument.getState().activeViewId).toBe('main');
-        expect(onScreen('An agent showed Board where you were working')).toBe(false);
+        expect(everything().includes('An agent showed Board where you were working')).toBe(false);
     });
 
     test('with switching off, nothing moves and the toast offers to go there', async () => {
         useSettings.setState({ agentsShowViews: false });
         await agentOpens('board');
-        await until(() => onScreen('An agent asked you to look at Board'));
+        await until(() => everything().includes('An agent asked you to look at Board'));
         expect(useDocument.getState().activeViewId).toBe('main');
 
-        await clickOn(buttonNamed('Go there'));
+        await clickOn(buttonWithText('Go there'));
 
         expect(useDocument.getState().activeViewId).toBe('board');
-        expect(onScreen('An agent asked you to look at Board')).toBe(false);
+        expect(everything().includes('An agent asked you to look at Board')).toBe(false);
     });
 });

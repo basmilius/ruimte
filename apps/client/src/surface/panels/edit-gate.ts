@@ -1,6 +1,5 @@
-import { isRuimteState, relativeTo } from '@ruimte/contracts';
+import { isPathBelow, isRuimteState, relativeTo } from '@ruimte/contracts';
 import { createContext, useContext } from 'react';
-import { isUnderFolder } from '@/paths/file-path';
 
 /* Why a file is read only here. Binary files, files too large to read and diffs never reach an editor at all. */
 export type EditBlock = 'outside-project' | 'git-state' | 'ruimte-state' | 'large' | 'plain' | 'long-lines' | 'touch';
@@ -21,7 +20,7 @@ export interface EditGateInput {
 }
 
 function isInside(root: string, path: string): boolean {
-    return path === root || isUnderFolder(path, root);
+    return path === root || isPathBelow(root, path);
 }
 
 /*

@@ -3,7 +3,7 @@ import type { Plan, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, resizeWindow, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -35,13 +35,6 @@ function planPanel(): HTMLElement | null {
 /* The width the plan is drawn at, without the gap beside it. */
 function shownWidth(): number {
     return Number.parseInt(planPanel()?.querySelector<HTMLElement>(':scope > div')?.style.width ?? '', 10);
-}
-
-async function resizeWindow(width: number, height = 800): Promise<void> {
-    await act(async () => {
-        (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
-        window.dispatchEvent(new Event('resize'));
-    });
 }
 
 beforeEach(async () => {

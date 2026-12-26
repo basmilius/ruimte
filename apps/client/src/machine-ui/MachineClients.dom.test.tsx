@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ConnectedClient } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID, endpointById } from '@/state/endpoints';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { everything } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { MachineClients } from './MachineClients';
 
@@ -38,10 +39,6 @@ let machine: FakeMachine;
 let clients: ConnectedClient[];
 let disconnect: () => void;
 let page: Mounted;
-
-function everything(): string {
-    return document.body.textContent ?? '';
-}
 
 async function show(): Promise<void> {
     page = mount();
