@@ -11,7 +11,7 @@ import { fireAndForget } from '@/transport-api/transport';
 type Loads = typeof import('@/extensions/host/loads');
 
 /* A theme a built-in brings, read from its pack with the client's own build rather than fetched. */
-export interface BuiltInTheme {
+interface BuiltInTheme {
     // As its manifest's `themes` names it.
     path: string;
     theme: ExtensionTheme;
@@ -95,7 +95,6 @@ async function start(builtIn: BuiltIn, activate: NonNullable<BuiltIn['activate']
         base: '',
         iconUrl: typeof builtIn.icon === 'string' ? builtIn.icon : null,
         disposers: [],
-        settings: null,
         builtIn: true,
         ...(builtIn.words === undefined ? {} : { words: builtIn.words })
     };

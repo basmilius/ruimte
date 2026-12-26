@@ -11,8 +11,9 @@ import { refreshExtensionTheme } from '@/extensions/themes';
 import { useEndpoints } from '@/state/endpoints';
 import { IS_STATION } from '@/station';
 import { machineTransport } from '@/transport';
+import { orNull } from '@/transport-api/transport';
 
-export { useInstalledExtensions, type ExtensionsState } from '@/extensions/installed';
+export { useInstalledExtensions } from '@/extensions/installed';
 
 type Runtime = typeof import('@/extensions/host/runtime');
 
@@ -33,8 +34,6 @@ let runningFor: string | null = null;
 // Why files did not come, as the last sync heard it, and which dev links the shell refused in the last round, both by id.
 let fileFailures: Readonly<Record<string, string>> = {};
 let linkFailures: Readonly<Record<string, string>> = {};
-
-export { extensionsInSafeMode };
 
 export function extensionIconUrl(entry: InstalledClientExtension): string | null {
     return entry.hasIcon === true ? `${entry.base}${EXTENSION_ICON_PATH}` : null;
@@ -65,11 +64,7 @@ async function installedNow(
 
     const previous = useInstalledExtensions.getState().installed;
 
-    try {
-        return await machineExtensions(machineTransport(endpointId), endpointId, { previous, current });
-    } catch {
-        return null;
-    }
+    return orNull('machine extensions', machineExtensions(machineTransport(endpointId), endpointId, { previous, current }));
 }
 
 function takeDown(runtime: Runtime, id: string): void {
@@ -175,8 +170,7 @@ async function load(entry: InstalledClientExtension, { registerExtension, forget
         base: entry.base,
         iconUrl: extensionIconUrl(entry),
         dev: entry.dev,
-        disposers: [],
-        settings: null
+        disposers: []
     };
     const root = `${entry.base.slice(0, -1)}~${++loads}/`;
     const current = registerExtension(extension, root);

@@ -7,7 +7,7 @@ import type { MachineExtensions } from '@/extensions/station-files';
 import { useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { until } from '../../testing/dom';
-import { serveExtensionLoads, writeExtension } from '../../testing/extension-loads';
+import { serveExtensionLoads, writeExtension, writeHelloExtension } from '../../testing/extension-loads';
 
 // By machine, what its list request answers; a machine whose answer the test holds back sits here until it answers.
 const answers = new Map<string, Promise<MachineExtensions>>();
@@ -59,11 +59,7 @@ describe('loading the extensions of the machine in front, on Station', () => {
     });
 
     test('takes down what the machine before had once another is in front, also while its list fails', async () => {
-        const entry = writeExtension(
-            folder,
-            'acme.before',
-            "globalThis.__ruimteExtension.for('acme.before').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-        );
+        const entry = writeHelloExtension(folder, 'acme.before');
         let fail = (_reason: Error): void => undefined;
 
         answers.set('machine-a', Promise.resolve({ installed: [entry], failures: {} }));

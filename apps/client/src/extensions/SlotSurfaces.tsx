@@ -1,4 +1,4 @@
-import { Button, ContextMenu, Icon, IconButton, Menu, Pill, Spinner, Tooltip } from '@adecore/ui';
+import { Button, ContextMenu, Icon, IconButton, Menu, messageOf, Pill, Spinner, Tooltip } from '@adecore/ui';
 import { Blocks, Package, Square } from 'lucide-react';
 import { createElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +23,7 @@ function menuItemsOf(entry: SlotEntry, context: object): readonly SlotMenuItem[]
     try {
         return entry.items(context);
     } catch (e) {
-        entry.onFailure?.(e instanceof Error ? e.message : String(e));
+        entry.onFailure?.(messageOf(e));
 
         return [];
     }

@@ -1,28 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { ExtensionManifest, ProjectSummary } from '@ruimte/contracts';
+import type { ExtensionManifest } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { Component, createElement, type ReactNode } from 'react';
+import { createElement } from 'react';
 import { base64Of } from '@/base64';
 import { defineBuiltIn } from '@/extensions/built-ins';
 import { settingsGroupsWith } from '@/settings/sections';
 import { startSharedStorage } from '@/shared-storage';
 import { useContributions } from '@/state/extension-registry';
 import { useProject } from '@/state/project';
+import { Caught } from '../../testing/caught';
 import { mount, until } from '../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { projectSummary } from '../../testing/project-fixtures';
 
 const DISABLED_KEY = 'ruimte.builtIns.disabled';
-const PROJECT: ProjectSummary = {
-    projectId: 'project-a',
-    name: 'A',
-    color: '#000',
-    folder: '/work/a',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('project-a', 'A', '/work/a');
 const BUILT_IN_API = new URL('./host/built-in-api.ts', import.meta.url).pathname;
 const address = window.location.href;
 const takeOuts: (() => void)[] = [];
@@ -32,23 +24,6 @@ afterEach(() => {
     window.history.replaceState(null, '', address);
     localStorage.removeItem(DISABLED_KEY);
 });
-
-/* Keeps what a child threw, as the boundary of a surface would show it. */
-class Caught extends Component<{ caught: string[]; children?: ReactNode }, { failed: boolean }> {
-    override state = { failed: false };
-
-    static getDerivedStateFromError() {
-        return { failed: true };
-    }
-
-    override componentDidCatch(error: unknown) {
-        this.props.caught.push(error instanceof Error ? error.message : String(error));
-    }
-
-    override render() {
-        return this.state.failed ? null : this.props.children;
-    }
-}
 
 function manifest(id: string, permissions: Record<string, string> = {}): ExtensionManifest {
     return { id, name: id, version: '1.0.0', api: 1, permissions };
@@ -112,7 +87,7 @@ describe('a built-in', () => {
 
     test('reaches every name of the API an installed extension reaches', async () => {
         const { clientApiFor } = await import('./host/client-api');
-        const installed = clientApiFor({ manifest: manifest('acme.names'), base: '/', disposers: [], settings: null });
+        const installed = clientApiFor({ manifest: manifest('acme.names'), base: '/', disposers: [] });
 
         expect(Object.keys(await apiOf('acme.names')).sort()).toEqual(Object.keys(installed).sort());
     });
@@ -167,7 +142,7 @@ describe('a built-in', () => {
         );
 
         const { clientApiFor } = await import('./host/client-api');
-        const installed = clientApiFor({ manifest: manifest('acme.installed'), base: '/', disposers: [], settings: null });
+        const installed = clientApiFor({ manifest: manifest('acme.installed'), base: '/', disposers: [] });
 
         installed.defineExtensionSettings({ component: async () => ({ default: () => null }), section });
         await until(() => useContributions.getState().settingsSections.some((each) => each.id === 'acme.section'));
@@ -181,7 +156,11 @@ describe('a built-in', () => {
     test('runs nothing in safe mode', async () => {
         window.history.replaceState(null, '', '?safe-mode');
         const count = counted('acme.safe');
-        await Promise.resolve();
+
+        // Started after it on the same path, so once this one ran, the first would have too.
+        window.history.replaceState(null, '', address);
+        counted('acme.unsafe');
+        await until(() => commandOf('acme.unsafe'));
 
         expect(count.runs).toBe(0);
     });

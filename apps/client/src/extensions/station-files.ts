@@ -1,9 +1,11 @@
+import { messageOf } from '@adecore/ui';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { ExtensionInfo } from '@ruimte/contracts';
+import { EXTENSION_ICON_PATH, type ExtensionInfo } from '@ruimte/contracts';
 import { EXTENSION_FILE_TYPES, EXTENSION_FILES_PATH } from '@ruimte/csp';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { extensionRequest } from '@/extensions/machine-request';
 import type { Transport } from '@/transport';
+import { decodeBase64 } from '@/transport-api/piece';
 import { machineAnswers } from '@/transport/features';
 
 const CACHE = 'ruimte-extension-files';
@@ -40,10 +42,6 @@ async function workerReady(): Promise<void> {
     }
 }
 
-function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
-    return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-}
-
 async function dropUnder(cache: Cache, base: string): Promise<void> {
     for (const request of await cache.keys()) {
         if (new URL(request.url).pathname.startsWith(base)) {
@@ -59,7 +57,7 @@ async function put(cache: Cache, base: string, files: Readonly<Record<string, st
             Object.entries(files).map(([path, content]) =>
                 cache.put(
                     `${base}${path}`,
-                    new Response(bytesOf(content), {
+                    new Response(decodeBase64(content), {
                         headers: { 'content-type': EXTENSION_FILE_TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'application/octet-stream' }
                     })
                 )
@@ -91,7 +89,7 @@ async function cached(link: Link, info: ExtensionInfo, root: string): Promise<{ 
     const kept = `${root}${info.manifest.id}/${info.hash}/`;
 
     if (!dev && (await cache.match(`${kept}${COMPLETE}`)) !== undefined) {
-        return { base: kept, hasIcon: (await cache.match(`${kept}assets/icon.svg`)) !== undefined };
+        return { base: kept, hasIcon: (await cache.match(`${kept}${EXTENSION_ICON_PATH}`)) !== undefined };
     }
 
     const { hash, files } = await extensionRequest(link, 'extension.clientFiles', { id: info.manifest.id });
@@ -107,7 +105,7 @@ async function cached(link: Link, info: ExtensionInfo, root: string): Promise<{ 
         await put(cache, base, files);
     }
 
-    return { base, hasIcon: files['assets/icon.svg'] !== undefined };
+    return { base, hasIcon: files[EXTENSION_ICON_PATH] !== undefined };
 }
 
 /*
@@ -197,7 +195,7 @@ async function read(link: Link, root: string): Promise<{ answer: MachineExtensio
                     dev: info.devFolder !== undefined
                 });
             } else if (outcome?.status === 'rejected') {
-                failures[info.manifest.id] = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
+                failures[info.manifest.id] = messageOf(outcome.reason);
             }
         });
 

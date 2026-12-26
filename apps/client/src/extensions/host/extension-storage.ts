@@ -7,8 +7,13 @@ const listeners = new Set<() => void>();
 // The last text read of each key and what it held, so a value keeps its identity until another text is stored.
 const parsed = new Map<string, { text: string; value: unknown }>();
 
+/* Where an extension keeps a key on this computer. */
+export function storageKey(id: string, key: string): string {
+    return `${PREFIX}${id}.${key}`;
+}
+
 export function settingKey(id: string, key: string): string {
-    return `${PREFIX}${id}.setting.${key}`;
+    return storageKey(id, `setting.${key}`);
 }
 
 function announce(): void {
