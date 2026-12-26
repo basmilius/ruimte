@@ -221,7 +221,6 @@ export const FsReadUnchangedSchema = z.object({
     size: z.number(),
     mtime: z.number()
 });
-export type FsReadUnchanged = z.infer<typeof FsReadUnchangedSchema>;
 
 export const FsReadResultSchema = z.discriminatedUnion('kind', [FsReadTextSchema, FsReadBinarySchema, FsReadTooLargeSchema, FsReadUnchangedSchema]);
 export type FsReadResult = z.infer<typeof FsReadResultSchema>;
@@ -395,6 +394,13 @@ export function isAudioMime(mime: string): boolean {
 
 export function isPdfMime(mime: string): boolean {
     return mime === 'application/pdf';
+}
+
+// The text types without a `text/` name that a machine gives a file whose bytes read as UTF-8. An SVG is an image first.
+const APPLICATION_TEXT_MIMES: ReadonlySet<string> = new Set(['application/json', 'application/xml', 'application/yaml']);
+
+export function isTextMime(mime: string): boolean {
+    return mime.startsWith('text/') || APPLICATION_TEXT_MIMES.has(mime);
 }
 
 // Models that hold themselves whole: a `.gltf` is JSON whose buffers and textures may sit beside it, so it reads as text.

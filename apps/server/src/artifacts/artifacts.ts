@@ -33,11 +33,11 @@ import { bestEffort } from '../best-effort.ts';
 import { shotFolders } from '../disk/agent-folders.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { realOrNull } from '../disk/real-path.ts';
-import { sniffMime } from '../disk/sniff.ts';
+import { SNIFF_HEAD_BYTES, sniffMime } from '../disk/sniff.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
-import { cleanupProposals, NO_PINS, removable, type PinnedVersions } from './artifact-cleanup.ts';
+import { cleanupProposals, removable, type PinnedVersions } from './artifact-cleanup.ts';
 import { copyVersionInto } from './artifact-copy.ts';
-import { ArtifactError, isTextMime, SNIFF_HEAD_BYTES } from './artifact-names.ts';
+import { ArtifactError, isReadableMime } from './artifact-names.ts';
 import { versionTooLarge, type ArtifactStore, type CommitResult } from './artifact-store.ts';
 
 // One agent with this many publishes half sent holds them all; the next waits until one is done.
@@ -75,7 +75,7 @@ interface ArtifactsDeps {
     machineHome: Pick<MachineHome, 'refuse'>;
     /* What the call context says of an agent caller; nothing of it comes from what the agent asks. */
     provenanceOf(caller: string): Promise<ArtifactProvenance>;
-    pinned?: PinnedVersions;
+    pinned: PinnedVersions;
 }
 
 interface PublishInput {
@@ -89,7 +89,7 @@ interface PublishInput {
 
 interface DeliverInput {
     projectId: string;
-    key: string;
+    key?: string;
     title: string;
     kind?: ArtifactKind;
     requestId: string;
@@ -112,11 +112,6 @@ interface UploadState {
     done: CommitResult | null;
 }
 
-interface OpenUpload {
-    caller: string;
-    stagingId: string;
-}
-
 /* A label from a title: no folders, no control characters. */
 function labelOf(text: string, fallback: string): string {
     // oxlint-disable-next-line no-control-regex -- a control character never reaches a name.
@@ -136,15 +131,14 @@ function titleOf(name: string): string {
 export class Artifacts {
     private readonly store: ArtifactStore;
     private readonly deps: ArtifactsDeps;
-    private readonly pinned: PinnedVersions;
     private readonly sinks = new WatchedSinks<SessionEvent>();
-    private readonly uploads = new Map<string, OpenUpload>();
+    // The caller of each upload that is on its way, by its staging id.
+    private readonly uploads = new Map<string, string>();
     private readonly uploadWrites = new KeyedSerializer();
 
     constructor(deps: ArtifactsDeps) {
         this.deps = deps;
         this.store = deps.store;
-        this.pinned = deps.pinned ?? NO_PINS;
         this.store.onChange((event) => this.changed(event));
     }
 
@@ -202,9 +196,6 @@ export class Artifacts {
             throw new ArtifactError('not-found', 'The folder holds no files to keep');
         }
         const bytes = files.reduce((sum, file) => sum + file.size, 0);
-        if (bytes > ARTIFACT_LIMITS.versionBytes) {
-            throw versionTooLarge();
-        }
         const committed = await this.store.saveNew(
             bytes,
             async (stagingId) => {
@@ -274,12 +265,12 @@ export class Artifacts {
                 throw new ArtifactError('too-large', `A version holds at most ${ARTIFACT_LIMITS.filesPerVersion} files`);
             }
             if (!this.uploads.has(stagingId)) {
-                const open = [...this.uploads.values()].filter((candidate) => candidate.caller === caller).length;
+                const open = [...this.uploads.values()].filter((owner) => owner === caller).length;
                 if (open >= MAX_OPEN_UPLOADS) {
                     throw new ArtifactError('too-many-uploads', `At most ${MAX_OPEN_UPLOADS} publishes of one session are on their way at once`);
                 }
                 await this.store.openStaging(stagingId);
-                this.uploads.set(stagingId, { caller, stagingId });
+                this.uploads.set(stagingId, caller);
             }
             const sizes = await this.store.stagedSizes(stagingId);
             const current = sizes.get(index) ?? 0;
@@ -350,30 +341,13 @@ export class Artifacts {
      * daemon read off the call and never off the input. The person runs the extension, so the version is theirs.
      */
     async publishFor(projectId: string, input: ExtensionPublishInput): Promise<{ result: CommitResult; artifact: Artifact; version: ArtifactVersion }> {
-        const project = await this.requireProject(projectId);
-        const earlier = this.store.findRequest(projectId, input.requestId);
-        if (earlier) {
-            return this.published(earlier);
-        }
-        const bytes = input.files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
-        const committed = await this.store.saveNew(
-            bytes,
-            async (stagingId) => {
-                for (const [index, file] of input.files.entries()) {
-                    await this.store.stageAppend(stagingId, index, file.bytes);
-                }
-            },
-            {
-                projectId,
-                projectName: project.name,
-                title: input.title ?? titleOf(basename(input.files[0]!.name)),
-                ...(input.kind === undefined ? {} : { kind: input.kind }),
-                ...(input.key === undefined ? {} : { key: input.key }),
-                requestId: input.requestId,
-                provenance: { maker: 'person', machineId: this.deps.machineId },
-                names: input.files.map((file) => file.name)
-            }
-        );
+        const committed = await this.deliver({
+            ...input,
+            projectId,
+            title: input.title ?? titleOf(basename(input.files[0]!.name)),
+            provenance: { maker: 'person', machineId: this.deps.machineId }
+        });
+
         return this.published(committed);
     }
 
@@ -398,7 +372,7 @@ export class Artifacts {
             projectName: project.name,
             title: input.title,
             ...(input.kind === undefined ? {} : { kind: input.kind }),
-            key: input.key,
+            ...(input.key === undefined ? {} : { key: input.key }),
             requestId: input.requestId,
             provenance: input.provenance,
             names: input.files.map((file) => file.name)
@@ -462,10 +436,10 @@ export class Artifacts {
             throw new ArtifactError('not-found', `This version holds ${version.files.length} files, counted from 0`);
         }
         const artifact = this.named(await this.projectNames(), found.artifact);
-        if (!isTextMime(file.mime)) {
+        if (!isReadableMime(file.mime)) {
             return { artifact, version, file, text: null, truncated: false };
         }
-        const start = (await this.store.readStart(query.artifactId, version.versionId, index, MAX_READ_BYTES)) ?? new Uint8Array();
+        const start = (await this.store.readRange(query.artifactId, version.versionId, index, 0, MAX_READ_BYTES)) ?? new Uint8Array();
         // A cut inside a character reads as one replacement character at the end, which is all a cut costs.
         return { artifact, version, file, text: new TextDecoder().decode(start), truncated: file.size > MAX_READ_BYTES };
     }
@@ -503,12 +477,12 @@ export class Artifacts {
     }
 
     cleanupPreview(): ArtifactCleanupProposal[] {
-        return cleanupProposals(this.store.all(), this.pinned());
+        return cleanupProposals(this.store.all(), this.deps.pinned());
     }
 
     /* Removes exactly what a person confirmed, minus anything that may not go by now. */
     cleanupConfirm(versions: readonly ArtifactVersionRef[]): Promise<{ removed: number; freedBytes: number }> {
-        const pinned = this.pinned();
+        const pinned = this.deps.pinned();
         return this.store.removeVersions(versions, (artifact, version) => removable(artifact, version, pinned));
     }
 

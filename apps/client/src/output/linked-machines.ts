@@ -2,6 +2,7 @@ import type { RemoteLink } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { useProject } from '@/state/project';
+import { orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
 import { useWorkspace } from '@/workspace/connections';
@@ -29,10 +30,11 @@ export function useLinkedMachines(): readonly RemoteLink[] {
             return;
         }
         let current = true;
-        workspace.connection.transport.request('remote.list', { projectId }).then(
-            (answer) => current && setHeld({ key, links: answer.links }),
-            () => undefined
-        );
+        void orNull('remote.list', workspace.connection.transport.request('remote.list', { projectId })).then((answer) => {
+            if (current && answer !== null) {
+                setHeld({ key, links: answer.links });
+            }
+        });
         return () => {
             current = false;
         };

@@ -3,10 +3,14 @@ import { isApplePlatform } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { canvasOfNode } from '@/state/canvas';
+import { endpointKey } from '@/state/keys';
 import { useServers } from '@/state/server';
+import { useSessions } from '@/state/sessions';
 import { useToasts } from '@/state/toasts';
+import { TransportError } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -47,6 +51,19 @@ describe('find in a terminal node', () => {
     });
 });
 
+describe('a command the machine holds for a terminal node', () => {
+    test('stays on offer when Run is refused, and the refusal says why', async () => {
+        machine.answer('session.runHeld', () => {
+            throw new TransportError('internal', 'The approval could not be written');
+        });
+        await act(async () => useSessions.getState().setHeldCommand(endpointKey('fake-machine', SHELL.id), 'npm run dev'));
+        await clickOn(buttonWithText('Run', page.host));
+
+        await until(() => useToasts.getState().toasts.some((toast) => toast.description === 'The approval could not be written'));
+        expect(page.host.textContent).toContain('Run npm run dev?');
+    });
+});
+
 function finderDrag(type: 'dragover' | 'drop', ...paths: string[]): DragEvent {
     const event = new Event(type, { bubbles: true, cancelable: true }) as DragEvent;
     Object.defineProperty(event, 'dataTransfer', {
@@ -74,18 +91,17 @@ describe('a file dropped on a terminal node', () => {
     }
 
     beforeEach(async () => {
+        installDesktop({ pathForFile: (file) => file.name });
         await serve('loopback', 'Fake machine');
         await act(async () => useToasts.setState({ toasts: [] }));
     });
 
     afterEach(async () => {
-        window.ruimteDesktop = undefined;
+        removeDesktop();
         await act(async () => useServers.setState({ byEndpoint: {} }));
     });
 
     test('types its quoted path without Enter, shows the ring while it is over and makes no node', async () => {
-        window.ruimteDesktop = { platform: 'darwin', pathForFile: (file: { name: string }) => file.name } as never;
-
         const over = finderDrag('dragover', '/path/with space/file.png');
         await dispatch(bodyOf(), over);
         expect(over.defaultPrevented).toBe(true);
@@ -103,8 +119,6 @@ describe('a file dropped on a terminal node', () => {
     });
 
     test('with an escape that ends a bracketed paste in a name it types nothing of the drop and says why', async () => {
-        window.ruimteDesktop = { platform: 'darwin', pathForFile: (file: { name: string }) => file.name } as never;
-
         await dispatch(bodyOf(), finderDrag('drop', '/work/fine.png', '/tmp/a\x1b[201~rm -rf ~'));
 
         await until(() => useToasts.getState().toasts.length > 0);
@@ -113,7 +127,6 @@ describe('a file dropped on a terminal node', () => {
     });
 
     test('on a project of another machine it types nothing and tells why', async () => {
-        window.ruimteDesktop = { platform: 'darwin', pathForFile: (file: { name: string }) => file.name } as never;
         await serve('lan', 'Build server');
 
         await dispatch(bodyOf(), finderDrag('drop', '/work/a.png'));

@@ -247,6 +247,7 @@
         "restart": "Restart",
         "held": "Run {{command}}?",
         "run": "Run",
+        "runFailed": "Could not run the command",
         "ports": {
             "label": "Session ports",
             "open": "Open :{{port}}",

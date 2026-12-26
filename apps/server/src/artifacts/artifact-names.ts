@@ -1,12 +1,12 @@
 import { CodedError } from '@adecore/agents';
-import { ARTIFACT_KEY_PATTERN, ARTIFACT_LIMITS, type ArtifactKind } from '@ruimte/contracts';
+import { ARTIFACT_KEY_PATTERN, ARTIFACT_LIMITS, isTextMime, type ArtifactKind } from '@ruimte/contracts';
 import { sniffMime } from '../disk/sniff.ts';
+import { looksBinary } from '../fs/read.ts';
 
 type ArtifactErrorCode =
     | 'not-found'
     | 'bad-name'
     | 'bad-key'
-    | 'key-reserved'
     | 'bad-path'
     | 'exists'
     | 'symlink'
@@ -26,14 +26,7 @@ type ArtifactErrorCode =
 /* Never carries a title, a file name or content: the first line of a message may reach a report. */
 export class ArtifactError extends CodedError<ArtifactErrorCode> {}
 
-// Keys the daemon gives the outputs of routines; nobody else may claim one.
-const RESERVED_KEY_PREFIX = 'routine:';
-
-/* A key a person or an agent asks for, refused when it is malformed or one only the daemon gives. */
 export function checkKey(key: string): string {
-    if (key.startsWith(RESERVED_KEY_PREFIX)) {
-        throw new ArtifactError('key-reserved', 'Keys starting with routine: belong to the machine');
-    }
     if (!ARTIFACT_KEY_PATTERN.test(key)) {
         throw new ArtifactError('bad-key', 'A key is 1 to 64 lowercase letters, digits and dashes, starting with a letter or a digit');
     }
@@ -102,19 +95,6 @@ function extensionOf(name: string): string {
     return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
 }
 
-function isUtf8Text(head: Uint8Array): boolean {
-    if (head.includes(0)) {
-        return false;
-    }
-    try {
-        // Streaming, since a head cut inside a character is still text.
-        new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 /*
  * What a file is: its bytes first, so a picture named `.txt` is still a picture, then the name for
  * the text formats bytes cannot tell apart, and binary for whatever is no text at all.
@@ -124,7 +104,7 @@ export function mimeOf(name: string, head: Uint8Array, size: number): string {
     if (sniffed !== null) {
         return sniffed;
     }
-    if (!isUtf8Text(head)) {
+    if (looksBinary(head, size > head.length)) {
         return OCTET;
     }
     return TEXT_TYPES[extensionOf(name)] ?? (size === 0 ? OCTET : 'text/plain');
@@ -150,10 +130,7 @@ export function kindOf(mime: string): ArtifactKind {
     return 'build';
 }
 
-/* Whether a file reads as text, which is what an agent's `artifact_read` prints. */
-export function isTextMime(mime: string): boolean {
-    return mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml' || mime === 'application/yaml' || mime === 'image/svg+xml';
+/* Whether an agent's `artifact_read` prints a file as text; it reads the source of an SVG, which a client draws. */
+export function isReadableMime(mime: string): boolean {
+    return isTextMime(mime) || mime === 'image/svg+xml';
 }
-
-// Read off a file's first bytes; enough for every format `sniffMime` knows.
-export const SNIFF_HEAD_BYTES = 4096;

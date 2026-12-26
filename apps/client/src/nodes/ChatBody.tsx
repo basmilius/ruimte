@@ -47,14 +47,14 @@ export function ChatBody({
     onCanvas = false,
     workflowsBeside = false,
     visible = true,
-    accessories
+    accessories = false
 }: {
     id: string;
     focused: boolean;
     onCanvas?: boolean;
     workflowsBeside?: boolean;
     visible?: boolean;
-    accessories?: { title: string | undefined };
+    accessories?: boolean;
 }) {
     useMountCount('chat');
     const { t } = useTranslation('canvas');
@@ -196,7 +196,7 @@ export function ChatBody({
                                     composer={
                                         composer && (
                                             <div className="relative">
-                                                {accessories !== undefined && <ChatViewAccessory id={id} />}
+                                                {accessories && <ChatViewAccessory id={id} />}
                                                 <SlotRow
                                                     place="composer"
                                                     words

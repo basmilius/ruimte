@@ -247,6 +247,7 @@
         "restart": "Opnieuw starten",
         "held": "{{command}} uitvoeren?",
         "run": "Uitvoeren",
+        "runFailed": "Kon het commando niet uitvoeren",
         "ports": {
             "label": "Sessiepoorten",
             "open": "Open :{{port}}",

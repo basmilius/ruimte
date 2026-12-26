@@ -1,7 +1,8 @@
 import type { ArtifactVersion } from '@ruimte/contracts';
 import { fileViewOf } from '@/output/file-view';
 
-type SavedPreviewView = 'page' | 'markdown' | 'code' | 'image' | 'pdf';
+const INLINE = ['page', 'markdown', 'code', 'image', 'pdf'] as const;
+type SavedPreviewView = (typeof INLINE)[number];
 
 export interface SavedPreviewOf {
     view: SavedPreviewView;
@@ -11,10 +12,8 @@ export interface SavedPreviewOf {
 // Past this a file read whole is read only when a person opens it, so a long thread never pulls megabytes.
 export const PREVIEW_MAX_BYTES = 256 * 1024;
 
-const INLINE: ReadonlySet<string> = new Set<SavedPreviewView>(['page', 'markdown', 'code', 'image', 'pdf']);
-
 function isInline(view: string): view is SavedPreviewView {
-    return INLINE.has(view);
+    return (INLINE as readonly string[]).includes(view);
 }
 
 /*
