@@ -1,4 +1,4 @@
-import { copyFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, runGit } from './run.ts';
 
@@ -28,6 +28,12 @@ export async function saveIndexRefresh(root: string): Promise<boolean> {
 
     try {
         await copyFile(index, copy);
+        /*
+         * Git compares a file by content while its mtime is not older than the index, which is how it sees an edit made
+         * in the second the index was written. The copy keeps that age, rounded down so it never reads as newer.
+         */
+        const age = Math.floor(before.mtimeMs / 1000);
+        await utimes(copy, age, age);
         const refreshed = await runGit(['update-index', '-q', '--refresh'], root, { env: { GIT_INDEX_FILE: copy } });
         const after = await stat(index).catch(() => null);
 
@@ -35,7 +41,8 @@ export async function saveIndexRefresh(root: string): Promise<boolean> {
             return false;
         }
 
-        if (await isLocked(index)) {
+        // Git left the copy alone, so there is nothing to save, and in its place the index would only look older.
+        if ((await stat(copy)).mtimeMs === age * 1000 || (await isLocked(index))) {
             return false;
         }
 
