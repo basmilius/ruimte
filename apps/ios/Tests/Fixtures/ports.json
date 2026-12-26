@@ -4208,16 +4208,6 @@
           "edges": []
         },
         "listed": true,
-        "head": {
-          "id": "board",
-          "name": "Board",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": true,
-          "flag": "red"
-        },
-        "self": null,
         "row": {
           "id": "board",
           "name": "Board",
@@ -4296,15 +4286,6 @@
           "edges": []
         },
         "listed": false,
-        "head": {
-          "id": "elsewhere",
-          "name": "Other machine",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": null
       },
       {
@@ -4317,15 +4298,6 @@
           "edges": []
         },
         "listed": true,
-        "head": {
-          "id": "bare",
-          "name": "Bare",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "bare",
           "name": "Bare",
@@ -4348,20 +4320,6 @@
           }
         },
         "listed": true,
-        "head": {
-          "id": "shell",
-          "name": "Shell",
-          "icon": null,
-          "provider": "codex",
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "shell",
-          "title": "Shell",
-          "kind": "terminal",
-          "provider": "codex"
-        },
         "row": {
           "id": "shell",
           "name": "Shell",
@@ -4387,20 +4345,6 @@
           "node": {}
         },
         "listed": true,
-        "head": {
-          "id": "plain-shell",
-          "name": "Plain shell",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "plain-shell",
-          "title": "Plain shell",
-          "kind": "terminal",
-          "provider": null
-        },
         "row": {
           "id": "plain-shell",
           "name": "Plain shell",
@@ -4428,21 +4372,6 @@
           }
         },
         "listed": true,
-        "head": {
-          "id": "talk",
-          "name": "Talk",
-          "icon": null,
-          "provider": "claude",
-          "path": null,
-          "shared": true,
-          "flag": "blue"
-        },
-        "self": {
-          "id": "talk",
-          "title": "Talk",
-          "kind": "chat",
-          "provider": "claude"
-        },
         "row": {
           "id": "talk",
           "name": "Talk",
@@ -4469,20 +4398,6 @@
           "node": {}
         },
         "listed": true,
-        "head": {
-          "id": "talk-fixed",
-          "name": "Fixed",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-fixed",
-          "title": "Fixed",
-          "kind": "chat",
-          "provider": null
-        },
         "row": {
           "id": "talk-fixed",
           "name": "Fixed",
@@ -4509,20 +4424,6 @@
           "empty": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-empty",
-          "name": "Nobody wrote here",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-empty",
-          "title": "Nobody wrote here",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4534,20 +4435,6 @@
           "hidden": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-hidden",
-          "name": "Inline edit",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-hidden",
-          "title": "Inline edit",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4559,20 +4446,6 @@
           "drawnBy": "pets"
         },
         "listed": false,
-        "head": {
-          "id": "talk-drawn",
-          "name": "Drawn by an extension",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-drawn",
-          "title": "Drawn by an extension",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4585,20 +4458,6 @@
           "hidden": true
         },
         "listed": false,
-        "head": {
-          "id": "talk-empty-hidden",
-          "name": "Both",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "talk-empty-hidden",
-          "title": "Both",
-          "kind": "chat",
-          "provider": null
-        },
         "row": null
       },
       {
@@ -4610,22 +4469,6 @@
           "titleSource": "user"
         },
         "listed": true,
-        "head": {
-          "id": "web",
-          "name": "Docs",
-          "titleSource": "user",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": {
-          "id": "web",
-          "title": "Docs",
-          "titleSource": "user",
-          "kind": "browser",
-          "provider": null
-        },
         "row": {
           "id": "web",
           "name": "Docs",
@@ -4653,15 +4496,6 @@
           "path": "docs/README.md"
         },
         "listed": true,
-        "head": {
-          "id": "readme",
-          "name": "README",
-          "icon": null,
-          "provider": null,
-          "path": "docs/README.md",
-          "shared": true
-        },
-        "self": null,
         "row": {
           "id": "readme",
           "name": "README",
@@ -4682,15 +4516,6 @@
           "path": "/etc/hosts"
         },
         "listed": true,
-        "head": {
-          "id": "outside",
-          "name": "Outside",
-          "icon": null,
-          "provider": null,
-          "path": "/etc/hosts",
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "outside",
           "name": "Outside",
@@ -4710,15 +4535,6 @@
           "name": "Sketch"
         },
         "listed": true,
-        "head": {
-          "id": "sketch",
-          "name": "Sketch",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sketch",
           "name": "Sketch",
@@ -4738,15 +4554,6 @@
           "name": "Flow"
         },
         "listed": true,
-        "head": {
-          "id": "flow",
-          "name": "Flow",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "flow",
           "name": "Flow",
@@ -4766,15 +4573,6 @@
           "name": "sep"
         },
         "listed": true,
-        "head": {
-          "id": "sep",
-          "name": "sep",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sep",
           "name": "sep",
@@ -4794,15 +4592,6 @@
           "name": "Later"
         },
         "listed": true,
-        "head": {
-          "id": "sub",
-          "name": "Later",
-          "icon": null,
-          "provider": null,
-          "path": null,
-          "shared": false
-        },
-        "self": null,
         "row": {
           "id": "sub",
           "name": "Later",
