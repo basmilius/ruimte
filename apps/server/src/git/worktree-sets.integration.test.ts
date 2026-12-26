@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
+import { isWithin } from '@adecore/utils/path';
 import { checkCwd } from '../agent-calls/project-paths.ts';
 import { folderKey } from './checkpoints.ts';
 import { listRepos } from './repos.ts';
 import { gitIn, initRepo, NO_WORKTREE_AGENTS } from './test-repo.ts';
 import { checkoutHost, type CheckoutHost } from './worktree-host.ts';
+import type { WorktreeAgents } from './worktree-merge.ts';
 import { WorktreeSets } from './worktree-sets.ts';
 import { Worktrees } from './worktrees.ts';
 
@@ -192,4 +194,89 @@ test('a member that cannot be read counts as work, so removing its set without f
 
     await rename(join(broken, 'two', '.git-away'), join(broken, 'two', '.git'));
     await sets.remove(broken, set.path, { force: true });
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a folder beside the repositories that cannot be read hides none of the files around it',
+    async () => {
+        const set = await host.addSet(plain, { fresh: 'locked' }, 'project-1');
+        const locked = join(set.path, 'docs', 'cache');
+        await mkdir(locked, { recursive: true });
+        await chmod(locked, 0o000);
+
+        try {
+            await expect(sets.remove(plain, set.path)).rejects.toMatchObject({
+                code: 'worktree-has-work',
+                message: expect.stringContaining(`${locked} could not be read`)
+            });
+
+            await writeFile(join(set.path, 'docs', 'plan.md'), 'plan\n');
+            await expect(sets.remove(plain, set.path)).rejects.toMatchObject({
+                code: 'worktree-has-work',
+                message: expect.stringContaining('1 file in locked')
+            });
+            expect(await readFile(join(set.path, 'api', 'api.md'), 'utf8')).toBe('api\n');
+        } finally {
+            await chmod(locked, 0o700);
+        }
+
+        await sets.remove(plain, set.path, { force: true });
+        expect(await fileExists(set.path)).toBe(false);
+    }
+);
+
+test('two repositories a person added under one name each get a folder of their own in the set', async () => {
+    const added = [join(root, 'elsewhere', 'a', 'lib'), join(root, 'elsewhere', 'b', 'lib')];
+
+    for (const path of added) {
+        await initRepo(path, { 'from.md': path });
+    }
+
+    const outside = new Worktrees(
+        join(root, `home-${++homes}`),
+        NO_WORKTREE_AGENTS,
+        () => 1,
+        () => null,
+        undefined,
+        (folder) => listRepos(folder, added)
+    );
+    const outsideSets = new WorktreeSets(outside, NO_WORKTREE_AGENTS);
+
+    const set = await outsideSets.add(plain, { fresh: 'twins' }, {});
+    const twins = set.members.filter((member) => member.label === 'lib');
+
+    expect(await Promise.all(twins.map((member) => readFile(join(member.path, 'from.md'), 'utf8')))).toEqual(added);
+
+    await outsideSets.remove(plain, set.path);
+    expect(await fileExists(join(set.path, '..'))).toBe(false);
+});
+
+test('an agent in a turn in a repository beside the set folder refuses the removal before anything goes', async () => {
+    const near = join(root, 'near');
+    await initRepo(near, { 'near.md': 'near\n' });
+    let cwd = root;
+    let working = true;
+    const agents: WorktreeAgents = {
+        in: (path) => (isWithin(path, cwd) ? [{ nodeId: 'terminal-1', working, live: working }] : []),
+        stop: async () => {
+            working = false;
+        }
+    };
+    const outside = new Worktrees(
+        join(root, `home-${++homes}`),
+        agents,
+        () => 1,
+        () => null,
+        undefined,
+        (folder) => listRepos(folder, [near])
+    );
+    const outsideSets = new WorktreeSets(outside, agents);
+    const set = await outsideSets.add(plain, { fresh: 'busy' }, {});
+    cwd = join(set.path, '..', 'near');
+
+    await expect(outsideSets.remove(plain, set.path)).rejects.toMatchObject({ code: 'agent-working' });
+    expect(await fileExists(join(set.path, 'api', 'api.md'))).toBe(true);
+
+    await outsideSets.remove(plain, set.path, { stopAgent: true });
+    expect(await fileExists(join(set.path, '..'))).toBe(false);
 });

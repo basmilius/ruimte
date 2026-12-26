@@ -1,5 +1,6 @@
 import { mkdir, readdir, realpath, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
+import { isNotFound } from '@adecore/utils/errors';
 import { isWithin } from '@adecore/utils/path';
 import type { GitRepo, WorktreeWork } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
@@ -132,6 +133,7 @@ export class WorktreeSets {
         // The folder's own repository first, since the others go inside its checkout.
         const ordered = root === undefined ? joining : [root, ...joining.filter((member) => member !== root)];
         const members: WorktreeSetMember[] = [];
+        const outsideNames = new Set<string>();
 
         try {
             if (root === undefined) {
@@ -139,7 +141,7 @@ export class WorktreeSets {
             }
 
             for (const member of ordered) {
-                const target = member === root ? top : targetOf(member.repo, folder, real, top, path);
+                const target = member === root ? top : targetOf(member.repo, folder, real, top, path, outsideNames);
                 const made = await this.worktrees.add(want.from?.[member.main] ?? member.repo.path, branch, { madeBy: 'verb', ...origin }, { path: target });
 
                 if (!made.created) {
@@ -256,7 +258,9 @@ export class WorktreeSets {
             throw new GitError('worktree-not-found', `${path} is not a worktree set of ${folder}`);
         }
 
-        const agents = this.agents.in(path, record.nodeId);
+        // A repository a person added goes beside the set's folder, and an agent may stand in it.
+        const found = [path, ...record.members.map((member) => member.path)].flatMap((place) => this.agents.in(place, record.nodeId));
+        const agents = [...new Map(found.map((agent) => [agent.nodeId, agent])).values()];
         const working = agents.filter((agent) => agent.working);
 
         if (working.length > 0 && options.stopAgent !== true) {
@@ -294,8 +298,12 @@ export class WorktreeSets {
 
             const loose = await looseFiles(setTop(record, path), record.members);
 
-            if (loose > 0) {
-                sentences.push(`${loose === 1 ? '1 file' : `${loose} files`} in ${record.branch} outside every repository`);
+            if (loose.files > 0) {
+                sentences.push(`${loose.files === 1 ? '1 file' : `${loose.files} files`} in ${record.branch} outside every repository`);
+            }
+
+            if (loose.unreadable.length > 0) {
+                sentences.push(`${loose.unreadable.join(', ')} could not be read`);
             }
 
             if (sentences.length > 0) {
@@ -326,16 +334,21 @@ export class WorktreeSets {
 /*
  * Where a member goes: under the agent's folder at its path in the project folder, or for a repository a person added
  * outside it, beside the project's own folder when it sat beside the project folder, so `../name` still resolves, and
- * under `.outside` otherwise.
+ * under `.outside` otherwise, by a name not in `outsideNames` yet, which it then joins.
  */
-function targetOf(repo: GitRepo, folder: string, container: string, top: string, path: string): string {
+function targetOf(repo: GitRepo, folder: string, container: string, top: string, path: string, outsideNames: Set<string>): string {
     if (repo.outside !== true) {
         return join(path, relative(folder, repo.path));
     }
 
-    const beside = dirname(repo.path) === dirname(folder) && basename(repo.path) !== basename(top);
+    if (dirname(repo.path) === dirname(folder) && basename(repo.path) !== basename(top)) {
+        return join(container, basename(repo.path));
+    }
 
-    return beside ? join(container, basename(repo.path)) : join(container, '.outside', safeName(repo.label));
+    const name = freeBranch(safeName(repo.label), outsideNames);
+    outsideNames.add(name);
+
+    return join(container, '.outside', name);
 }
 
 /* The checkout of the folder's own repository holds the agent's folder; without one the agent's folder is the top. */
@@ -344,42 +357,40 @@ function setTop(record: WorktreeSetRecord, path: string): string {
 }
 
 /*
- * The files under a top that no member checkout holds, which no repository counts as work. A top that is itself a
- * member's checkout has its files counted by that member.
+ * What sits under a top outside every member checkout, which no repository counts as work: how many files, and the
+ * folders that cannot be read and so may hold some. A top that is itself a member's checkout has its files counted by
+ * that member.
  */
-async function looseFiles(top: string, members: readonly WorktreeSetMember[]): Promise<number> {
-    if (members.some((member) => member.path === top)) {
-        return 0;
-    }
+async function looseFiles(top: string, members: readonly WorktreeSetMember[]): Promise<{ files: number; unreadable: string[] }> {
+    const checkouts = new Set(members.map((member) => member.path));
+    const unreadable: string[] = [];
+    let files = 0;
 
-    const count = async (folder: string): Promise<number> => {
-        let found = 0;
-
-        for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-            const entryPath = join(folder, entry.name);
-
-            if (members.some((member) => member.path === entryPath)) {
-                continue;
-            }
-
-            if (entry.isDirectory() && members.some((member) => isWithin(entryPath, member.path))) {
-                found += await count(entryPath);
-                continue;
-            }
-
-            found += entry.isDirectory() ? await filesIn(entryPath) : 1;
+    const visit = async (folder: string): Promise<void> => {
+        if (checkouts.has(folder)) {
+            return;
         }
 
-        return found;
+        const entries = await readdir(folder, { withFileTypes: true }).catch((e: unknown) => {
+            if (!isNotFound(e)) {
+                unreadable.push(folder);
+            }
+
+            return [];
+        });
+
+        for (const entry of entries) {
+            if (entry.isDirectory()) {
+                await visit(join(folder, entry.name));
+            } else {
+                files += 1;
+            }
+        }
     };
 
-    return await count(top);
-}
+    await visit(top);
 
-async function filesIn(folder: string): Promise<number> {
-    const entries = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
-
-    return entries.filter((entry) => !entry.isDirectory()).length;
+    return { files, unreadable };
 }
 
 function pick(record: WorktreeSetRecord): Pick<WorktreeSet, 'nodeId' | 'projectId'> {

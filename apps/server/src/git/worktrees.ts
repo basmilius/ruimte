@@ -150,6 +150,8 @@ export class Worktrees {
     private readonly sinks = new ClientSinks();
     // One removal at a time per repository, so two clients never inspect the same worktree against each other's half-done work.
     private readonly locks = new KeyedSerializer();
+    // One per repository, since a register only makes the writes of its own instance wait for each other.
+    private readonly registers = new Map<string, WorktreeRegister>();
 
     constructor(
         home: string,
@@ -268,7 +270,16 @@ export class Worktrees {
     }
 
     registerOf(main: string): WorktreeRegister {
-        return new WorktreeRegister(join(this.root, folderKey(main)));
+        const known = this.registers.get(main);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const register = new WorktreeRegister(join(this.root, folderKey(main)));
+        this.registers.set(main, register);
+
+        return register;
     }
 
     /* Every worktree of the repository, or only those at `paths`, each written as this list answered it before. */
@@ -389,7 +400,7 @@ export class Worktrees {
         const fork = branchExists && head ? (await git(['merge-base', `refs/heads/${branch}`, head], repo))?.trim() : head;
         const hooks = options.hooksOff === true ? ['-c', 'core.hooksPath=/dev/null'] : [];
         // Before the folder exists: a branch cut from work another machine sent holds those files.
-        if (await this.startsFromForeignWork(main, branchExists ? branch : null, based?.commit ?? null)) {
+        if (await this.startsFromForeignWork(main, branchExists ? branch : null, branchExists ? null : (head ?? null))) {
             await this.foreign!.untrust(path, branch);
         }
         await options.beforeAdd?.(path, branch);
@@ -764,8 +775,8 @@ export class Worktrees {
 
     private async removeCheckout(main: string, entry: Listed, missing: boolean, force: boolean): Promise<void> {
         // Git refuses a worktree whose submodules hold a checkout.
-        if (!missing) {
-            await clearSubmodules(entry.path);
+        if (!missing && !(await clearSubmodules(entry.path, force))) {
+            throw await this.refusal(main, entry, '');
         }
         // Without a person's force git does the last check itself, which closes the gap between the count and the removal.
         const flags = !force ? [] : entry.locked ? ['--force', '--force'] : ['--force'];
@@ -783,13 +794,18 @@ export class Worktrees {
             throw folderStays(entry.branch ?? basename(entry.path), entry.path, removed.stderr.trim());
         }
         if (!force) {
-            const fresh = await this.describe(main, entry.path);
-            if (hasWork(fresh.work)) {
-                throw new GitError('worktree-has-work', `${workSentence(fresh.label, fresh.work, fresh.target)}. Remove it with force to lose that.`);
-            }
-            throw new GitError('worktree-refused', removed.stderr.trim() || 'git would not remove the worktree');
+            throw await this.refusal(main, entry, removed.stderr.trim());
         }
         throw new GitError('git-failed', removed.stderr.trim() || 'git worktree remove failed');
+    }
+
+    /* Why a worktree stays that held no work when it was counted: the work it holds now, else what git said. */
+    private async refusal(main: string, entry: Listed, said: string): Promise<GitError> {
+        const { work, target, label } = await this.describe(main, entry.path);
+
+        return hasWork(work)
+            ? new GitError('worktree-has-work', `${workSentence(label, work, target)}. Remove it with force to lose that.`)
+            : new GitError('worktree-refused', said || 'git would not remove the worktree');
     }
 
     /*

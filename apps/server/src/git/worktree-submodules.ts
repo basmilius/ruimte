@@ -1,8 +1,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
-import { parseSubmodulePaths } from './repos.ts';
-import { git, GitError, gitOrThrow, runGit } from './run.ts';
+import { git, GitError, gitOrThrow, READ_ONLY_GIT, runGit } from './run.ts';
 
 /*
  * Git may only clone and fetch over the local file protocol here, so a submodule commit the checkout it comes from
@@ -83,13 +82,28 @@ export async function initSubmodules(from: string, worktree: string, branch: str
     return skipped;
 }
 
-/* The paths of the initialized submodules of a checkout, however deep they nest, relative to it. */
+/*
+ * The paths of the initialized submodules of a checkout, however deep they nest, relative to it. Not `submodule status`,
+ * which stops at the first submodule commit in the index that `.gitmodules` does not name.
+ */
 export async function initializedSubmodules(checkout: string): Promise<string[]> {
     if (!(await fileExists(join(checkout, '.gitmodules')))) {
         return [];
     }
 
-    return parseSubmodulePaths((await git(['submodule', 'status', '--recursive'], checkout)) ?? '');
+    const names = await submoduleNames(checkout);
+    const staged = (await git(['ls-files', '--stage', '-z'], checkout)) ?? '';
+    // A path in conflict has an entry for each side.
+    const paths = new Set(staged.split('\0').flatMap((line) => (line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : [])));
+    const found: string[] = [];
+
+    for (const path of paths) {
+        if (names.has(path) && (await fileExists(join(checkout, path, '.git')))) {
+            found.push(path, ...(await initializedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
+        }
+    }
+
+    return found;
 }
 
 /* The paths no other path in the list holds. */
@@ -136,12 +150,18 @@ export async function countOwnSubmoduleCommits(worktree: string, others: readonl
 /*
  * Empties the submodules of a worktree about to be removed, which git refuses to remove while they hold a checkout.
  * Not `submodule deinit`: that unsets the submodule in the configuration the worktree shares with the main checkout.
+ * Without force a worktree that holds changes keeps its submodules, and the answer is false.
  */
-export async function clearSubmodules(worktree: string): Promise<void> {
+export async function clearSubmodules(worktree: string, force: boolean): Promise<boolean> {
     const paths = await initializedSubmodules(worktree);
 
     if (paths.length === 0) {
-        return;
+        return true;
+    }
+
+    // The check `git worktree remove` does itself, which comes too late once the submodules are empty.
+    if (!force && (await gitOrThrow(['status', '--porcelain', '-uall', '--ignore-submodules=none'], worktree, READ_ONLY_GIT)) !== '') {
+        return false;
     }
 
     for (const path of outermost(paths)) {
@@ -154,6 +174,8 @@ export async function clearSubmodules(worktree: string): Promise<void> {
     if (gitDir) {
         await rm(join(gitDir, 'modules'), { recursive: true, force: true });
     }
+
+    return true;
 }
 
 /* Commits what changed inside the submodules of a worktree, the deepest first, so the commit of each holds its pointer. */

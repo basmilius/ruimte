@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { fileExists } from '@adecore/utils/fs';
 import { abortOperation, resolveConflict } from './conflict.ts';
 import { gitIn, initRepo, NO_WORKTREE_AGENTS } from './test-repo.ts';
 import { WorktreeMerge } from './worktree-merge.ts';
+import * as submodules from './worktree-submodules.ts';
 import { Worktrees } from './worktrees.ts';
 
 // `git submodule` is a shell script, whose start alone can take a slow Windows runner past a unit test's five seconds.
@@ -69,6 +70,69 @@ test('a commit in a submodule is work, and a clean worktree with submodules is r
 
     expect(await fileExists(clean.path)).toBe(false);
     expect((await gitIn(app, ['config', '--get', 'submodule.lib.url'])).trim()).toBe(join(root, 'lib'));
+});
+
+test('a file saved in a submodule after the count but before the removal is refused, and the submodule keeps it', async () => {
+    const { worktree } = await worktrees.add(app, 'late', { madeBy: 'verb' });
+    const lib = join(worktree.path, 'lib');
+    const clear = submodules.clearSubmodules;
+    const spy = spyOn(submodules, 'clearSubmodules').mockImplementation(async (path, force) => {
+        await writeFile(join(lib, 'late.md'), 'late\n');
+
+        return await clear(path, force);
+    });
+
+    try {
+        await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await readFile(join(lib, 'late.md'), 'utf8')).toBe('late\n');
+
+        await worktrees.remove(app, worktree.path, { force: true });
+        expect(await fileExists(worktree.path)).toBe(false);
+    } finally {
+        spy.mockRestore();
+    }
+});
+
+describe('beside a submodule commit that .gitmodules does not name', () => {
+    let stray: string;
+
+    beforeAll(async () => {
+        stray = join(root, 'stray');
+        await initRepo(stray, { 'stray.txt': 'stray\n' });
+        await gitIn(stray, [...LOCAL, 'submodule', '--quiet', 'add', join(root, 'lib'), 'lib']);
+        await gitIn(stray, ['update-index', '--add', '--cacheinfo', `160000,${'d'.repeat(40)},unnamed`]);
+        await gitIn(stray, ['commit', '--quiet', '--message', 'submodules']);
+    });
+
+    test('a clean worktree is removed, and a commit only its submodule has is work', async () => {
+        const clean = (await worktrees.add(stray, 'clean', { madeBy: 'verb' })).worktree;
+        await worktrees.remove(stray, clean.path);
+        expect(await fileExists(clean.path)).toBe(false);
+
+        const { worktree } = await worktrees.add(stray, 'side', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await gitIn(lib, ['checkout', '--quiet', '-b', 'elsewhere']);
+        await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'elsewhere']);
+        await gitIn(lib, ['checkout', '--quiet', 'side']);
+
+        await expect(worktrees.remove(stray, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+    });
+
+    test('a merge that commits first brings the work in the submodule along', async () => {
+        const { worktree } = await worktrees.add(stray, 'edited', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await writeFile(join(lib, 'lib.txt'), 'edited\n');
+        await gitIn(lib, ['config', 'user.name', 'Ada']);
+        await gitIn(lib, ['config', 'user.email', 'a@a']);
+
+        await new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+            { repo: stray, path: worktree.path, actionId: 'merge-stray', strategy: 'merge', commitFirst: true, subject: 'Change lib' },
+            () => undefined
+        );
+        const pointer = (await gitIn(stray, ['rev-parse', 'HEAD:lib'])).trim();
+
+        expect(await gitIn(join(stray, 'lib'), ['show', `${pointer}:lib.txt`])).toBe('edited\n');
+    });
 });
 
 describe('with ignore = all for the submodule', () => {

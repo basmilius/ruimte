@@ -211,6 +211,45 @@ describe('Worktrees', () => {
         expect(await worktrees.agentWorktrees(root)).toBeNull();
     });
 
+    test('two worktrees claimed at once each keep their node', async () => {
+        const first = await worktrees.add(repo, 'first', { madeBy: 'verb' });
+        const second = await worktrees.add(repo, 'second', { madeBy: 'verb' });
+
+        await Promise.all([
+            worktrees.registerOf(repo).update((records) => {
+                records.set(first.worktree.path, { ...records.get(first.worktree.path)!, nodeId: 'chat-a' });
+            }),
+            worktrees.registerOf(repo).update((records) => {
+                records.set(second.worktree.path, { ...records.get(second.worktree.path)!, nodeId: 'chat-b' });
+            })
+        ]);
+
+        expect((await worktrees.list(repo)).map((entry) => entry.nodeId).sort()).toEqual(['chat-a', 'chat-b']);
+    });
+
+    test('a branch cut without a base from a checkout of work another machine sent is untrusted, and one cut from the project is not', async () => {
+        const untrusted: string[] = [];
+        const guarded = new Worktrees(
+            home,
+            NO_WORKTREE_AGENTS,
+            () => 1,
+            () => null,
+            { branches: () => ['ruimte/sent'], untrust: async (path) => void untrusted.push(path) }
+        );
+        const sent = (await guarded.add(repo, 'ruimte/sent')).worktree;
+        await writeFile(join(sent.path, 'sent.md'), 'sent');
+        await gitIn(sent.path, ['add', '.']);
+        await gitIn(sent.path, ['commit', '-q', '-m', 'sent']);
+        untrusted.length = 0;
+
+        await guarded.addFresh(repo, 'own', { madeBy: 'verb' });
+        expect(untrusted).toEqual([]);
+
+        const fresh = await guarded.addFresh(sent.path, 'child', { madeBy: 'verb' });
+        const named = await guarded.add(sent.path, 'fork', { madeBy: 'fork', nodeId: 'chat-a' });
+        expect(untrusted).toEqual([fresh.path, named.worktree.path]);
+    });
+
     test('an existing branch gets a worktree without a new branch, and removing it leaves that branch alone', async () => {
         await git(['branch', 'existing']);
         const added = await worktrees.add(repo, 'existing');
