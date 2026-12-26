@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { FindState } from '@/find/use-find';
 import { findResultOf, searchOptionsOf, terminalFindColors, type TerminalFindResult } from './terminal-find';
 
-// Highlighting every match costs a decoration each; past this the addon counts but stops drawing.
+// Highlighting every match costs a decoration each; at this many the addon stops drawing and counting.
 const HIGHLIGHT_LIMIT = 1000;
 
 // A terminal loads the search addon when its find bar opens; prefetched, it is there by then.

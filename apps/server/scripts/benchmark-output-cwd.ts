@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
+import { trackTerminalCwd } from '@ruimte/contracts';
 import { Terminal } from '@xterm/headless';
-import { trackOutputCwd } from '../../client/src/terminal/output-cwd';
+import { median } from './measure-helpers.ts';
 
 type Metadata = 'none' | 'fixed' | 'changing';
 type Workload = 'burst' | 'chunks';
@@ -18,6 +19,8 @@ const viewportRows = 24;
 const scrollback = 5_000;
 const prefillRows = 6_000;
 const chunkRows = 128;
+// A fixed allowance keeps tiny parser baselines from turning timer noise into large ratios.
+const budget = { multiplier: 2, extraMilliseconds: 150 };
 const argumentsList = process.argv.slice(2);
 const repetitions = integerOption('repetitions', 3, 3);
 const warmup = integerOption('warmup', 1, 1);
@@ -41,8 +44,7 @@ console.log(
         warmup,
         repetitions,
         metadataModes,
-        // A fixed allowance keeps tiny parser baselines from turning timer noise into large ratios.
-        budget: { multiplier: 2, extraMilliseconds: 150 },
+        budget,
         enforced: enforce
     })
 );
@@ -67,7 +69,7 @@ for (const metadata of metadataModes) {
         }
         const plainMedian = median(plain.map((sample) => sample.milliseconds));
         const trackedMedian = median(tracked.map((sample) => sample.milliseconds));
-        const limit = plainMedian * 2 + 150;
+        const limit = plainMedian * budget.multiplier + budget.extraMilliseconds;
         const passed = trackedMedian <= limit;
         exceeded ||= !passed;
         console.log(
@@ -111,8 +113,7 @@ function write(term: Terminal, data: string): Promise<void> {
 
 async function measure(metadata: Metadata, workload: Workload, tracked: boolean, prefill: string[], output: string[]): Promise<Sample> {
     const term = new Terminal({ cols: columns, rows: viewportRows, scrollback, allowProposedApi: true });
-    // Headless shares xterm's parser, buffer and marker API; the consumer type also has DOM methods.
-    const cwd = tracked ? trackOutputCwd(term as unknown as Parameters<typeof trackOutputCwd>[0]) : null;
+    const cwd = tracked ? trackTerminalCwd(term) : null;
     try {
         const beforePrefill = performance.now();
         await write(term, prefill.join(''));
@@ -140,10 +141,4 @@ async function measure(metadata: Metadata, workload: Workload, tracked: boolean,
         cwd?.dispose();
         term.dispose();
     }
-}
-
-function median(values: number[]): number {
-    const sorted = [...values].sort((left, right) => left - right);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!;
 }
