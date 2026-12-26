@@ -4,7 +4,7 @@ import { act } from 'react';
 import { TransportError } from '@/transport-api/transport';
 import { newWorktreeChatDialog } from '@/worktrees/dialogs';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText } from '../../testing/dom-helpers';
+import { buttonWithText, dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -36,21 +36,17 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
-}
-
 function accountSelect(): HTMLElement | null {
     return dialog()?.querySelector('[aria-label="Claude Code account"]') ?? null;
 }
 
-async function openDialog(accounts: Accounts, rule?: ProjectAccounts): Promise<void> {
+async function openDialog(accounts: Accounts, rule?: ProjectAccounts, ready = true): Promise<void> {
     machine.answer('accounts.list', () => ({ accounts, statuses: [] }));
     workspace = await openFakeWorkspace(machine, { views: [LEAD], ...(rule === undefined ? {} : { accounts: rule }) }, { activeViewId: LEAD.id, views: {} });
     page = mount();
     await page.renderApp();
     await act(async () => newWorktreeChatDialog.set(true));
-    await until(() => dialog() !== null && buttonWithText('Start', dialog()!)?.disabled === false);
+    await until(() => dialog() !== null && buttonWithText('Start', dialog()!)?.disabled === !ready);
 }
 
 async function start(): Promise<void> {
@@ -79,6 +75,28 @@ afterEach(async () => {
     await act(async () => newWorktreeChatDialog.set(false));
     await page.unmount();
     workspace.close();
+});
+
+describe('the base of a new chat in a worktree', () => {
+    test('that names nothing in the repository says so', async () => {
+        machine.answer('git.ref-commit', () => {
+            throw new TransportError('ref-not-found', 'main is not a branch, tag or commit of this repository.');
+        });
+        await openDialog(TWO, undefined, false);
+
+        await until(() => dialog()?.textContent?.includes('That is not a branch, tag or commit of this repository.') === true);
+    });
+
+    test('that could not be looked up shows why, not that it does not exist', async () => {
+        machine.answer('git.ref-commit', () => {
+            throw new TransportError('timeout', 'The machine did not answer in time.');
+        });
+        await openDialog(TWO, undefined, false);
+
+        await until(() => dialog()?.textContent?.includes('The machine did not answer in time.') === true);
+        expect(dialog()?.textContent).not.toContain('That is not a branch');
+        expect(buttonWithText('Start', dialog()!)?.disabled).toBe(true);
+    });
 });
 
 describe('the account of a new chat in a worktree', () => {

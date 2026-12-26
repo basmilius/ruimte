@@ -1,7 +1,7 @@
 import { ProjectSidebarResultSchema, type EventMap, type EventType, type RequestMap, type RequestType, type SessionStatusEvent } from '@ruimte/contracts';
+import { assertMedianWithin } from '../../../../scripts/performance/budget';
 import { SidebarWatch } from '../../src/project/sidebar-watch';
 import type { Transport } from '../../src/transport-api/transport';
-import { median } from './bench';
 
 const projectCount = Number(process.env.BENCH_PROJECTS ?? 20);
 const viewsPerProject = Number(process.env.BENCH_VIEWS ?? 100);
@@ -114,6 +114,4 @@ try {
     watcher.dispose();
 }
 console.log(JSON.stringify({ benchmark: 'sidebar-status-updates', projectCount, viewsPerProject, updates, runs, cases }, null, 2));
-if (median(cases[0]!.samples) > Number(process.env.BENCH_MAX_STATUS_MS ?? Infinity)) {
-    throw new Error('Sidebar updates exceeded their processing budget');
-}
+assertMedianWithin(cases[0]!.samples, 'BENCH_MAX_STATUS_MS', 'Sidebar updates exceeded their processing budget');

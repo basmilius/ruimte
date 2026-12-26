@@ -38,7 +38,7 @@ function NewWorktreeChatForm({ onDone }: { onDone(): void }) {
     const endpointId = useEndpointId();
     const folder = useProject((s) => s.current?.folder ?? null);
     const rule = useDocument((s) => s.accounts);
-    const start = useWorktreeStart(folder, null, rule);
+    const start = useWorktreeStart(folder, rule);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const ready = start !== null && start.ready && !busy;

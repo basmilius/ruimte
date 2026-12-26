@@ -1,6 +1,6 @@
 import type { Worktree, WorktreeSet, WorktreeSetMember, WorktreeWork } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { isUnderFolder } from '@/paths/file-path';
+import { isInFolder } from '@/paths/file-path';
 import { hasWork, workSentence } from '@/worktree-rules/worktree-rows';
 
 /* One repository of a set as a worktree of its own, so what reads a worktree reads a member too. */
@@ -61,12 +61,10 @@ export function setOfPath(sets: readonly WorktreeSet[], path: string | null | un
         return null;
     }
 
-    const trimmed = path.replace(/[/\\]+$/, '');
-
-    return sets.find((set) => trimmed === set.path || isUnderFolder(trimmed, set.path)) ?? null;
+    return sets.find((set) => isInFolder(path, set.path)) ?? null;
 }
 
-/* "api: 2 uncommitted files; web: 1 commit that main lacks", for the members that hold work; empty when none does. */
+/* "api holds 2 uncommitted files; web holds 1 commit that the base branch lacks", for the members that hold work; empty when none does. */
 export function setWorkSentence(set: WorktreeSet): string {
     return set.members
         .filter((member) => hasWork(member.work))

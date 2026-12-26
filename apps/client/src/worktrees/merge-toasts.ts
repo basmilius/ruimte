@@ -11,9 +11,9 @@ import { conflictsDialog } from '@/worktrees/dialogs';
 import { mergedDescription, notMergedAfter, runMerges, targetCheckout, type MergeOutcome, type MergeRun } from '@/worktrees/worktree-merge';
 
 /*
- * Runs the merges with a toast each that follows the daemon's progress, and ends every refusal with
- * the one thing a person can do next: merge into the branch the project folder is on, stash their
- * own change and try again, or take a conflicting merge back.
+ * Runs the merges with a toast each that follows the daemon's progress. A conflict gets a button to the
+ * conflicts overlay, and of the refusals only the two with a known way out get one: merge into the branch
+ * the project folder is on, or stash their own change and try again.
  */
 export async function mergeWithToasts(transport: Transport, folder: string, runs: readonly MergeRun[], done: () => void): Promise<void> {
     const toasts = new Map<string, string>();

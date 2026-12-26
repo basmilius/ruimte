@@ -7,11 +7,12 @@ import { useEffect, useState } from 'react';
 import { perform } from '@/action-port/perform';
 import { useProjectRepos } from '@/controllers/git-repos';
 import { availableAgents, startingAgent } from '@/state/agent-availability';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, TransportError } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 import { proposedBranch } from '@/worktrees/new-worktree-chat';
 
-type BaseCommit = { ref: string; commit: string; subject: string } | 'missing' | null;
+/* The commit the base names, or why there is none: a null failure when nothing here has that name. Null while it is looked up. */
+type BaseCommit = { ref: string; commit: string; subject: string } | { failure: string | null } | null;
 
 /* The branches a linked worktree has out, which a start reuses; a worktree gone from disk is no place to start. */
 export function reusableBranches(worktrees: readonly Pick<Worktree, 'branch' | 'missing'>[]): Set<string> {
@@ -36,7 +37,6 @@ export interface WorktreeStartAccounts {
 }
 
 export interface WorktreeStart {
-    folder: string;
     refs: GitRefsResult | null;
     /* Why the branches could not be read (not a git repository, no machine); null while it works or when it did. */
     refsFailure: string | null;
@@ -62,11 +62,10 @@ export interface WorktreeStart {
 }
 
 /*
- * The branch, base and model a chat in a new worktree starts with. `proposed` is the branch the dialog
- * suggests; without one a short name is made up that no branch has. `rule` is what the project it starts
- * in says of accounts.
+ * The branch, base and model a chat in a new worktree starts with, the branch a short made-up name that no
+ * branch has. `rule` is what the project it starts in says of accounts.
  */
-export function useWorktreeStart(folder: string | null, proposed: string | null = null, rule: ProjectAccounts | null = null): WorktreeStart | null {
+export function useWorktreeStart(folder: string | null, rule: ProjectAccounts | null = null): WorktreeStart | null {
     const transport = useTransport();
     const providers = useProviders((s) => s.providers);
     const pickable = availableAgents(providers, 'chat');
@@ -83,10 +82,10 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
 
     const locals = (refs?.refs ?? []).filter((ref) => ref.kind === 'local').map((ref) => ref.name);
     const [generated, setGenerated] = useState<string | null>(null);
-    if (generated === null && proposed === null && refs !== null) {
+    if (generated === null && refs !== null) {
         setGenerated(proposedBranch(locals));
     }
-    const branch = typedBranch ?? proposed ?? generated ?? '';
+    const branch = typedBranch ?? generated ?? '';
     const base = typedBase ?? refs?.current ?? '';
     const baseName = base.trim();
     const preferences = readChatPreferences();
@@ -106,7 +105,7 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
             : null;
     const reuses = worktreeBranches.has(branch.trim());
     const branchProblem = refs === null || reuses ? null : branchRefusal(branch, locals);
-    const baseKnown = commit !== null && commit !== 'missing' && commit.ref === baseName;
+    const baseKnown = commit !== null && 'ref' in commit && commit.ref === baseName;
 
     useEffect(() => {
         if (folder === null) {
@@ -162,9 +161,9 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
                         setCommit({ ref: baseName, ...answer });
                     }
                 })
-                .catch(() => {
+                .catch((e: unknown) => {
                     if (current) {
-                        setCommit('missing');
+                        setCommit({ failure: e instanceof TransportError && e.code === 'ref-not-found' ? null : messageOf(e) });
                     }
                 });
         }, 200);
@@ -178,7 +177,6 @@ export function useWorktreeStart(folder: string | null, proposed: string | null 
         return null;
     }
     return {
-        folder,
         refs,
         refsFailure,
         branch,
