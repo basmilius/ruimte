@@ -154,6 +154,28 @@ describe('EdgeLayer', () => {
         await until(() => liveCanvas(MAIN.id)?.edges.every((edge) => edge.id !== 'edge-unlabeled') === true);
     });
 
+    test('removes the line between two agents in one step, and one undo brings both ways back', async () => {
+        const pair: ProjectCanvasView = {
+            ...MAIN,
+            edges: [
+                { id: 'edge-there', from: A.id, to: C.id },
+                { id: 'edge-back', from: C.id, to: A.id }
+            ]
+        };
+        activeCanvas = await openCanvasPage(
+            new FakeMachine(),
+            [pair],
+            (host) => host.querySelectorAll('[data-edge-layer="lines"] path.cursor-pointer').length === 1
+        );
+
+        await openContextMenu(activeCanvas.page.host.querySelector('[data-edge-layer="lines"] path.cursor-pointer')!);
+        await clickOn(menuItem('Remove'));
+        await until(() => liveCanvas(MAIN.id)?.edges.length === 0);
+
+        await act(async () => liveCanvas(MAIN.id)!.undo());
+        expect(liveCanvas(MAIN.id)?.edges.map((edge) => edge.id)).toEqual(['edge-there', 'edge-back']);
+    });
+
     test('displays the label of the newest task along an edge', async () => {
         activeCanvas = await openCanvasPage(
             new FakeMachine(),

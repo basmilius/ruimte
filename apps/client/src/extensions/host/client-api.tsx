@@ -1317,12 +1317,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                       }
             ])
         ) as SlotEntry['slots'];
-    const hold = (dispose: () => void): void => {
-        if (live()) {
-            extension.disposers.push(dispose);
-        } else {
+    /* Disposes with the extension, or earlier through what this answers, which then leaves nothing held. */
+    const hold = (dispose: () => void): (() => void) => {
+        if (!live()) {
             dispose();
+
+            return () => undefined;
         }
+
+        extension.disposers.push(dispose);
+
+        return () => {
+            const at = extension.disposers.indexOf(dispose);
+
+            if (at !== -1) {
+                extension.disposers.splice(at, 1);
+                dispose();
+            }
+        };
     };
     // The toasts this load was handed, so `saveFile` turns no toast of another extension or an earlier load into a save.
     const busyToasts = new WeakMap<PublicClient.BusyToast, OpenBusyToast>();
@@ -1960,9 +1972,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             });
 
-            hold(stop);
-
-            return stop;
+            return hold(stop);
         },
         useAgents() {
             hookPermission(useExtension(), 'useAgents');
@@ -1992,11 +2002,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             delete: (key: string) => attempt('storage.delete', () => removeExtensionStorage(computerKey(key))),
             watch(key: string, listener: () => void): () => void {
-                const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
-
-                hold(stop);
-
-                return stop;
+                return hold(watchExtensionStorage(computerKey(key), whileLive(listener)));
             }
         },
         useAgent(target: { id: string }) {
@@ -2031,12 +2037,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 const toast = openBusyToast(work.title);
                 busyToasts.set(toast.handle, toast);
-                hold(toast.close);
+                const close = hold(toast.close);
 
                 try {
                     return await trackRun(tracked, (signal) => run(signal, toast.handle));
                 } finally {
-                    toast.close();
+                    close();
                 }
             },
             notify: whileLive((text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run: () => void } }) => {
@@ -2092,10 +2098,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             prompt: ({ title, placeholder, initial }: { title: string; placeholder?: string; initial?: string }) =>
                 ask({ title, field: { ...(placeholder === undefined ? {} : { placeholder }), ...(initial === undefined ? {} : { initial }) } }),
             async pick<Item>({ title, items, label }: { title: string; items: readonly Item[]; label: (item: Item) => string }) {
-                const words = items.map(label);
-                const answer = await ask({ title, choices: words });
+                const answer = await ask({ title, choices: items.map(label) });
 
-                return answer === null ? null : (items[words.indexOf(answer)] ?? null);
+                return answer === null ? null : (items[Number(answer)] ?? null);
             },
             openUrl: whileLive((url: string) => {
                 window.open(url, '_blank', 'noopener');
@@ -2242,14 +2247,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     });
                     // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
                     const held = folderWatches.watch(scope.endpointId, full, listener);
-                    const stop = (): void => {
+
+                    return hold(() => {
                         stopListening();
                         held.release();
-                    };
-
-                    hold(stop);
-
-                    return stop;
+                    });
                 }),
             open: whileLive((path: string) => {
                 void openFileLink(useProject.getState().current?.folder ?? null, { path, directory: false }, currentEndpointId());
@@ -2462,7 +2464,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 options.signal?.addEventListener('abort', abort);
                 // A load taken down stops reading, and the run behind it stops with the loop.
-                hold(() => wake());
+                const letGo = hold(() => wake());
 
                 try {
                     while ((!done || pieces.length > 0) && live() && !stopped) {
@@ -2488,6 +2490,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 } finally {
                     stop();
+                    letGo();
                     options.signal?.removeEventListener('abort', abort);
 
                     // A loop that broke off leaves no one to read the rest, so the process stops with it.
@@ -2540,9 +2543,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 });
 
-                hold(stop);
-
-                return stop;
+                return hold(stop);
             }
         },
         canvas: {
@@ -2642,7 +2643,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             remove: (nodes: { id: string }[]) =>
                 settle('canvas.remove', async () => {
                     const store = canvasInFront();
-                    const words = { count: nodes.length, extension: extension.manifest.name };
+                    const ids = nodes.map((node) => node.id).filter((nodeId) => store.nodes[nodeId] !== undefined);
+
+                    if (ids.length === 0) {
+                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                    }
+
+                    const words = { count: ids.length, extension: extension.manifest.name };
                     const asked = await askHost({
                         title: i18next.t('shell:extensions.removeNodes.title', words),
                         body: i18next.t('shell:extensions.removeNodes.body', words),
@@ -2656,7 +2663,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         throw new Refused('refused', 'The person kept them');
                     }
 
-                    store.select(nodes.map((node) => node.id));
+                    store.select(ids);
                     store.deleteSelected();
                 }),
             group: (nodes: { id: string }[]) =>
@@ -2673,15 +2680,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             link: (from: { id: string }, to: { id: string }) =>
                 attempt('canvas.link', () => {
-                    nodeStore(from).addEdge(from.id, to.id);
+                    const store = nodeStore(from);
+
+                    if (store.nodes[to.id] === undefined) {
+                        throw new Refused('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+                    }
+
+                    // A line that is there already is what was asked for.
+                    if (store.addEdge(from.id, to.id) === null && !store.edges.some((edge) => edge.from === from.id && edge.to === to.id)) {
+                        throw new Refused('refused', 'No line goes from a node to itself, or to or from a folded one');
+                    }
                 }),
             unlink: (from: { id: string }, to: { id: string }) =>
                 attempt('canvas.unlink', () => {
                     const store = nodeStore(from);
-                    const edge = store.edges.find((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
+                    const edges = store.edges.filter((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
 
-                    if (edge !== undefined) {
-                        store.removeEdge(edge.id);
+                    if (edges.length > 0) {
+                        store.removeEdges(edges.map((edge) => edge.id));
                     }
                 }),
             select: whileLive((nodes: { id: string }[]) => {

@@ -19,9 +19,14 @@ import { LiveSinks, type LiveEvent, type LiveSink } from '../client-sinks.ts';
 import { FrameFanout, streamKeyOf } from '../streams/frame-fanout.ts';
 import { LiveStreamHub, type LiveFrameSource } from '../streams/live-stream.ts';
 
+interface HistoryEntry {
+    id: number;
+    url: string;
+}
+
 interface NavigationHistory {
     currentIndex: number;
-    entries: unknown[];
+    entries: HistoryEntry[];
 }
 
 interface ScreencastFrame {
@@ -45,8 +50,6 @@ export interface BrowserPage {
     addEventListener(type: string, listener: (event: MessageEvent<ScreencastFrame>) => void): void;
     navigate(url: string): Promise<void>;
     resize(width: number, height: number): Promise<void>;
-    back(): Promise<void>;
-    forward(): Promise<void>;
     reload(): Promise<void>;
     type(text: string): Promise<void>;
     evaluate<T = unknown>(expression: string): Promise<T>;
@@ -96,6 +99,13 @@ const FAVICON_EXPRESSION = `
 })()
 `;
 
+/* The page one step back or forward; null at the end, and for the blank page every session starts on, which nobody opened. */
+function historyEntry(history: NavigationHistory, step: -1 | 1): HistoryEntry | null {
+    const entry = history.entries[history.currentIndex + step];
+
+    return entry === undefined || entry.url === 'about:blank' ? null : entry;
+}
+
 function validFavicon(value: unknown): string | null {
     return typeof value === 'string' && value.length <= BROWSER_FAVICON_MAX_DATA_URL_LENGTH && FAVICON_DATA_URL.test(value) ? value : null;
 }
@@ -116,6 +126,8 @@ class BrowserSession implements LiveFrameSource {
     private publish: PublishFrame | null = null;
     private sequence = 0;
     private streaming = false;
+    // Whether the hub wants frames, which stays so while a resize pauses them.
+    private watched = false;
     private bootstrapping = false;
     private capturingHighDensityFrame = false;
 
@@ -238,7 +250,7 @@ class BrowserSession implements LiveFrameSource {
         }
         const publish = this.publish;
         if (this.streaming) {
-            await this.stop();
+            await this.stopScreencast();
         }
         this.width = width;
         this.height = height;
@@ -250,25 +262,51 @@ class BrowserSession implements LiveFrameSource {
             deviceScaleFactor,
             mobile: false
         });
-        if (publish) {
+        // The last viewer may have left while the page was resized.
+        if (publish && this.watched) {
             await this.start(publish);
         }
     }
 
     async command(command: 'back' | 'forward' | 'reload' | 'stop', ignoreCache = false): Promise<void> {
         this.update({ loading: command !== 'stop', error: null });
-        if (command === 'back') {
-            await this.enqueuePage(() => this.page.back());
-        } else if (command === 'forward') {
-            await this.enqueuePage(() => this.page.forward());
-        } else if (command === 'reload' && !ignoreCache) {
-            await this.enqueuePage(() => this.page.reload());
-        } else if (command === 'reload') {
-            await this.enqueueCdp('Page.reload', { ignoreCache: true });
-        } else {
-            await this.enqueueCdp('Page.stopLoading');
+        try {
+            if (command === 'back') {
+                await this.travel(-1);
+            } else if (command === 'forward') {
+                await this.travel(1);
+            } else if (command === 'reload' && !ignoreCache) {
+                await this.enqueuePage(() => this.page.reload());
+            } else if (command === 'reload') {
+                await this.enqueueCdp('Page.reload', { ignoreCache: true });
+            } else {
+                await this.enqueueCdp('Page.stopLoading');
+                this.update({ loading: false });
+            }
+        } catch (error) {
             this.update({ loading: false });
+
+            throw error;
         }
+    }
+
+    /*
+     * Over CDP, since `goBack` and `goForward` of Bun 1.5.0 never settle for a page Chrome restores from
+     * its back/forward cache, and every later call on the page waits behind them.
+     */
+    private async travel(step: -1 | 1): Promise<void> {
+        const entry = historyEntry(await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory'), step);
+
+        if (entry === null) {
+            this.update({ loading: false });
+
+            return;
+        }
+
+        await this.enqueueCdp('Page.navigateToHistoryEntry', { entryId: entry.id });
+        // A step within one document, such as a route of a single page app, reports no navigation.
+        await this.refreshPage(entry.url);
+        await this.refreshHistory();
     }
 
     async input(input: BrowserInput): Promise<void> {
@@ -294,7 +332,7 @@ class BrowserSession implements LiveFrameSource {
                 y: input.y,
                 button: input.button ?? 'none',
                 buttons: input.buttons ?? 0,
-                clickCount: input.phase === 'move' ? 0 : 1,
+                clickCount: input.phase === 'move' ? 0 : (input.clickCount ?? 1),
                 modifiers: input.modifiers ?? 0
             });
             return;
@@ -309,6 +347,7 @@ class BrowserSession implements LiveFrameSource {
     }
 
     async start(publish: PublishFrame): Promise<void> {
+        this.watched = true;
         this.publish = publish;
         if (this.streaming) {
             return;
@@ -322,9 +361,18 @@ class BrowserSession implements LiveFrameSource {
             everyNthFrame: 1
         });
         this.streaming = true;
+        // A stop that came in before this line found nothing streaming yet.
+        if (!this.watched) {
+            await this.stopScreencast();
+        }
     }
 
     async stop(): Promise<void> {
+        this.watched = false;
+        await this.stopScreencast();
+    }
+
+    private async stopScreencast(): Promise<void> {
         this.publish = null;
         if (!this.streaming) {
             return;
@@ -385,7 +433,7 @@ class BrowserSession implements LiveFrameSource {
     private async refreshHistory(): Promise<void> {
         try {
             const history = await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory');
-            this.update({ canGoBack: history.currentIndex > 0, canGoForward: history.currentIndex < history.entries.length - 1 });
+            this.update({ canGoBack: historyEntry(history, -1) !== null, canGoForward: historyEntry(history, 1) !== null });
         } catch {
             this.state = { ...this.state, canGoBack: false, canGoForward: false };
         }
@@ -449,7 +497,7 @@ export class BrowserManager {
                     width,
                     height,
                     dataStore: { directory: profile }
-                }) as unknown as BrowserPage
+                }) as BrowserPage
         );
     }
 

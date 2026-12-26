@@ -34,6 +34,24 @@ async function settleAll(): Promise<void> {
     }
 }
 
+/* Pages in a window macOS does not draw, so no frame ever comes. */
+function inCoveredWindow(): PageSnapshots {
+    return new PageSnapshots({
+        capture: async () => PNG,
+        shrink: async () => new Blob(['webp']),
+        createUrl: () => 'blob:1',
+        revokeUrl: () => undefined,
+        setTimer: (run, ms) => {
+            timers.set(timers.size + 100, { run, at: clock + ms });
+
+            return timers.size + 99;
+        },
+        clearTimer: (timer) => timers.delete(timer as number),
+        now: () => clock,
+        drawn: () => new Promise(() => undefined)
+    });
+}
+
 beforeEach(() => {
     usePageSnapshots.setState({ byKey: {} });
     captures = [];
@@ -219,6 +237,22 @@ describe('a picture an agent asks for', () => {
         expect(await shot).toBe(PNG);
         expect(snapshots.of('a').revealing).toBe(0);
     });
+
+    test('of a far page in a window macOS does not draw waits a bounded time for a frame', async () => {
+        const stalled = inCoveredWindow();
+        stalled.settle('a', true, 200);
+        await settleAll();
+        expect(stalled.of('a').far).toBe(true);
+
+        let shot: Uint8Array | null = null;
+        void stalled.photograph('a').then((image) => {
+            shot = image;
+        });
+        tick(LIVE_DEADLINE_MS);
+        await settleAll();
+        expect(shot).toBe(PNG as never);
+        expect(stalled.of('a').revealing).toBe(0);
+    });
 });
 
 /* What the parking layer does on its next pass: the distance rule, with the recording's hold in it. */
@@ -295,20 +329,7 @@ describe('a page a recording starts on', () => {
     });
 
     test('in a window macOS does not draw goes on after the deadline rather than waiting for a frame for good', async () => {
-        const stalled = new PageSnapshots({
-            capture: async () => PNG,
-            shrink: async () => new Blob(['webp']),
-            createUrl: () => 'blob:1',
-            revokeUrl: () => undefined,
-            setTimer: (run, ms) => {
-                timers.set(timers.size + 100, { run, at: clock + ms });
-
-                return timers.size + 99;
-            },
-            clearTimer: (timer) => timers.delete(timer as number),
-            now: () => clock,
-            drawn: () => new Promise(() => undefined)
-        });
+        const stalled = inCoveredWindow();
 
         stalled.placed('a', { width: 960, height: 540 });
         let ready = false;

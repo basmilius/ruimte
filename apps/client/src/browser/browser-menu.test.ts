@@ -95,6 +95,12 @@ describe('buildBrowserMenu', () => {
         });
     });
 
+    test('a long selection is cut between two characters, never inside an emoji', () => {
+        const menu = buildBrowserMenu(input({ selectionText: `${'a'.repeat(23)}😀 and more` }));
+
+        expect(find(menu, 'search')?.label).toBe(`Search the web for "${'a'.repeat(23)}…"`);
+    });
+
     test("a page of another machine's local server hands nothing to the system browser", () => {
         const menu = buildBrowserMenu(input({ external: false, linkURL: 'http://localhost:5173/next', selectionText: 'word' }));
 

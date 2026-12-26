@@ -43,6 +43,8 @@ const PointerInputSchema = z.object({
     y: BrowserCoordinateSchema,
     button: z.enum(['left', 'middle', 'right']).optional(),
     buttons: z.number().int().min(0).max(7).optional(),
+    /* Which press of a double or triple click a press or a release belongs to; absent is a single click. */
+    clickCount: z.number().int().min(1).max(3).optional(),
     modifiers: BrowserModifiersSchema
 });
 

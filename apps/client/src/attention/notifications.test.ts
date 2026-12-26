@@ -430,6 +430,33 @@ test.each(['resume', 'snooze', 'remove', 'permission', 'visible', 'stop'] as con
     }
 });
 
+test('a notification goes with the node it is about', async () => {
+    const shown: { title: string; options: NotificationOptions }[] = [];
+    const closed: (string | undefined)[] = [];
+    const restore = fakeNotifications(shown, closed);
+    const key = endpointKey(currentEndpointId(), 'agent');
+    let stopNotifications = () => {};
+
+    try {
+        loadBuildTerminal();
+        stopNotifications = startAgentNotifications();
+        setStatus(key, 'needs-you');
+        jest.advanceTimersByTime(1_000);
+        await settled();
+        expect(shown).toHaveLength(1);
+        expect(closed).toEqual([]);
+
+        useDocument.getState().load(null, null);
+        useSessions.getState().forget(key);
+        expect(closed).toEqual([shown[0]!.options.body]);
+    } finally {
+        stopNotifications();
+        useSessions.getState().forget(key);
+        useDocument.getState().load(null, null);
+        restore();
+    }
+});
+
 /* Lets a sound that was asked for reach the player: its file's address loads with the first one, then a few promises settle. */
 async function settled(): Promise<void> {
     await import('./sound-urls');

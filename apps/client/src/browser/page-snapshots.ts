@@ -45,7 +45,7 @@ const EMPTY: PageSnapshot = { far: false, imageUrl: null, takenAt: null, generat
 export const HIDE_DEADLINE_MS = 300;
 /* Pictures taken at once over every page, so zooming out over thirty pages is no spike of thirty. */
 export const MAX_CAPTURES = 2;
-/* How long a recording waits for a page it held live to be drawn before it gives up and lets the page go. */
+/* How long a recording, or a picture an agent asked for, waits for a page to be drawn. */
 export const LIVE_DEADLINE_MS = 1500;
 
 /* A page as laid out in its node or cell, in CSS pixels before any canvas zoom. */
@@ -165,10 +165,11 @@ export class PageSnapshots {
 
     /*
      * A picture of the page for whoever asks, such as an agent; a far page is drawn for the moment it
-     * takes. A near page is held drawn as well, since its own picture may send it far meanwhile.
+     * takes. A near page is held drawn as well, since its own picture may send it far meanwhile. Somebody
+     * waits for the answer, so unlike a picture for the plate it does not wait for a covered window to come back.
      */
     photograph(key: string): Promise<Uint8Array | null> {
-        return this.revealed(key);
+        return this.revealed(key, () => this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS));
     }
 
     /*
@@ -425,7 +426,7 @@ export class PageSnapshots {
             return;
         }
         // A page that went while its picture waited in line is far by now, and only drawn again can it be taken.
-        const png = this.of(job.key).far ? await this.revealed(job.key) : await this.deps.capture(job.key);
+        const png = this.of(job.key).far ? await this.revealed(job.key, () => this.deps.drawn()) : await this.deps.capture(job.key);
         const blob = png === null ? null : await orNull('deps.shrink', this.deps.shrink(png, job.width));
         const current = usePageSnapshots.getState().byKey[job.key];
         if (blob !== null && current !== undefined && current.generation === job.generation) {
@@ -437,13 +438,13 @@ export class PageSnapshots {
         this.go(job.key, job.generation);
     }
 
-    private async revealed(key: string): Promise<Uint8Array | null> {
+    private async revealed(key: string, drawn: () => Promise<void>): Promise<Uint8Array | null> {
         this.patch(key, { revealing: this.of(key).revealing + 1 });
         const { life, far } = this.of(key);
         const alive = (): boolean => usePageSnapshots.getState().byKey[key]?.life === life;
         try {
             if (far) {
-                await this.deps.drawn();
+                await drawn();
             }
             // A page that went away while it was being drawn again has nothing left to photograph.
             return alive() ? await this.deps.capture(key) : null;

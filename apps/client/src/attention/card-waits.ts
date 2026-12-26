@@ -1,3 +1,4 @@
+import type { LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
 import { endpointKey } from '@/state/keys';
@@ -9,6 +10,16 @@ interface CardWait {
     endpointId: string;
     chatId: string;
     createdAt: number;
+}
+
+type ByEndpoint<Card> = Readonly<Record<string, readonly Card[]>>;
+
+interface Cards {
+    secrets: ByEndpoint<SecretRequest>;
+    proposals: ByEndpoint<ProjectProposal>;
+    tunnels: ByEndpoint<TunnelProposal>;
+    merges: ByEndpoint<MergeProposal>;
+    launches: ByEndpoint<LaunchApproval>;
 }
 
 /* The oldest card of each chat, by endpoint key. */
@@ -24,6 +35,19 @@ export function cardWaitsOf(cards: readonly CardWait[]): ReadonlyMap<string, num
     return waits;
 }
 
+function waitsOf({ secrets, proposals, tunnels, merges, launches }: Cards): ReadonlyMap<string, number> {
+    return cardWaitsOf([
+        ...Object.entries(merges).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
+        ...Object.entries(secrets).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.nodeId, createdAt: card.createdAt }))),
+        ...Object.entries(proposals).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
+        ...Object.entries(tunnels).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
+        // A card of the project holds no chat.
+        ...Object.entries(launches).flatMap(([endpointId, list]) =>
+            list.flatMap((card) => (card.chatId === undefined ? [] : [{ endpointId, chatId: card.chatId, createdAt: card.createdAt }]))
+        )
+    ]);
+}
+
 /*
  * When each chat began to wait on a card of Ruimte's own (a secret, a project or a tunnel suggestion, a merge's hooks, a launch's approval).
  * Such a card holds the chat without a request of its CLI, so this is what dates its wait and makes it
@@ -36,14 +60,16 @@ export function useCardWaits(): ReadonlyMap<string, number> {
     const merges = useMergeProposals((state) => state.proposals);
     const launches = useLaunchApprovals((state) => state.approvals);
 
-    return cardWaitsOf([
-        ...Object.entries(merges).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
-        ...Object.entries(secrets).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.nodeId, createdAt: card.createdAt }))),
-        ...Object.entries(proposals).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
-        ...Object.entries(tunnels).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
-        // A card of the project holds no chat.
-        ...Object.entries(launches).flatMap(([endpointId, list]) =>
-            list.flatMap((card) => (card.chatId === undefined ? [] : [{ endpointId, chatId: card.chatId, createdAt: card.createdAt }]))
-        )
-    ]);
+    return waitsOf({ secrets, proposals, tunnels, merges, launches });
+}
+
+/* The same dates outside a render. */
+export function currentCardWaits(): ReadonlyMap<string, number> {
+    return waitsOf({
+        secrets: useSecrets.getState().requests,
+        proposals: useProposals.getState().proposals,
+        tunnels: useTunnelProposals.getState().proposals,
+        merges: useMergeProposals.getState().proposals,
+        launches: useLaunchApprovals.getState().approvals
+    });
 }

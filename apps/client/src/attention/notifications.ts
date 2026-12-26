@@ -301,9 +301,13 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
             pending.set(key, { timer, ready: false, sound: soundOf('question', node) });
         }
 
-        for (const key of pending.keys()) {
+        for (const key of previous.keys()) {
             if (!current.has(key)) {
                 cancelPending(key);
+                stopped.get(key)?.close();
+                stopped.delete(key);
+                // The entry stays, so a node that comes back in the same wait is not announced twice.
+                shown.get(key)?.close();
             }
         }
 

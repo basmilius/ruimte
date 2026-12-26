@@ -27,10 +27,20 @@ function NoteEditor({ id, body }: { id: string; body: string }) {
 
     const selected = body.slice(range[0], range[1]);
     const replaceSelection = (text: string): void => {
+        // The clipboard may answer after the note changed, and the range is one in the body the menu opened on.
+        if ((canvasStore.getState().nodes[id]?.body ?? '') !== body) {
+            return;
+        }
+
         canvasStore.getState().updateNode(id, { body: `${body.slice(0, range[0])}${text}${body.slice(range[1])}` });
         const caret = range[0] + text.length;
         // The value comes back through the store, so the caret goes back after that render.
         requestAnimationFrame(() => ref.current?.setSelectionRange(caret, caret));
+    };
+    const cut = async (): Promise<void> => {
+        if (await copyText(selected)) {
+            replaceSelection('');
+        }
     };
     const paste = async (): Promise<void> => {
         const text = await readClipboardText();
@@ -86,13 +96,7 @@ function NoteEditor({ id, body }: { id: string; body: string }) {
                 <ContextMenu.Item disabled={selected === ''} onClick={() => copyText(selected)}>
                     <Icon icon={Copy} size={14} /> {t('common:action.copy')} <Kbd shortcut={EDIT_SHORTCUTS.copy} />
                 </ContextMenu.Item>
-                <ContextMenu.Item
-                    disabled={selected === ''}
-                    onClick={() => {
-                        copyText(selected);
-                        replaceSelection('');
-                    }}
-                >
+                <ContextMenu.Item disabled={selected === ''} onClick={() => void cut()}>
                     <Icon icon={Scissors} size={14} /> {t('edit.cut')} <Kbd shortcut={EDIT_SHORTCUTS.cut} />
                 </ContextMenu.Item>
                 <ContextMenu.Item onClick={() => void paste()}>

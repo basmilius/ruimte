@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { endpointKey } from '@/state/keys';
+import { followOtherWindows } from '@/state/other-windows';
 import { useProject } from '@/state/project';
 import { storedIdLists } from '@/state/stored-json';
 import { useCurrentProjectKey } from '@/state/view-pins';
@@ -39,6 +40,9 @@ export const useNotePreviews = create<NotePreviewsState>((set) => ({
         });
     }
 }));
+
+// A canvas can move to another window of the project, which has to show the lock it was given in the first.
+followOtherWindows(NOTE_PREVIEWS_STORAGE_KEY, () => useNotePreviews.setState({ locked: storedPreviews.read() ?? {} }));
 
 function currentProjectKey(): string | null {
     const { current, currentEndpointId } = useProject.getState();

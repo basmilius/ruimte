@@ -221,11 +221,7 @@ const EdgeRow = memo(function EdgeRow({
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const key = line.edge.id;
-    const remove = (): void => {
-        for (const id of line.ids) {
-            canvasStore.getState().removeEdge(id);
-        }
-    };
+    const remove = (): void => canvasStore.getState().removeEdges(line.ids);
     const menuChanged = (open: boolean): void => {
         if (layer === 'labels') {
             onMenu((current) => (open ? key : current === key ? null : current));

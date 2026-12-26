@@ -15,6 +15,14 @@ class FakePage implements BrowserPage {
     readonly calls: Array<[string, Record<string, unknown> | undefined]> = [];
     favicon: string | null = null;
     pageText = '';
+    history = {
+        currentIndex: 1,
+        entries: [
+            { id: 11, url: 'https://example.com/first' },
+            { id: 12, url: 'https://example.com/second' },
+            { id: 13, url: 'https://example.com/third' }
+        ]
+    };
     activeOperations = 0;
     maxActiveOperations = 0;
     private frameListener: ((event: MessageEvent<{ data: string; sessionId: number }>) => void) | null = null;
@@ -35,12 +43,6 @@ class FakePage implements BrowserPage {
     }
 
     async resize(): Promise<void> {
-        await this.operation(() => undefined);
-    }
-    async back(): Promise<void> {
-        await this.operation(() => undefined);
-    }
-    async forward(): Promise<void> {
         await this.operation(() => undefined);
     }
     async reload(): Promise<void> {
@@ -66,7 +68,11 @@ class FakePage implements BrowserPage {
         return this.operation(() => {
             this.calls.push([method, params]);
             if (method === 'Page.getNavigationHistory') {
-                return { currentIndex: 1, entries: [{}, {}, {}] } as T;
+                return this.history as T;
+            }
+            if (method === 'Page.navigateToHistoryEntry') {
+                this.history.currentIndex = this.history.entries.findIndex((entry) => entry.id === params?.entryId);
+                this.locationUrl = this.history.entries[this.history.currentIndex]!.url;
             }
             if (method === 'Page.captureScreenshot') {
                 queueMicrotask(() => this.emitFrame());
@@ -186,6 +192,93 @@ describe('BrowserManager', () => {
         await manager.open('node-1', 'client-1', 'localhost:3000/demo', 800, 600);
         expect(page.url).toBe('http://localhost:3000/demo');
         await expect(manager.navigate('node-1', 'client-1', 'file:///tmp/private')).rejects.toThrow('Only HTTP and HTTPS');
+        manager.closeAll();
+    });
+
+    test.each([
+        ['back' as const, 'https://example.com/first', { canGoBack: false, canGoForward: true }],
+        ['forward' as const, 'https://example.com/third', { canGoBack: true, canGoForward: false }]
+    ])('goes %s in the history of the page and is done loading, also when the page reports no navigation', async (command, url, ends) => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        await manager.open('node-1', 'client-1', 'https://example.com/second', 800, 600);
+
+        expect(await manager.command('node-1', 'client-1', command)).toMatchObject({ url, loading: false, ...ends });
+        manager.closeAll();
+    });
+
+    test('has nothing to go back to on the first page a person opened, though the session started on a blank one', async () => {
+        const page = new FakePage();
+        page.history = {
+            currentIndex: 1,
+            entries: [
+                { id: 1, url: 'about:blank' },
+                { id: 2, url: 'https://example.com' }
+            ]
+        };
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        expect((await manager.open('node-1', 'client-1', 'https://example.com', 800, 600)).canGoBack).toBe(false);
+
+        expect(await manager.command('node-1', 'client-1', 'back')).toMatchObject({ url: 'https://example.com', loading: false });
+        expect(page.calls.map(([method]) => method)).not.toContain('Page.navigateToHistoryEntry');
+        manager.closeAll();
+    });
+
+    test('a command that fails leaves the page no longer loading', async () => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        const statuses = statusesOf(manager);
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
+        page.reload = async () => {
+            throw new Error('The page crashed');
+        };
+
+        await expect(manager.command('node-1', 'client-1', 'reload')).rejects.toThrow('The page crashed');
+        expect(statuses.at(-1)?.loading).toBe(false);
+        manager.closeAll();
+    });
+
+    test.each(['resize', 'Page.startScreencast'])('stops the frames when the last viewer leaves during a resize, at %s', async (step) => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        const screencasts = () => page.calls.map(([method]) => method).filter((method) => method.endsWith('Screencast'));
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600, 'events');
+        expect(screencasts()).toEqual(['Page.startScreencast']);
+
+        const reached = Promise.withResolvers<void>();
+        const held = Promise.withResolvers<void>();
+        const hold = async (at: string) => {
+            if (at === step) {
+                reached.resolve();
+                await held.promise;
+            }
+        };
+        const cdp = page.cdp.bind(page);
+        page.resize = () => hold('resize');
+        page.cdp = async <T>(method: string, params?: Record<string, unknown>) => {
+            await hold(method);
+
+            return cdp<T>(method, params);
+        };
+
+        const resizing = manager.resize('node-1', 'client-1', 900, 700);
+        await reached.promise;
+        manager.detach('node-1', 'client-1');
+        await Bun.sleep(0);
+        held.resolve();
+        await resizing;
+
+        expect(screencasts().at(-1)).toBe('Page.stopScreencast');
+        manager.closeAll();
+    });
+
+    test('passes on which press of a double click a press is, and takes one without a count as a single click', async () => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
+        await manager.input('node-1', 'client-1', { kind: 'pointer', phase: 'down', x: 1, y: 1, button: 'left', buttons: 1 });
+        await manager.input('node-1', 'client-1', { kind: 'pointer', phase: 'down', x: 1, y: 1, button: 'left', buttons: 1, clickCount: 2 });
+        expect(page.calls.filter(([method]) => method === 'Input.dispatchMouseEvent').map(([, params]) => params?.clickCount)).toEqual([1, 2]);
         manager.closeAll();
     });
 

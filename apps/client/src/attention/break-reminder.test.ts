@@ -126,6 +126,24 @@ describe('a stretch of work', () => {
         expect(toast()).toBeDefined();
     });
 
+    test('Later on a toast that stood for a while still asks again fifteen minutes on', async () => {
+        begin();
+        await elapse(70);
+        toast()!.actions![1]!.run();
+        await elapse(14);
+        expect(toast()).toBeUndefined();
+        await elapse(2);
+        expect(toast()).toBeDefined();
+    });
+
+    test('a break that another window noticed first takes the toast here down', async () => {
+        begin();
+        await elapse(51);
+        storage.values.delete('ruimte.break-reminder');
+        await elapse(1, 'idle');
+        expect(toast()).toBeUndefined();
+    });
+
     test('five minutes away is a break, so the stretch starts over', async () => {
         begin();
         await elapse(40);

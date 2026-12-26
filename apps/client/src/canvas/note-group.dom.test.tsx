@@ -10,6 +10,7 @@ import { FakeMachine } from '../../testing/fake-machine';
 const TEAM: ProjectNode = { id: 'team', kind: 'group', title: 'Team', x: 0, y: 0, w: 800, h: 600 };
 const PLAN: ProjectNode = { id: 'plan', kind: 'note', title: 'Plan', body: '# Plan\n\nShip it', x: 1000, y: 0, w: 400, h: 320 };
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [TEAM, PLAN], texts: [], edges: [], layouts: [] };
+const LOCKS_KEY = 'ruimte.canvas.notePreviews';
 
 let machine: FakeMachine;
 let canvas: CanvasPage;
@@ -38,6 +39,7 @@ beforeEach(async () => {
 afterEach(async () => {
     await canvas.close();
     useNotePreviews.setState({ locked: {} });
+    localStorage.removeItem(LOCKS_KEY);
 });
 
 describe('a right-click inside a group', () => {
@@ -72,5 +74,57 @@ describe('a note locked to its preview', () => {
         await clickOn(lockButton());
         await until(() => editor() !== null);
         expect(lockButton()?.getAttribute('aria-label')).toBe('Lock to preview');
+    });
+
+    test('follows a lock that another window of the project wrote', async () => {
+        await clickOn(lockButton());
+        const locked = localStorage.getItem(LOCKS_KEY)!;
+        await clickOn(lockButton());
+        expect(lockButton()?.getAttribute('aria-label')).toBe('Lock to preview');
+
+        localStorage.setItem(LOCKS_KEY, locked);
+        await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: LOCKS_KEY })));
+        expect(lockButton()?.getAttribute('aria-label')).toBe('Unlock to edit');
+    });
+});
+
+describe('the menu of a note that is being written', () => {
+    const { clipboard } = navigator;
+    const body = (): string | undefined => liveCanvas('main')!.nodes[PLAN.id]?.body;
+
+    function useClipboard(fake: Partial<Clipboard>): void {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: fake });
+    }
+
+    beforeEach(async () => {
+        await act(async () => liveCanvas('main')!.activateNode(PLAN.id));
+        await until(() => editor() !== null);
+        editor()!.setSelectionRange(2, 6);
+        await openContextMenu(editor()!);
+    });
+
+    afterEach(() => useClipboard(clipboard));
+
+    test('keeps the text a cut could not put on the clipboard', async () => {
+        useClipboard({ writeText: () => Promise.reject(new Error('denied')) });
+        await clickOn(menuItem('Cut'));
+        expect(body()).toBe(PLAN.body);
+    });
+
+    test('takes the text a cut did put on the clipboard', async () => {
+        useClipboard({ writeText: async () => undefined });
+        await clickOn(menuItem('Cut'));
+        await until(() => body() === '# \n\nShip it');
+    });
+
+    test('pastes nothing over a note that changed while the clipboard was asked', async () => {
+        const asked = Promise.withResolvers<string>();
+        useClipboard({ readText: () => asked.promise });
+        await clickOn(menuItem('Paste'));
+        await act(async () => {
+            liveCanvas('main')!.updateNode(PLAN.id, { body: 'Rewritten' });
+            asked.resolve('pasted');
+        });
+        expect(body()).toBe('Rewritten');
     });
 });

@@ -101,7 +101,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                         return;
                     }
                     e.stopPropagation();
-                    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
+                    if (!e.nativeEvent.isComposing && (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey))) {
                         e.preventDefault();
                         ref.current?.blur();
                     }

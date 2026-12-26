@@ -211,7 +211,8 @@ export interface CanvasState extends CameraSlice {
      * of the one that was asked for.
      */
     addEdge(from: string, to: string, sides?: EdgeSides): string | null;
-    removeEdge(id: string): void;
+    /* One undo step for all of `ids`, since a line between two agents is an edge each way. */
+    removeEdges(ids: readonly string[]): void;
     setEdgeLabel(id: string, label: string): void;
     setLinkDraft(draft: LinkDraft | null): void;
     /* "Connect to…" from a menu: the line follows the pointer until a click lands on a target. */

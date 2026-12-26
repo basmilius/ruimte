@@ -56,7 +56,7 @@ export async function listMicrophones(): Promise<MicrophoneDevice[]> {
         .filter((device) => device.kind === 'audioinput' && device.deviceId !== DEFAULT_MICROPHONE_ID)
         .map((device) => ({
             id: device.deviceId,
-            label: device.label || `Microphone ${++unnamed}`
+            label: device.label || i18next.t('common:microphone.unnamed', { number: ++unnamed })
         }));
 }
 

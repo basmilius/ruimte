@@ -1,3 +1,4 @@
+import { clipText } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ArrowLeft, ArrowRight, Camera, Code, Copy, Download, ExternalLink, Globe, Image, Link, RotateCw, Scan, Search, Type, Video } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -41,7 +42,7 @@ export interface BrowserMenuItem {
 
 function asLabel(text: string): string {
     const line = text.trim().replace(/\s+/g, ' ');
-    return line.length > 24 ? `${line.slice(0, 24)}…` : line;
+    return line.length > 24 ? `${clipText(line, 24)}…` : line;
 }
 
 // http(s) only, matching the window open handler's rule. A link the page carries itself (file:,

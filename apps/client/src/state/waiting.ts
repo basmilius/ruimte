@@ -175,16 +175,17 @@ export function oldestWaitingFirst(
     sessions: SessionsByKey,
     chats: ChatStatuses,
     since: ReadonlyMap<string, number>,
-    endpointId: string
+    endpointId: string,
+    cards: ReadonlyMap<string, number>
 ): Waiting[] {
     // Not a subtraction: two waits nothing dates are both `Infinity`, and the sort keeps them in project order.
     return waiting
-        .map((node) => ({ id: node.id, since: waitedSince(node, sessions, chats, since, endpointId) }))
+        .map((node) => ({ id: node.id, since: waitDetailsOf(node, sessions, chats, since, endpointId, cards).since }))
         .sort((a, b) => (a.since === b.since ? 0 : a.since < b.since ? -1 : 1));
 }
 
 /* What waits on a person in the open project now, oldest first. A snoozed node waits too, but was put aside, so it is left out as every count leaves it out. */
-export function projectWaiting(): Waiting[] {
+export function projectWaiting(cards: ReadonlyMap<string, number>): Waiting[] {
     const nodes = projectNodes();
     const endpointId = currentEndpointId();
     const sessions = useSessions.getState().byKey;
@@ -204,7 +205,8 @@ export function projectWaiting(): Waiting[] {
         sessions,
         chats,
         useWaitingSince.getState().byKey,
-        endpointId
+        endpointId,
+        cards
     );
 }
 

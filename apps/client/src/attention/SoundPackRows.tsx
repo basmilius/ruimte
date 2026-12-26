@@ -43,7 +43,13 @@ export function SoundPackRows({ pack }: SoundPackRowsProps) {
             return;
         }
 
+        setRefusal(null);
         void run(async () => setRefusal(await setCustomSound(own.id, event, file)));
+    };
+
+    const removePack = (id: string): void => {
+        setRefusal(null);
+        void run(() => removeCustomSoundPack(id));
     };
 
     return (
@@ -61,13 +67,7 @@ export function SoundPackRows({ pack }: SoundPackRowsProps) {
                                 value={own.name}
                                 onChange={(event) => renameCustomSoundPack(own.id, event.target.value)}
                             />
-                            <IconButton
-                                icon={Trash2}
-                                size="sm"
-                                label={t('agents.sounds.custom.delete')}
-                                disabled={busy}
-                                onClick={() => void run(() => removeCustomSoundPack(own.id))}
-                            />
+                            <IconButton icon={Trash2} size="sm" label={t('agents.sounds.custom.delete')} disabled={busy} onClick={() => removePack(own.id)} />
                         </div>
                     }
                 />

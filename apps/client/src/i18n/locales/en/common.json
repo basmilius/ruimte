@@ -90,6 +90,7 @@
     "unseen": "Finished while you were away",
     "microphone": {
         "default": "Default microphone",
+        "unnamed": "Microphone {{number}}",
         "error": {
             "disabled": "Microphone access is disabled in System Settings",
             "noTrack": "No sound came from the microphone",
