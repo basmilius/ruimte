@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@adecore/database": "catalog:",
+    "@ruimte/service": "workspace:*",
     "@types/bun": "^1.4.5",
     "typescript": "^7.1.2"
   }

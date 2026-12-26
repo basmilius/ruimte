@@ -45,6 +45,8 @@ export interface SessionSnapshot {
     screen: string;
     // True once the node was deleted, which may be while this screen is on its way to the disk.
     deleted(): boolean;
+    // The screen is on disk.
+    saved(): void;
     // The write failed, so the next pass takes this session again even if it stays quiet.
     unsaved(): void;
 }
@@ -79,6 +81,8 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore, 
                 // The delete may have run while the rename was pending, which put the file back.
                 if (snapshot.deleted()) {
                     await store.delete(snapshot.sessionId);
+                } else {
+                    snapshot.saved();
                 }
             } catch (e) {
                 snapshot.unsaved();

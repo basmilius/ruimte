@@ -25,4 +25,6 @@ runs:
       env:
         OBSERVATORY_UPLOAD_TOKEN: ${{ inputs.token }}
         MAP: ${{ inputs.map }}
-      run: bun apps/server/scripts/upload-source-map.ts "$MAP"
+      run: |
+        # Compiled ahead of time, a daemon names its source files by itself and has no map.
+        if [ -f "$MAP" ]; then bun apps/server/scripts/upload-source-map.ts "$MAP"; fi

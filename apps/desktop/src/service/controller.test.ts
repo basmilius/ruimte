@@ -155,6 +155,7 @@ function setup(options: {
             child = EXPECTED;
             onChildExit = onExit;
         },
+        settleDaemon: async () => undefined,
         killDaemon: () => {
             events.push('kill');
             child = null;
@@ -353,6 +354,27 @@ describe('start', () => {
         expect(events).toEqual([]);
         expect(fake.service.running).toEqual(EXPECTED);
         expect(controller.state()).toMatchObject({ owner: 'service', failure: null, pendingRestart: null });
+    });
+
+    test('an older build whose work all goes on under the next one is restarted at once, after it was told', async () => {
+        const { controller, fake, deps } = setup({
+            fake: fakeManager({ installed: true, running: { version: '0.0.9', build: 'old' } }),
+            work: { terminals: 2, agents: 1, kept: { terminals: 2, agents: 1 } }
+        });
+        deps.settleDaemon = async () => void fake.calls.push('settle');
+        expect(await controller.start()).toBe(true);
+        expect(fake.calls).toEqual(['settle', 'restart']);
+        expect(controller.state().pendingRestart).toBeNull();
+    });
+
+    test('only the work a restart ends is counted in the question about it', async () => {
+        const { controller, fake } = setup({
+            fake: fakeManager({ installed: true, running: { version: '0.0.9', build: 'old' } }),
+            work: { terminals: 2, agents: 2, kept: { terminals: 2, agents: 1 } }
+        });
+        await controller.start();
+        expect(controller.state().pendingRestart).toEqual({ work: 1, answered: false });
+        expect(fake.calls).not.toContain('restart');
     });
 
     test('an older build running work is attached to and the restart is left to the person', async () => {

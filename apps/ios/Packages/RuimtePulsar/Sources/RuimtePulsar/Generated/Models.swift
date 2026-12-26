@@ -9472,6 +9472,38 @@ public struct EndpointInstallUpdateResult: Codable, Sendable, Equatable {
 public struct MachineWork: Codable, Sendable, Equatable {
     public let `terminals`: Int64
     public let `agents`: Int64
+    public let `kept`: MachineWorkKept?
+
+    public init(`terminals`: Int64, `agents`: Int64, `kept`: MachineWorkKept? = nil) {
+        self.`terminals` = `terminals`
+        self.`agents` = `agents`
+        self.`kept` = `kept`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `terminals` = try container.decode(Int64.self, forKey: .`terminals`)
+        `agents` = try container.decode(Int64.self, forKey: .`agents`)
+        `kept` = try container.decodeIfPresent(MachineWorkKept.self, forKey: .`kept`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`terminals`, forKey: .`terminals`)
+        try container.encode(`agents`, forKey: .`agents`)
+        try container.encodeIfPresent(`kept`, forKey: .`kept`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `terminals` = "terminals"
+        case `agents` = "agents"
+        case `kept` = "kept"
+    }
+}
+
+public struct MachineWorkKept: Codable, Sendable, Equatable {
+    public let `terminals`: Int64
+    public let `agents`: Int64
 
     public init(`terminals`: Int64, `agents`: Int64) {
         self.`terminals` = `terminals`

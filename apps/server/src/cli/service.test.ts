@@ -273,7 +273,9 @@ describe('the copy the service runs', () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    const packageBin = (root: string, build: string, helpers: string[], executables = ['ruimte']): string => {
+    const WINDOWS_FILES = ['ruimte.exe', 'ruimte-bun.exe', 'ruimte-extension.js'];
+
+    const packageBin = (root: string, build: string, helpers: string[], executables = ['ruimte', 'ruimte-bun', 'ruimte-extension.js']): string => {
         const bin = join(root, 'package', 'bin');
         mkdirSync(join(bin, 'native'), { recursive: true });
         for (const name of executables) {
@@ -302,25 +304,25 @@ describe('the copy the service runs', () => {
         expect(existsSync(join(binDir, 'ruimte'))).toBe(false);
     });
 
-    test('on Windows the running executable is renamed out of the way, and removed by the next copy', () => {
-        const executables = ['ruimte.exe'];
+    test('on Windows a running executable is renamed out of the way, and removed by the next copy', () => {
+        const executables = WINDOWS_FILES;
         copyServiceBinaries(packageBin(join(dir, 'first'), 'one', [], executables), binDir, 'win32');
         expect(readdirSync(binDir).filter((name) => name.endsWith('.retired'))).toEqual([]);
 
         copyServiceBinaries(packageBin(join(dir, 'second'), 'two', [], executables), binDir, 'win32');
-        expect(readdirSync(binDir).filter((name) => name.endsWith('.retired'))).toHaveLength(1);
+        expect(readdirSync(binDir).filter((name) => name.endsWith('.retired'))).toHaveLength(2);
         expect(readFileSync(join(binDir, 'ruimte.build'), 'utf8')).toBe('two');
         expect(readFileSync(join(binDir, 'ruimte.exe'), 'utf8')).toBe('#!ruimte.exe');
 
         copyServiceBinaries(packageBin(join(dir, 'third'), 'three', [], executables), binDir, 'win32');
-        expect(readdirSync(binDir).filter((name) => name.endsWith('.retired'))).toHaveLength(1);
+        expect(readdirSync(binDir).filter((name) => name.endsWith('.retired'))).toHaveLength(2);
 
         removeServiceBinaries(binDir, 'win32');
         expect(readdirSync(binDir)).toEqual([]);
     });
 
     test('on Windows an executable that cannot be removed moves aside, and an uninstall says so', () => {
-        copyServiceBinaries(packageBin(join(dir, 'first'), 'one', [], ['ruimte.exe']), binDir, 'win32');
+        copyServiceBinaries(packageBin(join(dir, 'first'), 'one', [], WINDOWS_FILES), binDir, 'win32');
         // A folder under the name refuses a plain remove as a running executable does.
         rmSync(join(binDir, 'ruimte.exe'));
         mkdirSync(join(binDir, 'ruimte.exe', 'held'), { recursive: true });
@@ -343,7 +345,7 @@ describe('the copy the service runs', () => {
         for (const name of former) {
             writeFileSync(join(binDir, name), name);
         }
-        copyServiceBinaries(packageBin(join(dir, 'first'), 'one', [], ['ruimte.exe']), binDir, 'win32');
+        copyServiceBinaries(packageBin(join(dir, 'first'), 'one', [], WINDOWS_FILES), binDir, 'win32');
         expect(former.filter((name) => existsSync(join(binDir, name)))).toEqual([]);
 
         writeFileSync(join(binDir, 'ruimte-context'), 'ruimte-context');

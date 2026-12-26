@@ -28,9 +28,13 @@ import { defaultShell, defaultShellArgs, gitBash, shellName, type PtyAdapter } f
 import { TERMINAL_TOKEN_VARIABLE, ruimteCliMcp } from '../ruimte-mcp.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
+import { readSessionNote, type SessionNote } from './session-note.ts';
 import { Session } from './session.ts';
+import { reopenShellEditor, type ShellEditorAddress } from './shell-editor.ts';
 import type { ShellEnvironment } from './shell-integration.ts';
+import { ShellPrompt } from './shell-prompt.ts';
 import type { SessionSnapshot, SnapshotStore } from './snapshot-store.ts';
+import { startShell, type RunningShell } from './start-shell.ts';
 import { isTerminalReply } from './terminal-replies.ts';
 
 type SessionErrorCode =
@@ -54,6 +58,9 @@ const RESUME_GRACE_MS = 15_000;
 
 // How long the daemon going down waits for its terminals' kills; a taskkill takes well under a second.
 const KILL_SETTLE_LIMIT_MS = 3_000;
+
+// How long after `handOver` a stop still counts as the one it announced; a stop that never came must not keep shells a later quit ends.
+const HAND_OVER_MS = 60_000;
 
 /* What a fresh screen says before the shell prints anything: the linked context, then what was left for this node while it did not exist. */
 function motdOf(hint: string | null, notices: readonly string[]): string | undefined {
@@ -99,6 +106,8 @@ interface CreateSessionOptions {
     exec?: string;
     // Not on the wire: variables on top of the daemon's own, which a launch sets.
     env?: Record<string, string>;
+    // Not on the wire: what the launch behind this session has to know again after a restart of the daemon.
+    run?: string;
     // Not on the wire: starts on an empty screen instead of the last one of this id.
     fresh?: boolean;
     // Not on the wire: a session no node stands for, opened for one client, such as a login. Its command
@@ -206,6 +215,10 @@ export class SessionManager {
     private readonly waiting = new Map<string, ReadonlySet<string>>();
     // The sessions that live for one client, by session id; nothing else would ever end them.
     private readonly clientSessions = new Map<string, ClientSession>();
+    // What a session needs beside itself to go on under the next daemon.
+    private readonly carried = new WeakMap<Session, { editor: ShellEditorAddress | null; run: string | null }>();
+    // Until when a stop makes way for the next daemon, so its shells are let go and not ended.
+    private handOverUntil = 0;
     private readonly now: () => number;
     private readonly claudeTitles: SessionManagerOptions['claudeTitles'] | null;
     private readonly codexTitles: SessionManagerOptions['codexTitles'] | null;
@@ -354,7 +367,7 @@ export class SessionManager {
                 : null;
         const startLine = held === null ? (options.command ?? (await this.startLine(options.sessionId, launch, restoredAgent !== undefined))) : undefined;
         const command = startLine === undefined ? undefined : this.handingBack(startLine);
-        const session = this.spawn({
+        const { session, editor } = await this.spawn({
             id: options.sessionId,
             shell,
             // Interactive as well as login, so PATH and version managers are what a terminal of this person has.
@@ -373,6 +386,7 @@ export class SessionManager {
             session.notice(`Ruimte: ${unoffered} is not available on this machine, so this terminal started without it.`);
         }
         session.handedBack = command !== undefined && this.handsBack();
+        this.carried.set(session, { editor, run: options.run ?? null });
         this.sessions.set(session.id, session);
         // A launch runs its command through `exec` and counts as a launch, not as a terminal.
         if (options.exec === undefined) {
@@ -383,8 +397,141 @@ export class SessionManager {
         if (options.forClient) {
             this.clientSessions.set(session.id, options.forClient);
         }
+        this.remember(session);
         this.broadcastListChanged();
         return this.info(session);
+    }
+
+    /*
+     * Takes over the shells an earlier daemon left running, each with the screen its last snapshot
+     * holds and the output that came after it. Runs before a client may ask for a session, which
+     * would otherwise start a second shell beside the first. Answers what each launch wrote down.
+     */
+    async takeOver(): Promise<{ sessionId: string; run: string }[]> {
+        const runs: { sessionId: string; run: string }[] = [];
+
+        for (const kept of await this.adapter.kept()) {
+            const note = readSessionNote(kept.note);
+
+            // Without its note nobody can reach the shell again, as with one whose daemon went before it could write any.
+            if (note === null || this.sessions.has(note.sessionId)) {
+                kept.pty.kill('SIGKILL');
+                continue;
+            }
+
+            const screen = (await this.snapshots?.read(note.sessionId)) ?? undefined;
+            const prompt = new ShellPrompt();
+            const session = this.sessionOver(
+                { pty: kept.pty, prompt, editor: note.editor },
+                {
+                    id: note.sessionId,
+                    shell: note.shell,
+                    plainShell: note.plainShell,
+                    cwd: note.cwd,
+                    cols: kept.cols,
+                    rows: kept.rows,
+                    hookToken: note.hookToken,
+                    launch: note.launch ?? undefined,
+                    // A snapshot from before this shell started shows what ran here earlier, as after any restart.
+                    restoredScreen: kept.from === 0 ? screen : undefined,
+                    takenOver: { createdAt: note.createdAt, screen: kept.from === 0 ? null : (screen ?? null), from: kept.from, agent: note.agent }
+                }
+            );
+
+            session.reportedMode = note.reportedMode;
+            session.heldCommand = note.heldCommand;
+            session.handedBack = note.handedBack;
+            this.waiting.set(session.id, new Set(note.waiting));
+            this.carried.set(session, { editor: note.editor, run: note.run });
+            this.sessions.set(session.id, session);
+            this.tokens.set(session.hookToken, session.id);
+            this.reopenEditor(note, session);
+            this.announce(session, 'created');
+            kept.follow();
+
+            if (note.run !== null) {
+                runs.push({ sessionId: session.id, run: note.run });
+            }
+        }
+
+        return runs;
+    }
+
+    private reopenEditor(note: SessionNote, session: Session): void {
+        if (note.editor === null) {
+            return;
+        }
+
+        try {
+            reopenShellEditor(note.editor, session.pid, session.shellPrompt);
+        } catch (e) {
+            console.warn(`The prompt of ${session.id} cannot be read until its shell starts again: ${errorText(e)}`);
+        }
+    }
+
+    /* A launch's own state moved, which the next daemon has to know as well. */
+    noteRun(sessionId: string, run: string): void {
+        const session = this.sessions.get(sessionId);
+        const carried = session === undefined ? undefined : this.carried.get(session);
+
+        if (session !== undefined && carried !== undefined) {
+            carried.run = run;
+            this.remember(session);
+        }
+    }
+
+    /* Whether this session goes on when the daemon is replaced; one opened for a single client ends with that client's connection. */
+    outlives(sessionId: string): boolean {
+        return this.sessions.get(sessionId)?.outlives === true && !this.clientSessions.has(sessionId);
+    }
+
+    /* Another daemon comes after this one: a stop within the next minute lets go of every shell that outlives it. */
+    handOver(): void {
+        this.handOverUntil = this.now() + HAND_OVER_MS;
+    }
+
+    /* Whether a stop now is the one `handOver` announced. */
+    get handingOver(): boolean {
+        return this.now() < this.handOverUntil;
+    }
+
+    /*
+     * The daemon goes, after its last snapshots. Its shells end with it, unless the next daemon takes
+     * them over. A kill on Windows is a taskkill that runs on its own, and one still running when the
+     * daemon exits dies with it, leaving the tree it was to end behind.
+     */
+    async leave(limitMs: number = KILL_SETTLE_LIMIT_MS): Promise<void> {
+        const { handingOver } = this;
+        await this.endSettled(
+            [...this.sessions.values()].filter((session) => !handingOver || !this.outlives(session.id)),
+            limitMs
+        );
+        await this.adapter.release(handingOver ? 'keep' : 'end');
+    }
+
+    private remember(session: Session): void {
+        if (!session.outlives || session.exited || this.clientSessions.has(session.id)) {
+            return;
+        }
+
+        const carried = this.carried.get(session);
+        const note: SessionNote = {
+            sessionId: session.id,
+            shell: session.shell,
+            plainShell: session.plainShell,
+            cwd: session.cwd,
+            createdAt: session.createdAt,
+            hookToken: session.hookToken,
+            launch: session.launch,
+            agent: session.agent,
+            reportedMode: session.reportedMode,
+            heldCommand: session.heldCommand,
+            handedBack: session.handedBack,
+            waiting: [...(this.waiting.get(session.id) ?? [])],
+            editor: carried?.editor ?? null,
+            run: carried?.run ?? null
+        };
+        session.remember(JSON.stringify(note));
     }
 
     /*
@@ -483,6 +630,7 @@ export class SessionManager {
             session.write(`${this.handingBack(command)}\n`);
             session.handedBack = this.handsBack();
         }
+        this.remember(session);
         this.broadcastListChanged();
     }
 
@@ -577,6 +725,7 @@ export class SessionManager {
         }
         session.reportedMode = agent === null ? null : (this.hookMode(session, kind, outcome.permissionMode) ?? session.reportedMode);
         await this.setAgent(session, agent);
+        this.remember(session);
         if (agent !== null) {
             this.refreshTitle(session, agent);
         }
@@ -785,32 +934,34 @@ export class SessionManager {
             if (screen === null) {
                 continue;
             }
+            const taken = await screen;
             result.push({
                 sessionId: session.id,
-                screen: await screen,
+                screen: taken.screen,
                 deleted: () => this.deleted.has(session),
+                saved: () => session.saved(taken.offset),
                 unsaved: () => session.markChanged()
             });
         }
         return result;
     }
 
-    // Ends every shell without touching the snapshots; used when the daemon itself goes down.
+    // Ends every shell without touching the snapshots.
     killAll(): void {
-        for (const session of this.sessions.values()) {
+        this.endAll([...this.sessions.values()]);
+    }
+
+    private endAll(sessions: readonly Session[]): void {
+        for (const session of sessions) {
             if (!session.exited) {
                 session.kill();
             }
         }
     }
 
-    /*
-     * The daemon's own shutdown: a kill on Windows is a taskkill that runs on its own, and one still
-     * running when the daemon exits dies with it, leaving the tree it was to end behind.
-     */
-    async killAllSettled(limitMs: number = KILL_SETTLE_LIMIT_MS): Promise<void> {
-        this.killAll();
-        const kills = [...this.sessions.values()].map((session) => session.killSettled());
+    private async endSettled(sessions: readonly Session[], limitMs: number): Promise<void> {
+        this.endAll(sessions);
+        const kills = sessions.map((session) => session.killSettled());
         let timer: ReturnType<typeof setTimeout> | undefined;
         const limit = new Promise<void>((resolve) => {
             timer = setTimeout(resolve, limitMs);
@@ -882,7 +1033,7 @@ export class SessionManager {
         return ruimteCliMcp(this.contextUrl, TERMINAL_TOKEN_VARIABLE);
     }
 
-    private spawn(options: {
+    private async spawn(options: {
         id: string;
         shell: string;
         args: string[];
@@ -894,7 +1045,7 @@ export class SessionManager {
         restoredAgent?: AgentInfo;
         launch?: AgentLaunch;
         env: Record<string, string | undefined>;
-    }): Session {
+    }): Promise<{ session: Session; editor: ShellEditorAddress | null }> {
         const env = Object.fromEntries(Object.entries(options.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
         env.TERM = 'xterm-256color';
         env.COLORTERM = 'truecolor';
@@ -911,24 +1062,51 @@ export class SessionManager {
             this.shellEnvironment?.(options.shell, env);
         }
 
+        const { id, shell, args, cwd, cols, rows, command } = options;
+        let started: RunningShell;
+
         try {
-            return new Session({
-                ...options,
-                env,
-                hookToken,
-                motd: motdOf(contextHint(this.contextFor(options.id)), this.firstNotices(options.id)),
-                adapter: this.adapter,
-                deliver: (clientId, data) => this.emit(clientId, { event: 'session.output', payload: { sessionId: options.id, data } }),
-                screenTaken: (clientId) => {
-                    for (const watcher of this.screenWatchers.get(clientId) ?? []) {
-                        watcher(options.id);
-                    }
-                },
-                onExit: (exitCode) => this.handleExit(options.id, exitCode)
-            });
+            started = await startShell(this.adapter, { shell, args, cwd, cols, rows, env, command });
         } catch (e) {
-            throw new SessionError('spawn-failed', e instanceof Error ? e.message : `Could not start ${options.shell}`);
+            throw new SessionError('spawn-failed', e instanceof Error ? e.message : `Could not start ${shell}`);
         }
+
+        const name = shellName(shell);
+        const session = this.sessionOver(started, {
+            id,
+            shell: name,
+            plainShell: ['sh', 'bash', 'zsh'].includes(name) && args.every((arg) => ['-l', '-i'].includes(arg)) && !command,
+            cwd,
+            cols,
+            rows,
+            hookToken,
+            launch: options.launch,
+            restoredScreen: options.restoredScreen,
+            restoredAgent: options.restoredAgent,
+            motd: motdOf(contextHint(this.contextFor(id)), this.firstNotices(id))
+        });
+
+        return { session, editor: started.editor };
+    }
+
+    private sessionOver(
+        shell: RunningShell,
+        options: Omit<ConstructorParameters<typeof Session>[0], 'pty' | 'shellPrompt' | 'deliver' | 'screenTaken' | 'onExit'>
+    ): Session {
+        const { id } = options;
+
+        return new Session({
+            ...options,
+            pty: shell.pty,
+            shellPrompt: shell.prompt,
+            deliver: (clientId, data) => this.emit(clientId, { event: 'session.output', payload: { sessionId: id, data } }),
+            screenTaken: (clientId) => {
+                for (const watcher of this.screenWatchers.get(clientId) ?? []) {
+                    watcher(id);
+                }
+            },
+            onExit: (exitCode) => this.handleExit(id, exitCode)
+        });
     }
 
     private handleExit(sessionId: string, exitCode: number): void {

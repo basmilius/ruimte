@@ -666,3 +666,63 @@ describe('a held start', () => {
         expect(adapter.spawned).toHaveLength(0);
     });
 });
+
+describe('a daemon that takes over from the last one', () => {
+    /* The next daemon's runner over the sessions of this one, with the notes they carry. */
+    function next(notes: readonly { sessionId: string; run: string }[]): LaunchRunner {
+        runner.close();
+        statuses = [];
+        runner = new LaunchRunner({
+            store,
+            sessions: managerSessions(manager, () => Promise.resolve(null)),
+            checkCwd: (inside, cwd) => checkCwd(inside, cwd, () => Promise.resolve([])),
+            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
+            probe: (_host, port) => Promise.resolve(listening.has(port))
+        });
+        runner.subscribe('c1', (event) => {
+            if (event.event === 'launch.status') {
+                statuses.push(event.payload);
+            }
+        });
+        runner.takeOver(notes);
+
+        return runner;
+    }
+
+    function carried(launchId: string): { sessionId: string; run: string }[] {
+        const pty = ptyOf(launchId);
+        const note: { sessionId: string; run: string } = JSON.parse(pty.note!);
+
+        return [{ sessionId: note.sessionId, run: note.run }];
+    }
+
+    beforeEach(() => {
+        adapter.outlives = true;
+    });
+
+    test('a running service is still running, starts no second one and ends as before', async () => {
+        await store.save('p1', 0, [server]);
+        await runner.start('p1', 'run-server', { actor: 'person' });
+        const before = runner.list()[0]!;
+        listening.add(8000);
+        next(carried('run-server'));
+        await flush();
+
+        expect(runner.list()).toEqual([{ ...before, state: 'running' }]);
+        expect(await runner.start('p1', 'run-server', { actor: 'person' })).toEqual({ outcome: 'started' });
+        expect(adapter.spawned).toHaveLength(1);
+        ptyOf('run-server').exit(2);
+        expect(lastOf('run-server')).toMatchObject({ state: 'exited', exitCode: 2, stopped: false });
+    });
+
+    test('a stop that had begun goes on to SIGTERM', async () => {
+        await store.save('p1', 0, [server]);
+        await runner.start('p1', 'run-server', { actor: 'person' });
+        await runner.stop('p1', 'run-server');
+        next(carried('run-server'));
+        expect(lastOf('run-server')).toMatchObject({ state: 'stopping', stopped: true });
+        timers.advance(STOP_GRACE_MS);
+        await flush();
+        expect(ptyOf('run-server').signals).toEqual(['SIGTERM']);
+    });
+});

@@ -161,6 +161,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         random: () => 0.5,
         env,
         pty: ptyAdapter ?? adapter,
+        chatRunner: () => null,
         chatSpawn: (options) => {
             chatEnvs.push(options.env);
             chatCommands.push([...options.command]);

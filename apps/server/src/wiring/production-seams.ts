@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs, spawnChatProcess, suggestChatTitle } from '@adecore/agents/chat';
 import { systemClock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
+import { homeFolder } from '@ruimte/service/home';
 import { errorText } from '../error-text.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { runGh } from '../git/github.ts';
@@ -10,6 +13,10 @@ import { runCommand } from '../language/runtime.ts';
 import { toolchainCandidates } from '../language/toolchain.ts';
 import { readMachineModel } from '../machine-model.ts';
 import { macClosedLidSystem } from '../power/closed-lid-system.ts';
+import { HostedPtyAdapter } from '../process-host/hosted-adapter.ts';
+import { HostedChats } from '../process-host/hosted-chats.ts';
+import { ProcessHosts } from '../process-host/hosts.ts';
+import { hostCommand, outlivesDaemon, startHost } from '../process-host/start-host.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { repositoryOf } from '../provenance/file-versions.ts';
@@ -18,21 +25,52 @@ import { refreshAgentModels } from '../providers/model-refresh.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
 import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
+import { BUILD } from '../version.ts';
 import { childLauncher, renderCommand } from '../visuals/renderer.ts';
 import { openAiLive } from '../voice/openai-live.ts';
 import { blockHolder } from './power.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
 
+/*
+ * On Windows terminals and agents stay children of the daemon: an update cannot replace an executable
+ * that runs, and the process that holds them would be running it.
+ */
+function processHosts({ config, compiled, sourceDir }: DaemonRuntime): ProcessHosts | null {
+    if (process.platform === 'win32') {
+        return null;
+    }
+
+    const folder = homeFolder(config.home, 'processHosts');
+    const inUnit = config.underService && process.platform === 'linux';
+
+    return new ProcessHosts({
+        folder,
+        build: BUILD,
+        start: (socketPath) =>
+            startHost(socketPath, {
+                command: hostCommand(compiled, process.execPath, process.execArgv, sourceDir),
+                cwd: config.home,
+                logPath: join(folder, 'host.log'),
+                inUnit
+            }),
+        outlives: (pid) => outlivesDaemon(pid, inUnit),
+        newId: () => randomBytes(4).toString('hex')
+    });
+}
+
 export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
+    const hosts = processHosts(runtime);
+    const inDaemon = new BunPtyAdapter();
     const failed = (what: string, error: unknown): void => console.error(`${what}:`, errorText(error));
 
     return {
         clock: systemClock,
         random: Math.random,
         env: process.env,
-        pty: new BunPtyAdapter(),
+        pty: hosts === null ? inDaemon : new HostedPtyAdapter(hosts, inDaemon),
         chatSpawn: spawnChatProcess,
+        chatRunner: (input) => (hosts === null ? null : new HostedChats({ ...input, hosts, newKey: () => randomBytes(8).toString('hex') })),
         providers: { detect: null, added: [], codexHelp: null, refreshModels: refreshAgentModels },
         accounts: ({ home, providers, install, ownsSettings }) =>
             new ProviderAccountsService({ home, host: RUIMTE_ACCOUNTS_HOST, providers, install, ownsSettings }),

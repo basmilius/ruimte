@@ -3,8 +3,9 @@ import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promise
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { helperFileName } from '@adecore/database/host';
+import { BUILD_FILE, daemonFiles } from '@ruimte/service/runtime';
 import { catalogOf, EXTENSION_DIR, extensionManifest, launcherManifest, platformManifest } from '../src/manifest';
-import { binaryNameOf, LAUNCHER_NAME, targetId, TARGETS } from '../src/targets';
+import { LAUNCHER_NAME, targetId, TARGETS } from '../src/targets';
 
 /*
  * Lays out every package that goes to npm, ready for `npm publish` in each folder:
@@ -12,7 +13,7 @@ import { binaryNameOf, LAUNCHER_NAME, targetId, TARGETS } from '../src/targets';
  *   bun scripts/build.ts --version 0.2.0 --binaries <dir> --out <dir>
  *
  * `--binaries` holds one folder per target (`darwin-arm64/`, ...), each what `compile.ts --target`
- * wrote: `ruimte` (`ruimte.exe` on Windows) and `ruimte.build`. `--only darwin-arm64`
+ * wrote: `ruimte` (`ruimte.exe` on Windows) and what travels with it (`daemonFiles`). `--only darwin-arm64`
  * builds the packages for the binaries that exist, which is what a local try on one machine has.
  * `--skip win32-x64` leaves a platform out of the release, the launcher's dependencies included.
  * `@ruimte/extension` goes in `extension/`, the types of `packages/extension` at the same version.
@@ -70,8 +71,7 @@ for (const target of targets) {
     const source = join(binaries, targetId(target));
     const dir = join(out, targetId(target));
     await mkdir(join(dir, 'bin'), { recursive: true });
-    const binary = binaryNameOf(target.os);
-    const files = [binary, 'ruimte.build'];
+    const files = daemonFiles(target.os);
     for (const name of files) {
         if (!existsSync(join(source, name))) {
             console.error(`Missing ${join(source, name)}`);
@@ -85,7 +85,7 @@ for (const target of targets) {
     await copyNative(source, dir, helperFileName(target.os), ['adecore-database.LICENSE'], true);
 
     // An artifact download drops the mode, and npm packs the mode it finds.
-    for (const name of files.filter((file) => file !== 'ruimte.build')) {
+    for (const name of files.filter((file) => file !== BUILD_FILE)) {
         await chmod(join(dir, 'bin', name), 0o755);
     }
 

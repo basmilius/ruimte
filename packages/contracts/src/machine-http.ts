@@ -55,16 +55,23 @@ export function buildIdentityOf(body: unknown): BuildIdentity | null {
 const CountSchema = z.number().int().nonnegative();
 
 /*
- * What a restart of a daemon would cut short. Asked by the daemon before it updates itself and by
+ * What runs on a machine and a daemon that stops would cut short. Asked by the daemon before it updates itself and by
  * the desktop app before it restarts the service onto a new binary, so both mean the same by idle.
  */
 export const MachineWorkSchema = z.object({
     /* Shells with something running in them other than the shell, and no agent in a turn. */
     terminals: CountSchema,
     /* Terminal agents in a turn (or waiting on a person inside one) and chats with a turn in flight. */
-    agents: CountSchema
+    agents: CountSchema,
+    /* The part of both that goes on when the daemon is replaced; absent from a machine that keeps none. */
+    kept: z.object({ terminals: CountSchema, agents: CountSchema }).optional()
 });
 export type MachineWork = z.infer<typeof MachineWorkSchema>;
+
+/* The work that ends when the daemon is replaced; the rest goes on under the next one. */
+export function endsOnRestart({ terminals, agents, kept }: MachineWork): MachineWork {
+    return { terminals: terminals - (kept?.terminals ?? 0), agents: agents - (kept?.agents ?? 0) };
+}
 
 /* Null when the body is not a work count, such as the 404 of a service build from before this route. */
 export function machineWorkOf(body: unknown): MachineWork | null {
@@ -84,6 +91,9 @@ export const MACHINE_STATUS_PATH = '/machine/status';
 
 /* Asks the daemon, on the local secret, to stop as a signal would: Windows has no signal a process can answer. */
 export const MACHINE_SHUTDOWN_PATH = '/machine/shutdown';
+
+/* Tells the daemon, on the local secret, that the stop which comes next makes way for another one, so its terminals go on under that one. */
+export const MACHINE_HAND_OVER_PATH = '/machine/hand-over';
 
 // `GET /machine/status?check=1` checks whether other devices reach the machine before it answers.
 export const MACHINE_STATUS_CHECK_QUERY = 'check';

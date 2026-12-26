@@ -1,10 +1,13 @@
 // werift's @peculiar/x509 imports this before tsyringe, but a compiled bundle runs tsyringe first and the daemon dies on start.
 import 'reflect-metadata';
+// Before anything builds a schema.
+import './zod-without-codegen.ts';
 import { settledHealth } from '@ruimte/service/health';
 import { portTaken, startMachine } from './cli/start.ts';
 import { forgetInheritedSession, parseServerArgs } from './config.ts';
 import { holdHome } from './disk/home-lock.ts';
 import { errorText } from './error-text.ts';
+import { HOST_COMMAND } from './process-host/protocol.ts';
 import { stampConsole } from './telemetry/log-time.ts';
 import { reportFatal, startTelemetry, telemetrySettings } from './telemetry/reporter.ts';
 import { startWatchdog } from './telemetry/watchdog.ts';
@@ -39,6 +42,17 @@ if (arguments_[0] === 'device-helper') {
 if (arguments_[0] === 'visual-render') {
     const { runRenderChild } = await import('./visuals/render-child.ts');
     process.exit(await runRenderChild());
+}
+if (arguments_[0] === HOST_COMMAND) {
+    const socketPath = arguments_[1];
+    if (!socketPath || arguments_.length !== 2) {
+        fail(new Error(`Usage: ruimte ${HOST_COMMAND} <socket>`));
+    }
+    // A host keeps other people's processes, so an error in it is written down and never ends it.
+    process.off('uncaughtException', crash);
+    process.off('unhandledRejection', crash);
+    const { runProcessHost } = await import('./process-host/host-main.ts');
+    await runProcessHost(socketPath);
 }
 
 const config = parseServerArgs(arguments_);
@@ -111,8 +125,8 @@ if (config.command === 'notify') {
 }
 
 if (config.command === 'extension') {
-    const { runExtension } = await import('./cli/extension.ts');
-    process.exit(await runExtension(config.args, { port: config.port, home: config.home }));
+    const { runExtensionCli } = await import('./cli/extension-process.ts');
+    process.exit(await runExtensionCli(arguments_));
 }
 
 if (config.command === 'voice') {

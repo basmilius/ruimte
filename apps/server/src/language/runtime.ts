@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { createStreamTransport, type LspTransport } from '@adecore/lsp';
+import { bunRuntimeFile } from '@ruimte/service/runtime';
+import { COMPILED } from '../version.ts';
 
 /*
- * How a Node-based server runs without a Node on the machine. A daemon compiled with `bun build
- * --compile` runs as the `bun` CLI when `BUN_BE_BUN=1` is set, so the server's script runs under
- * the daemon's own runtime, and `<runtime> install` installs the pinned packages. Under `bun dev`
- * the executable is bun itself and the variable changes nothing. The variable is inherited, so the
- * servers a server starts (tsserver) run the same way.
+ * How a Node-based server runs without a Node on the machine. The compiled daemon has no JIT and no
+ * `bun` in it, so a second executable beside it runs the server's script, and `<runtime> install`
+ * installs the pinned packages. That one is a compiled program too, which is the `bun` CLI only while
+ * `BUN_BE_BUN=1` is set. In a checkout the executable is bun itself and the variable changes nothing.
+ * The variable is inherited, so the servers a server starts (tsserver) run the same way.
  */
 export interface LanguageRuntime {
     command: string;
@@ -14,8 +17,8 @@ export interface LanguageRuntime {
     env: Record<string, string>;
 }
 
-export function bunRuntime(): LanguageRuntime {
-    return { command: process.execPath, args: [], env: { BUN_BE_BUN: '1' } };
+export function bunRuntime(compiled: boolean = COMPILED, executable: string = process.execPath): LanguageRuntime {
+    return { command: compiled ? join(dirname(executable), bunRuntimeFile()) : executable, args: [], env: { BUN_BE_BUN: '1' } };
 }
 
 export interface LanguageProcessSpec {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AgentInfo, AgentStatus, ChatInfo } from '@ruimte/contracts';
-import { isIdle } from '@ruimte/contracts';
+import { endsOnRestart, isIdle } from '@ruimte/contracts';
 import { childCounter, workOf } from './work.ts';
 
 function agent(status: AgentStatus, live = true): AgentInfo {
@@ -66,6 +66,15 @@ describe('workOf', () => {
     test('a chat with a turn in flight, waiting on a person or on its subagents is an agent, an idle one is not', () => {
         const chats = [chat({ status: 'running', activeTurnId: 'turn-1' }), chat({ status: 'needs-you' }), chat({ delegating: true }), chat()];
         expect(workOf({ sessions: [], chats, children: () => 0 })).toEqual({ terminals: 0, agents: 3 });
+    });
+
+    test('what goes on when the daemon is replaced is counted beside the rest, and an update waits for the rest alone', () => {
+        const outlives = true;
+        const sessions = [{ ...shell(10), outlives }, { ...shell(20, { agent: agent('running') }), outlives }, shell(30)];
+        const chats = [{ ...chat({ status: 'running', activeTurnId: 'turn-1' }), outlives }, chat({ status: 'needs-you' }), { ...chat(), outlives }];
+        const work = workOf({ sessions, chats, children: () => 1 });
+        expect(work).toEqual({ terminals: 2, agents: 3, kept: { terminals: 1, agents: 2 } });
+        expect(endsOnRestart(work)).toEqual({ terminals: 1, agents: 1 });
     });
 
     test('without a process table a live shell counts as running', () => {

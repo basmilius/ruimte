@@ -1,5 +1,5 @@
 import type { Socket } from 'bun';
-import { chmodSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import { ShellPrompt, type ShellEditorConnection, type ShellEditorState, type ShellPrepareOutcome } from './shell-prompt.ts';
@@ -17,12 +17,28 @@ interface Peer {
     pending: Map<string, { resolve(value: string[] | null): void; timer: ReturnType<typeof setTimeout> }>;
 }
 
+/* Where a shell finds its channel and what it says there, which stays the same for as long as that shell runs. */
+export interface ShellEditorAddress {
+    directory: string;
+    secret: string;
+}
+
+interface ShellEditor {
+    address: ShellEditorAddress;
+    bind(pid: number): void;
+}
+
 /* The socket is outside the PTY: a startup read on stdin cannot consume command bytes. */
-export function openShellEditor(env: Record<string, string>, prompt: ShellPrompt): { bind(pid: number): void } {
+export function openShellEditor(env: Record<string, string>, prompt: ShellPrompt): ShellEditor {
     const directory = mkdtempSync('/tmp/ruimte-zle-');
 
     try {
-        return startShellEditor(directory, env, prompt);
+        const editor = serveShellEditor({ directory, secret: crypto.randomUUID() }, prompt);
+        env.RUIMTE_EDITOR_SOCKET = socketIn(directory);
+        env.RUIMTE_EDITOR_SECRET = editor.address.secret;
+        env.RUIMTE_EDITOR_PERMITS = directory;
+
+        return editor;
     } catch (error) {
         // A failed start never installs the prompt's disposal handler.
         rmSync(directory, { recursive: true, force: true });
@@ -31,10 +47,20 @@ export function openShellEditor(env: Record<string, string>, prompt: ShellPrompt
     }
 }
 
-function startShellEditor(directory: string, env: Record<string, string>, prompt: ShellPrompt): { bind(pid: number): void } {
+/* The same channel for a shell an earlier daemon started, which looks for it again at its next prompt. */
+export function reopenShellEditor(address: ShellEditorAddress, pid: number, prompt: ShellPrompt): void {
+    mkdirSync(address.directory, { recursive: true });
+    rmSync(socketIn(address.directory), { force: true });
+    serveShellEditor(address, prompt).bind(pid);
+}
+
+function socketIn(directory: string): string {
+    return join(directory, 'editor.sock');
+}
+
+function serveShellEditor({ directory, secret }: ShellEditorAddress, prompt: ShellPrompt): ShellEditor {
     chmodSync(directory, 0o700);
-    const path = join(directory, 'editor.sock');
-    const secret = crypto.randomUUID();
+    const path = socketIn(directory);
     let pid: number | null = null;
     const peers = new Set<Socket<Peer>>();
     const server = Bun.listen<Peer>({
@@ -91,9 +117,6 @@ function startShellEditor(directory: string, env: Record<string, string>, prompt
         throw error;
     }
 
-    env.RUIMTE_EDITOR_SOCKET = path;
-    env.RUIMTE_EDITOR_SECRET = secret;
-    env.RUIMTE_EDITOR_PERMITS = directory;
     prompt.onDispose(() => {
         for (const peer of peers) {
             peer.terminate();
@@ -103,6 +126,7 @@ function startShellEditor(directory: string, env: Record<string, string>, prompt
         rmSync(directory, { recursive: true, force: true });
     });
     return {
+        address: { directory, secret },
         bind(value) {
             pid = value;
         }

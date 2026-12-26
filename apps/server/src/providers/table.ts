@@ -1,6 +1,6 @@
-import type { CodexClientInfo } from '@adecore/agents/chat';
 import { copilotUsageDirectory, createClaudeProvider, createCodexProvider, type ChatProvider } from '@adecore/agents/providers';
 import type { AgentKind } from '@ruimte/contracts';
+import { RUIMTE_CODEX_CLIENT } from '../codex-client.ts';
 import { withRuimteMcp } from '../ruimte-mcp.ts';
 import { acpCatalogStore } from './acp-catalog-store.ts';
 import { createAntigravityProvider, createCopilotProvider, createGrokProvider } from './acp-providers.ts';
@@ -8,9 +8,6 @@ import { createAnthropicClaudeApiProvider } from './anthropic-claude-api-provide
 import { AnthropicClaudeApiService } from './anthropic-claude-api-service.ts';
 import { createNanoGptProvider } from './nanogpt-provider.ts';
 import { NanoGptService } from './nanogpt-service.ts';
-
-// How the daemon names itself to every Codex app-server it opens.
-const RUIMTE_CODEX_CLIENT: CodexClientInfo = { name: 'ruimte', title: 'Ruimte', version: '0.1.0' };
 
 /* What a row builds its provider from. A row asks for the provider of an earlier one by its kind. */
 interface ProviderContext {

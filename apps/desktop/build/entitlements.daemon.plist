@@ -4,7 +4,7 @@
 <dict>
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
-    <!-- The daemon runs language servers and extensions as Bun (`BUN_BE_BUN`), and their native addons come from npm, signed by someone else or not at all. -->
+    <!-- `ruimte-bun` runs language servers and extensions, and their native addons come from npm, signed by someone else or not at all. The daemon loads the addon of serve-sim. -->
     <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
     <key>com.apple.security.device.audio-input</key>

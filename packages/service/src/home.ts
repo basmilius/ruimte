@@ -59,6 +59,8 @@ export const HOME_FOLDERS = {
     attachments: 'attachments',
     /* The threads of the chats, and beside each the folder of its visuals. */
     chats: 'chats',
+    /* The sockets of the processes that hold the terminals while the daemon is replaced. */
+    processHosts: 'process-hosts',
     /* A node's binding to another machine. */
     remote: 'remote',
     /* The Claude Code config folder and usage of an Anthropic API key. */

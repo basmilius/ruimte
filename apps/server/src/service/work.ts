@@ -1,9 +1,12 @@
 import { chatActivity, type AgentInfo, type AgentStatus, type ChatInfo, type MachineWork } from '@ruimte/contracts';
 
 interface WorkFacts {
-    /* `launch` is a session a launch runs in, whose shell execs the command and so has no child to count. */
-    sessions: readonly { pid: number; exited: boolean; agent?: AgentInfo | null; launch?: boolean }[];
-    chats: readonly Pick<ChatInfo, 'status' | 'activeTurnId' | 'delegating' | 'background' | 'requests' | 'goal' | 'queue'>[];
+    /*
+     * `launch` is a session a launch runs in, whose shell execs the command and so has no child to
+     * count; `outlives` one that goes on when the daemon is replaced, here and for a chat.
+     */
+    sessions: readonly { pid: number; exited: boolean; agent?: AgentInfo | null; launch?: boolean; outlives?: boolean }[];
+    chats: readonly (Pick<ChatInfo, 'status' | 'activeTurnId' | 'delegating' | 'background' | 'requests' | 'goal' | 'queue'> & { outlives?: boolean })[];
     /* How many processes have this pid as their parent; null where the process table cannot be read. */
     children: ((pid: number) => number) | null;
 }
@@ -13,26 +16,30 @@ const IN_TURN: ReadonlySet<AgentStatus> = new Set(['running', 'needs-you']);
 export function workOf(facts: WorkFacts): MachineWork {
     let terminals = 0;
     let agents = 0;
+    const kept = { terminals: 0, agents: 0 };
     for (const session of facts.sessions) {
         if (session.exited) {
             continue;
         }
         if (session.agent?.live === true && IN_TURN.has(session.agent.status)) {
             agents += 1;
+            kept.agents += session.outlives === true ? 1 : 0;
             continue;
         }
         // Without a process table a live shell may be running anything, so it counts as work.
         if (session.launch === true || facts.children === null || facts.children(session.pid) > 0) {
             terminals += 1;
+            kept.terminals += session.outlives === true ? 1 : 0;
         }
     }
     for (const chat of facts.chats) {
         // A chat waiting on a person or on its subagents is mid-work too: an update would cut it off.
         if (['working', 'waiting', 'delegating'].includes(chatActivity(chat))) {
             agents += 1;
+            kept.agents += chat.outlives === true ? 1 : 0;
         }
     }
-    return { terminals, agents };
+    return { terminals, agents, ...(kept.terminals + kept.agents > 0 ? { kept } : {}) };
 }
 
 export function childCounter(processes: readonly { pid: number; ppid: number; path?: string | null }[]): (pid: number) => number {

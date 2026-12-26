@@ -228,6 +228,7 @@ describe('starting a launch with a secret', () => {
             create: async ({ env }) => {
                 created.push(env);
             },
+            note: () => undefined,
             interrupt: () => undefined,
             signal: async () => undefined,
             remove: async () => undefined,

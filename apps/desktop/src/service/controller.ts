@@ -1,5 +1,5 @@
 import { definitionRunsProgram, type ServiceManager } from '@adecore/service';
-import { isIdle, type BuildIdentity, type MachineWork } from '@ruimte/contracts';
+import { endsOnRestart, isIdle, type BuildIdentity, type MachineWork } from '@ruimte/contracts';
 import type { DaemonCrash, DaemonOwner, PendingRestart, ServiceSupport, ShellServiceState } from '@ruimte/desktop-bridge';
 import type { MachineHealth } from '@ruimte/service/health';
 import type { HomeHolder } from '@ruimte/service/home';
@@ -49,8 +49,8 @@ export interface ServiceControllerDeps {
     /* Starts the app's own daemon; `onExit` runs once it ended, whoever ended it. */
     spawnDaemon(onExit: () => void): void;
     killDaemon(): void;
-    /* Before a restart ends a daemon: where ending a process writes nothing, it saves first. */
-    settleDaemon?(): Promise<void>;
+    /* Before a restart ends a daemon: it hears that another one follows, or saves first where ending a process writes nothing. */
+    settleDaemon(): Promise<void>;
     now(): number;
     after(ms: number, run: () => void): void;
     /* Every window hears what changed without being asked, such as the app's own daemon ending. */
@@ -127,7 +127,7 @@ function sameBuild(running: BuildIdentity, expected: BuildIdentity): boolean {
 
 /* Unknown work must wait too: a silent restart could end a terminal or agent. */
 function decideRestart(work: MachineWork | null): 'restart' | 'ask' {
-    return work !== null && isIdle(work) ? 'restart' : 'ask';
+    return work !== null && isIdle(endsOnRestart(work)) ? 'restart' : 'ask';
 }
 
 /* `service` is null when the start uses no service of the app's. */
@@ -260,7 +260,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
     };
 
     const restart = async (service: ServiceManager): Promise<void> => {
-        await deps.settleDaemon?.();
+        await deps.settleDaemon();
 
         // On Windows the save can already have stopped the daemon when a normal quit arrives.
         if (quitting !== 'stop' && !foreign()) {
@@ -419,7 +419,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
 
                 // The old daemon keeps the port for now: a restart would end what runs on it without a word.
                 owner = 'service';
-                pendingRestart = { work: work === null ? null : work.terminals + work.agents, answered: false };
+                const ending = work === null ? null : endsOnRestart(work);
+                pendingRestart = { work: ending === null ? null : ending.terminals + ending.agents, answered: false };
                 return true;
             }
             default:

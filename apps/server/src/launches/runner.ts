@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { LaunchConfigKind, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
+import { LaunchConfigKindSchema, type LaunchConfigKind, type LaunchStartResult, type LaunchState, type LaunchStatus } from '@ruimte/contracts';
+import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
@@ -19,7 +20,9 @@ export const STOP_WAIT_MS = 10_000;
 
 /* The sessions a launch runs in: `SessionManager`, with the signals a stop needs. */
 export interface LaunchSessions {
-    create(options: { sessionId: string; cwd: string; exec: string; env: Record<string, string> }): Promise<void>;
+    create(options: { sessionId: string; cwd: string; exec: string; env: Record<string, string>; run: string }): Promise<void>;
+    /* Replaces what the next daemon reads about the run, which goes on when this one is replaced. */
+    note(sessionId: string, run: string): void;
     /* Ctrl+C, typed into the terminal, so it reaches whatever holds its foreground. */
     interrupt(sessionId: string): void;
     signal(sessionId: string, signal: 'SIGTERM' | 'SIGKILL'): Promise<void>;
@@ -100,6 +103,40 @@ interface Run {
     markExited: () => void;
     cancelProbe: (() => void) | null;
     cancelTerm: (() => void) | null;
+}
+
+/* What a run leaves with its session for the next daemon, which may be another build: a field is only ever added, as optional. */
+const RunNoteSchema = z.object({
+    projectId: z.string(),
+    launchId: z.string(),
+    name: z.string(),
+    kind: LaunchConfigKindSchema,
+    startedAt: z.number(),
+    port: z.number().nullable(),
+    url: z.string().nullable(),
+    stopped: z.boolean(),
+    worktree: z.string().nullable()
+});
+
+function noteOf({ projectId, launchId, name, kind, startedAt, port, url, stopped, worktree }: Run): string {
+    return JSON.stringify({ projectId, launchId, name, kind, startedAt, port, url, stopped, worktree } satisfies z.infer<typeof RunNoteSchema>);
+}
+
+function newRun(sessionId: string, facts: z.infer<typeof RunNoteSchema>): Run {
+    const { promise: exited, resolve: markExited } = Promise.withResolvers<void>();
+
+    return {
+        ...facts,
+        sessionId,
+        state: facts.port === null ? 'running' : 'starting',
+        exitCode: null,
+        endedAt: null,
+        host: facts.url === null ? null : (URL.parse(facts.url)?.hostname ?? null),
+        exited,
+        markExited,
+        cancelProbe: null,
+        cancelTerm: null
+    };
 }
 
 /* The same id for the same launch of the same project, so a client finds its output again after a reload. */
@@ -184,6 +221,27 @@ export class LaunchRunner {
     sessionOf(projectId: string, launchId: string): string | null {
         const sessionId = launchSessionIdOf(projectId, launchId);
         return this.runs.has(sessionId) ? sessionId : null;
+    }
+
+    /* Goes on watching the runs an earlier daemon started, whose sessions this one took over. A stop it had begun runs its course again. */
+    takeOver(kept: readonly { sessionId: string; run: string }[]): void {
+        for (const { sessionId, run: note } of kept) {
+            const facts = readRunNote(note);
+
+            if (facts === null) {
+                continue;
+            }
+
+            const run = newRun(sessionId, facts);
+            run.stopped = false;
+            this.runs.set(sessionId, run);
+
+            if (facts.stopped) {
+                void this.stopRun(run, false);
+            } else if (run.state === 'starting') {
+                void this.probeRun(run);
+            }
+        }
     }
 
     start(projectId: string, launchId: string, options: LaunchStartOptions): Promise<LaunchStartResult> {
@@ -521,34 +579,24 @@ export class LaunchRunner {
         const sessionId = launchSessionIdOf(resolved.projectId, resolved.launch.id);
         const env = await this.resolveEnv(resolved.projectId, resolved.launch.id, resolved.env);
         this.requireOpen(resolved.projectId);
-        const { promise: exited, resolve: markExited } = Promise.withResolvers<void>();
-        const run: Run = {
+        const run = newRun(sessionId, {
             projectId: resolved.projectId,
             launchId: resolved.launch.id,
             name: resolved.launch.name,
-            sessionId,
             kind: resolved.launch.kind,
-            state: resolved.port === null ? 'running' : 'starting',
-            exitCode: null,
             startedAt: this.clock.now(),
-            endedAt: null,
             port: resolved.port,
             url: resolved.url,
-            host: resolved.url === null ? null : (URL.parse(resolved.url)?.hostname ?? null),
             stopped: false,
-            worktree,
-            exited,
-            markExited,
-            cancelProbe: null,
-            cancelTerm: null
-        };
+            worktree
+        });
         // In the map before the shell exists, since a command that is not found exits at once.
         this.runs.set(sessionId, run);
         try {
-            await this.sessions.create({ sessionId, cwd: resolved.cwd, exec: resolved.command, env });
+            await this.sessions.create({ sessionId, cwd: resolved.cwd, exec: resolved.command, env, run: noteOf(run) });
         } catch (e) {
             this.runs.delete(sessionId);
-            markExited();
+            run.markExited();
             throw e;
         }
 
@@ -587,6 +635,7 @@ export class LaunchRunner {
             return run.exited;
         }
         run.stopped = true;
+        this.sessions.note(run.sessionId, noteOf(run));
         if (force) {
             run.cancelTerm?.();
             run.cancelTerm = null;
@@ -629,6 +678,14 @@ export class LaunchRunner {
 
     private emit(run: Run): void {
         this.sinks.emit({ event: 'launch.status', payload: statusOf(run) });
+    }
+}
+
+function readRunNote(note: string): z.infer<typeof RunNoteSchema> | null {
+    try {
+        return RunNoteSchema.safeParse(JSON.parse(note)).data ?? null;
+    } catch {
+        return null;
     }
 }
 

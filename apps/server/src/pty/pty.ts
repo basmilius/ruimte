@@ -14,6 +14,8 @@ export interface PtySpawnOptions {
 
 export interface PtyProcess {
     readonly pid: number;
+    /* Whether it goes on when the daemon is replaced, for the next one to take over. */
+    readonly outlives: boolean;
     write(data: string): void;
     resize(cols: number, rows: number): void;
     kill(signal?: NodeJS.Signals): void;
@@ -21,12 +23,32 @@ export interface PtyProcess {
     killSettled?(): Promise<void>;
     onData(callback: (data: Uint8Array) => void): void;
     onExit(callback: (exitCode: number) => void): void;
+    /* Leaves a note with a process that outlives the daemon, which the next daemon reads. */
+    remember(note: string): void;
+    /* How much of the output is on the screen, so a flood never runs far ahead of it. Counted in bytes since the start, as `saved` is. */
+    read(offset: number): void;
+    /* How much of the output is in a snapshot on disk, which the next daemon does not need to hear again. */
+    saved(offset: number): void;
+}
+
+/* A process an earlier daemon left running. It says nothing until `follow`, which first repeats its output since `from`. */
+export interface KeptPty {
+    pty: PtyProcess;
+    cols: number;
+    rows: number;
+    note: string | null;
+    from: number;
+    follow(): void;
 }
 
 // The one seam between the session layer and the runtime that owns the PTY, so a test
 // can feed a fake and a future runtime (a different spawn API, a remote host) slots in.
 export interface PtyAdapter {
-    spawn(options: PtySpawnOptions): PtyProcess;
+    spawn(options: PtySpawnOptions): Promise<PtyProcess>;
+    /* What an earlier daemon left running, asked once and before the first `spawn`. */
+    kept(): Promise<KeptPty[]>;
+    /* The daemon goes: what outlives it goes on for the next one, or ends with it. */
+    release(how: 'keep' | 'end'): Promise<void>;
 }
 
 export function defaultShell(

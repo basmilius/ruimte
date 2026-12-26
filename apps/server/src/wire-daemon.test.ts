@@ -30,7 +30,7 @@ describe('wireDaemon', () => {
             expect(frames[0]).toMatchObject({ id: 'r', ok: true });
             expect(wired.bundles.agentHost.tasks).toBe(wired.bundles.work.tasks.host);
         } finally {
-            await wired.bundles.agents.sessions.killAllSettled();
+            await wired.bundles.agents.sessions.leave();
             await wired.stop();
         }
     });

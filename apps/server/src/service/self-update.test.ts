@@ -83,7 +83,7 @@ describe('SelfUpdater', () => {
         clock.intervals[0]!();
         clock.intervals[0]!();
         expect(state.exits).toBe(0);
-        expect(state.logs).toEqual(['A newer build is on disk; updating once no terminal or agent is running']);
+        expect(state.logs).toEqual(['A newer build is on disk; updating once nothing runs that would end with this one']);
         state.idle = true;
         instance.nudge();
         instance.nudge();
@@ -91,8 +91,8 @@ describe('SelfUpdater', () => {
         clock.pending[0]!();
         expect(state.exits).toBe(1);
         expect(state.logs).toEqual([
-            'A newer build is on disk; updating once no terminal or agent is running',
-            'A newer build is on disk and nothing is running; exiting so the service starts it'
+            'A newer build is on disk; updating once nothing runs that would end with this one',
+            'A newer build is on disk and nothing would end with this one; exiting so the service starts it'
         ]);
     });
 

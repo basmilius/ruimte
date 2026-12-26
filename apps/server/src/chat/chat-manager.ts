@@ -31,6 +31,7 @@ import {
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
+import type { ChatRunner } from '../process-host/hosted-chats.ts';
 import { passedOverNote, type ProjectAccountChooser } from '../projects/project-accounts.ts';
 import { attachedReferences, type Reference } from '../projects/references.ts';
 import { CHAT_TOKEN_VARIABLE, MCP_URL_VARIABLE, mcpUrlOf } from '../ruimte-mcp.ts';
@@ -122,7 +123,9 @@ export interface ChatFacts {
     skillsFolder(): string | null;
 }
 
-interface ChatManagerOptions extends Omit<ChatCoreOptions, 'hooks' | 'uiFenceLanguage' | 'taskRemovedReason'> {
+interface ChatManagerOptions extends Omit<ChatCoreOptions, 'hooks' | 'runner' | 'uiFenceLanguage' | 'taskRemovedReason'> {
+    // Runs the agent CLIs outside the daemon, so they outlive it; absent runs them inside.
+    runner?: ChatRunner;
     // Background work a restart took from a chat that no resumed turn tells; the outbox owes it a wake.
     lostWork?: (chatId: string, lost: LostWork) => Promise<void>;
     // Where an agent reads its linked context, with Ruimte's MCP server beside it.
@@ -206,6 +209,7 @@ export class ChatManager {
     private readonly facts: ChatFacts;
     private readonly contextUrl: string | null;
     private readonly plans: ChatPlans | null;
+    private readonly runner: ChatRunner | null;
     private readonly agentImages: AgentImages;
     private readonly visuals: VisualStore | null;
     private readonly tokens = new Map<string, string>();
@@ -220,6 +224,7 @@ export class ChatManager {
         this.facts = facts;
         this.contextUrl = contextUrl ?? null;
         this.plans = plans ?? null;
+        this.runner = options.runner ?? null;
         this.agentImages = new AgentImages(options.attachments);
         this.visuals = options.visuals ?? null;
         this.core = new ChatCore({
@@ -523,12 +528,18 @@ export class ChatManager {
         return (attached) => attachedReferences(attached, (id: string): Reference | null => this.facts.reference(chatId, id));
     }
 
-    /* A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer. */
+    /* Goes on with the chats whose CLI the last daemon left running, before anyone else asks for one. */
+    async takeOver(): Promise<void> {
+        await this.runner?.connect();
+        await this.core.takeUpCarried();
+    }
+
+    /* A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer; one that already runs keeps its own. */
     private envFor(chatId: string, base: Record<string, string>): Record<string, string> {
         if (this.contextUrl === null) {
             return base;
         }
-        const token = randomBytes(24).toString('base64url');
+        const token = this.runner?.leftToken(chatId) ?? randomBytes(24).toString('base64url');
         this.tokens.set(token, chatId);
         return { ...base, RUIMTE_CONTEXT_URL: this.contextUrl, [MCP_URL_VARIABLE]: mcpUrlOf(this.contextUrl), [CHAT_TOKEN_VARIABLE]: token };
     }
