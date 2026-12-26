@@ -372,6 +372,7 @@ struct FileContentPage: View {
     @State private var changes = FileChangeMarksModel()
     @State private var deleting: String?
     @State private var note: String?
+    @State private var photos = FilePhotosModel()
     @State private var diff: GitDiffTarget?
     @Environment(\.dismiss) private var dismiss
     @State private var shown = FileShown()
@@ -461,8 +462,8 @@ struct FileContentPage: View {
                             Label(String(localized: "File actions"), lucideIcon: "ellipsis")
                         }
                     }
-                } else if let project {
-                    ToolbarItem(placement: .topBarTrailing) { fileMenu(project) }
+                } else if project != nil || canShare {
+                    ToolbarItem(placement: .topBarTrailing) { fileMenu }
                 }
             }
             .modifier(
@@ -600,21 +601,53 @@ struct FileContentPage: View {
         file?.isText == true && !(isHTML && !showSource && initialLine == nil)
     }
 
-    private func fileMenu(_ project: FilesProject) -> some View {
+    /// Whether the whole file can come to the phone: text the page already holds, or bytes the machine hands over.
+    private var canShare: Bool {
+        guard let file else { return false }
+        return file.isText || (FileKinds.machineServes(mime: file.mime) && FileKinds.fitsInMemory(size: file.size))
+    }
+
+    /// Save to Photos and Share, which has Save to Files.
+    @ViewBuilder private var phoneItems: some View {
+        if canShare, let value = file {
+            if FileKinds.photosTakes(mime: value.mime) {
+                Button(String(localized: "Save to Photos"), lucideIcon: "image-down") {
+                    Task { await saveToPhotos(mime: value.mime) }
+                }
+                .disabled(photos.saving)
+            }
+            FileShareLink(name: name, mime: value.mime) { [client, path] in
+                if value.isText { return Data(value.text.utf8) }
+                return try await client.readResource(.object(["kind": .string("file"), "path": .string(path)])).data
+            }
+        }
+    }
+
+    private func saveToPhotos(mime: String) async {
+        note = String(localized: "Saving to Photos")
+        guard let outcome = await photos.save(client: client, path: path, mime: mime) else { return }
+        note = outcome.note
+        AnswerFeedback.play(outcome.saved ? .success : .error)
+    }
+
+    private var fileMenu: some View {
         Menu {
-            if canEdit, let value = file {
+            if project != nil, canEdit, let value = file {
                 Button(String(localized: "Edit"), lucideIcon: "square-pen") {
                     edit.begin(text: value.text, mtime: value.mtime ?? 0)
                 }
             }
-            if !isView {
-                Button(String(localized: "Open as view"), lucideIcon: "app-window") {
-                    Task { await project.openAsView(path) }
+            if let project {
+                if !isView {
+                    Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                        Task { await project.openAsView(path) }
+                    }
+                }
+                FileMentionMenu(project: project, path: path, onMentioned: { note = $0 }) {
+                    Label(String(localized: "Mention in chat"), lucideIcon: "at-sign")
                 }
             }
-            FileMentionMenu(project: project, path: path, onMentioned: { note = $0 }) {
-                Label(String(localized: "Mention in chat"), lucideIcon: "at-sign")
-            }
+            phoneItems
             if let target = changes.diff {
                 Button(String(localized: "Show changes"), lucideIcon: "file-diff") { diff = target }
             }
@@ -623,11 +656,13 @@ struct FileContentPage: View {
                     UIPasteboard.general.string = file?.text
                 }
             }
-            GitCopyItems(
-                absolute: path, relative: FilesMention.relative(folder: project.folder, path: path) ?? name,
-                project: project)
-            Divider()
-            Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = path }
+            if let project {
+                GitCopyItems(
+                    absolute: path, relative: FilesMention.relative(folder: project.folder, path: path) ?? name,
+                    project: project)
+                Divider()
+                Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = path }
+            }
         } label: {
             Label(String(localized: "File actions"), lucideIcon: "ellipsis")
         }
@@ -909,28 +944,30 @@ private struct FileBar<Bar: View>: ViewModifier {
     func body(content: Content) -> some View {
         if show {
             content
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let note {
-                        if web {
-                            // Without the fade, the page itself stands behind the note, so it gets the glass the
-                            // tools stand in.
-                            Text(note).font(.caption).multilineTextAlignment(.center)
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .glassEffect(.regular, in: .capsule)
-                                .modifier(OptionalColorScheme(scheme: tone))
-                                .padding(.horizontal, PageMetrics.margin)
-                                .padding(.bottom, MobileSpacing.xSmall)
-                        } else {
-                            Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, PageMetrics.margin)
-                                .padding(.bottom, MobileSpacing.xSmall)
-                        }
-                    }
-                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { noteRow }
                 .pageBottomBar(fade: !web, tone: tone) { bar }
         } else {
             content
+                .safeAreaInset(edge: .bottom, spacing: 0) { noteRow }
+        }
+    }
+
+    @ViewBuilder private var noteRow: some View {
+        if let note {
+            if web {
+                // Without the fade, the page itself stands behind the note, so it gets the glass the tools stand in.
+                Text(note).font(.caption).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .glassEffect(.regular, in: .capsule)
+                    .modifier(OptionalColorScheme(scheme: tone))
+                    .padding(.horizontal, PageMetrics.margin)
+                    .padding(.bottom, MobileSpacing.xSmall)
+            } else {
+                Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, PageMetrics.margin)
+                    .padding(.bottom, MobileSpacing.xSmall)
+            }
         }
     }
 }

@@ -21639,6 +21639,16 @@
         }
       }
     },
+    "Photos could not save this file. Try Share instead." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto's kon dit bestand niet opslaan. Probeer het met Delen."
+          }
+        }
+      }
+    },
     "Pick a chat" : {
       "localizations" : {
         "nl" : {
@@ -23435,6 +23445,16 @@
         }
       }
     },
+    "Saved to Photos." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opgeslagen in Foto's."
+          }
+        }
+      }
+    },
     "Saved layouts" : {
       "localizations" : {
         "nl" : {
@@ -23451,6 +23471,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opgeslagen."
+          }
+        }
+      }
+    },
+    "Saving to Photos" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezig met opslaan in Foto's"
           }
         }
       }
@@ -29762,6 +29792,16 @@
         }
       }
     },
+    "Save to Photos" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opslaan in Foto's"
+          }
+        }
+      }
+    },
     "Save to project…" : {
       "localizations" : {
         "nl" : {
@@ -31040,6 +31080,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voice tonen"
+          }
+        }
+      }
+    },
+    "Ruimte may not add to Photos. Allow it in Settings to save this file." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruimte mag niets toevoegen aan Foto's. Sta het toe in Instellingen om dit bestand op te slaan."
           }
         }
       }

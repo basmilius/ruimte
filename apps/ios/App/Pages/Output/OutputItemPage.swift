@@ -109,7 +109,7 @@ struct OutputItemPage: View {
         if let version = model.version, let file = version.files.first, file.readable {
             let name = OutputFiles.safeName(file.shortName)
             ShareLink(
-                item: OutputSharedFile(name: name) { [model, version] in try await model.read(version, file: 0) },
+                item: MachineSharedFile(name: name) { [model, version] in try await model.read(version, file: 0) },
                 preview: SharePreview(name)
             ) {
                 Label(String(localized: "Share"), lucideIcon: "share")
@@ -338,7 +338,7 @@ struct OutputFileRows: View {
                     if file.readable {
                         let name = OutputFiles.safeName(file.shortName)
                         ShareLink(
-                            item: OutputSharedFile(name: name) { [model, version] in
+                            item: MachineSharedFile(name: name) { [model, version] in
                                 try await model.read(version, file: index)
                             },
                             preview: SharePreview(name)
@@ -353,16 +353,6 @@ struct OutputFileRows: View {
                 .frame(minHeight: 52)
             }
         }
-    }
-}
-
-private struct OutputSharedFile: Transferable {
-    let name: String
-    let data: @Sendable @MainActor () async throws -> Data
-
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .data) { try await $0.data() }
-            .suggestedFileName { $0.name }
     }
 }
 
