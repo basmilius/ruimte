@@ -1,5 +1,5 @@
-import { readFile, realpath } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { CodedError, type WatchSeams } from '@adecore/agents';
 import {
     ErrorCodes,
@@ -63,22 +63,23 @@ import type {
 } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
+import type { FileDownload } from '../disk/download.ts';
 import { isDirectory } from '../disk/is-directory.ts';
+import { realOfNearest } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
+import { realTimers, type Timers } from '../timers.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
-import { LanguageChoices } from './choices.ts';
 import { CustomLanguageServers, customProfile, UnsavedRemoval } from './custom.ts';
 import { ProjectFileWatcher, type FileChange, type StatPath } from './file-watch.ts';
 import { pinnedItem, tagHierarchy } from './hierarchy.ts';
 import { LanguageInstaller, type CheckoutRevision } from './installer.ts';
 import { findManifests } from './manifests.ts';
 import { MERGED_METHODS, mergeAnswers, mergeProviders } from './merge.ts';
-import { nativeStorageOf, nativeStubsOf, type Download, type NativePolicy } from './native.ts';
+import { nativeStorageOf, nativeStubsOf, type NativePolicy } from './native.ts';
 import {
     activates,
     additionKindsForLanguage,
     alongsideKindsForPath,
-    alternativesOf,
     CATALOG_KINDS,
     componentServes,
     documentLanguageId,
@@ -92,16 +93,7 @@ import {
     type ProjectSqlSettings
 } from './profiles.ts';
 import { bunRuntime, runCommand, spawnLanguageProcess, type LanguageRuntime, type RunCommand, type SpawnLanguageProcess } from './runtime.ts';
-import {
-    LanguageServer,
-    levelOf,
-    MERGE_DEADLINE_MS,
-    realLanguageClock,
-    titleOf,
-    type LanguageClock,
-    type LanguageServerHooks,
-    type SharedDocument
-} from './server.ts';
+import { LanguageServer, levelOf, MERGE_DEADLINE_MS, titleOf, type LanguageServerHooks, type SharedDocument } from './server.ts';
 import { StorageGate } from './storage-gate.ts';
 import { BUILD_HELD_MESSAGE, WorktreeBuildChoices } from './worktree-build.ts';
 
@@ -115,7 +107,6 @@ const AGENT_PUSH_MS = 3_000;
 
 /* One file as an agent's call holds it (`LanguageHost.forAgent`). */
 export interface AgentDocument {
-    storedPath: string;
     absolutePath: string;
     text: string;
     /* Whether a client holds the file open with text that differs from what is on disk. */
@@ -168,7 +159,7 @@ interface LanguageHostOptions {
     run?: RunCommand;
     /* Where a toolchain's program may be (`LanguageInstallerOptions.findProgram`). */
     findProgram?: (program: string) => string[];
-    clock?: LanguageClock;
+    clock?: Timers;
     exists?: (path: string) => Promise<boolean>;
     isFolder?: (path: string) => Promise<boolean>;
     readText?: (path: string) => Promise<string | null>;
@@ -177,8 +168,6 @@ interface LanguageHostOptions {
     watch?: { platform?: NodeJS.Platform; seams?: WatchSeams; stat?: StatPath };
     /* The servers of a person's own; by default the file beside the installs. */
     custom?: CustomLanguageServers;
-    /* Which server the machine uses where two serve one language; by default the file beside the installs. */
-    choices?: LanguageChoices;
     /* Whether a path lies in a folder made from another machine's work, where no server runs the code it holds; none by default. */
     untrusted?: (path: string) => boolean;
     /* The main checkout of the repository a folder is in and the worktrees the daemon made for the nodes of agents there; null outside a repository. None by default. */
@@ -187,7 +176,7 @@ interface LanguageHostOptions {
     worktreeBuild?: WorktreeBuildChoices;
     /* Native servers use a selected standalone checkout or the pinned release. */
     native?: NativePolicy;
-    download?: Download;
+    download?: FileDownload;
     /* How the revision of a checkout a native kind builds from is read; git by default. */
     checkoutRevision?: CheckoutRevision;
     /* What the project's SQL comes down to for the servers that read it; without it they start with none. */
@@ -262,17 +251,6 @@ export async function readTextOrNull(path: string): Promise<string | null> {
     return readFile(path, 'utf8').catch(() => null);
 }
 
-/* The real path of a file, found through its nearest folder that exists, so a symlinked parent counts for a file that is not there yet. */
-async function realOrSelf(path: string): Promise<string> {
-    try {
-        return await realpath(path);
-    } catch {
-        const parent = dirname(resolve(path));
-
-        return parent === resolve(path) ? parent : join(await realOrSelf(parent), basename(path));
-    }
-}
-
 function withoutItemData(params: object): object {
     const { item } = params as { item: Record<string, unknown> };
     const { data: _data, ...rest } = item;
@@ -321,11 +299,10 @@ export class LanguageHost {
     private readonly options: LanguageHostOptions;
     private readonly installer: LanguageInstaller;
     private readonly custom: CustomLanguageServers;
-    private readonly choices: LanguageChoices;
     private readonly worktreeBuild: WorktreeBuildChoices;
     /* One switch of build code at a time per main checkout, so two presses never save or apply out of order. */
     private readonly buildSwitches = new KeyedSerializer();
-    private readonly clock: LanguageClock;
+    private readonly clock: Timers;
     private readonly exists: (path: string) => Promise<boolean>;
     private readonly isFolder: (path: string) => Promise<boolean>;
     private readonly sinks = new ClientSinks((clientId) => this.dropClient(clientId));
@@ -397,9 +374,8 @@ export class LanguageHost {
     constructor(options: LanguageHostOptions) {
         this.options = options;
         this.custom = options.custom ?? new CustomLanguageServers({ path: join(options.root, 'custom.json') });
-        this.choices = options.choices ?? new LanguageChoices({ path: join(options.root, 'choices.json') });
         this.worktreeBuild = options.worktreeBuild ?? new WorktreeBuildChoices({ path: join(options.root, 'worktree-build.json') });
-        this.clock = options.clock ?? realLanguageClock;
+        this.clock = options.clock ?? realTimers;
         this.exists = options.exists ?? fileExists;
         this.isFolder = options.isFolder ?? isDirectory;
         this.installer = new LanguageInstaller({
@@ -411,8 +387,8 @@ export class LanguageHost {
             download: options.download,
             onChange: (kind) => this.installChanged(kind),
             onSwitched: (kind) => this.installSwitched(kind),
-            ...(options.checkoutRevision === undefined ? {} : { checkoutRevision: options.checkoutRevision }),
-            ...(options.findProgram === undefined ? {} : { findProgram: options.findProgram })
+            checkoutRevision: options.checkoutRevision,
+            findProgram: options.findProgram
         });
     }
 
@@ -420,9 +396,9 @@ export class LanguageHost {
         return this.sinks.subscribe(clientId, sink);
     }
 
-    /* Reads the servers of a person's own and the machine's choices. Call before a client can ask. */
+    /* Reads the servers of a person's own and what is installed. Call before a client can ask. */
     async load(): Promise<void> {
-        await Promise.all([this.custom.load(), this.choices.load(), this.worktreeBuild.load(), this.installer.load()]);
+        await Promise.all([this.custom.load(), this.installer.load()]);
     }
 
     async status(projectId: string): Promise<LanguageServerStatus[]> {
@@ -448,21 +424,16 @@ export class LanguageHost {
         const storage = nativeStorageOf(this.installer.directoryOf('php-native'));
         const keptStubs = this.installer.keptStubsOf('php-native');
         // A closed project is gone from `projects` while its processes may still be exiting, and its caches stay in use until then.
-        const liveProjects = (): { folder: string; server: LanguageServer }[] =>
-            [...this.projects.values(), ...this.ending].flatMap((project) => {
-                const server = project.servers.get('php-native');
-
-                return server?.live ? [{ folder: project.folder, server }] : [];
-            });
-        const liveServers = (): LanguageServer[] => liveProjects().map(({ server }) => server);
+        const liveFolders = (): string[] =>
+            [...this.projects.values(), ...this.ending].filter((project) => project.servers.get('php-native')?.live).map((project) => project.folder);
 
         return {
             storage,
             keptStubs,
-            liveFolders: () => liveProjects().map(({ folder }) => folder),
+            liveFolders,
             // A running server may still read the stubs of the install before the current one.
-            liveStubsDirs: () => (liveServers().length === 0 ? [] : keptStubs.map((commit) => nativeStubsOf(this.installer.directoryOf('php-native'), commit))),
-            anyLive: () => liveServers().length > 0,
+            liveStubsDirs: () => (liveFolders().length === 0 ? [] : keptStubs.map((commit) => nativeStubsOf(this.installer.directoryOf('php-native'), commit))),
+            anyLive: () => liveFolders().length > 0,
             hold: (work) => this.phpGate.hold(work)
         };
     }
@@ -484,32 +455,9 @@ export class LanguageHost {
         return status;
     }
 
-    /*
-     * The machine uses this server for what it and its alternative both serve. Open documents move to it
-     * at once, and the alternative ends when it has none left; clients hear of both through the machine's status.
-     */
-    async prefer(requested: LanguageServerKind): Promise<LanguageServerStatus> {
-        const kind = catalogKindOf(requested);
-        const alternatives = alternativesOf(kind);
-        if (alternatives.length === 0) {
-            throw new LanguageError(LANGUAGE_ERROR_CODES.invalidServer, `${kind} has no alternative to choose it over`);
-        }
-        await this.choices.set(kind);
-        for (const project of this.projects.values()) {
-            for (const document of project.documents.values()) {
-                await this.reroute(project, document);
-            }
-            for (const other of alternatives) {
-                const left = project.servers.get(other);
-                if (left && left.documentCount === 0 && left.state !== 'crashed') {
-                    await left.stop();
-                }
-            }
-        }
-        for (const changed of [...alternatives, kind]) {
-            this.sinks.emit({ event: 'language.status', payload: { projectId: null, status: await this.statusOf(null, changed) } });
-        }
-        return this.statusOf(null, kind);
+    /* Refuses every kind: a released client can still ask, and no two kinds serve the same language. */
+    async prefer(requested: LanguageServerKind): Promise<never> {
+        throw new LanguageError(LANGUAGE_ERROR_CODES.invalidServer, `${catalogKindOf(requested)} has no alternative to choose it over`);
     }
 
     /* Ends the processes of the kind in the project and starts them again. A crashed kind leaves crashed that way only. */
@@ -568,15 +516,19 @@ export class LanguageHost {
 
             const applied = server.appliedBuildHeld;
             if (applied !== null && applied !== project.buildHeld) {
-                void server.restart().catch(() => undefined);
+                void bestEffort('server.restart', server.restart());
             }
         }
         for (const kind of CATALOG_KINDS.filter((candidate) => buildCodeOf(candidate) !== undefined)) {
-            this.toHolders(project.projectId, {
-                event: 'language.status',
-                payload: { projectId: project.projectId, status: await this.statusOf(project, kind) }
-            });
+            await this.announce(project, kind);
         }
+    }
+
+    /* Tells the clients that have the project open where one of its kinds stands. */
+    private async announce(project: ProjectLanguage, id: LanguageServerId): Promise<void> {
+        const { projectId } = project;
+
+        this.toHolders(projectId, { event: 'language.status', payload: { projectId, status: await this.statusOf(project, id) } });
     }
 
     async log(projectId: string, id: LanguageServerId): Promise<LanguageLogLine[]> {
@@ -693,9 +645,7 @@ export class LanguageHost {
     /* A kind kept off a file has no server to report that, so its status goes out on its own. */
     private announceHeld(project: ProjectLanguage, held: readonly LanguageServerId[]): void {
         for (const kind of held) {
-            void this.statusOf(project, kind)
-                .then((status) => this.toHolders(project.projectId, { event: 'language.status', payload: { projectId: project.projectId, status } }))
-                .catch(() => undefined);
+            void bestEffort('tell the clients a kind is held', this.announce(project, kind));
         }
     }
 
@@ -735,7 +685,7 @@ export class LanguageHost {
             document.mirror.applyChanges(payload.changes);
         } catch (error) {
             // A change that does not fit the text means the client's text is not the daemon's.
-            throw new LanguageError(LANGUAGE_ERROR_CODES.staleDocument, error instanceof Error ? error.message : 'The change does not fit the document');
+            throw new LanguageError(LANGUAGE_ERROR_CODES.staleDocument, errorText(error));
         }
         const version = ++document.version;
         await Promise.all(this.serversOf(project, document).map((server) => server.change(document, payload.changes)));
@@ -948,7 +898,6 @@ export class LanguageHost {
             }));
             const servers = [...running, ...left];
             return await work({
-                storedPath,
                 absolutePath,
                 text: held.mirror.text,
                 unsaved: held.mirror.text !== request.disk,
@@ -1067,7 +1016,7 @@ export class LanguageHost {
      * `held` are the kinds that would serve it but build code, in a worktree whose build code a person has not allowed.
      */
     private async kindsFor(project: ProjectLanguage, languageId: string, storedPath: string): Promise<{ kinds: LanguageServerId[]; held: LanguageServerId[] }> {
-        const primary = await this.primaryKindFor(project, kindForLanguage(languageId, this.choices.get(), storedPath));
+        const primary = await this.primaryKindFor(project, kindForLanguage(languageId, storedPath));
         const candidates = [
             ...additionKindsForLanguage(languageId).map((kind) => [kind, KIND_PROFILES[kind]] as const),
             ...alongsideKindsForPath(storedPath).filter(([kind]) => kind !== primary)
@@ -1112,7 +1061,7 @@ export class LanguageHost {
         }
 
         await this.refreshStanding(project);
-        const documentHeld = !project.buildHeld && (await this.heldBack(project.folder, resolve(project.folder, storedPath)));
+        const documentHeld = !project.buildHeld && (await this.standingOf(project.folder, resolve(project.folder, storedPath))).held;
         const held = kinds.filter((kind) => {
             const build = buildCodeOf(kind);
 
@@ -1120,11 +1069,6 @@ export class LanguageHost {
         });
 
         return { kept: kinds.filter((kind) => !held.includes(kind)), held };
-    }
-
-    /* Whether a path lies in a worktree the daemon made for an agent's node, in a repository whose build code a person has not allowed. */
-    private async heldBack(projectFolder: string, path: string): Promise<boolean> {
-        return (await this.standingOf(projectFolder, path)).held;
     }
 
     /*
@@ -1143,8 +1087,8 @@ export class LanguageHost {
             return { held: false, allowed: true };
         }
 
-        const real = await realOrSelf(path);
-        const roots = await Promise.all(worktrees.paths.map(realOrSelf));
+        const real = await realOfNearest(path);
+        const roots = await Promise.all(worktrees.paths.map(realOfNearest));
 
         return { held: roots.some((root) => isWithin(root, real)), allowed: false };
     }
@@ -1522,16 +1466,15 @@ export class LanguageHost {
     /*
      * Pulls the problems of every file of the project from the servers that offer them. New reports go to
      * every holder as `language.diagnostics`; files a server found unchanged are sent again only to the
-     * asking client, which may not have heard them. `reports` carries both, for a caller that reads them.
+     * asking client, which may not have heard them.
      */
-    async workspaceProblems(clientId: string | null, projectId: string): Promise<{ servers: string[]; files: number; reports: WorkspaceProblems[] }> {
+    async workspaceProblems(clientId: string, projectId: string): Promise<{ servers: string[]; files: number }> {
         const project = this.projects.get(projectId);
         const servers: string[] = [];
-        const reports: WorkspaceProblems[] = [];
         let files = 0;
 
         if (project === undefined) {
-            return { servers, files, reports };
+            return { servers, files };
         }
 
         const answers = await Promise.all([...project.servers.values()].map((server) => server.workspaceProblems()));
@@ -1543,23 +1486,22 @@ export class LanguageHost {
             for (const report of answer.reports) {
                 const path = fileUriToPath(report.uri);
 
-                if (path === null || report.diagnostics.length === 0) {
+                if (path === null || report.fresh || report.diagnostics.length === 0) {
                     continue;
                 }
 
-                const stored = storedPathOf(project.folder, path);
+                const payload: LanguageDiagnosticsEvent = {
+                    projectId,
+                    path: storedPathOf(project.folder, path),
+                    server: report.server,
+                    diagnostics: report.diagnostics
+                };
 
-                reports.push({ server: report.server, path: stored, absolutePath: path, diagnostics: report.diagnostics });
-
-                if (!report.fresh && clientId !== null) {
-                    const payload: LanguageDiagnosticsEvent = { projectId, path: stored, server: report.server, diagnostics: report.diagnostics };
-
-                    this.sinks.to(clientId, { event: 'language.diagnostics', payload });
-                }
+                this.sinks.to(clientId, { event: 'language.diagnostics', payload });
             }
         }
 
-        return { servers, files, reports };
+        return { servers, files };
     }
 
     /* What the last whole-project pull left, for a caller that may not start one. `pulled` is false while a server that offers it never had a pull. */
@@ -1725,7 +1667,7 @@ export class LanguageHost {
         try {
             plan = await planWorkspaceOperations(edit, this.editSource(project));
         } catch (error) {
-            server.log.push('host', `${server.kind} left out the edit of a ${what}: ${error instanceof Error ? error.message : 'it does not fit the files'}`);
+            server.log.push('host', `${server.kind} left out the edit of a ${what}: ${errorText(error)}`);
             return [];
         }
         const held = new Map<string, WorkspaceEdit>();
@@ -1920,18 +1862,12 @@ export class LanguageHost {
         };
     }
 
-    /* Whether the machine uses the kind, for a kind that has an alternative; nothing for one that has none. */
-    private choiceOf(kind: CatalogKind): { chosen?: boolean } {
-        const { choice } = KIND_PROFILES[kind];
-        return choice === undefined || alternativesOf(kind).length === 0 ? {} : { chosen: kindForLanguage(choice, this.choices.get()) === kind };
-    }
-
     /* The id and version of a server, and for one of a person's own what the client has no catalog entry to say. */
     private identityOf(
         id: LanguageServerId
-    ): Pick<LanguageServerStatus, 'server' | 'version' | 'name' | 'languages' | 'patterns' | 'chosen' | 'update' | 'previous' | 'message'> {
+    ): Pick<LanguageServerStatus, 'server' | 'version' | 'name' | 'languages' | 'patterns' | 'update' | 'previous' | 'message'> {
         if (isCatalogKind(id)) {
-            return { server: id, version: this.installer.versionOf(id), ...this.choiceOf(id), ...this.versionsOf(id) };
+            return { server: id, version: this.installer.versionOf(id), ...this.versionsOf(id) };
         }
         const own = this.custom.get(id);
         return { server: id, version: '', name: own?.name ?? id, languages: own?.languages ?? [], patterns: own?.patterns ?? [] };
@@ -1966,10 +1902,7 @@ export class LanguageHost {
                 }
                 await this.reroute(project, document);
             }
-            this.toHolders(project.projectId, {
-                event: 'language.status',
-                payload: { projectId: project.projectId, status: await this.statusOf(project, id as LanguageServerId) }
-            });
+            await this.announce(project, id as LanguageServerId);
         }
     }
 
@@ -2008,7 +1941,7 @@ export class LanguageHost {
                 for (const project of this.projects.values()) {
                     const server = project.servers.get(kind);
                     if (server) {
-                        void server.ensureStarted().catch(() => undefined);
+                        void bestEffort('server.ensureStarted', server.ensureStarted());
                     }
                 }
             })()

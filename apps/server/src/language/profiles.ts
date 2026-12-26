@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path';
 import { documentLanguageId as lspDocumentLanguageId, lspLanguageId, SCRIPT_LANGUAGE_IDS } from '@adecore/lsp';
+import { isRecord } from '@adecore/utils/record';
 import { matchesFilePattern, type LanguageServerId, type LanguageServerKind } from '@ruimte/contracts';
 import { nativeStorageOf, nativeStubsOf } from './native.ts';
 import { toolchainPath } from './toolchain.ts';
@@ -7,7 +8,6 @@ import { toolchainPath } from './toolchain.ts';
 export interface LaunchContext {
     /* `$RUIMTE_HOME/language-servers/<kind>`, with the pinned packages in its `node_modules`. */
     installDirectory: string;
-    projectFolder: string;
     /* The `lib` folder of the TypeScript SDK to use: the project's own when it has one, else the pinned one. */
     typescriptLib: string;
     /* The native TypeScript server to run: the project's own when it is TypeScript 7 or newer, else the pinned one. */
@@ -23,10 +23,8 @@ export interface LaunchContext {
 }
 
 export interface ProjectSqlSettings {
-    /* `sqlLanguageServer` of the SQL server. */
+    /* `sqlLanguageServer` of the SQL server, and `sql` of the PHP server, under `phpLanguageServer`. */
     sql: Record<string, unknown>;
-    /* `sql` of the PHP server, under `phpLanguageServer`. */
-    php: Record<string, unknown>;
     /* The files a person set to no connection. An override cannot take a schema away, so each is answered on its own through `workspace/configuration`. */
     unbound: readonly string[];
 }
@@ -87,8 +85,6 @@ export interface KindProfile {
     kind: LanguageServerId;
     /* In the order they start, since the second may need the first. */
     components: readonly ComponentProfile[];
-    /* Kinds with the same choice are alternatives to each other, named by the language id they serve; the machine uses one of them at a time. No kind has one since Intelephense left. */
-    choice?: string;
     /* Set for a kind that serves beside the kind of the language, in the projects that call for it, rather than instead of it. */
     activation?: Activation;
     /* Set for a kind that runs code of the project it reads (a config it loads, a build script, a macro), which never runs on work another machine sent. */
@@ -315,10 +311,10 @@ export const KIND_PROFILES: Record<CatalogKind, KindProfile> = {
                 initializationOptions: (context) => ({
                     storagePath: nativeStorageOf(context.installDirectory),
                     stubsPath: nativeStubsOf(context.installDirectory, context.native?.stubsCommit ?? ''),
-                    ...(context.sql ? { sql: context.sql.php } : {})
+                    ...(context.sql ? { sql: context.sql.sql } : {})
                 }),
                 // The SQL in its strings is read against the project's connection, which a person may change while it runs.
-                settings: (context) => (context.sql ? { phpLanguageServer: { sql: context.sql.php } } : {}),
+                settings: (context) => (context.sql ? { phpLanguageServer: { sql: context.sql.sql } } : {}),
                 pullDiagnostics: true
             }
         ]
@@ -639,10 +635,6 @@ export const KIND_PROFILES: Record<CatalogKind, KindProfile> = {
     }
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function mergeOptions(base: Record<string, unknown>, over: Record<string, unknown>): Record<string, unknown> {
     const merged: Record<string, unknown> = { ...base };
 
@@ -684,33 +676,17 @@ function serves(profile: KindProfile, languageId: string): boolean {
     return profile.components.some((component) => component.languages.includes(lspLanguageId(languageId)));
 }
 
-/* The server a machine picked for each choice (`KindProfile.choice`). */
-export type LanguagePreferences = Readonly<Record<string, CatalogKind | undefined>>;
-
-function primaryKinds(languageId: string): CatalogKind[] {
-    return catalog()
-        .filter(([, profile]) => profile.activation === undefined && serves(profile, languageId))
-        .map(([kind]) => kind);
-}
-
 /*
- * The kind that serves a language, or null for one no server here knows. Of kinds that are alternatives
- * to each other the machine's pick serves, else the first of the catalog. A file whose language nothing
+ * The kind that serves a language, or null for one no server here knows. A file whose language nothing
  * serves still goes to the kind that names its path, such as a `.phtml` template.
  */
-export function kindForLanguage(languageId: string, preferred: LanguagePreferences = {}, storedPath?: string): CatalogKind | null {
-    const kinds = primaryKinds(languageId);
-    if (kinds.length === 0 && storedPath !== undefined) {
-        const named = catalog().find(
-            ([, profile]) => profile.activation === undefined && profile.components.some((component) => servesPath(component, storedPath))
-        );
-        return named?.[0] ?? null;
-    }
-    const picked = kinds.find((kind) => {
-        const { choice } = KIND_PROFILES[kind];
-        return choice !== undefined && preferred[choice] === kind;
-    });
-    return picked ?? kinds[0] ?? null;
+export function kindForLanguage(languageId: string, storedPath?: string): CatalogKind | null {
+    const primary = catalog().filter(([, profile]) => profile.activation === undefined);
+    const found =
+        primary.find(([, profile]) => serves(profile, languageId)) ??
+        (storedPath === undefined ? undefined : primary.find(([, profile]) => profile.components.some((component) => servesPath(component, storedPath))));
+
+    return found?.[0] ?? null;
 }
 
 function servesPath(component: ComponentProfile, storedPath: string): boolean {
@@ -719,12 +695,6 @@ function servesPath(component: ComponentProfile, storedPath: string): boolean {
 
 function servesAlongside(component: ComponentProfile, storedPath: string): boolean {
     return (component.alongside?.patterns ?? []).some((pattern) => matchesFilePattern(pattern, storedPath));
-}
-
-/* The kinds that serve what this one does, instead of it: the machine uses one of them at a time. Empty for a kind with no alternative. */
-export function alternativesOf(kind: CatalogKind): CatalogKind[] {
-    const { choice } = KIND_PROFILES[kind];
-    return choice === undefined ? [] : catalog().flatMap(([other, profile]) => (other !== kind && profile.choice === choice ? [other] : []));
 }
 
 /* The kinds that serve a language beside its own, in a project that calls for them, in the order of the catalog. */

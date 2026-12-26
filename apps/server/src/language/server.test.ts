@@ -13,7 +13,7 @@ import { KIND_PROFILES, type CatalogKind, type ProjectSqlSettings } from './prof
 import { INITIALIZE_TIMEOUT_MS, LanguageServer, STABLE_AFTER_MS, type LanguageServerHooks, type LanguageServerOptions, type SharedDocument } from './server.ts';
 import { fakeSpawner, ManualClock, settle, type FakeSpawner } from './test-fakes.ts';
 
-const runtime = { command: '/ruimte', args: [], env: { BUN_BE_BUN: '1' } };
+const runtime = { command: '/ruimte', env: { BUN_BE_BUN: '1' } };
 
 function document(path: string, languageId: string, text: string): SharedDocument {
     return {
@@ -492,12 +492,6 @@ describe('a language server of one kind in one project', () => {
         expect(spawner.processes).toHaveLength(0);
         expect(server.state).toBe('stopped');
     });
-
-    it('stays out of the way of a document of a language it does not serve', () => {
-        const { server } = rig('typescript');
-        expect(server.serves('typescriptreact')).toBe(true);
-        expect(server.serves('php')).toBe(false);
-    });
 });
 
 describe('a server that is asked for its diagnostics', () => {
@@ -914,7 +908,6 @@ describe('the sidecar of code actions beside the native TypeScript server', () =
 describe('the settings of a project the SQL servers read', () => {
     const settings = {
         sql: { dialect: 'mysql', schema: '/home/snapshots/shop.json', overrides: [{ path: '/work/db/report.sql', dialect: 'sqlite' }] },
-        php: { dialect: 'mysql', schema: '/home/snapshots/shop.json' },
         unbound: ['/work/db/loose.sql']
     };
 
@@ -969,12 +962,12 @@ describe('the settings of a project the SQL servers read', () => {
         expect((process.server.paramsOf('initialize')[0] as { initializationOptions: unknown }).initializationOptions).toEqual({
             storagePath: normalize('/home/language-servers/php-native/storage'),
             stubsPath: normalize(`/home/language-servers/php-native/storage/stubs/${'c'.repeat(40)}`),
-            sql: settings.php
+            sql: settings.sql
         });
         const [answer] = await process.server.request<unknown[]>('workspace/configuration', {
             items: [{ scopeUri: 'file:///work/a.php', section: 'phpLanguageServer' }]
         });
-        expect(answer).toEqual({ sql: settings.php });
+        expect(answer).toEqual({ sql: settings.sql });
     });
 
     it('gives the PHP server only its storage and stubs when the project has no SQL to give', async () => {
@@ -991,7 +984,6 @@ describe('the settings of a project the SQL servers read', () => {
 });
 
 describe('the hold on build code', () => {
-    // Council round 17: the first start read the hold before its configuration, so turning building off meanwhile started it allowed.
     it('starts with the hold a person set while the first start still read its configuration', async () => {
         const reading = Promise.withResolvers<void>();
         const gate = Promise.withResolvers<null>();
@@ -1026,7 +1018,6 @@ describe('the hold on build code', () => {
         expect(server.appliedBuildHeld).toBe(true);
     });
 
-    // Council round 18: a kind that cannot turn building off spawned anyway when the hold came while its first start read its configuration.
     it.each([
         ['swift', 'swift', '/work/Sources/App/main.swift', 'sourcekit-lsp'],
         ['zig', 'zig', '/work/src/main.zig', 'zls']
@@ -1238,11 +1229,8 @@ describe('what a server says to a person', () => {
 
 describe('the storage a server may read', () => {
     it('waits for beforeSpawn before it spawns anything, and is live meanwhile', async () => {
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => {
-            release = resolve;
-        });
-        const { server, spawner } = rig('css', fakeSpawner(), { beforeSpawn: () => gate });
+        const gate = Promise.withResolvers<void>();
+        const { server, spawner } = rig('css', fakeSpawner(), { beforeSpawn: () => gate.promise });
 
         expect(server.live).toBe(false);
 
@@ -1252,7 +1240,7 @@ describe('the storage a server may read', () => {
         expect(server.live).toBe(true);
         expect(spawner.processes).toHaveLength(0);
 
-        release();
+        gate.resolve();
         await settle();
 
         expect(spawner.processes).toHaveLength(1);

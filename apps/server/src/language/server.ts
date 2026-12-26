@@ -41,7 +41,7 @@ import {
 import type { LanguageServerId, LanguageServerState } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { reportHelperExit } from '../telemetry/reporter.ts';
-import { realTimers } from '../timers.ts';
+import { realTimers, type Timers } from '../timers.ts';
 import type { FileChange } from './file-watch.ts';
 import { LanguageLog } from './log.ts';
 import { findManifests, topmostManifests } from './manifests.ts';
@@ -64,7 +64,7 @@ import type { LanguageChild, LanguageExit, LanguageRuntime, SpawnLanguageProcess
 
 const SHIPPED_COMPONENTS = new Set(Object.values(KIND_PROFILES).flatMap((kind) => kind.components.map((component) => component.name)));
 
-export const STOP_GRACE_MS = 3_000;
+const STOP_GRACE_MS = 3_000;
 
 // How long a server beside the first has to answer a request that merges the answers of several, after which it is left out.
 export const MERGE_DEADLINE_MS = 1_000;
@@ -73,7 +73,7 @@ export const MERGE_DEADLINE_MS = 1_000;
 const WILL_RENAME_DEADLINE_MS = 5_000;
 
 // How long the first code action request waits for a sidecar that has to start, which loads the project before it answers.
-export const SIDECAR_START_DEADLINE_MS = 10_000;
+const SIDECAR_START_DEADLINE_MS = 10_000;
 
 // How long a process may take to answer its handshake before the kind counts as crashed.
 export const INITIALIZE_TIMEOUT_MS = 30_000;
@@ -83,12 +83,6 @@ export const STABLE_AFTER_MS = 60_000;
 
 // How long typing pauses before a server that is asked for its diagnostics is asked again.
 const PULL_DELAY_MS = 200;
-
-export interface LanguageClock {
-    set(run: () => void, ms: number): () => void;
-}
-
-export const realLanguageClock: LanguageClock = realTimers;
 
 /* One file as the daemon holds it, shared by every client that has it open. The daemon owns the version. */
 export interface SharedDocument {
@@ -146,7 +140,7 @@ export interface LanguageServerOptions {
     beforeSpawn?: () => Promise<void>;
     runtime: LanguageRuntime;
     spawn: SpawnLanguageProcess;
-    clock?: LanguageClock;
+    clock?: Timers;
     /* The time in milliseconds, which only the decision to start a crashed process again reads. */
     now?: () => number;
     exists(path: string): Promise<boolean>;
@@ -276,17 +270,18 @@ function sectionOf(configuration: Record<string, unknown>, section: string | und
 }
 
 /*
- * The servers of one kind in one project: one process, or two for Vue. It starts when a document
- * needs it and an install exists, and goes when asked to stop. A process that ends by itself after
- * the kind had been ready for `STABLE_AFTER_MS` is started once more at once; any other end marks the
- * kind crashed, and only `restart` brings it back. The decision is made on the exit and never on a timer.
+ * The servers of one kind in one project: one process, two for Vue, and for TypeScript a sidecar beside
+ * its own, whose end leaves the kind running. It starts when a document needs it and an install exists,
+ * and goes when asked to stop. Any other process that ends by itself after the kind had been ready for
+ * `STABLE_AFTER_MS` is started once more at once; an earlier end marks the kind crashed, and only
+ * `restart` brings it back. The decision is made on the exit and never on a timer.
  */
 export class LanguageServer {
     readonly kind: LanguageServerId;
     readonly projectId: string;
     readonly log = new LanguageLog();
     private readonly options: LanguageServerOptions;
-    private readonly clock: LanguageClock;
+    private readonly clock: Timers;
     private readonly documents = new Map<string, SharedDocument>();
     private components: Component[] = [];
     private phase: Phase = 'stopped';
@@ -308,7 +303,7 @@ export class LanguageServer {
         this.options = options;
         this.kind = options.kind;
         this.projectId = options.projectId;
-        this.clock = options.clock ?? realLanguageClock;
+        this.clock = options.clock ?? realTimers;
     }
 
     /* True from the moment a start begins until every process it made has exited, so storage it may read is not touched meanwhile. */
@@ -430,11 +425,6 @@ export class LanguageServer {
 
     readsSettings(): boolean {
         return this.options.profile.components.some((component) => component.settings !== undefined);
-    }
-
-    serves(languageId: string): boolean {
-        const id = lspLanguageId(languageId);
-        return this.options.profile.components.some((component) => component.languages.includes(id));
     }
 
     attach(document: SharedDocument): void {
@@ -1021,7 +1011,6 @@ export class LanguageServer {
         const ownTypescript = this.options.ownTypescript !== false;
         return {
             installDirectory,
-            projectFolder: folder,
             typescriptLib: ownTypescript ? await resolveTypescriptLib(folder, installDirectory, exists) : pinnedTypescriptLib(installDirectory),
             native: this.options.native?.() ?? null,
             sql: this.readsSettings()
@@ -1078,7 +1067,6 @@ export class LanguageServer {
         const installDirectory = this.options.installDirectory();
         const context: LaunchContext = {
             installDirectory,
-            projectFolder: folder,
             typescriptLib:
                 ownTypescript === false
                     ? pinnedTypescriptLib(installDirectory, profile.sdkPackage)
@@ -1132,7 +1120,7 @@ export class LanguageServer {
             own === undefined
                 ? {
                       command: runtime.command,
-                      args: [...runtime.args, `${context.installDirectory}/node_modules/${profile.entry}`, ...profile.args(context)],
+                      args: [`${context.installDirectory}/node_modules/${profile.entry}`, ...profile.args(context)],
                       cwd: this.options.folder,
                       env: { ...runtime.env, ...env }
                   }
