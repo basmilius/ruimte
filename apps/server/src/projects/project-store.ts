@@ -1573,10 +1573,10 @@ export class ProjectStore {
     }
 
     /*
-     * Reads the document of every known project into the index, open or not. A file that is missing
-     * or will not parse is skipped rather than set aside: nobody asked for it, and a daemon must
-     * start whatever state a folder is in. A project a save or an open indexed meanwhile is newer
-     * than what this read, so it is left alone.
+     * Reads the document of every known project into the index, open or not. A project with a file that
+     * is missing, will not parse or cannot be read is skipped, and no file is set aside: nobody asked for
+     * it, and a daemon must start whatever state a folder is in. A project a save or an open indexed
+     * meanwhile is newer than what this read, so it is left alone.
      */
     async warmIndex(): Promise<void> {
         await this.hiddenAgents.load();
@@ -1590,9 +1590,16 @@ export class ProjectStore {
                     return;
                 }
                 const parsed = parseSharedFile(text);
-                if (parsed.kind === 'ok' && !this.index.has(entry.projectId)) {
-                    const loaded = await this.loadFiles(this.documentPath(entry), entry, parsed.document);
+
+                if (parsed.kind !== 'ok' || this.index.has(entry.projectId)) {
+                    return;
+                }
+
+                try {
+                    const loaded = await this.loadFiles(this.documentPath(entry), entry, parsed.document, true);
                     await this.indexRead(entry, documentOf(loaded.content, loaded.rev, loaded.shared));
+                } catch (e) {
+                    console.warn(`Project ${entry.projectId} was skipped at start:`, errorText(e));
                 }
             })
         );

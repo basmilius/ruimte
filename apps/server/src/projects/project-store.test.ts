@@ -3,7 +3,15 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import { PROJECT_VERSION, emptyCanvasView, withNodeAsView, type ProjectCanvasView, type ProjectContent, type ProjectView } from '@ruimte/contracts';
+import {
+    PROJECT_PRIVATE_VERSION,
+    PROJECT_VERSION,
+    emptyCanvasView,
+    withNodeAsView,
+    type ProjectCanvasView,
+    type ProjectContent,
+    type ProjectView
+} from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { DiagramStore } from './diagram-store.ts';
 import { DrawingStore } from './drawing-store.ts';
@@ -981,6 +989,32 @@ describe('the project index', () => {
         expect(restarted.index.has(opened.summary.projectId)).toBe(false);
         // Nobody asked for that file, so it is not set aside the way an open would.
         expect(await readFile(documentPathInFolder(folder), 'utf8')).toBe('{ not json');
+    });
+
+    test.each([
+        ['comes from a newer Ruimte', JSON.stringify({ version: PROJECT_PRIVATE_VERSION + 1, rev: 3 })],
+        ['will not parse', '{ not json']
+    ])('warming skips a project whose private file %s, leaves the file and reads the others', async (_state, text) => {
+        const opened = await store.openProject({ folder });
+        await store.save(opened.summary.projectId, 0, linked('x'));
+        const other = join(root, 'other');
+        await mkdir(other);
+        const healthy = await store.openProject({ folder: other });
+        const path = privatePathOf(documentPathInFolder(folder));
+        await writeFile(path, text);
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const restarted = new ProjectStore(home, projectLinks(), projectOverlays(home), fake);
+            await restarted.warmIndex();
+            expect(restarted.index.has(opened.summary.projectId)).toBe(false);
+            expect(restarted.index.has(healthy.summary.projectId)).toBe(true);
+            expect(warn).toHaveBeenCalledTimes(1);
+        } finally {
+            warn.mockRestore();
+        }
+
+        expect(await readFile(path, 'utf8')).toBe(text);
     });
 });
 
