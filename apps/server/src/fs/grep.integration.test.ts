@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MachineHome } from '../disk/machine-home.ts';
 import { gitIn } from '../git/test-repo.ts';
-import { GrepError, grepFiles } from './grep.ts';
+import { grepFiles } from './grep.ts';
 import { forgetSearchCache } from './search.ts';
 import * as searchable from './searchable.ts';
 
@@ -161,7 +161,7 @@ describe('grepFiles', () => {
     });
 
     test('a pattern that is no pattern comes back as an error the client can show', async () => {
-        await expect(grepFiles(root, '(unclosed', { regex: true })).rejects.toThrow(GrepError);
+        await expect(grepFiles(root, '(unclosed', { regex: true })).rejects.toMatchObject({ code: 'invalid-query' });
     });
 
     test('a lookahead finds what it looks for', async () => {
@@ -189,7 +189,7 @@ describe('grepFiles', () => {
 
     test.skipIf(Bun.which('rg') === null)('a pattern ripgrep turns away is refused, never searched another way', async () => {
         // `\8` is a backreference ripgrep refuses and JavaScript reads as a literal.
-        await expect(grepFiles(root, 'session|\\8', { regex: true })).rejects.toThrow(GrepError);
+        await expect(grepFiles(root, 'session|\\8', { regex: true })).rejects.toMatchObject({ code: 'invalid-query' });
     });
 
     test.skipIf(Bun.which('rg') === null)('reads the lines after the last hit of a file and no further', async () => {

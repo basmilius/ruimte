@@ -30,7 +30,7 @@ export interface WriteBoundary {
     folders: string[];
     // Every worktree of the repository a folder is in, as git lists them.
     worktreesOf: (folder: string) => Promise<string[]>;
-    // `$RUIMTE_HOME/worktrees`: a worktree counts only when it sits there.
+    // `$RUIMTE_HOME/worktrees`: every worktree git lists under it counts.
     worktreesRoot: string;
     // The worktrees the daemon made for the repository a folder is in; they count wherever they are, since the worktree folder can change.
     registeredWorktrees?: (folder: string) => Promise<string[]>;
@@ -52,7 +52,7 @@ export function worktreeListsOnce(
             return known;
         }
 
-        // Outside a repository there are no worktrees, as there were none before.
+        // Outside a repository there are no worktrees.
         const listing = list(folder).catch(() => ({ listed: [], made: [] }));
         lists.set(folder, listing);
 
@@ -71,7 +71,7 @@ export async function realRoots(boundary: WriteBoundary): Promise<string[]> {
     const worktreesRoot = await realOrNull(boundary.worktreesRoot);
     const listed = (await Promise.all(boundary.folders.map(boundary.worktreesOf))).flat();
     const registered = boundary.registeredWorktrees;
-    const made = registered ? (await Promise.all(boundary.folders.map((folder) => registered(folder).catch(() => [] as string[])))).flat() : [];
+    const made = registered ? (await Promise.all(boundary.folders.map(registered))).flat() : [];
     const madeReal = new Set((await Promise.all(made.map(realOrNull))).filter((path): path is string => path !== null));
     const worktrees = (await Promise.all(listed.map(realOrNull))).filter(
         (path) => path !== null && ((worktreesRoot !== null && isWithin(worktreesRoot, path)) || madeReal.has(path))

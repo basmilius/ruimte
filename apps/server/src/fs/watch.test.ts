@@ -25,6 +25,27 @@ function watcherOn(platform: NodeJS.Platform): FolderWatcher {
     return watcher;
 }
 
+/* A watcher whose streams each count as started only once a test calls their entry in `starts`. */
+function watcherWithHeldStarts(): { watcher: FolderWatcher; starts: Array<() => unknown> } {
+    const starts: Array<() => unknown> = [];
+    const watcher = new FolderWatcher(
+        'darwin',
+        {
+            watch: fake.watch,
+            schedule(callback, ms) {
+                if (ms === 100) {
+                    starts.push(callback);
+                    return () => undefined;
+                }
+                return fake.schedule(callback, ms);
+            }
+        },
+        100
+    );
+
+    return { watcher, starts };
+}
+
 beforeEach(() => {
     fake = new FakeWatch();
     changes = [];
@@ -163,21 +184,7 @@ describe('watch startup handoff', () => {
     });
 
     test('a pending child follows its parent barrier and transfers queued changes', async () => {
-        const starts: Array<() => unknown> = [];
-        const watcher = new FolderWatcher(
-            'darwin',
-            {
-                watch: fake.watch,
-                schedule(callback, ms) {
-                    if (ms === 100) {
-                        starts.push(callback);
-                        return () => undefined;
-                    }
-                    return fake.schedule(callback, ms);
-                }
-            },
-            100
-        );
+        const { watcher, starts } = watcherWithHeldStarts();
         watcher.subscribe('client-1', sink);
         try {
             const child = join(root, 'src');
@@ -203,21 +210,7 @@ describe('watch startup handoff', () => {
     });
 
     test('a canceled readiness barrier leaves a replacement registration alone', async () => {
-        const starts: Array<() => unknown> = [];
-        const watcher = new FolderWatcher(
-            'darwin',
-            {
-                watch: fake.watch,
-                schedule(callback, ms) {
-                    if (ms === 100) {
-                        starts.push(callback);
-                        return () => undefined;
-                    }
-                    return fake.schedule(callback, ms);
-                }
-            },
-            100
-        );
+        const { watcher, starts } = watcherWithHeldStarts();
         try {
             const first = watcher.watch('client-1', root);
             watcher.unwatch('client-1', root);

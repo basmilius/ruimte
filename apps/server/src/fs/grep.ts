@@ -2,6 +2,7 @@ import { CodedError } from '@adecore/agents';
 import { cancellableTimeout } from '@adecore/utils/async';
 import { clipText, FS_GREP_MAX_RESULTS, PROJECT_DIR, type FsGrepMatch, type FsGrepResult } from '@ruimte/contracts';
 import { holdsMachineHome, NO_MACHINE_HOME, type MachineHomePolicy } from '../disk/machine-home.ts';
+import { escapeRegExp } from '../escape-reg-exp.ts';
 import { repositoryRoot } from '../git/run.ts';
 import { COMPILED } from '../version.ts';
 import { contextOf, lineReader, MAX_FILE_BYTES, MAX_LINE_LENGTH, type GrepWorkerMessage, type GrepWorkerRequest } from './grep-lines.ts';
@@ -17,7 +18,7 @@ const WORKER_URL = COMPILED ? './fs/grep-worker.ts' : new URL('./grep-worker.ts'
 // A word character as ripgrep's Unicode `\w` has it, which JavaScript's `\b` only knows for ASCII.
 const WORD = '[\\p{Alphabetic}\\p{M}\\p{Nd}\\p{Pc}\\p{Join_Control}]';
 
-export interface GrepOptions {
+interface GrepOptions {
     regex?: boolean;
     caseSensitive?: boolean;
     wholeWord?: boolean;
@@ -30,20 +31,16 @@ export interface GrepOptions {
 
 type GrepErrorCode = 'invalid-query';
 
-export class GrepError extends CodedError<GrepErrorCode> {}
+class GrepError extends CodedError<GrepErrorCode> {}
 
 function invalidQuery(): GrepError {
     return new GrepError('invalid-query', 'That is not a valid search pattern');
 }
 
-function escapeLiteral(query: string): string {
-    return query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /* The query as a regular expression, whatever the person typed it as. Throws what the client shows
    when the pattern itself is the problem. */
 function toRegExp(query: string, options: GrepOptions): RegExp {
-    const source = options.regex ? query : escapeLiteral(query);
+    const source = options.regex ? query : escapeRegExp(query);
     const caseFlag = options.caseSensitive ? '' : 'i';
     if (options.wholeWord) {
         try {
@@ -293,7 +290,7 @@ export async function grepFiles(cwd: string, query: string, options: GrepOptions
     if (trimmed === '') {
         return grepResult([], false);
     }
-    const limit = Math.min(options.limit ?? FS_GREP_MAX_RESULTS, FS_GREP_MAX_RESULTS);
+    const limit = options.limit ?? FS_GREP_MAX_RESULTS;
     // The pattern is checked here as well, so a broken regex fails the same way on both paths.
     toRegExp(trimmed, options);
     const root = await searchRoot(cwd, options.policy ?? NO_MACHINE_HOME);

@@ -4,14 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { BYTES_CHUNK_MAX, decodeBytesReply, FS_WRITE_PIECE_BYTES, type BytesReplyHeader, type ServerFrame } from '@ruimte/contracts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
-import { connectionOpener, socketChannel, type OpenConnection, type SocketChannel } from '../connection.ts';
+import { connectionHostOf, serveConnections } from '../connection-test-helpers.ts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { fsArea } from '../handlers/fs.ts';
-import { NO_LANGUAGE_SERVERS } from '../handlers/test-helpers.ts';
+import { NO_LANGUAGE_SERVERS, OWNER } from '../handlers/test-helpers.ts';
 import { realTimers } from '../timers.ts';
-import type { ClientAccess } from '../wire.ts';
 import { FolderWatcher } from './watch.ts';
 
 type Reply = ServerFrame | { binary: true; result: BytesReplyHeader; bytes: Uint8Array };
@@ -72,9 +70,7 @@ let root: string;
 let project: string;
 let other: string;
 let open: string[];
-let server: Bun.Server<ClientAccess>;
-let closings: Promise<void>[];
-const connections = new Map<unknown, { connection: OpenConnection; channel: SocketChannel }>();
+let server: ReturnType<typeof serveConnections>;
 const clients: Client[] = [];
 
 beforeEach(async () => {
@@ -84,7 +80,6 @@ beforeEach(async () => {
     await mkdir(project);
     await mkdir(other);
     open = [project, other];
-    closings = [];
 
     const dispatcher = new Dispatcher();
     const area = fsArea({
@@ -98,44 +93,17 @@ beforeEach(async () => {
 
     area.handlers?.(dispatcher);
 
-    const connect = connectionOpener(connectionHostOf(dispatcher, [area]));
-
-    server = Bun.serve<ClientAccess>({
-        hostname: '127.0.0.1',
-        port: 0,
-        fetch: (request, host) =>
-            host.upgrade(request, { data: { reachability: 'loopback', sessionId: null } }) ? undefined : new Response('', { status: 400 }),
-        websocket: {
-            open: (socket) => {
-                const channel = socketChannel(socket);
-
-                connections.set(socket, { connection: connect(channel, socket.data), channel });
-            },
-            message: (socket, message) => connections.get(socket)?.connection.receive(message),
-            close: (socket) => {
-                connections.get(socket)?.channel.closed();
-                connections.delete(socket);
-            },
-            drain: (socket) => connections.get(socket)?.channel.drained()
-        }
-    });
+    server = serveConnections(connectionHostOf(dispatcher, [area]), OWNER);
 });
 
 afterEach(async () => {
     await Promise.all(clients.splice(0).map((client) => client.closed()));
-    await Promise.all(closings);
-    await server.stop(true);
-
-    for (const { channel } of connections.values()) {
-        channel.closed();
-    }
-
-    connections.clear();
+    await server.stop();
     await rm(root, { recursive: true, force: true });
 });
 
 async function connected(): Promise<Client> {
-    const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
+    const socket = new WebSocket(server.url);
 
     await new Promise<void>((resolve, reject) => {
         socket.addEventListener('open', () => resolve(), { once: true });
@@ -285,8 +253,7 @@ describe('bytes of a project over a real connection', () => {
 
         await sendPieces(first, uploadId, bytes, FS_WRITE_PIECE_BYTES);
         clients.splice(clients.indexOf(first), 1);
-        closings.push(first.closed());
-        await Promise.all(closings);
+        await first.closed();
 
         const second = await connected();
 

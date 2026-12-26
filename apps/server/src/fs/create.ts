@@ -113,15 +113,8 @@ export async function createEntry(payload: FsCreatePayload, boundary: WriteBound
     return (await planCreate(payload, boundary)).run();
 }
 
-/*
- * Checks a create the way `createEntry` makes it; nothing is made until `run`. `noFollow` is 0 on
- * Windows, which has no `O_NOFOLLOW`.
- */
-export async function planCreate(
-    payload: FsCreatePayload,
-    boundary: WriteBoundary,
-    noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<{ run(): Promise<FsCreateResult> }> {
+/* Checks a create the way `createEntry` makes it; nothing is made until `run`. */
+export async function planCreate(payload: FsCreatePayload, boundary: WriteBoundary): Promise<{ run(): Promise<FsCreateResult> }> {
     const { path, kind } = payload;
     if (!isAbsolute(path) || path.includes('\0')) {
         throw new CreateError('bad-path', 'The path must be absolute');
@@ -169,7 +162,7 @@ export async function planCreate(
 
                     const descriptor = directory.open(
                         basename(real),
-                        (replacing ? constants.O_RDWR : constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL) | (constants.O_NONBLOCK ?? 0) | noFollow,
+                        (replacing ? constants.O_RDWR : constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL) | (constants.O_NONBLOCK ?? 0),
                         payload.mode ?? 0o644
                     );
 

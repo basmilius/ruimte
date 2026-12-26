@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { FS_WRITE_MAX_BYTES } from '@ruimte/contracts';
 import type { Timers } from '../timers.ts';
-import { MAX_UPLOAD_BYTES_PER_CLIENT, UPLOAD_IDLE_MS, Uploads, uploadedText } from './uploads.ts';
+import { UPLOAD_IDLE_MS, Uploads, uploadedText } from './uploads.ts';
 
 /* Timers a test runs by hand: each waits until `pass` moves past it. */
 function manualTimers(): Timers & { pass(ms: number): void } {
@@ -70,10 +70,9 @@ describe('uploads', () => {
 
         uploads.drop('a');
 
-        expect(uploads.heldBy('a')).toBe(0);
         expect(() => uploads.finish('a', mine)).toThrow(expect.objectContaining({ code: 'upload-gone' }));
-        expect(uploads.heldBy('b')).toBe(1);
         expect(() => uploads.finish('a', theirs)).toThrow(expect.objectContaining({ code: 'upload-gone' }));
+        expect(() => uploads.piece('b', theirs, 0, piece([1]))).not.toThrow();
     });
 
     test("hold one client to a total, pushing out its own oldest and never another client's", () => {
@@ -81,12 +80,12 @@ describe('uploads', () => {
         const other = uploads.start('b', FS_WRITE_MAX_BYTES, 'other');
         const first = uploads.start('a', FS_WRITE_MAX_BYTES, 'first');
 
-        uploads.start('a', FS_WRITE_MAX_BYTES, 'second');
-        uploads.start('a', FS_WRITE_MAX_BYTES, 'third');
+        const second = uploads.start('a', FS_WRITE_MAX_BYTES, 'second');
+        const third = uploads.start('a', FS_WRITE_MAX_BYTES, 'third');
 
-        expect(uploads.heldBy('a')).toBeLessThanOrEqual(MAX_UPLOAD_BYTES_PER_CLIENT);
         expect(() => uploads.finish('a', first)).toThrow(expect.objectContaining({ code: 'upload-gone' }));
-        expect(uploads.heldBy('b')).toBe(FS_WRITE_MAX_BYTES);
+        expect(() => uploads.piece('a', second, 0, piece([1]))).not.toThrow();
+        expect(() => uploads.piece('a', third, 0, piece([1]))).not.toThrow();
         expect(() => uploads.piece('b', other, 0, piece([1]))).not.toThrow();
     });
 
@@ -94,19 +93,23 @@ describe('uploads', () => {
         const uploads = new Uploads<string>(manualTimers(), () => 'one');
         const ids = Array.from({ length: 5 }, (_, i) => uploads.start('a', 1, `upload-${i}`));
 
-        expect(uploads.heldBy('a')).toBe(4);
         expect(() => uploads.finish('a', ids[0]!)).toThrow(expect.objectContaining({ code: 'upload-gone' }));
+
+        for (const id of ids.slice(1)) {
+            expect(() => uploads.piece('a', id, 0, piece([1]))).not.toThrow();
+        }
     });
 
     test('keep a budget per pool, so a batch of bytes never pushes out a save of text', () => {
         const uploads = new Uploads<string>(manualTimers(), (target) => target.split(':')[0]!);
         const save = uploads.start('a', FS_WRITE_MAX_BYTES, 'text:notes.md');
 
-        for (let i = 0; i < 5; i++) {
-            uploads.start('a', FS_WRITE_MAX_BYTES, `bytes:export-${i}.pdf`);
-        }
+        const exports = Array.from({ length: 5 }, (_, i) => uploads.start('a', FS_WRITE_MAX_BYTES, `bytes:export-${i}.pdf`));
 
-        expect(() => uploads.piece('a', save, 0, piece([1]))).not.toThrow();
-        expect(uploads.heldBy('a')).toBe(FS_WRITE_MAX_BYTES + MAX_UPLOAD_BYTES_PER_CLIENT);
+        expect(() => uploads.piece('a', exports[2]!, 0, piece([1]))).toThrow(expect.objectContaining({ code: 'upload-gone' }));
+
+        for (const kept of [save, exports[3]!, exports[4]!]) {
+            expect(() => uploads.piece('a', kept, 0, piece([1]))).not.toThrow();
+        }
     });
 });

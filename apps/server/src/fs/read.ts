@@ -140,7 +140,7 @@ export async function inspect(path: string): Promise<{ file: FileStat; mime: str
 
 /* The whole file as text, or null when a byte past the head is not UTF-8 after all; text with
    replacement characters in it would be saved over the original. */
-function decodeWhole(bytes: Uint8Array): string | null {
+export function decodeWhole(bytes: Uint8Array): string | null {
     try {
         return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {

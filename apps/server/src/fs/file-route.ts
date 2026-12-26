@@ -16,9 +16,6 @@ export async function handleFsFileRequest(
     options: AccessOptions,
     machineHome: MachineHome
 ): Promise<Response> {
-    if (url.pathname !== FS_FILE_PATH) {
-        return new Response('Not found', { status: 404 });
-    }
     const refused = await guardBytesRequest(request, remoteAddress, options);
     if (refused) {
         return refused;

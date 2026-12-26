@@ -127,9 +127,6 @@ export class FolderWatcher {
     }
 
     private coverDescendants(clientId: string, state: Watch): void {
-        if (this.watches.get(clientId, state.root) !== state) {
-            return;
-        }
         for (const [key, existing] of this.watches.all(clientId)) {
             if (existing !== state && isWithin(state.root, existing.root)) {
                 // Pending readers follow the new stream, and queued changes survive closing the old handle.
