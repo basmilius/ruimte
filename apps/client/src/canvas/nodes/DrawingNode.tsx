@@ -1,10 +1,10 @@
 import { EmptyState, useContentSize } from '@adecore/ui';
 import type { DrawingElement } from '@ruimte/contracts';
 import { PenTool } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cameraToFit } from '@/canvas-model/math';
-import { loadDrawingFont } from '@/drawing/fonts';
+import { useDrawingFont } from '@/drawing/fonts';
 import { useDrawingMirror } from '@/drawing/mirror';
 import { applyCamera, paintElements, paintOptions, paintedBounds } from '@/drawing/paint';
 import { showView } from '@/project/views';
@@ -26,22 +26,10 @@ export function DrawingNode({ id }: { id: string }) {
     const mirror = useDrawingMirror(viewId);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [boxRef, { width, height }] = useContentSize();
-    const [fontReady, setFontReady] = useState(false);
+    const fontReady = useDrawingFont();
     const paletteKey = usePaletteKey();
     const elements = mirror?.snapshot ?? NO_ELEMENTS;
     const bounds = paintedBounds(elements);
-
-    useEffect(() => {
-        let alive = true;
-        void loadDrawingFont().then(() => {
-            if (alive) {
-                setFontReady(true);
-            }
-        });
-        return () => {
-            alive = false;
-        };
-    }, []);
 
     useEffect(() => {
         const canvas = canvasRef.current;

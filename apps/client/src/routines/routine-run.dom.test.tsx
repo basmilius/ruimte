@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import {
-    zonedTime,
-    type AgentRoutine,
-    type EventMap,
-    type ModelInfo,
-    type ProjectAccounts,
-    type ProjectSummary,
-    type RequestMap,
-    type RoutineEntry
-} from '@ruimte/contracts';
+import { zonedTime, type AgentRoutine, type EventMap, type ModelInfo, type ProjectAccounts, type RequestMap, type RoutineEntry } from '@ruimte/contracts';
 import { act } from 'react';
 import { openRoutineForm } from '@/routines/form-state';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
@@ -18,7 +9,7 @@ import { buttonWithText, menuItem, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 
 const AMS = 'Europe/Amsterdam';
 const MAIN = emptyCanvas();
@@ -190,17 +181,7 @@ afterEach(async () => {
 });
 
 describe('what the form of a routine saves', () => {
-    const VINYL: ProjectSummary = {
-        projectId: 'project-vinyl',
-        name: 'Vinyl',
-        color: '#000',
-        folder: '/work/vinyl',
-        lastOpenedAt: 0,
-        closedAt: null,
-        available: true,
-        icon: { kind: 'initial', value: 'V' },
-        nameSource: 'chosen'
-    };
+    const VINYL = projectSummary('project-vinyl', 'Vinyl', '/work/vinyl');
 
     function field(label: string): HTMLButtonElement | null {
         return document.querySelector<HTMLButtonElement>(`form button[aria-label="${label}"]`);

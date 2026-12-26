@@ -24,24 +24,22 @@ export function extensionCommands({ commands, slotEntries }: ExtensionRows): Com
 
     return [
         ...outlines,
-        ...commands
-            .filter((command) => command.when?.() ?? true)
-            .map((command) => ({
-                id: command.id,
-                label: command.title,
-                // Someone else's code, so a throw reaches a person as an action's does.
-                run: () =>
-                    void runAction(
-                        {
-                            id: command.id,
-                            title: command.title,
-                            run: () => command.run(),
-                            ...(command.onFailure === undefined ? {} : { onFailure: command.onFailure })
-                        },
-                        {},
-                        'commandPalette'
-                    )
-            })),
+        ...commands.map((command) => ({
+            id: command.id,
+            label: command.title,
+            // Someone else's code, so a throw reaches a person as an action's does.
+            run: () =>
+                void runAction(
+                    {
+                        id: command.id,
+                        title: command.title,
+                        run: () => command.run(),
+                        ...(command.onFailure === undefined ? {} : { onFailure: command.onFailure })
+                    },
+                    {},
+                    'commandPalette'
+                )
+        })),
         ...resolveSlot(slotEntries, 'commandPalette', context).flatMap(({ entry, title, disabled }) =>
             entry.kind === 'action' && !disabled
                 ? [

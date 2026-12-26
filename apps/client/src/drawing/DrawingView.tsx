@@ -10,7 +10,7 @@ import { groundPlacement, toWorld } from '@/canvas-model/math';
 import { DrawingDock } from '@/drawing/DrawingDock';
 import { DrawingMenuPopup } from '@/drawing/DrawingMenu';
 import { DrawingOverlay } from '@/drawing/DrawingOverlay';
-import { loadDrawingFont } from '@/drawing/fonts';
+import { useDrawingFont } from '@/drawing/fonts';
 import {
     DRAG_THRESHOLD,
     DEFAULT_NOTE,
@@ -26,12 +26,12 @@ import {
     uprightElement
 } from '@/drawing/gestures';
 import { applyCamera, clearPathCache, paintElements, paintOptions } from '@/drawing/paint';
-import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
+import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
 import { useDrawingKeys } from '@/drawing/use-drawing-keys';
 import { useViewportSize } from '@/drawing/use-viewport-size';
 import { nextId } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { isWritten, newSeed, useDrawing, useDrawingStore } from '@/state/drawing';
+import { isWritten, newSeed, useDrawing, useDrawingStore, type DrawingTool } from '@/state/drawing';
 import { useSettings } from '@/state/settings';
 import { usePaletteKey } from '@/state/theme';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
@@ -62,14 +62,8 @@ type Gesture =
     | { kind: 'rotate'; center: Point; id: string; first: boolean }
     | { kind: 'erase' };
 
-/* The letters of the tools a first stroke usually starts with, as the keys in `use-drawing-keys.ts` read them. */
-const FIRST_TOOLS: readonly { key: string; name: string }[] = [
-    { key: 'R', name: 'rect' },
-    { key: 'O', name: 'ellipse' },
-    { key: 'A', name: 'arrow' },
-    { key: 'P', name: 'freehand' },
-    { key: 'T', name: 'text' }
-];
+/* The tools a first stroke usually starts with. */
+const FIRST_TOOLS: readonly DrawingTool[] = ['rect', 'ellipse', 'arrow', 'freehand', 'text'];
 
 /* A word on an empty drawing about how to begin; it goes with the first element, and with a stroke on its way. */
 function EmptyDrawing({ id }: { id: string }) {
@@ -88,8 +82,8 @@ function EmptyDrawing({ id }: { id: string }) {
                         tools: (
                             <span>
                                 {FIRST_TOOLS.map((tool, at) => (
-                                    <span key={tool.key}>
-                                        <Kbd variant="inline">{tool.key}</Kbd> {t(`tools.${tool.name}`)}
+                                    <span key={tool}>
+                                        <Kbd variant="inline">{DRAWING_TOOL_KEYS[tool]}</Kbd> {t(`tools.${tool}`)}
                                         {at < FIRST_TOOLS.length - 1 ? ', ' : ''}
                                     </span>
                                 ))}
@@ -116,7 +110,7 @@ export function DrawingView({ id }: { id: string }) {
     const camera = useDrawing(useShallow((s) => s.camera));
     const tool = useDrawing((s) => s.tool);
     const paletteKey = usePaletteKey();
-    const [fontReady, setFontReady] = useState(false);
+    const fontReady = useDrawingFont();
     const [marquee, setMarquee] = useState<Rect | null>(null);
     const gesture = useRef<Gesture | null>(null);
     const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
@@ -127,19 +121,6 @@ export function DrawingView({ id }: { id: string }) {
         drawingStore,
         useDocument((s) => s.activeViewId === id)
     );
-
-    // The hand of a drawing arrives with the first one that is opened, never with the app.
-    useEffect(() => {
-        let alive = true;
-        void loadDrawingFont().then(() => {
-            if (alive) {
-                setFontReady(true);
-            }
-        });
-        return () => {
-            alive = false;
-        };
-    }, []);
 
     useEffect(() => clearPathCache, [id]);
 

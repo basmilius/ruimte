@@ -1,8 +1,8 @@
 import { Button, Icon } from '@adecore/ui';
 import { CornerUpRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { revealFile } from '@/files/reveal-file';
 import { fileManagerName, useServer } from '@/state/server';
+import { revealFile } from '@/surface/reveal-file';
 import { useTransport } from '@/workspace/context';
 
 /* The way out of a file a renderer cannot draw: the machine's file manager, open on it. */

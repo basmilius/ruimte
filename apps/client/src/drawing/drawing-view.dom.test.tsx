@@ -4,11 +4,11 @@ import type { DrawingDocument, DrawingElement, ProjectView } from '@ruimte/contr
 import { act } from 'react';
 import { renamingView } from '@/project/dialogs';
 import { liveDrawing } from '@/state/drawing';
-import { contribute } from '@/state/extension-registry';
 import { useSettings } from '@/state/settings';
 import { holdSpace, releaseSpace } from '@/surface/canvas/space-pan';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
+import { contributeExportRow, openExportMenu } from '../../testing/export-menu';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -17,7 +17,7 @@ const DRAWN: DrawingDocument = {
     version: 1,
     rev: 3,
     elements: [{ kind: 'rect', id: 'box', x: 0, y: 0, w: 100, h: 60, stroke: 'ink', strokeWidth: 2, seed: 1 }]
-} as DrawingDocument;
+};
 const EMPTY_HINT = 'Nothing drawn yet';
 const OTHER: ProjectView = { kind: 'drawing', id: 'drawing-other', name: 'Other' };
 
@@ -160,33 +160,11 @@ describe('the pointer on a drawing', () => {
 });
 
 describe('what an extension adds to the export menu of a drawing', () => {
-    const ran: unknown[] = [];
-    let withdraw: (() => void)[] = [];
-
-    beforeEach(async () => {
-        ran.length = 0;
-        await act(async () => {
-            withdraw = [
-                contribute('slotEntries', {
-                    id: 'a/export',
-                    kind: 'action',
-                    title: 'Export to PDF',
-                    slots: { exportMenu: true },
-                    run: (context) => void ran.push((context as { target: unknown }).target)
-                }),
-                contribute('slotEntries', { id: 'a/rename', kind: 'action', title: 'Translate the view', slots: { viewMenu: true }, run: () => undefined })
-            ];
-        });
-    });
-
-    afterEach(async () => {
-        await act(async () => withdraw.forEach((dispose) => dispose()));
-    });
+    const ran = contributeExportRow();
 
     test('stands below the exports of Ruimte, and an item of the view menu does not', async () => {
         await until(() => liveDrawing(SKETCH.id)?.elements.length === 1);
-        await clickOn(page.host.querySelector('button[aria-label="Export"]'));
-        await until(() => menuItem('Export to PDF') !== null);
+        await openExportMenu(page.host);
 
         expect(menuItem('Translate the view')).toBeNull();
 
@@ -203,8 +181,7 @@ describe('what an extension adds to the export menu of a drawing', () => {
             machine.emit('drawing.changed', { projectId: 'project-atlas', viewId: SKETCH.id, document: { ...DRAWN, rev: 4, elements: [] } });
         });
         await until(() => page.host.textContent?.includes(EMPTY_HINT) === true);
-        await clickOn(page.host.querySelector('button[aria-label="Export"]'));
-        await until(() => menuItem('Save SVG') !== null);
+        await openExportMenu(page.host);
 
         expect(menuItem('Export to PDF')).toBeNull();
         // The one line is Ruimte's own, above the background.

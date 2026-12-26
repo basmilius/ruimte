@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProcessGroup, ProjectSidebarView, ProjectSummary } from '@ruimte/contracts';
+import { projectSummary } from '../../testing/project-fixtures';
 import { barOf } from './bars.ts';
 import { processOutline } from './outline.ts';
 
@@ -8,17 +9,7 @@ function group(id: string, kind: ProcessGroup['kind'], nodeId: string | null, ex
 }
 
 function summary(projectId: string): ProjectSummary {
-    return {
-        projectId,
-        name: projectId,
-        color: '#123456',
-        folder: `/work/${projectId}`,
-        lastOpenedAt: 0,
-        closedAt: null,
-        available: true,
-        icon: { kind: 'initial', value: 'P' },
-        nameSource: 'chosen'
-    };
+    return projectSummary(projectId, projectId, `/work/${projectId}`);
 }
 
 function canvas(id: string, nodeIds: string[]): ProjectSidebarView {

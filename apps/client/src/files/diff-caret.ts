@@ -4,7 +4,6 @@ import { isApplePlatform } from '@adecore/ui';
 import { useRef, type RefObject } from 'react';
 import { create } from 'zustand';
 import { ignoreRefusal, perform } from '@/action-port/perform';
-import { cellElement } from '@/layout/cell-rects';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { createFocusRegistry } from '@/surface/panels/focus-registry';
@@ -51,12 +50,7 @@ export function diffInFront(): boolean {
 
 /* Opens the file at the caret of the diff with the keyboard, else of the diff the active view had it last. */
 export function openFileAtDiffCaret(): boolean {
-    const focused = diffs.focused();
-    if (focused !== null) {
-        return focused();
-    }
-    const state = useDocument.getState();
-    return (state.activeViewId === null ? null : diffs.recentIn(cellElement(state.activeViewId)))?.() ?? false;
+    return diffs.availableForCommand()?.() ?? false;
 }
 
 /*

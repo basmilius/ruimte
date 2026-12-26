@@ -1,24 +1,16 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useSettings } from '@/state/settings';
 import { menuItem, openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 import { useSidebarProjects } from '../project/sidebar-projects';
 
-const background: ProjectSummary = {
-    projectId: 'background',
-    name: 'Background',
-    color: 'blue',
-    folder: '/work/background',
-    lastOpenedAt: 1,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+// Opened later than the project on screen, so its heading comes first.
+const background = { ...projectSummary('background', 'Background', '/work/background'), lastOpenedAt: 1 };
 const views: ProjectView[] = [
     { kind: 'file', id: 'first-file', name: 'First file', path: 'first.txt' },
     { kind: 'file', id: 'second-file', name: 'Second file', path: 'second.txt' }
