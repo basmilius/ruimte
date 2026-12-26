@@ -388,9 +388,18 @@ export class DeviceDriver {
             await this.manager.type(device.backendId, device.platform, device.deviceId, text, async () => {
                 await this.hold(device, holder);
                 held = true;
+                // A long text takes minutes, and every run of it is input that keeps the hold.
                 return {
-                    keys: (usages) => this.manager.keys(device.backendId, device.deviceId, holder, usages),
-                    paste: (run) => this.manager.paste(device.backendId, device.deviceId, holder, run)
+                    keys: (usages) => {
+                        this.keep(device, holder);
+
+                        return this.manager.keys(device.backendId, device.deviceId, holder, usages);
+                    },
+                    paste: (run) => {
+                        this.keep(device, holder);
+
+                        return this.manager.paste(device.backendId, device.deviceId, holder, run);
+                    }
                 };
             });
         } finally {

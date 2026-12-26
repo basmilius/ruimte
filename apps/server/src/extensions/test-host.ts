@@ -498,16 +498,24 @@ export class TestHost {
         return this.placeNode(kind, bounds, { title: (DEFAULT_TITLES as Partial<Record<string, string>>)[kind] ?? '', ...details });
     }
 
-    private placeNode(kind: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
-        const viewId = this.canvasInFront();
+    /* An id no node has, nor a chat that is in no node. */
+    private newId(kind: string): string {
         let id = `${kind}-${this.nextId}`;
 
-        while (this.nodes.has(id)) {
+        while (this.nodes.has(id) || this.chats.has(id)) {
             this.nextId += 1;
             id = `${kind}-${this.nextId}`;
         }
 
         this.nextId += 1;
+
+        return id;
+    }
+
+    private placeNode(kind: string, bounds: Bounds, details: Partial<HostNode>): { id: string } {
+        const viewId = this.canvasInFront();
+        const id = this.newId(kind);
+
         this.nodes.set(id, { id, kind, title: '', text: '', color: null, bounds, viewId, groupId: null, hidden: false, ...details });
         this.createdIds.push(id);
         this.changed();
@@ -546,11 +554,15 @@ export class TestHost {
     /* A chat the machine started in a view of its own, with no canvas in front to put it on. */
     /* A hidden one is a chat of the project that no list of views shows, as the machine keeps one an extension draws. */
     addChatView(title: string, provider: string, hidden = false): { id: string } {
-        const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView('chat', title);
+        const { id } = hidden ? { id: this.newId('chat') } : this.addView('chat', title);
 
-        this.chats.set(view.id, { id: view.id, title, text: '', provider, status: 'running' });
+        this.chats.set(id, { id, title, text: '', provider, status: 'running' });
 
-        return view;
+        if (!hidden) {
+            this.viewAgents.set(id, { agent: { provider, status: 'running' } });
+        }
+
+        return { id };
     }
 
     changeFile(path: string): void {
@@ -634,17 +646,29 @@ export class TestHost {
         }
     }
 
-    /* Removes these nodes of the canvas in front, as a person deleting them there, which leaves nothing selected. */
+    /* Removes these nodes of the canvas in front, as a person deleting them there: a group goes with its last member, and nothing is selected after. */
     remove(ids: readonly string[]): void {
         const viewId = this.canvasInFront();
-        const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
+        const gone = new Set(ids.filter((id) => this.nodes.get(id)?.viewId === viewId));
+
+        for (const { groupId } of [...gone].flatMap((id) => this.nodes.get(id) ?? [])) {
+            if (groupId !== null && [...this.nodes.values()].every((node) => node.groupId !== groupId || gone.has(node.id))) {
+                gone.add(groupId);
+            }
+        }
+
+        for (const node of this.nodes.values()) {
+            if (node.groupId !== null && gone.has(node.groupId)) {
+                node.groupId = null;
+            }
+        }
 
         for (const id of gone) {
             this.nodes.delete(id);
             this.deliver('node.removed', { id });
         }
 
-        this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+        this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)));
         this.select([]);
     }
 
@@ -900,6 +924,11 @@ export class TestHost {
     async run(definition: object, place: string, extra?: Record<string, unknown>): Promise<Result<void>> {
         const context = this.context(place, extra);
         const entry = this.entry(definition);
+
+        if (entry.kind !== 'action') {
+            throw new TypeError(`${entry.title} is no action`);
+        }
+
         const shown = this.shown(entry, place, context);
 
         if (shown === null) {

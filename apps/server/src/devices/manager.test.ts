@@ -259,6 +259,32 @@ describe('DeviceManager', () => {
         expect(second).toHaveLength(1);
     });
 
+    test('makes a fresh source for a device opened again after its last viewer left or failed to open it', async () => {
+        const backend = bootedBackend();
+        const sources: FakeSource[] = [];
+        Object.assign(backend, {
+            createSource: () => {
+                const source = new FakeSource();
+                sources.push(source);
+
+                if (sources.length === 2) {
+                    source.start = () => Promise.reject(new DeviceError('adb-failed', "device 'emulator-5556' not found"));
+                }
+
+                return source;
+            }
+        });
+        const manager = new DeviceManager([backend]);
+        manager.subscribe('client-1', () => undefined);
+
+        await manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events');
+        manager.detach('simctl', 'phone-1', 'client-1');
+        await expect(manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events')).rejects.toMatchObject({ code: 'adb-failed' });
+        await manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events');
+
+        expect(sources.map((source) => source.starts)).toEqual([1, 0, 1]);
+    });
+
     test('ends the session when the last client disappears', async () => {
         const backend = bootedBackend();
         const manager = new DeviceManager([backend]);

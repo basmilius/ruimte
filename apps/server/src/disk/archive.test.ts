@@ -113,6 +113,15 @@ describe('a zip unpacked from disk', () => {
         expect(await Bun.file(join(folder, 'escape.txt')).exists()).toBe(false);
     });
 
+    it('leaves a link out, also when it is read whole', async () => {
+        const bytes = zip([...FILES, { path: 'bin/link', text: '../target', mode: 0o120777 }]);
+        const file = join(folder, 'release.zip');
+        await writeFile(file, bytes);
+
+        expect(readArchive(bytes, 'zip').map((entry) => entry.path)).toEqual(['bin/server', 'docs/readme.txt']);
+        expect(await extractZipFile(file, join(folder, 'out'))).toEqual(['bin/server', 'docs/readme.txt']);
+    });
+
     it('refuses a file that is no zip', async () => {
         const file = join(folder, 'release.zip');
         await writeFile(file, 'not a zip');

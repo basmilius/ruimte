@@ -121,6 +121,8 @@ describe('the binary sniff', () => {
         expect(sniffMime(new Uint8Array(ftyp('mif1', 'mif1', 'miaf')))).toBe('image/heif');
         expect(sniffMime(new Uint8Array(ftyp('avif', 'mif1', 'avif', 'miaf')))).toBe('image/avif');
         expect(sniffMime(new Uint8Array(ftyp('avis', 'msf1', 'avis')))).toBe('image/avif');
+        expect(sniffMime(new Uint8Array(ftyp('hevs', 'msf1')))).toBe('image/heic');
+        expect(sniffMime(new Uint8Array(ftyp('hevm')))).toBe('image/heic');
         expect(sniffMime(new Uint8Array(ftyp('isom', 'isom', 'avc1', 'mp41')))).toBe('video/mp4');
     });
 
@@ -154,6 +156,8 @@ describe('the binary sniff', () => {
     test('names the pictures with a signature of their own', () => {
         expect(sniffMime(new Uint8Array(ICO))).toBe('image/x-icon');
         expect(sniffMime(new Uint8Array(BMP))).toBe('image/bmp');
+        // The short OS/2 2.x header, of 16 bytes.
+        expect(sniffMime(new Uint8Array(BMP.map((byte, at) => (at === 14 ? 16 : byte))))).toBe('image/bmp');
         expect(sniffMime(latin1('II*\x00\x08\x00\x00\x00'))).toBe('image/tiff');
         expect(sniffMime(latin1('MM\x00*\x00\x00\x00\x08'))).toBe('image/tiff');
         // The same few bytes with a header that does not hold up are no picture.

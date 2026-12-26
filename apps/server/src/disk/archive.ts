@@ -80,6 +80,8 @@ function readTar(tar: Uint8Array): ArchiveEntry[] {
 const ZIP_END_OF_DIRECTORY = 0x06054b50;
 const ZIP_DIRECTORY_ENTRY = 0x02014b50;
 const ZIP_LOCAL_ENTRY = 0x04034b50;
+const UNIX_TYPE_BITS = 0o170000;
+const UNIX_SYMLINK = 0o120000;
 const ZIP_UNIX = 3;
 const ZIP64_MARKER = 0xffffffff;
 
@@ -121,6 +123,10 @@ function* zipRecords(directory: Uint8Array, count: number): Generator<ZipRecord>
     }
 }
 
+function isFile(record: ZipRecord): boolean {
+    return !record.name.endsWith('/') && (record.mode & UNIX_TYPE_BITS) !== UNIX_SYMLINK;
+}
+
 function requireMethod(record: ZipRecord): void {
     if (record.method !== 0 && record.method !== 8) {
         throw new Error(`The zip entry ${record.name} uses compression method ${record.method}`);
@@ -140,7 +146,7 @@ function readZip(zip: Uint8Array): ArchiveEntry[] {
     const end = endRecordIn(zip);
     const entries: ArchiveEntry[] = [];
     for (const record of zipRecords(zip.subarray(end.getUint32(16, true)), end.getUint16(10, true))) {
-        if (record.name.endsWith('/')) {
+        if (!isFile(record)) {
             continue;
         }
         const start = dataStart(record, zip.subarray(record.localOffset, record.localOffset + 30));
@@ -235,7 +241,7 @@ export async function extractZipFile(file: string, destination: string, options:
             if (record.compressedSize === ZIP64_MARKER || record.localOffset === ZIP64_MARKER) {
                 throw new Error('The archive needs ZIP64, which is not supported');
             }
-            const relative = record.name.endsWith('/') ? null : safeRelative(record.name, options);
+            const relative = isFile(record) ? safeRelative(record.name, options) : null;
             if (relative === null) {
                 continue;
             }

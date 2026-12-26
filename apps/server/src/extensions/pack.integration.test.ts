@@ -110,6 +110,23 @@ describe('building an extension', () => {
         await expect(buildExtension(folder)).rejects.toThrow('not an svg');
     });
 
+    test('names the stylesheet of a theme that is not there', async () => {
+        const folder = project('styled', {
+            'manifest.json': JSON.stringify({ id: 'acme.styled', name: 'Styled', version: '0.1.0', api: 1, themes: ['themes/paper.json'] }),
+            'themes/paper.json': JSON.stringify({
+                id: 'paper',
+                name: 'Paper',
+                side: 'light',
+                thumbnail: 'themes/paper.svg',
+                css: 'themes/typo.css',
+                tokens: {}
+            }),
+            'themes/paper.svg': '<svg/>'
+        });
+
+        await expect(buildExtension(folder)).rejects.toThrow('themes/paper.json names the stylesheet themes/typo.css, which does not exist');
+    });
+
     test('a pack is gzipped JSON with the manifest and every built file', async () => {
         const folder = project('packed', { 'client/index.ts': `console.info('hello');`, 'locales/en.json': '{}' });
         const packed = await packExtension(folder);

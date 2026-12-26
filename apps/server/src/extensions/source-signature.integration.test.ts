@@ -25,6 +25,18 @@ test('stays the same through a build, and moves with a save', () => {
     expect(sourceSignature(folder)).not.toBe(before);
 });
 
+test('counts a folder further down that is named like the build', () => {
+    const nested = join(folder, 'client', 'dist');
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(nested, 'table.ts'), 'export {};');
+
+    const before = sourceSignature(folder);
+
+    writeFileSync(join(nested, 'table.ts'), 'export const table = 1;');
+
+    expect(sourceSignature(folder)).not.toBe(before);
+});
+
 test('names a link to a folder by where it points and never follows it, so a link back into the project ends', () => {
     const project = mkdtempSync(join(tmpdir(), 'ruimte-source-signature-loop-'));
 

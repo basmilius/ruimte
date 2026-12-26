@@ -88,6 +88,10 @@ function treeErrorOf(code: string, message: string): DeviceError {
     }
 }
 
+function closedError(): DeviceError {
+    return new DeviceError('device-tree-failed', 'The accessibility reader was closed');
+}
+
 /*
  * One simulator's bridge process, kept running between reads so a tree takes tens of milliseconds
  * instead of a process start. Reads go one at a time, a late answer ends the process, and the next
@@ -102,6 +106,7 @@ export class SimulatorTreeReader {
     private started: Promise<unknown> | null = null;
     private nextId = 1;
     private turn: Promise<unknown> = Promise.resolve();
+    private closed = false;
 
     constructor(udid: string, launch: TreeLauncher, timers: Timers = realTimers) {
         this.udid = udid;
@@ -119,9 +124,11 @@ export class SimulatorTreeReader {
         return next;
     }
 
+    /* For good: a read still in the queue is refused, since nobody would end the bridge it started. */
     close(): void {
         const child = this.child;
-        this.fail(new DeviceError('device-tree-failed', 'The accessibility reader was closed'));
+        this.closed = true;
+        this.fail(closedError());
         if (child === null) {
             return;
         }
@@ -135,6 +142,10 @@ export class SimulatorTreeReader {
     }
 
     private async readNow(): Promise<SimulatorTreeReply> {
+        if (this.closed) {
+            throw closedError();
+        }
+
         const child = await this.start();
         const id = this.nextId++;
         const reply = this.wait(id, TREE_REPLY_MS, `The simulator did not answer within ${TREE_REPLY_MS / 1000} s`);

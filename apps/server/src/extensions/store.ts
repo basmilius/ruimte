@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { CodedError } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
@@ -20,12 +21,11 @@ import { errorText } from '../error-text.ts';
 
 const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this machine has ${EXTENSION_API_VERSION}`;
 
-class ExtensionPackError extends Error {
-    readonly code: 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged';
+type ExtensionPackErrorCode = 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged';
 
-    constructor(code: ExtensionPackError['code'], message: string) {
-        super(message);
-        this.code = code;
+class ExtensionPackError extends CodedError {
+    constructor(code: ExtensionPackErrorCode, message: string) {
+        super(code, message);
     }
 }
 

@@ -190,6 +190,19 @@ describe('SimulatorTreeReader', () => {
         expect(child.killed).toBe(true);
     });
 
+    test('refuses a read that was still queued when it closed, and starts no bridge for it', async () => {
+        const reads = Promise.allSettled([reader.read(), reader.read()]);
+        const child = await asked();
+        child.say({ type: 'ready', scale: 3 });
+        await flush();
+
+        reader.close();
+
+        expect((await reads).map((read) => read.status)).toEqual(['rejected', 'rejected']);
+        expect(launched).toHaveLength(1);
+        expect(reader.running).toBe(false);
+    });
+
     test('closes the bridge by ending its input, and kills one that does not leave', async () => {
         const read = reader.read();
         const child = await asked();

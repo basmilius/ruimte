@@ -34,6 +34,26 @@ interface Feed {
     apps: Set<string>;
 }
 
+/* What one simulator's camera does until the simulator stops. */
+interface Slot {
+    feed: Feed | null;
+    /* Choices run one at a time, or a second would take the socket of the helper the first is starting. */
+    turn: Promise<void>;
+    ended: boolean;
+}
+
+function endFeed(slot: Slot): void {
+    slot.feed?.process.kill();
+    slot.feed = null;
+}
+
+/* Refuses to go on for a simulator that stopped, since nobody would end a helper started after that. */
+function requireRunning(slot: Slot): void {
+    if (slot.ended) {
+        throw new DeviceError('device-not-booted', 'The simulator stopped before its camera was set');
+    }
+}
+
 /* Where the helper and the library are: beside the compiled daemon, else in the serve-sim package. */
 function cameraFiles(): CameraHost['files'] {
     const compiled = { helper: besideDaemon('serve-sim-camera-helper'), injector: besideDaemon('libSimCameraInjector.dylib') };
@@ -59,7 +79,7 @@ export class SimulatorCamera {
     private readonly host: CameraHost;
     private readonly simctl: SimctlEnvRunner;
     private readonly timer: Timer;
-    private readonly feeds = new Map<string, Feed>();
+    private readonly slots = new Map<string, Slot>();
 
     constructor(home: string, host: CameraHost, simctl: SimctlEnvRunner, timer: Timer = cancellableTimeout) {
         this.home = home;
@@ -72,10 +92,21 @@ export class SimulatorCamera {
         return this.host.files !== null;
     }
 
-    async set(deviceId: string, appId: string, source: CameraSource, path?: string): Promise<void> {
+    set(deviceId: string, appId: string, source: CameraSource, path?: string): Promise<void> {
+        const slot = this.slots.get(deviceId) ?? { feed: null, turn: Promise.resolve(), ended: false };
+        this.slots.set(deviceId, slot);
+        const choice = slot.turn.then(() => this.choose(slot, deviceId, appId, source, path));
+        slot.turn = choice.catch(() => undefined);
+
+        return choice;
+    }
+
+    private async choose(slot: Slot, deviceId: string, appId: string, source: CameraSource, path: string | undefined): Promise<void> {
+        requireRunning(slot);
+
         if (source === 'off') {
-            const feed = this.feeds.get(deviceId);
-            this.stop(deviceId);
+            const feed = slot.feed;
+            endFeed(slot);
             if (feed?.apps.has(appId)) {
                 await this.relaunch(deviceId, appId, {});
             }
@@ -86,13 +117,11 @@ export class SimulatorCamera {
             throw new DeviceError('device-helper-unavailable', 'This machine has no camera helper for simulators');
         }
         const command = this.sourceCommand(source, path);
-        let feed = this.feeds.get(deviceId);
         // A helper that went away since is started again, and its apps with it.
-        if (feed !== undefined && !(await this.sendWithin(feed.socket, { action: 'switch', ...command }))) {
-            this.stop(deviceId);
-            feed = undefined;
+        if (slot.feed !== null && !(await this.sendWithin(slot.feed.socket, { action: 'switch', ...command }))) {
+            endFeed(slot);
         }
-        feed ??= await this.start(deviceId, files.helper, command);
+        const feed = slot.feed ?? (await this.start(slot, deviceId, files.helper, command));
         if (!feed.apps.has(appId)) {
             await this.simctl(['privacy', deviceId, 'grant', 'camera', appId], {});
             await this.relaunch(deviceId, appId, { SIMCTL_CHILD_DYLD_INSERT_LIBRARIES: files.injector, SIMCTL_CHILD_SIMCAM_SHM_NAME: feed.shm });
@@ -102,12 +131,17 @@ export class SimulatorCamera {
 
     /* Ends the feed of a simulator that shuts down or is erased; its apps read no frames after it. */
     stop(deviceId: string): void {
-        this.feeds.get(deviceId)?.process.kill();
-        this.feeds.delete(deviceId);
+        const slot = this.slots.get(deviceId);
+
+        if (slot !== undefined) {
+            slot.ended = true;
+            endFeed(slot);
+            this.slots.delete(deviceId);
+        }
     }
 
     stopAll(): void {
-        for (const deviceId of [...this.feeds.keys()]) {
+        for (const deviceId of [...this.slots.keys()]) {
             this.stop(deviceId);
         }
     }
@@ -139,7 +173,7 @@ export class SimulatorCamera {
         return { source: isVideo(path) ? 'video' : 'image', arg: path };
     }
 
-    private async start(deviceId: string, helper: string, command: { source: string; arg?: string }): Promise<Feed> {
+    private async start(slot: Slot, deviceId: string, helper: string, command: { source: string; arg?: string }): Promise<Feed> {
         const key = createHash('sha1').update(`${this.home}\n${deviceId}`).digest('hex');
         // A socket path holds at most 104 bytes and a shared memory name 31, so both stay short and out of the home folder.
         const socket = `/tmp/ruimte-cam-${key.slice(0, 12)}.sock`;
@@ -147,13 +181,15 @@ export class SimulatorCamera {
         const arguments_ = ['--shm', shm, '--socket', socket, '--source', command.source, ...(command.arg === undefined ? [] : ['--arg', command.arg])];
         // What a helper of an earlier daemon left there would answer for this one, or keep it from listening.
         await rm(socket, { force: true });
-        const process = this.host.spawn(helper, arguments_);
-        if (!(await this.host.listening(socket))) {
-            process.kill();
+        requireRunning(slot);
+        const feed = { process: this.host.spawn(helper, arguments_), socket, shm, apps: new Set<string>() };
+        slot.feed = feed;
+        const listening = await this.host.listening(socket);
+        requireRunning(slot);
+        if (!listening) {
+            endFeed(slot);
             throw new DeviceError('device-helper-failed', 'The camera helper did not start');
         }
-        const feed = { process, socket, shm, apps: new Set<string>() };
-        this.feeds.set(deviceId, feed);
         return feed;
     }
 

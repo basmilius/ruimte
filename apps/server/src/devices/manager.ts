@@ -245,7 +245,7 @@ export class DeviceManager {
                 this.frames.stop(sessionKey(backendId, deviceId), clientId);
             }
         } catch (error) {
-            session.clients.delete(clientId);
+            this.leave(sessionKey(backendId, deviceId), clientId);
             throw error;
         }
         return { ...session.info, streamId: session.streamId };
@@ -372,9 +372,7 @@ export class DeviceManager {
     }
 
     detach(backendId: string, deviceId: string, clientId: string): void {
-        const key = sessionKey(backendId, deviceId);
-        this.sessions.get(key)?.clients.delete(clientId);
-        this.frames.stop(key, clientId);
+        this.leave(sessionKey(backendId, deviceId), clientId);
     }
 
     detachAll(clientId: string): void {

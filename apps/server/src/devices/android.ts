@@ -296,12 +296,12 @@ export class AndroidBackend implements DeviceBackend {
     private readonly avdNames = new Map<string, string>();
     private readonly probes = new Map<string, Probe>();
     private readonly booting = new Map<string, Booting>();
-    private readonly serials = new Map<string, string>();
+    private serials: ReadonlyMap<string, string> = new Map();
     private readonly recordings: DeviceRecordings;
-    /* What the shell cannot read back, as this daemon last set it; unknown again after a restart. */
+    /* What the shell cannot read back, as this daemon last set it; unknown again after a restart of the daemon or once adb lost the device. */
     private readonly statusBars = new Map<string, DeviceSettings['statusBar']>();
     private readonly batteries = new Map<string, NonNullable<DeviceSettings['battery']>>();
-    private readonly foldable = new Set<string>();
+    private foldable: ReadonlySet<string> = new Set();
 
     constructor(options: AndroidBackendOptions = {}) {
         this.recordings = options.recordings ?? new DeviceRecordings();
@@ -320,11 +320,18 @@ export class AndroidBackend implements DeviceBackend {
         const avds = await this.readAvds(sdk.avdHome);
         const devices: DeviceInfo[] = [];
         const running = new Map<string, AdbEntry>();
-        this.serials.clear();
+        // Swapped in whole at the end, since a tool may read them while a device that is still booting holds this list up.
+        const serials = new Map<string, string>();
 
         for (const entry of connected) {
             if (!EMULATOR_SERIAL.test(entry.serial)) {
-                devices.push(await this.physical(sdk, entry));
+                const phone = await this.physical(sdk, entry);
+                devices.push(phone);
+
+                if (phone.state === 'booted') {
+                    serials.set(entry.serial, entry.serial);
+                }
+
                 continue;
             }
             const name = await this.avdName(sdk, entry.serial);
@@ -343,13 +350,18 @@ export class AndroidBackend implements DeviceBackend {
                 avds.push({ name, displayName: name.replaceAll('_', ' '), apiLevel: null });
             }
         }
-        this.foldable.clear();
         for (const avd of avds) {
-            if (avd.foldable === true) {
-                this.foldable.add(avd.name);
+            const entry = running.get(avd.name) ?? null;
+
+            if (entry !== null) {
+                serials.set(avd.name, entry.serial);
             }
-            devices.push(await this.emulator(sdk, avd, running.get(avd.name) ?? null));
+
+            devices.push(await this.emulator(sdk, avd, entry));
         }
+        this.serials = serials;
+        this.foldable = new Set(avds.filter((avd) => avd.foldable === true).map((avd) => avd.name));
+
         return devices;
     }
 
@@ -360,6 +372,10 @@ export class AndroidBackend implements DeviceBackend {
         }
         if (current.state !== 'shutdown') {
             return current;
+        }
+        // Another start may have launched it while this one looked; the emulator refuses a second instance of one AVD.
+        if (this.booting.has(deviceId)) {
+            return this.find(deviceId);
         }
         return this.start(deviceId, []);
     }
@@ -734,7 +750,10 @@ export class AndroidBackend implements DeviceBackend {
         const present = new Set(entries.filter((entry) => entry.state === 'device').map((entry) => entry.serial));
         for (const serial of [...this.probes.keys()]) {
             if (!present.has(serial)) {
+                const deviceId = this.avdNames.get(serial) ?? serial;
                 this.probes.delete(serial);
+                this.statusBars.delete(deviceId);
+                this.batteries.delete(deviceId);
             }
         }
         const listed = new Set(entries.map((entry) => entry.serial));
@@ -793,7 +812,6 @@ export class AndroidBackend implements DeviceBackend {
         let state: DeviceInfo['state'] = 'shutdown';
         let probe: Probe | null = null;
         if (entry !== null) {
-            this.serials.set(avd.name, entry.serial);
             probe = entry.state === 'device' ? await this.probe(sdk, entry.serial) : null;
             state = probe?.booted ? 'booted' : 'transitioning';
         }
@@ -831,9 +849,6 @@ export class AndroidBackend implements DeviceBackend {
     private async physical(sdk: AndroidSdk, entry: AdbEntry): Promise<DeviceInfo> {
         const probe = entry.state === 'device' ? await this.probe(sdk, entry.serial) : null;
         const ready = probe?.booted === true;
-        if (ready) {
-            this.serials.set(entry.serial, entry.serial);
-        }
         const streaming = ready && this.createStreamSource !== null;
         return {
             deviceId: entry.serial,
@@ -945,9 +960,14 @@ export class AndroidBackend implements DeviceBackend {
         }
     }
 
-    /* The emulator console, which a phone does not have. */
+    /* The emulator console, which a phone does not have. adb exits 0 whatever the console answers. */
     private async console(serial: string, arguments_: string[]): Promise<void> {
-        await this.adbOn(serial, ['emu', ...arguments_]);
+        const { stdout } = await this.adbOn(serial, ['emu', ...arguments_]);
+        const refusal = /^KO\b.*$/m.exec(stdout);
+
+        if (refusal) {
+            throw new DeviceError('adb-failed', refusal[0].trim());
+        }
     }
 
     private async shell(serial: string, script: string): Promise<string> {

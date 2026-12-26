@@ -240,6 +240,29 @@ describe('DeviceDriver', () => {
         expect(backend.source.stops).toBe(1);
     });
 
+    test('keeps its session while a long text is still being typed', async () => {
+        const slow = new (class extends RecordingBackend {
+            override async type(_deviceId: string, text: string, keyboard: () => Promise<DeviceKeyboard>): Promise<void> {
+                const session = await keyboard();
+
+                for (const usage of text.split('').map((digit) => Number(digit))) {
+                    await session.keys([usage]);
+                    timers.advance(AGENT_HOLD_IDLE_MS - 1);
+                    await settle();
+                }
+            }
+        })();
+        const typing = new DeviceDriver({ home, manager: new DeviceManager([slow]), timers });
+
+        await typing.type('chat-1', SIMULATOR, '123');
+
+        expect(slow.source.chords).toEqual([[1], [2], [3]]);
+        expect(slow.source.stops).toBe(0);
+        timers.advance(AGENT_HOLD_IDLE_MS);
+        await settle();
+        expect(slow.source.stops).toBe(1);
+    });
+
     test('pastes through the clipboard of a session it holds, the way an Android device takes text', async () => {
         const android = new (class extends RecordingBackend {
             override async type(_deviceId: string, text: string, keyboard: () => Promise<DeviceKeyboard>): Promise<void> {

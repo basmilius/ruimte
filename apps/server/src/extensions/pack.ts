@@ -103,7 +103,13 @@ function checkThemes(root: string, manifest: ExtensionManifest): void {
         }
 
         if (theme.data.css !== undefined) {
-            const problem = extensionThemeCssProblem(readFileSync(join(root, theme.data.css), 'utf8'));
+            const css = join(root, theme.data.css);
+
+            if (!existsSync(css)) {
+                throw new ExtensionBuildError(`${path} names the stylesheet ${theme.data.css}, which does not exist`);
+            }
+
+            const problem = extensionThemeCssProblem(readFileSync(css, 'utf8'));
 
             if (problem !== null) {
                 throw new ExtensionBuildError(`${theme.data.css}: ${problem}`);
@@ -207,7 +213,7 @@ export async function buildExtension(folder: string): Promise<{ manifest: Extens
     return { manifest, outdir };
 }
 
-/* Two renames, so `dist` is missing only between them and never half built. */
+/* Two renames, so `dist` is missing only between them and never half built; a refused second one puts the last build back. */
 function swapInto(root: string, staging: string, outdir: string): void {
     const previous = join(root, `${STAGING_PREFIX}${randomUUID()}`);
 
@@ -215,7 +221,16 @@ function swapInto(root: string, staging: string, outdir: string): void {
         renameSync(outdir, previous);
     }
 
-    renameSync(staging, outdir);
+    try {
+        renameSync(staging, outdir);
+    } catch (error) {
+        if (existsSync(previous)) {
+            renameSync(previous, outdir);
+        }
+
+        throw error;
+    }
+
     rmSync(previous, { recursive: true, force: true });
 }
 

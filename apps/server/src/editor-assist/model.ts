@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ChatChild, type SpawnChatProcess } from '@adecore/agents/chat';
-import { cliExecutable } from '@adecore/agents/providers';
+import { cliExecutable, type ProviderAccountsService } from '@adecore/agents/providers';
 import {
     ANSWER_TIMEOUT_MS,
     EDITOR_ASSIST_INSTRUCTIONS,
@@ -16,6 +16,7 @@ import { assistEnvironment, selectAssistAgent, type AssistProviders } from './se
 
 interface EditorAssistModelOptions extends AssistProviders {
     home: string;
+    accounts: AssistProviders['accounts'] & Pick<ProviderAccountsService, 'launched'>;
     spawn?: SpawnChatProcess;
     env?: Record<string, string | undefined>;
 }
@@ -104,6 +105,7 @@ export class EditorAssistModel {
                 ...(this.options.spawn === undefined ? {} : { spawn: this.options.spawn }),
                 onExit: (code) => exit(code)
             });
+            this.options.accounts.launched(provider.kind, account);
             const activeChild = child;
             const cancelled = new Promise<EditorAssistGenerateResult>((resolve) => {
                 controller.signal.addEventListener(

@@ -506,6 +506,9 @@ export class IosSimulatorBackend implements DeviceBackend {
         this.recordings.drop(deviceId);
         this.camera?.stop(deviceId);
         await this.command(['erase', deviceId]);
+        this.statusBars.delete(deviceId);
+        this.batteries.delete(deviceId);
+        this.enrolled.delete(deviceId);
     }
 
     createSource(deviceId: string): DeviceHelperSource {

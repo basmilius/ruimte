@@ -35,12 +35,14 @@ const IMAGE_BRANDS: ReadonlyMap<string, string> = new Map([
     ['heim', 'image/heic'],
     ['heis', 'image/heic'],
     ['hevc', 'image/heic'],
-    ['hevx', 'image/heic']
+    ['hevx', 'image/heic'],
+    ['hevm', 'image/heic'],
+    ['hevs', 'image/heic']
 ]);
 const HEIF_BRANDS = new Set(['mif1', 'msf1']);
 
 // The sizes of the DIB headers a BMP can carry, from the OS/2 one to BITMAPV5HEADER.
-const BMP_HEADER_SIZES = new Set([12, 40, 52, 56, 64, 108, 124]);
+const BMP_HEADER_SIZES = new Set([12, 16, 40, 52, 56, 64, 108, 124]);
 
 const latin1Decoder = new TextDecoder('latin1');
 

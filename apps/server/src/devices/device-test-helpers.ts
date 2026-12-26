@@ -271,8 +271,8 @@ export class FakeRecorder {
         return new DeviceRecordings(this.launch, this.timer);
     }
 
-    finish(index: number): void {
-        this.exits[index]?.(0);
+    finish(index: number, code = 0): void {
+        this.exits[index]?.(code);
     }
 
     pass(ms: number): void {

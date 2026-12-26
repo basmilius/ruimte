@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { CodedError } from '@adecore/agents';
 import { EXTENSION_API_VERSION, EXTENSION_PACK_MAX_UNPACKED_BYTES } from '@ruimte/contracts';
 import { ExtensionHost } from './extension-host.ts';
 import { ExtensionStore, isDamaged } from './store.ts';
@@ -126,6 +127,8 @@ describe('ExtensionStore', () => {
         writeFileSync(join(home, 'extensions', 'dev-links.json'), '{ "acme.linked": 1 }');
 
         await expect(store.install(packOf('acme.new'))).rejects.toMatchObject({ code: 'store-damaged' });
+        // A coded error is the only one the dispatcher passes on to a person in its own words.
+        await expect(store.remove('acme.kept')).rejects.toBeInstanceOf(CodedError);
         await expect(store.remove('acme.kept')).rejects.toMatchObject({ code: 'store-damaged' });
         await expect(store.link(folder)).rejects.toMatchObject({ code: 'store-damaged' });
         expect(readFileSync(join(home, 'extensions', 'installed.json'), 'utf8')).toBe('["acme.kept", ');

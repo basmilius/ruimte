@@ -20,6 +20,7 @@ async function harness(kind = 'claude') {
     homes.push(home);
     const launches: ChatSpawnOptions[] = [];
     const prompts: string[] = [];
+    const usedAccounts: (string | undefined)[] = [];
     const streams: Array<{ write(text: string): void; exit(code: number): void }> = [];
     let wake: (() => void) | undefined;
     let awaited = 0;
@@ -57,7 +58,10 @@ async function harness(kind = 'claude') {
         env: { RUIMTE_AGENT_TOKEN: 'secret', CLAUDECODE: '1', PATH: '/bin' },
         accounts: {
             snapshot: () => ({ accounts: { [kind]: { kind } }, statuses: [], secretsAvailable: false, loginCommands: {} }),
-            envFor: (_kind, account, env) => ({ ...env, CLAUDE_CONFIG_DIR: `/accounts/${account}` })
+            envFor: (_kind, account, env) => ({ ...env, CLAUDE_CONFIG_DIR: `/accounts/${account}` }),
+            launched: (_kind, account) => {
+                usedAccounts.push(account);
+            }
         }
     });
     models.push(model);
@@ -69,7 +73,7 @@ async function harness(kind = 'claude') {
             });
         }
     };
-    return { model, streams, launches, prompts, started };
+    return { model, streams, launches, prompts, usedAccounts, started };
 }
 
 describe('editor model generations', () => {
@@ -97,6 +101,7 @@ describe('editor model generations', () => {
         expect(rig.launches[0]?.command).toContain('--tools');
         expect(rig.launches[0]?.cwd).toEndWith(`${sep}editor-assist`);
         expect(rig.launches[0]?.env).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/accounts/claude' });
+        expect(rig.usedAccounts).toEqual(['claude']);
         expect(rig.prompts[0]).toContain('You explain source code');
         expect(rig.prompts[0]).toContain('function add() {}');
         rig.streams[0]!.write('Adds ');

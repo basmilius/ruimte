@@ -133,6 +133,10 @@ export function scaffoldProblem(answers: ScaffoldAnswers): string | null {
         return `--surface is panel, node, view, card or none, not ${answers.surface}`;
     }
 
+    if (answers.parts === 'client' && answers.surface === 'none') {
+        return '--parts client needs a --surface: panel, node, view or card';
+    }
+
     const manifest = ExtensionManifestSchema.safeParse(JSON.parse(scaffoldFiles(answers)['manifest.json'] ?? '{}'));
 
     return manifest.success ? null : manifest.error.issues.map((issue) => `${issue.path.join('.') || 'manifest'}: ${issue.message}`).join('; ');

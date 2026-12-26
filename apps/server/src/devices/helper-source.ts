@@ -144,6 +144,7 @@ export class DeviceHelperSource implements LiveFrameSource {
                 if (this.process === child) {
                     this.process = null;
                     this.ready = false;
+                    this.failCalls(error);
                     child.kill('SIGTERM');
                 }
             }
@@ -252,7 +253,7 @@ export class DeviceHelperSource implements LiveFrameSource {
         }
     }
 
-    private failCalls(error: DeviceHelperFailure): void {
+    private failCalls(error: unknown): void {
         for (const waiting of this.calls.values()) {
             waiting.cancel();
             waiting.reject(error);

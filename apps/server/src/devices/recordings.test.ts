@@ -59,6 +59,17 @@ describe('DeviceRecordings', () => {
         expect(recorder.signals).toEqual(['SIGINT', 'SIGKILL']);
     });
 
+    test('says there is no video when the recorder failed on its own', async () => {
+        const recorder = new FakeRecorder();
+        const recordings = recorder.recordings();
+        recordings.start('phone-1', '/captures/phone-1.mp4', ['record'], 600_000);
+        recorder.finish(0, 1);
+        await Promise.resolve();
+
+        await expect(recordings.stop('phone-1', () => undefined)).rejects.toMatchObject({ code: 'device-capture-failed' });
+        expect(recordings.stateOf('phone-1')).toBeNull();
+    });
+
     test('drops every recording at once, for a daemon that stops', () => {
         const recorder = new FakeRecorder();
         const recordings = recorder.recordings();

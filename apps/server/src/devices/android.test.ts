@@ -173,6 +173,28 @@ describe('AndroidBackend', () => {
         expect(adb.calls.some((call) => call.includes('dumpsys battery'))).toBe(false);
     });
 
+    test('asks a phone for its battery again once it was gone, since a reboot ends a fake level', async () => {
+        const adb = new FakeAdb();
+        const present = `${adb.devices}R5CT device usb:1-1 model:SM_S921B transport_id:3\n`;
+        adb.devices = present;
+        adb.shell.set('dumpsys battery', USB_CHARGING);
+        const backend = backendWith(adb);
+        await backend.list();
+        const device = { backendId: 'android', platform: 'android', deviceId: 'R5CT' } as const;
+        await backend.action('R5CT', { ...device, action: 'setBattery', level: 15, charging: false });
+        await backend.action('R5CT', { ...device, action: 'setStatusBar', value: 'clean' });
+
+        adb.devices = 'List of devices attached\n';
+        await backend.list();
+        adb.devices = present;
+        await backend.list();
+
+        expect(await backend.power('R5CT')).toEqual({ level: 82, plugged: true, charging: true, source: 'usb' });
+        const detail = await backend.detail('R5CT');
+        expect(detail).not.toHaveProperty('battery');
+        expect(detail).not.toHaveProperty('statusBar');
+    });
+
     test('lists every AVD by its name, running or not, and phones by their serial', async () => {
         const adb = new FakeAdb();
         adb.devices += 'R5CT device usb:1-1 model:SM_S921B transport_id:3\n0A281FDD unauthorized usb:1-2 transport_id:4\n';
@@ -280,6 +302,23 @@ describe('AndroidBackend', () => {
 
         expect(launches).toEqual([['-avd', 'Tablet_API_34', '-port', '5556', '-no-window', '-no-boot-anim']]);
         expect(device).toMatchObject({ deviceId: 'Tablet_API_34', state: 'transitioning' });
+    });
+
+    test('starts one emulator for two people who start it at once', async () => {
+        const adb = new FakeAdb();
+        const launches: string[][] = [];
+        const backend = backendWith(adb, {
+            launch: (_emulator, arguments_) => {
+                launches.push(arguments_);
+
+                return { exited: new Promise<number>(() => undefined), output: () => '' };
+            }
+        });
+
+        const devices = await Promise.all([backend.boot('Tablet_API_34'), backend.boot('Tablet_API_34')]);
+
+        expect(launches).toHaveLength(1);
+        expect(devices.map((device) => device.state)).toEqual(['transitioning', 'transitioning']);
     });
 
     test('says why an emulator stopped while starting', async () => {
@@ -564,6 +603,19 @@ describe('AndroidBackend', () => {
         await expect(act('Pixel_9_Pro_API_35', { action: 'installApp', path: '/work/atlas/Atlas.app' })).rejects.toMatchObject({ code: 'device-path-refused' });
     });
 
+    test('fails a tool the emulator console refuses, which adb itself calls a success', async () => {
+        const adb = new FakeAdb();
+        const run: typeof adb.run = async (command, arguments_) =>
+            arguments_.includes('capacity') ? { exitCode: 0, stdout: 'KO: bad battery level\r\n', stderr: '' } : adb.run(command, arguments_);
+        const backend = backendWith(adb, { run });
+        const deviceId = 'Pixel_9_Pro_API_35';
+
+        await expect(
+            backend.action(deviceId, { backendId: 'android', platform: 'android', deviceId, action: 'setBattery', level: 15, charging: false })
+        ).rejects.toMatchObject({ code: 'adb-failed', message: 'KO: bad battery level' });
+        expect(await backend.detail(deviceId)).not.toHaveProperty('battery');
+    });
+
     test('says why adb refused an install', async () => {
         const adb = new FakeAdb();
         const answer = adb.run;
@@ -619,6 +671,45 @@ describe('AndroidBackend', () => {
                 null
             )
         ).rejects.toMatchObject({ code: 'device-action-unavailable' });
+    });
+
+    test('keeps saying the hinge while another list waits for a device that is still booting', async () => {
+        const adb = new FakeAdb();
+        adb.shell.set('cmd device_state state', "Committed state: DeviceState{identifier=2, name='OPENED'}\n");
+        adb.devices += 'emulator-5556 device\n';
+        let answer: (() => void) | null = null;
+        let asked: () => void = () => undefined;
+        const waiting = new Promise<void>((resolve) => (asked = resolve));
+        let hold = false;
+        const run: typeof adb.run = async (command, arguments_) => {
+            const joined = arguments_.join(' ');
+
+            if (joined === '-s emulator-5556 emu avd name') {
+                return { exitCode: 0, stdout: 'Tablet_API_34\r\nOK\r\n', stderr: '' };
+            }
+
+            if (joined.startsWith('-s emulator-5556 shell getprop sys.boot_completed')) {
+                if (hold) {
+                    await new Promise<void>((resolve) => {
+                        answer = resolve;
+                        asked();
+                    });
+                }
+
+                return { exitCode: 0, stdout: '0\n', stderr: '' };
+            }
+
+            return adb.run(command, arguments_);
+        };
+        const backend = backendWith(adb, { run, readAvds: async () => [TABLET, { ...PIXEL, foldable: true }] });
+        await backend.list();
+        hold = true;
+        const survey = backend.list();
+        await waiting;
+
+        expect(await backend.detail('Pixel_9_Pro_API_35')).toMatchObject({ hinge: 180 });
+        answer!();
+        await survey;
     });
 
     test('reads the hinge of the committed device state', () => {
