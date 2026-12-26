@@ -87,6 +87,11 @@ export async function initSubmodules(from: string, worktree: string, branch: str
     return skipped;
 }
 
+/* The paths of the submodule commits in the index of a checkout, one in conflict once although it has an entry for each side. */
+function submodulePathsIn(staged: string): Set<string> {
+    return new Set(staged.split('\0').flatMap((line) => (line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : [])));
+}
+
 /*
  * The paths of the initialized submodules of a checkout, however deep they nest, relative to it. Not `submodule status`,
  * which stops at the first submodule commit in the index that `.gitmodules` does not name.
@@ -97,14 +102,27 @@ export async function initializedSubmodules(checkout: string): Promise<string[]>
     }
 
     const names = await submoduleNames(checkout);
-    const staged = (await git(['ls-files', '--stage', '-z'], checkout)) ?? '';
-    // A path in conflict has an entry for each side.
-    const paths = new Set(staged.split('\0').flatMap((line) => (line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : [])));
     const found: string[] = [];
 
-    for (const path of paths) {
+    for (const path of submodulePathsIn((await git(['ls-files', '--stage', '-z'], checkout)) ?? '')) {
         if (names.has(path) && (await fileExists(join(checkout, path, '.git')))) {
             found.push(path, ...(await initializedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
+        }
+    }
+
+    return found;
+}
+
+/*
+ * The same with every submodule that holds a checkout, also one `.gitmodules` no longer names: its commits go with the
+ * worktree too. A checkout git cannot list throws, since an empty answer would say there is nothing to lose.
+ */
+async function populatedSubmodules(checkout: string): Promise<string[]> {
+    const found: string[] = [];
+
+    for (const path of submodulePathsIn(await gitOrThrow(['ls-files', '--stage', '-z'], checkout))) {
+        if (await fileExists(join(checkout, path, '.git'))) {
+            found.push(path, ...(await populatedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
         }
     }
 
@@ -124,7 +142,7 @@ function outermost(paths: readonly string[]): string[] {
 export async function countOwnSubmoduleCommits(worktree: string, others: readonly string[]): Promise<number> {
     let count = 0;
 
-    for (const path of await initializedSubmodules(worktree)) {
+    for (const path of await populatedSubmodules(worktree)) {
         const listed = await gitOrThrow(['rev-list', '--all', '--not', '--remotes'], join(worktree, path));
         let own = listed.split('\n').filter((commit) => commit !== '');
 
@@ -158,7 +176,7 @@ export async function countOwnSubmoduleCommits(worktree: string, others: readonl
  * Without force a worktree that holds changes keeps its submodules, and the answer is false.
  */
 export async function clearSubmodules(worktree: string, force: boolean): Promise<boolean> {
-    const paths = await initializedSubmodules(worktree);
+    const paths = await populatedSubmodules(worktree);
 
     if (paths.length === 0) {
         return true;

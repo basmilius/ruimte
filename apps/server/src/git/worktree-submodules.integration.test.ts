@@ -141,6 +141,20 @@ describe('beside a submodule commit that .gitmodules does not name', () => {
         await expect(worktrees.remove(stray, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
     });
 
+    test('a commit in a submodule that lost its entry in .gitmodules is work', async () => {
+        const { worktree } = await worktrees.add(stray, 'unmapped', { madeBy: 'verb' });
+        const extra = join(worktree.path, 'extra');
+        await gitIn(worktree.path, [...LOCAL, 'submodule', '--quiet', 'add', join(root, 'lib'), 'extra']);
+        await gitIn(worktree.path, ['config', '--file', '.gitmodules', '--remove-section', 'submodule.extra']);
+        await gitIn(worktree.path, ['add', '.gitmodules']);
+        await gitIn(worktree.path, ['commit', '--quiet', '--message', 'extra without its entry']);
+        await gitIn(extra, ['checkout', '--quiet', '-b', 'elsewhere']);
+        await gitIn(extra, ['commit', '--quiet', '--allow-empty', '--message', 'only here']);
+        await gitIn(extra, ['checkout', '--quiet', '-']);
+
+        expect(await submodules.countOwnSubmoduleCommits(worktree.path, [stray])).toBe(1);
+    });
+
     test('a merge that commits first brings the work in the submodule along', async () => {
         const { worktree } = await worktrees.add(stray, 'edited', { madeBy: 'verb' });
         const lib = join(worktree.path, 'lib');
