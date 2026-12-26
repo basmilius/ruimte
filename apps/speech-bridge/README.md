@@ -15,7 +15,6 @@ The helper picks `SpeechTranscriber` for a language it knows and falls back to `
 - `start` with `sessionId` and `language` (a BCP 47 locale)
 - `samples` with `sessionId` and `audio` (base64 f32 little-endian, mono, 16 kHz)
 - `stop` finalizes the audio and ends the utterance
-- `cancel` discards the utterance
 
 Stdout events carry `sessionId`: `ready`, `transcript` with the complete `text` and `final`, `ended`, or `failed` with `message`. Each transcript replaces the previous preview. `ready` waits until the language's model is installed, so a first dictation in a language can take a while. The client opens its microphone only after `ready`. An unexpected exit closes the microphone and drops the result.
 
