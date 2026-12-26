@@ -1,6 +1,6 @@
 import { providersOf } from '@adecore/agents-react/state';
 import { inPickerOrder } from '@ruimte/contracts';
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { currentEndpointId } from '@/state/current-endpoint';
 
 export interface MenuAgent {
@@ -17,7 +17,7 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function agentFacts(_host: MenuHost): Pick<MenuFacts, 'agents'> {
+export function agentFacts(): Pick<MenuFacts, 'agents'> {
     const { providers } = providersOf(currentEndpointId());
 
     return {

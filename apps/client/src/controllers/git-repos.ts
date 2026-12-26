@@ -230,7 +230,7 @@ export function useProjectRepos(folder: string | null): ProjectRepos {
                 setList({ key, repos: answer.repos, truncated: answer.truncated });
             },
             again: () => setNonce((count) => count + 1),
-            // The folder itself stands in until a refresh answers, as it did before the machine listed repositories.
+            // The folder itself stands in until a refresh answers.
             timedOut: () => setList((previous) => (previous?.key === key ? previous : { key, repos: soleRepo(folder), truncated: false }))
         });
     }, [transport, folder, key, nonce]);

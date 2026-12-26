@@ -4,6 +4,7 @@ import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { clickOn, mount, until } from '../../testing/dom';
 import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { RemoteFolderPicker } from './RemoteFolderPicker';
 
@@ -45,15 +46,7 @@ beforeEach(() => {
                 .map((name) => ({ name, fullPath: `${parentPath}\\${name}`, hasCanvas: false }))
         };
     });
-    useEndpoints.getState().add({
-        id: 'machine-w',
-        label: 'Office PC',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint('machine-w', 'Office PC'));
     useServers.getState().setInfo('machine-w', { platform: 'win32', home: 'C:\\ProgramData\\Ruimte', version: '1.0.0', model: null });
     disconnect = connectFakeMachine(machine, 'machine-w');
 });

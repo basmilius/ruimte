@@ -7,25 +7,13 @@ import { useSessions } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, type Mounted } from '../../testing/dom';
+import { taskOf } from '../../testing/task';
 
 const HERE = 'machine-here';
 const THERE = 'machine-there';
 
 function task(childId: string, patch: Partial<Task> = {}): Task {
-    return {
-        id: `task-${childId}`,
-        projectId: 'p1',
-        parentId: 'lead',
-        childId,
-        title: 'Lexer',
-        prompt: '',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending',
-        ...patch
-    };
+    return taskOf(`task-${childId}`, { childId, title: 'Lexer', ...patch });
 }
 
 function Line() {

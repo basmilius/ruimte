@@ -2,21 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import type { ChatInfo, ChatSubagentSummary, Task } from '@ruimte/contracts';
 import { endpointKey } from '@/state/keys';
 import { chatInfoOf } from '../../testing/chat-info';
+import { taskOf } from '../../testing/task';
 import { subagentsUnder } from './subagents';
 
-const TASK: Task = {
-    id: 'one',
-    projectId: 'project',
-    parentId: 'lead',
-    childId: 'helper',
-    title: 'Weather',
-    prompt: 'Weather',
-    status: 'open',
-    result: null,
-    createdAt: 1,
-    settledAt: null,
-    wake: 'pending'
-};
+const TASK = taskOf('one', { title: 'Weather' });
 
 const TASK_ROW: ChatSubagentSummary = { id: 'task-one', toolUseId: 'task-one', title: 'Weather', status: 'running', origin: 'ruimte', childId: 'helper' };
 

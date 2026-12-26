@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { AgentStatus, Task } from '@ruimte/contracts';
+import type { AgentStatus } from '@ruimte/contracts';
 import type { ChildWait } from '@/state/delegation';
+import { taskOf } from '../../testing/task';
 import {
     buildCombinedSidebar,
     type SidebarGroup,
@@ -115,21 +116,7 @@ function project(views: SidebarView[], activeViewId: string | null): SidebarProj
 }
 
 function childWaits(childId: string, since: number): ChildWait {
-    const task: Task = {
-        id: `task-${childId}`,
-        projectId: 'p1',
-        parentId: 'lead',
-        childId,
-        title: childId,
-        prompt: '',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending'
-    };
-
-    return { kind: 'needs-you', task, since };
+    return { kind: 'needs-you', task: taskOf(`task-${childId}`, { childId, title: childId }), since };
 }
 
 function build(views: SidebarView[], activeViewId: string | null, expanded: string[]) {

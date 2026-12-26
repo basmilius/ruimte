@@ -1,4 +1,4 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { chosenLaunchId, offersBeforeStart, worktreeTaskCandidates } from '@/launches/actions';
 import { launchViews } from '@/launches/model';
 import { useLaunches } from '@/launches/state';
@@ -26,7 +26,7 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function launchFacts(_host: MenuHost): Pick<MenuFacts, 'launches' | 'chosenLaunch' | 'beforeStart' | 'afterSettle'> {
+export function launchFacts(): Pick<MenuFacts, 'launches' | 'chosenLaunch' | 'beforeStart' | 'afterSettle'> {
     const projectId = useProject.getState().current?.projectId;
     const key = projectId === undefined ? null : endpointKey(currentEndpointId(), projectId);
     const { documents, statuses } = useLaunches.getState();

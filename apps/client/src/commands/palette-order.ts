@@ -1,7 +1,7 @@
 /* The rows a feature makes once per thing it holds, each kept at its own place in the order below. */
 export type PaletteSlot = 'language' | 'agents' | 'node-moves' | 'layouts' | 'launches' | 'before-start' | 'after-settle';
 
-export type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
+type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
 
 /*
  * The order of the palette's rows and of the Keyboard pane, by hand: what a person reaches for together stands

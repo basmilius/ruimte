@@ -4,6 +4,8 @@ import { act } from 'react';
 import { addToMachineDialog, remoteNodeDialog } from '@/machine-ui/dialogs';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { dialog } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { projectSummary } from '../../testing/project-fixtures';
@@ -29,10 +31,6 @@ let disconnectThere: () => void;
 let page: Mounted;
 let remoteUrl: string | undefined;
 let cloneFails: boolean;
-
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
-}
 
 function text(): string {
     return dialog()?.textContent ?? '';
@@ -63,15 +61,7 @@ beforeEach(async () => {
     });
     there.answer('project.open', ({ folder }) => ({ summary: projectSummary('atlas-b', 'atlas', folder ?? '') }) as never);
     there.answer('fs.create', () => ({ size: 1, mtime: 1 }) as never);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [] }, { activeViewId: null, views: {} });
     page = mount();
