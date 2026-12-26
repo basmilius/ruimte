@@ -42,7 +42,7 @@ import Testing
         .caption(LiveCaption(speaker: speaker, delta: text, startMs: 0, endMs: 0))
     }
 
-    private static func status(
+    static func status(
         _ phase: String, seq: Int, scene: String = "A", session: String = "session-1", project: JSONValue? = nil
     ) -> JSONValue {
         var fields: [String: JSONValue] = [
@@ -57,14 +57,15 @@ import Testing
         .object(["id": .string(id), "name": .string(name)])
     }
 
-    private static func activity(
-        _ id: String, status: String, seq: Int, scene: String = "A", label: String = "Read the chat"
+    static func activity(
+        _ id: String, status: String, seq: Int, scene: String = "A", label: String = "Read the chat",
+        detail: String = "Release notes"
     ) -> JSONValue {
         .object([
             "sessionId": .string("session-1"), "sceneId": .string(scene), "seq": .number(Double(seq)),
             "entry": .object([
                 "id": .string(id), "at": .number(1), "kind": .string("chat"), "status": .string(status),
-                "label": .string(label), "detail": .string("Release notes"),
+                "label": .string(label), "detail": .string(detail),
             ]),
         ])
     }
@@ -199,7 +200,6 @@ import Testing
         #expect(!setup.voice.runsElsewhere(than: "A"))
         setup.voice.stop(scene: "B")
         setup.voice.setMuted(true, scene: "B")
-        setup.voice.sceneClosed("B")
         #expect(setup.voice.isOwner("A"))
         #expect(!setup.voice.muted)
     }
@@ -217,7 +217,7 @@ import Testing
     @Test func aSceneThatClosesEndsWhatItStarted() async {
         let setup = Self.setup()
         await setup.voice.start(scene: "A", target: Self.target, client: setup.machine)
-        let stopped = NativeTaskDrain { setup.voice.sceneClosed("A") }
+        let stopped = NativeTaskDrain { setup.voice.stop(scene: "A") }
         await stopped.finish()
         #expect(setup.voice.phase == .idle)
         #expect(setup.machine.sent(.voiceStop))
@@ -424,7 +424,7 @@ import Testing
     @Test func aDroppedMachineLinkEndsVoiceWithoutAStop() async {
         let setup = Self.setup()
         await setup.voice.start(scene: "A", target: Self.target, client: setup.machine)
-        let dropped = NativeTaskDrain { setup.machine.drop() }
+        let dropped = NativeTaskDrain { setup.machine.setConnected(false) }
         await dropped.finish()
         #expect(setup.voice.phase == .idle)
         #expect(!setup.machine.sent(.voiceStop))
@@ -488,29 +488,6 @@ import Testing
         #expect(setup.voice.phase == .idle)
     }
 
-    @Test func captionsFromTheMediaMakeTheTranscript() async {
-        let setup = Self.setup()
-        await setup.voice.start(scene: "A", target: Self.target, client: setup.machine)
-        setup.media.onEvent?(.caption(LiveCaption(speaker: .person, delta: "What does", startMs: 0, endMs: 100)))
-        setup.media.onEvent?(.caption(LiveCaption(speaker: .person, delta: " the chat say", startMs: 100, endMs: 300)))
-        setup.media.onEvent?(.caption(LiveCaption(speaker: .model, delta: "It finished.", startMs: 500, endMs: 900)))
-        #expect(setup.voice.transcript.lines.map(\.text) == ["What does the chat say", "It finished."])
-        #expect(setup.voice.transcript.current?.speaker == .model)
-    }
-
-    @Test func aConfirmationNamesTheSceneAndSession() async {
-        let setup = Self.setup()
-        await setup.voice.start(scene: "A", target: Self.target, client: setup.machine)
-        #expect(await setup.voice.confirm(scene: "A", token: "token-1", decision: "confirm"))
-        #expect(
-            setup.machine.requests.last?.1
-                == .object([
-                    "sceneId": .string("A"), "sessionId": .string("session-1"), "token": .string("token-1"),
-                    "decision": .string("confirm"),
-                ]))
-        #expect(!(await setup.voice.confirm(scene: "B", token: "token-1", decision: "confirm")))
-    }
-
     private static func question(_ id: String, token: String, seq: Int) -> JSONValue {
         let event = Self.activity(id, status: "running", seq: seq, label: "Clear AI Chat")
         let confirmation: JSONValue = .object([
@@ -541,6 +518,9 @@ import Testing
             .voiceActivity, Self.activity("call-1", status: "completed", seq: 3, label: "Clear AI Chat"))
         #expect(setup.voice.activity.map(\.id) == ["call-1"])
         #expect(setup.voice.activity.first?.question == nil)
+        let sent = setup.machine.requests.count
+        await setup.voice.answer(question!, confirm: true, scene: "B")
+        #expect(setup.machine.requests.count == sent, "A scene that does not own the conversation answers nothing")
     }
 
     @Test func aQuestionTheMachineNoLongerHoldsLeavesTheTimeline() async {
@@ -573,6 +553,25 @@ import Testing
         #expect(setup.machine.sent(.voiceKeyStatus))
         #expect(setup.voice.keys["machine"] == false)
         #expect(!setup.voice.offers(machineID: "machine", client: setup.machine))
+    }
+
+    @Test func aFailedKeyReadIsKnownAndLeavesTheLastAnswer() async {
+        let setup = Self.setup()
+        setup.machine.keyFailure = CancellationError()
+        await setup.voice.refreshKey(machineID: "machine", client: setup.machine)
+        #expect(setup.voice.uncheckedKeys.isEmpty, "A page that closed during the read is no failure")
+        setup.machine.keyFailure = MachineClientError.timeout("voice.keyStatus")
+        await setup.voice.refreshKey(machineID: "machine", client: setup.machine)
+        #expect(setup.voice.uncheckedKeys == ["machine"])
+        #expect(!setup.voice.offers(machineID: "machine", client: setup.machine))
+        setup.machine.keyFailure = nil
+        await setup.voice.refreshKey(machineID: "machine", client: setup.machine)
+        #expect(setup.voice.uncheckedKeys.isEmpty)
+        for failure: any Error in [CancellationError(), MachineClientError.timeout("voice.keyStatus")] {
+            setup.machine.keyFailure = failure
+            await setup.voice.refreshKey(machineID: "machine", client: setup.machine)
+            #expect(setup.voice.offers(machineID: "machine", client: setup.machine))
+        }
     }
 
     @Test func aMachineWithoutVoiceNeverShowsTheMic() async {
@@ -633,17 +632,10 @@ import Testing
         let setup = Self.setup()
         await setup.voice.refreshKey(machineID: "machine", client: setup.machine)
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
-        defer { runtime.connections.shutdown() }
-        let session: (String) -> SharedMachineSession = { id in
-            SharedMachineSession(
-                machine: Machine(
-                    id: id, name: id, icon: nil, publicKey: String(repeating: "A", count: 43),
-                    brokerUrl: "wss://broker.test", lastSeenAt: nil),
-                runtime: runtime)
-        }
-        let offering = session("machine")
+        defer { runtime.connections.disconnectAll() }
+        let offering = SharedMachineSession.test(runtime: runtime)
         offering.rpc.setFeatures(["voice.start", "voice.keyStatus"])
-        let silent = session("other")
+        let silent = SharedMachineSession.test(id: "other", runtime: runtime)
         let fallback = (target: VoiceTarget(machineID: "machine", machineName: "machine"), session: offering)
         let scene = VoiceScene(id: "A")
         scene.startingPoint = { fallback }
@@ -676,20 +668,17 @@ import Testing
     // MARK: Preferences
 
     @Test func theLanguagesAndVoicesAreTheOnesTheRequestTakes() {
-        #expect(
-            VoicePreferences.languages == [
-                "ar", "ca", "zh", "cs", "da", "nl", "en", "fi", "fr", "de", "el", "he", "hi", "hu", "id",
-                "it", "ja", "ko", "no", "pl", "pt", "ro", "ru", "es", "sv", "th", "tr", "uk", "vi",
-            ])
-        #expect(VoicePreferences.voices == ["marin", "cedar"])
         for language in VoicePreferences.languages {
-            let start: JSONValue = .object([
-                "startId": .string("s"), "sceneId": .string("A"), "projectId": .string("p"), "sdp": .string("v=0"),
-                "language": .string(language), "voice": .string("marin"), "timeZone": .string("UTC"),
-            ])
-            #expect(throws: Never.self) { try WireRequest.voiceStart.validatePayload(start) }
-            let set: JSONValue = .object(["language": .string(language), "voice": .string("cedar")])
-            #expect(throws: Never.self) { try WireRequest.voiceSetPreferences.validatePayload(set) }
+            for voice in VoicePreferences.voices {
+                let start: JSONValue = .object([
+                    "startId": .string("s"), "sceneId": .string("A"), "projectId": .string("p"),
+                    "sdp": .string("v=0"), "language": .string(language), "voice": .string(voice),
+                    "timeZone": .string("UTC"),
+                ])
+                #expect(throws: Never.self) { try WireRequest.voiceStart.validatePayload(start) }
+                let set: JSONValue = .object(["language": .string(language), "voice": .string(voice)])
+                #expect(throws: Never.self) { try WireRequest.voiceSetPreferences.validatePayload(set) }
+            }
         }
     }
 

@@ -372,6 +372,7 @@ private actor FakeAccountAPI: AccountAPI {
             .accountsList: { _ in
                 .object(["accounts": .object(["claude": .object(["kind": .string("claude")])]), "statuses": .array([])])
             },
+            .endpointInfo: { _ in Self.endpoint },
         ])
         machine.refusals[.accountsList] = "failed"
         let model = MachineAgentsModel(client: machine)
@@ -383,6 +384,27 @@ private actor FakeAccountAPI: AccountAPI {
         XCTAssertNil(model.state.problem)
         XCTAssertEqual(model.agents.first?.accounts.map(\.id), ["claude"])
     }
+
+    @MainActor func testAnEndpointReadThatFailedSaysSoAndKeepsTheSwitches() async {
+        let machine = ScriptedMachine([
+            .providerList: { _ in ProviderWire.list([ProviderWire.provider("claude")]) },
+            .accountsList: { _ in .object(["accounts": .object([:]), "statuses": .array([])]) },
+            .endpointInfo: { _ in Self.endpoint },
+        ])
+        let model = MachineAgentsModel(client: machine)
+        await model.load()
+        XCTAssertNil(model.state.problem)
+        machine.refusals[.endpointInfo] = "failed"
+        await model.load()
+        XCTAssertNotNil(model.state.problem)
+        XCTAssertEqual(model.endpoint?.visualReplies, true)
+    }
+
+    private static let endpoint = JSONValue.object([
+        "id": .string("studio"), "label": .string("Studio"), "nameSource": .string("default"),
+        "platform": .string("darwin"), "version": .string("0.42.1"), "reachability": .string("lan"),
+        "authenticated": .bool(true), "icon": .null, "visualReplies": .bool(true),
+    ])
 
     @MainActor func testTheAgentsSettingsFollowTheMachineOrder() {
         let providers = [ProviderWire.provider("claude").providerInfo]

@@ -253,10 +253,6 @@ enum VoiceStyle {
         }
     }
 
-    static func place(_ target: VoiceTarget) -> String {
-        [target.projectName ?? "", target.machineName ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
     /// Where the reply plays and where the audio goes.
     static func route(_ route: String?, machine: String?) -> String {
         let machine = machine.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "your machine")

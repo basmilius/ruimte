@@ -57,19 +57,22 @@ enum EndpointSwitch: String, CaseIterable {
         await state.read(loaded: !agents.isEmpty) { stillTheLatest in
             let providers = try await AgentCatalog.load(client)
             var accounts = snapshot
-            var accountsFailure: (any Error)?
+            var endpoint: EndpointInfo?
+            var failure: (any Error)?
             do {
                 accounts = try await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
-            } catch { accountsFailure = error }
-            let endpoint = try? await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            } catch { failure = error }
+            do {
+                endpoint = try await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            } catch { failure = failure ?? error }
             let computer = try? await client.request(.computerStatus)
             try stillTheLatest()
             self.providers = providers
             snapshot = accounts
             agents = Self.agents(providers: providers, accounts: accounts)
-            self.endpoint = endpoint
+            if let endpoint { self.endpoint = endpoint }
             self.computer = computer?["present"] == .bool(true) ? computer : nil
-            if let accountsFailure { throw accountsFailure }
+            if let failure { throw failure }
         }
     }
 

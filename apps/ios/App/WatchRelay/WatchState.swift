@@ -33,17 +33,12 @@ enum WatchState {
     /// A page per request of a chat. A terminal and a card only the iPhone shows are a page without an answer.
     static func requests(_ entry: ProjectViewEntry) -> [WatchRequest] {
         func page(_ kind: WatchRequest.Kind, _ request: NowRequest? = nil) -> WatchRequest {
-            var page = WatchRequest(
-                kind: kind, machineID: entry.target.machineID, nodeID: entry.target.itemID, title: entry.title,
-                project: entry.projectName, provider: entry.agent?.provider)
-            if let request {
-                page = WatchRequest(
-                    kind: kind, machineID: page.machineID, nodeID: page.nodeID, chatID: entry.requestChatID,
-                    requestID: request.requestID, revision: revision(of: request), title: page.title,
-                    project: page.project, provider: page.provider,
-                    waitingSince: request.createdAt > 0 ? date(request.createdAt) : nil)
-            }
-            return page
+            WatchRequest(
+                kind: kind, machineID: entry.target.machineID, nodeID: entry.target.itemID,
+                chatID: request == nil ? nil : entry.requestChatID, requestID: request?.requestID,
+                revision: request.map(revision(of:)), title: entry.title, project: entry.projectName,
+                provider: entry.agent?.provider,
+                waitingSince: request.flatMap { $0.createdAt > 0 ? date($0.createdAt) : nil })
         }
         guard entry.kind == "chat" else { return [page(entry.kind == "terminal" ? .terminal : .phone)] }
         guard !entry.requests.isEmpty else { return [page(.phone)] }
