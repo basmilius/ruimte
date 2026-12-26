@@ -10,7 +10,7 @@ export interface ExportChoice {
 export type ExportOutcome = { kind: 'saved'; path: string } | { kind: 'canceled' } | { kind: 'failed'; message: string };
 
 export function isMarkdown(extension: string | undefined): boolean {
-    return extension === 'md' || extension === 'markdown';
+    return /^(md|markdown)$/i.test(extension ?? '');
 }
 
 /* `notes/plan.md` becomes `notes/plan.pdf`. */
@@ -18,8 +18,9 @@ export function pdfPathOf(path: string): string {
     return path.replace(/\.(md|markdown)$/i, '') + '.pdf';
 }
 
+// A file open in the editor has the path of its machine, with backslashes on Windows.
 function nameOf(path: string): string {
-    return path.slice(path.lastIndexOf('/') + 1);
+    return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 }
 
 /*

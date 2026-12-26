@@ -48,7 +48,7 @@ const dialog = defineOverlay<{ path: string }>({
 });
 
 function markdown(extension?: string): boolean {
-    return extension === 'md' || extension === 'markdown';
+    return /^(md|markdown)$/i.test(extension ?? '');
 }
 
 defineAction({
@@ -97,7 +97,7 @@ export function exportPdf(path: string, theme: 'light' | 'dark', to: 'dialog' | 
         }
 
         if (to === 'beside') {
-            const written = await files.writeBytes(path.replace(/\.(md|markdown)$/, '.pdf'), pdf.value, {
+            const written = await files.writeBytes(path.replace(/\.(md|markdown)$/i, '.pdf'), pdf.value, {
                 replace: true
             });
 
