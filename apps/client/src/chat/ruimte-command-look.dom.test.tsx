@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatInfo, ChatItem, ProjectCanvasView } from '@ruimte/contracts';
-import { layOutChat, mount, openToolCall, type Mounted } from '../../testing/dom';
+import type { ChatItem, ProjectCanvasView } from '@ruimte/contracts';
+import { chatInfoOf } from '../../testing/chat-info';
+import { openChatPage } from '../../testing/chat-page';
+import { clickOn, layOutChat, openToolCall, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { chatView } from '../../testing/project-fixtures';
 
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true });
 
@@ -19,47 +21,33 @@ const CANVAS: ProjectCanvasView = {
 
 // A chat view per test, named apart from the last test's, so no row of one test is in the next.
 let views = 0;
-let chatId: string;
-let machine: FakeMachine;
-let workspace: FakeWorkspace;
 let page: Mounted;
+let close: () => Promise<void>;
 let restoreLayout: () => void;
 
-function infoOf(id: string): ChatInfo {
-    return {
-        chatId: id,
-        provider: 'claude',
-        cwd: '/work/atlas',
-        agentSessionId: null,
-        model: null,
-        selection: { model: 'model', options: {} },
-        runtimeMode: 'supervised',
-        status: 'idle',
-        running: false,
-        activeTurnId: null,
-        slashCommands: [],
-        usage: { turns: 1, contextTokens: 0, contextWindow: 200_000, costUsd: 0 },
-        background: []
-    } as unknown as ChatInfo;
+function toolCall(id: string, name: string, input: Record<string, unknown>, output: string): ChatItem {
+    return { id, kind: 'tool', createdAt: 1, turnId: null, toolUseId: id, name, input, output, state: 'done', parentToolUseId: null } as ChatItem;
 }
 
-function shellCall(id: string, command: string, createdAt: number): ChatItem {
-    return {
-        id,
-        kind: 'tool',
-        createdAt,
-        turnId: null,
-        toolUseId: id,
-        name: 'Bash',
-        input: { command },
-        output: '',
-        state: 'done',
-        parentToolUseId: null
-    } as ChatItem;
+function shellCall(id: string, command: string, output = ''): ChatItem {
+    return toolCall(id, 'Bash', { command }, output);
 }
 
-function reply(id: string, createdAt: number): ChatItem {
-    return { id, kind: 'assistant', createdAt, turnId: null, text: 'Done.', streaming: false } as ChatItem;
+/* A chat with these calls in it and a reply after each, so none folds into the next, and the calls of `opened` unfolded. */
+async function openChat(calls: ChatItem[], opened: string[]): Promise<void> {
+    views += 1;
+    const items = calls.flatMap((call, i): ChatItem[] => [
+        { ...call, createdAt: i * 2 + 1 },
+        { id: `reply-${i}`, kind: 'assistant', createdAt: i * 2 + 2, turnId: null, text: 'Done.', streaming: false }
+    ]);
+    const machine = new FakeMachine();
+    machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
+    machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items, seq: 1 }) as never);
+    ({ page, close } = await openChatPage(machine, [chatView(`chat-look${views}`), CANVAS]));
+
+    for (const id of opened) {
+        await openToolCall(page.host, id);
+    }
 }
 
 /* The line of a call as a person reads it, its time left out. */
@@ -73,51 +61,29 @@ function lineOf(itemId: string): string | null {
     return copy.textContent;
 }
 
-beforeEach(async () => {
+beforeEach(() => {
     restoreLayout = layOutChat();
-    views += 1;
-    chatId = `chat-look${views}`;
-    machine = new FakeMachine();
-    machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
-    machine.answer(
-        'chat.attach',
-        ({ chatId: attached }) =>
-            ({
-                info: infoOf(attached),
-                items: [
-                    shellCall('call-click', 'ruimte-context computer click "Ruimte Dev" --element 438 --state 2>&1 | head', 1),
-                    reply('reply-1', 2),
-                    shellCall('call-go', 'ruimte-context browser go browser-3f2a9k1d --url https://ruimte.app/download --view main', 3),
-                    reply('reply-2', 4),
-                    shellCall('call-plain', 'ls -la', 5),
-                    reply('reply-3', 6),
-                    {
-                        ...shellCall('call-note', "ruimte-context notify browser-3f2a9k1d --text 'Pick it up'", 7),
-                        output: 'notified\tbrowser-3f2a9k1d\tnow\tdetail\tDownloads'
-                    } as ChatItem,
-                    reply('reply-4', 8),
-                    {
-                        ...shellCall('call-gone', "ruimte-context notify chat-gone --text 'Are you there'", 9),
-                        output: 'notified\tchat-gone\twaiting\tdetail'
-                    } as ChatItem
-                ],
-                seq: 1
-            }) as never
-    );
-    const chat = { kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } };
-    workspace = await openFakeWorkspace(machine, { views: [chat, CANVAS] } as never, { activeViewId: chatId, views: {} });
-    page = mount();
-    await page.renderApp();
-    await openToolCall(page.host, 'call-go');
 });
 
 afterEach(async () => {
-    await page.unmount();
-    workspace.close();
+    await close();
     restoreLayout();
 });
 
 describe('a ruimte-context call in a chat', () => {
+    beforeEach(async () => {
+        await openChat(
+            [
+                shellCall('call-click', 'ruimte-context computer click "Ruimte Dev" --element 438 --state 2>&1 | head'),
+                shellCall('call-go', 'ruimte-context browser go browser-3f2a9k1d --url https://ruimte.app/download --view main'),
+                shellCall('call-plain', 'ls -la'),
+                shellCall('call-note', "ruimte-context notify browser-3f2a9k1d --text 'Pick it up'", 'notified\tbrowser-3f2a9k1d\tnow\tdetail\tDownloads'),
+                shellCall('call-gone', "ruimte-context notify chat-gone --text 'Are you there'", 'notified\tchat-gone\twaiting\tdetail')
+            ],
+            ['call-go']
+        );
+    });
+
     test('reads as the part of Ruimte it works on, without the program and the shell around it', () => {
         expect(lineOf('call-click')).toBe('Ruimte Computer Useclick "Ruimte Dev" --element 438 --state+ head');
         expect(page.host.querySelector('[data-find-item="call-click"] .font-semibold')?.textContent).toBe('Ruimte');
@@ -145,5 +111,40 @@ describe('a ruimte-context call in a chat', () => {
         const gone = page.host.querySelector('[data-find-item="call-gone"]')!;
         expect(gone.textContent).toContain('Not in this project');
         expect(gone.parentElement?.textContent).toContain('Waiting for its next turn');
+    });
+});
+
+describe('a tool of the machine in a chat', () => {
+    beforeEach(async () => {
+        await openChat(
+            [
+                toolCall('call-new', 'mcp__ruimte__node_new', { kind: 'note', title: 'Open punten', view: 'main' }, 'note-klvigszm\tnote\tmain'),
+                toolCall('call-go', 'ruimte/browser_go', { id: 'browser-3f2a9k1d', url: 'https://ruimte.app/download' }, 'went')
+            ],
+            ['call-new', 'call-go']
+        );
+    });
+
+    test('reads as the part of Ruimte it works on, with its fields, in place of the MCP name', () => {
+        const line = lineOf('call-new')!;
+        expect(line).toBe('Ruimte Canvasnode new kind=note title="Open punten" view=#Feature: Viewsmain');
+        expect(page.host.querySelector('[data-find-item="call-new"] .font-semibold')?.textContent).toBe('Ruimte');
+        expect(line).not.toContain('mcp__ruimte__node_new');
+    });
+
+    test('draws a node it names as the reference chip of a message, in any CLI shape, the id still behind it', () => {
+        expect(lineOf('call-go')).toStartWith('Ruimte Browsergo id=Feature: Views#Downloads');
+        const chips = [...page.host.querySelectorAll('[data-find-item="call-go"] [data-chip="reference"]')];
+        expect(chips.map((chip) => [chip.getAttribute('data-chip-value'), chip.getAttribute('data-chip-name'), chip.getAttribute('role')])).toEqual([
+            ['browser-3f2a9k1d', 'Downloads', 'button']
+        ]);
+        const hidden = [...page.host.querySelectorAll('[data-find-item="call-go"] .sr-only')].map((element) => element.textContent);
+        expect(hidden).toEqual(['#', 'browser-3f2a9k1d']);
+    });
+
+    test('opens a view it names from its chip, as a message does', async () => {
+        const chip = page.host.querySelector('[data-find-item="call-new"] [data-chip="reference"][data-chip-value="main"]');
+        await clickOn(chip);
+        await until(() => page.host.querySelector('[data-split-cell][data-view-id="main"]') !== null);
     });
 });

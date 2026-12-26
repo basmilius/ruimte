@@ -10,7 +10,6 @@ import { ComposerDictation } from '@/chat/ComposerDictation';
 import { useSkillsOf } from '@/chat/host-skills';
 import { openNewChatAfterSend } from '@/chat/new-chat-after-send';
 import { prepareCodeBlockAction } from '@/chat/prepare-code-block';
-import { useProjectChats } from '@/chat/project-chats';
 import { MarkdownImage, ReadImage } from '@/chat/ReadImage';
 import { openReference, outsideReference, useReferables } from '@/chat/referables';
 import { ReferenceGlyph } from '@/chat/ReferenceGlyph';
@@ -106,7 +105,6 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
             answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)
     },
     openNewChat: (endpointId, chatId) => void openNewChatAfterSend(endpointId, chatId),
-    useReferableChats: useProjectChats,
     useReferables,
     ReferenceIcon: ReferenceGlyph,
     openReference,

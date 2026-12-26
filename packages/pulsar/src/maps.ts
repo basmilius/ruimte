@@ -18,7 +18,7 @@ export const MapsTicketSchema = z.object({
     ticket: z.string().regex(/^[A-Za-z0-9_-]{43}\.[1-9]\d{0,15}\.[A-Za-z0-9_-]{43}$/, 'Expected a maps ticket'),
     expiresAt: z.number().int().min(1),
     // The address book's clock when it issued the ticket, so a client with a clock of its own measures the lifetime from its arrival.
-    issuedAt: z.number().int().min(0).optional()
+    issuedAt: z.number().int().min(0)
 });
 export type MapsTicket = z.infer<typeof MapsTicketSchema>;
 
@@ -85,7 +85,7 @@ export async function verifyMapsPath(secret: string, text: string, mac: string):
     );
 }
 
-export async function signMapsTicket(secret: string, subject: string, expiresAt: number): Promise<MapsTicket> {
+export async function signMapsTicket(secret: string, subject: string, expiresAt: number): Promise<Omit<MapsTicket, 'issuedAt'>> {
     const mac = await crypto.subtle.sign('HMAC', await hmacKey(secretOf(secret), 'sign'), new TextEncoder().encode(mapsTicketBytes(subject, expiresAt)));
     return { ticket: `${subject}.${expiresAt}.${toBase64Url(mac)}`, expiresAt };
 }
@@ -135,5 +135,3 @@ export const MAPS_ERROR_STATUS: Readonly<Record<MapsErrorCode, number>> = {
     upstream: 502,
     internal: 500
 };
-
-export const MapsErrorSchema = z.object({ error: z.object({ code: MapsErrorCodeSchema, message: z.string().max(512) }) });

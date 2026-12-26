@@ -50,4 +50,13 @@ describe('the image an agent read', () => {
         await draw('/work/atlas/gone.png');
         await until(() => page.host.textContent!.includes('That file is no longer there'));
     });
+
+    test('that the machine could not read for another reason says that reason, and is never called gone', async () => {
+        machine.answer('fs.read', () => {
+            throw new TransportError('timeout', 'The machine did not answer in time');
+        });
+        await draw('/work/atlas/slow.png');
+        await until(() => page.host.textContent!.includes('The machine did not answer in time'));
+        expect(page.host.textContent).not.toContain('That file is no longer there');
+    });
 });

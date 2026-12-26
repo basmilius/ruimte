@@ -61,7 +61,7 @@ function besideOriginal(original: Pick<CanvasNode, 'x' | 'y' | 'w'>): { x: numbe
  */
 export function ForkDialog() {
     const { t } = useTranslation('shell');
-    const fork = forkDialog.useRequest((request) => request);
+    const fork = forkDialog.useRequest();
     const close = (): void => forkDialog.set(null);
     return (
         <Dialog.Root open={fork !== null} onOpenChange={(open) => !open && close()}>
@@ -351,15 +351,20 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
     );
 }
 
-/* What the machine says about the chat's folder; null while it is asked, and a machine that cannot say offers no worktree. */
-function useForkInfo(chatId: string, turnId: string): ChatForkInfoResult | null {
+interface FolderRead extends ChatForkInfoResult {
+    /* Why the machine could not look at the folder, which then offers no worktree. */
+    failure?: string;
+}
+
+/* What the machine says about the chat's folder; null while it is asked. */
+function useForkInfo(chatId: string, turnId: string): FolderRead | null {
     const transport = useTransport();
-    const [folder, setFolder] = useState<ChatForkInfoResult | null>(null);
+    const [folder, setFolder] = useState<FolderRead | null>(null);
     useEffect(() => {
         let current = true;
         transport
             .request('chat.forkInfo', { chatId, turnId })
-            .catch(() => ({ repository: false, branches: [], branch: null, filesAfterTurn: false }))
+            .catch((e: unknown): FolderRead => ({ repository: false, branches: [], branch: null, filesAfterTurn: false, failure: messageOf(e) }))
             .then((answer) => {
                 if (current) {
                     setFolder(answer);
@@ -419,7 +424,7 @@ function ForkCliFields({ providers, chosen, accountChoice, handoff, onModel, onA
 }
 
 interface ForkFolderProps {
-    folder: ChatForkInfoResult | null;
+    folder: FolderRead | null;
     last: boolean;
     inWorktree: boolean;
     onInWorktree(inWorktree: boolean): void;
@@ -444,7 +449,7 @@ function ForkFolder({ folder, last, inWorktree, onInWorktree, branch, onBranch, 
     if (!folder.repository) {
         return (
             <p className="mt-3 text-sm text-text-muted">
-                {t('fork.noRepository')}
+                {folder.failure === undefined ? t('fork.noRepository') : t('fork.folderUnread', { reason: folder.failure })}
                 {sharedNote === null ? '' : ` ${sharedNote}`}
             </p>
         );

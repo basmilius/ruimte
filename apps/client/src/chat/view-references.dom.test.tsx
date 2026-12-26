@@ -1,68 +1,31 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { EditorView } from '@codemirror/view';
-import type { EndpointInfo, ProjectView } from '@ruimte/contracts';
+import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { useServers } from '@/state/server';
-import { startServerInfo } from '@/workspace/server-info';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { FakeMachine } from '../../testing/fake-machine';
-import { claudeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-
-const MACHINE = 'fake-machine';
+import { composerMachine, openComposerPage, type ComposerPage } from '../../testing/chat-page';
+import { clickOn, layOutChat, pressKey, until, type Mounted } from '../../testing/dom';
+import type { FakeMachine } from '../../testing/fake-machine';
+import { chatView } from '../../testing/project-fixtures';
 
 // Named apart from the other chat tests, so no draft of theirs is in this composer.
-const LEAD: ProjectView = { kind: 'chat', id: 'chat-refs-lead', name: 'Lead', node: { provider: 'claude' } };
-const PLANNER: ProjectView = { kind: 'chat', id: 'chat-refs-planner', name: 'Planner', node: { provider: 'claude' } };
+const LEAD = chatView('chat-refs-lead', 'Lead');
+const PLANNER = chatView('chat-refs-planner', 'Planner');
 const SKETCH: ProjectView = { kind: 'drawing', id: 'drawing-schets', name: 'Schets', icon: { kind: 'lucide', value: 'brain' } };
 
-const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, attachments: true, mentions: true, slashCommands: true });
-
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
+let chat: ComposerPage;
 let page: Mounted;
-let stopInfo: () => void;
 
 afterEach(async () => {
-    stopInfo();
-    await page.unmount();
-    workspace.close();
+    await chat.close();
 });
 
 /* A machine that says whether it resolves references, with the lead chat in front. */
 async function open(viewReferences: boolean, items: object[] = []): Promise<void> {
-    machine = new FakeMachine();
-    const info: EndpointInfo = {
-        id: MACHINE,
-        label: 'Fake machine',
-        platform: 'darwin',
-        version: '1',
-        reachability: 'lan',
-        authenticated: true,
-        viewReferences
-    };
-    machine.answer('endpoint.info', () => info);
-    machine.answer('provider.list', () => ({ providers: [CLAUDE] }));
+    machine = composerMachine({ viewReferences });
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === LEAD.id ? items : [], seq: items.length }) as never);
-    machine.answer('chat.send', () => ({ queued: false, turnId: 'turn-1' }));
-    workspace = await openFakeWorkspace(machine, { views: [LEAD, PLANNER, SKETCH] } as never, { activeViewId: LEAD.id, views: {} });
-    stopInfo = startServerInfo();
-    page = mount();
-    await page.renderApp();
-    await until(() => composer() !== null && useServers.getState().byEndpoint[MACHINE] !== undefined);
-}
-
-function composer(): EditorView | null {
-    const content = page.host.querySelector(`[data-split-cell][data-view-id="${LEAD.id}"] .cm-content`);
-    return content === null ? null : EditorView.findFromDOM(content as HTMLElement);
-}
-
-async function type(words: string): Promise<void> {
-    await act(async () => {
-        const view = composer()!;
-        view.dispatch(view.state.replaceSelection(words), { userEvent: 'input.type' });
-    });
+    chat = await openComposerPage(machine, [LEAD, PLANNER, SKETCH]);
+    page = chat.page;
 }
 
 function options(): Element[] {
@@ -76,29 +39,29 @@ function option(name: string): Element | null {
 describe('a # in the composer', () => {
     test('offers the drawing under the icon picked for it, puts it in the text as a chip and sends its id', async () => {
         await open(true);
-        await type('Draw a sun in #Sch');
+        await chat.type('Draw a sun in #Sch');
         await until(() => option('Schets') !== null);
         expect(option('Schets')?.textContent).toBe('Schets');
         expect(option('Schets')?.querySelector('svg.lucide-brain')).not.toBeNull();
         await clickOn(option('Schets'));
-        expect(composer()!.state.doc.toString()).toBe('Draw a sun in #Schets ');
+        expect(chat.composer()!.state.doc.toString()).toBe('Draw a sun in #Schets ');
         const chip = [...page.host.querySelectorAll('.cm-content span')].find((span) => span.className.includes('bg-text/8'));
         expect(chip?.textContent).toBe('Schets');
         await until(() => chip?.querySelector('svg.lucide-brain') != null);
-        await pressKey(composer()!.contentDOM, 'Enter');
+        await pressKey(chat.composer()!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: LEAD.id, text: 'Draw a sun in #Schets', references: [SKETCH.id], chats: [] });
     });
 
     test('on a machine from before references offers chats only, and sends them as chats', async () => {
         await open(false);
-        await type('#Sch');
+        await chat.type('#Sch');
         expect(options()).toEqual([]);
-        await act(async () => composer()!.dispatch({ changes: { from: 0, to: composer()!.state.doc.length } }));
-        await type('Ask #Pla');
+        await act(async () => chat.composer()!.dispatch({ changes: { from: 0, to: chat.composer()!.state.doc.length } }));
+        await chat.type('Ask #Pla');
         await until(() => option('Planner') !== null);
         await clickOn(option('Planner'));
-        await pressKey(composer()!.contentDOM, 'Enter');
+        await pressKey(chat.composer()!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         const sent = machine.requests('chat.send')[0]!;
         expect(sent).toMatchObject({ text: 'Ask #Planner', chats: [PLANNER.id] });
@@ -122,6 +85,25 @@ function clipboardOf() {
     };
 }
 
+/* What a click on a copy button or row writes. It goes through a copy event, which happy-dom does not fire for the command itself. */
+async function copiedBy(target: Element | null): Promise<ReturnType<typeof clipboardOf>> {
+    const clipboard = clipboardOf();
+    const original = document.execCommand;
+
+    document.execCommand = () => {
+        document.dispatchEvent(Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: clipboard }));
+        return true;
+    };
+
+    try {
+        await clickOn(target);
+    } finally {
+        document.execCommand = original;
+    }
+
+    return clipboard;
+}
+
 describe('a # after the message went out', () => {
     let restoreLayout: () => void;
 
@@ -142,19 +124,8 @@ describe('a # after the message went out', () => {
         expect([...cell().querySelectorAll('[data-chip="reference"]')].map((chip) => chip.getAttribute('data-chip-value'))).toEqual([SKETCH.id, SKETCH.id]);
         expect(cell().querySelectorAll('[data-chip="reference"] svg.lucide-brain')).toHaveLength(2);
 
-        // The copy goes through a copy event, which happy-dom does not fire for the command itself.
-        const clipboard = clipboardOf();
-        const original = document.execCommand;
-        document.execCommand = () => {
-            document.dispatchEvent(Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: clipboard }));
-            return true;
-        };
-        try {
-            const message = cell().querySelector('[data-find-item="asked"]')!.closest('.group\\/message')!;
-            await clickOn(message.querySelector('[aria-label="Copy message"]'));
-        } finally {
-            document.execCommand = original;
-        }
+        const message = cell().querySelector('[data-find-item="asked"]')!.closest('.group\\/message')!;
+        const clipboard = await copiedBy(message.querySelector('[aria-label="Copy message"]'));
         expect(clipboard.data['text/plain']).toBe('Look at #Schets');
         expect(JSON.parse(clipboard.data['application/x-adecore-chips']!)).toEqual({
             text: 'Look at #Schets',
@@ -174,10 +145,10 @@ describe('a # after the message went out', () => {
 
         await act(async () => {
             const event = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: clipboard });
-            composer()!.contentDOM.dispatchEvent(event);
+            chat.composer()!.contentDOM.dispatchEvent(event);
         });
-        expect(composer()!.state.doc.toString()).toBe('Look at #Schets');
-        await pressKey(composer()!.contentDOM, 'Enter');
+        expect(chat.composer()!.state.doc.toString()).toBe('Look at #Schets');
+        await pressKey(chat.composer()!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ text: 'Look at #Schets', references: [SKETCH.id] });
     });
@@ -196,17 +167,7 @@ describe('a # after the message went out', () => {
             ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((candidate) => candidate.textContent?.includes('Copy message'));
         await until(() => item() !== undefined);
 
-        const clipboard = clipboardOf();
-        const original = document.execCommand;
-        document.execCommand = () => {
-            document.dispatchEvent(Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: clipboard }));
-            return true;
-        };
-        try {
-            await clickOn(item() ?? null);
-        } finally {
-            document.execCommand = original;
-        }
+        const clipboard = await copiedBy(item() ?? null);
         expect(clipboard.data['text/plain']).toBe('I drew in #Schets.');
         expect(JSON.parse(clipboard.data['application/x-adecore-chips'] ?? 'null')).toMatchObject({ references: [{ id: SKETCH.id, name: 'Schets' }] });
     });

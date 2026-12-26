@@ -16,12 +16,9 @@ import { saveMachineSetting } from '@/machine-ui/machine-setting';
 import { MachineSwitchSection } from '@/machine-ui/MachineSwitchSection';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { useEndpoints } from '@/state/endpoints';
-import { useSettings } from '@/state/settings';
+import { CHAT_STREAMING_MODES, useSettings } from '@/state/settings';
 import { SettingSwitchRow } from '@/surface/SettingSwitchRow';
 
-const STREAMING_MODES = ['words', 'blocks', 'whole'] as const;
-
-/* How a chat reads and sends, apart from what its agent may do: that stays under Agents. */
 /* A message between two agents passes no client, so each machine keeps the person's last choice for it. */
 function tellMachinesOfSteering(next: boolean): void {
     for (const endpoint of useEndpoints.getState().endpoints) {
@@ -29,6 +26,7 @@ function tellMachinesOfSteering(next: boolean): void {
     }
 }
 
+/* How a chat reads and sends, apart from what its agent may do: that stays under Agents. */
 export function ChatsPane() {
     const { t } = useTranslation('settings');
     const chatStreaming = useSettings((s) => s.chatStreaming);
@@ -50,7 +48,7 @@ export function ChatsPane() {
                             value={chatStreaming}
                             label={t('chats.streaming.label')}
                             align="end"
-                            items={STREAMING_MODES.map((mode) => ({
+                            items={CHAT_STREAMING_MODES.map((mode) => ({
                                 value: mode,
                                 label: t(`chats.streaming.${mode}.label`),
                                 description: t(`chats.streaming.${mode}.description`)

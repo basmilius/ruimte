@@ -1,5 +1,5 @@
 import { ImageThumb } from '@adecore/agents-react/chat/ui';
-import { Button, Icon } from '@adecore/ui';
+import { Button, Icon, messageOf } from '@adecore/ui';
 import { isImageMime, type FsReadResult } from '@ruimte/contracts';
 import { CornerUpRight, ImageOff, PackagePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -9,7 +9,8 @@ import { saveToOutput, useOutputProject } from '@/output/save';
 import { useEndpointId } from '@/state/current-endpoint';
 import { fileManagerName, useServer } from '@/state/server';
 import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
-import { fireAndForget, readOnEveryOpen } from '@/transport-api/transport';
+import { revealFile } from '@/surface/reveal-file';
+import { readOnEveryOpen, TransportError } from '@/transport-api/transport';
 import { useMachineUrl } from '@/transport/machine-url';
 import { useTransport } from '@/workspace/context';
 
@@ -50,7 +51,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     const chatId = useOutputChat();
     const [saving, setSaving] = useState(false);
     const platform = useServer((s) => s.platform);
-    const [failed, setFailed] = useState(false);
+    const [failure, setFailure] = useState<Error | null>(null);
     const transport = useTransport();
     const endpointId = useEndpointId();
     const readKey = `${endpointId}\n${path}`;
@@ -75,13 +76,13 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
                     if (result.kind === 'binary') {
                         rememberRead(readKey, result);
                     }
-                    setFailed(false);
+                    setFailure(null);
                     setRead(result);
                 })
-                .catch(() => {
+                .catch((e: Error) => {
                     // A link that dropped says nothing about the file, and the next open asks again.
                     if (!cancelled && transport.status === 'open') {
-                        setFailed(true);
+                        setFailure(e);
                     }
                 });
         });
@@ -92,10 +93,11 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         };
     }, [transport, path, readKey]);
 
-    if (failed) {
+    if (failure !== null) {
+        const gone = failure instanceof TransportError && failure.code === 'not-found';
         return (
             <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
-                <Icon icon={ImageOff} size={12} /> {t('image.gone')}
+                <Icon icon={ImageOff} size={12} /> {gone ? t('image.gone') : messageOf(failure)}
             </span>
         );
     }
@@ -106,7 +108,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         return (
             <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
                 <Icon icon={ImageOff} size={12} /> {t('image.notShown', { format: imageFormatName(binary.mime) })}
-                <Button size="sm" onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path }))}>
+                <Button size="sm" onClick={() => revealFile(transport, path)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('panels:file.revealIn', { app: fileManagerName(platform) })}
                 </Button>
             </span>
