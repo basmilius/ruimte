@@ -1,6 +1,6 @@
 import { createWriteStream } from 'node:fs';
 import { chmod, copyFile, mkdir } from 'node:fs/promises';
-import { dirname, join, posix } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ARCHIVE_EXTRACT_MAX_BYTES, ARCHIVE_SCAN_MAX_ENTRIES, ArchiveError, InflateMeter } from './archive-limits.ts';
 import { ChunkReader, withFile, type RandomAccess } from './archive-streams.ts';
@@ -60,11 +60,14 @@ async function* zipFiles(file: RandomAccess): AsyncGenerator<ArchiveFile> {
     }
 }
 
-/* The path of an entry after the strip, or null for one that must not be written: absolute, climbing out with `..`, or not kept. */
+/*
+ * The path of an entry after the strip, or null for one that must not be written: absolute, climbing out with `..`, or not kept.
+ * A backslash and a drive count everywhere, since Windows would follow them out of the folder.
+ */
 function safeRelative(path: string, options: ExtractOptions): string | null {
-    const parts = path.split('/').filter((part) => part !== '' && part !== '.');
+    const parts = path.split(/[/\\]/).filter((part) => part !== '' && part !== '.');
     const relative = parts.slice(options.strip ?? 0).join('/');
-    if (relative === '' || relative.includes('\0') || posix.isAbsolute(path) || parts.includes('..') || options.keep?.(relative) === false) {
+    if (relative === '' || relative.includes('\0') || win32.isAbsolute(path) || parts.includes('..') || options.keep?.(relative) === false) {
         return null;
     }
     return relative;

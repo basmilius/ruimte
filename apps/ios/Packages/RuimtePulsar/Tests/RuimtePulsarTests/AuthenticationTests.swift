@@ -218,6 +218,17 @@ struct AuthenticationTests {
         #expect(await api.endedTokens == ["access-2"])
     }
 
+    @Test func signOutWithAClockAheadEndsTheSessionWithTheTokenAtHand() async throws {
+        let api = FakeSessionAPI()
+        let key = DeviceKey()
+        let vault = SessionVault(
+            client: api, store: MemorySessionStore(), signer: { key }, now: { authNow + 900_000 })
+        _ = try await vault.exchange(authLogin)
+        await api.setFailure("clock-skew")
+        try await vault.signOut()
+        #expect(await api.endedTokens == ["access-1"])
+    }
+
     @Test func pkceRFC7636AndExactCallback() throws {
         let login = PKCELogin(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", state: "expected-state")
         #expect(login.challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")

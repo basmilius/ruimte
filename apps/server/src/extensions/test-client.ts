@@ -295,7 +295,6 @@ function machineCalls<Name extends ExtensionActionName>(
     );
 }
 
-/* What an agent reads of a node of this kind: its `text`, which a test seeds. Each kind takes its own permission, so another kind reads nothing. */
 /* The bytes a test scripted, held to what the machine would send, in a copy of their own. */
 function scriptedBytes(bytes: unknown, answer: string, subject: string): Uint8Array {
     if (!isUint8Array(bytes)) {
@@ -309,6 +308,7 @@ function scriptedBytes(bytes: unknown, answer: string, subject: string): Uint8Ar
     return new Uint8Array(bytes);
 }
 
+/* What an agent reads of a node of this kind: its `text`, which a test seeds. Each kind takes its own permission, so another kind reads nothing. */
 function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string {
     host.projectId();
 

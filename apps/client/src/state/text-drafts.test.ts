@@ -479,6 +479,19 @@ describe('text that did not reach the disk', () => {
         expect(draft()?.text).toBe('mine');
     });
 
+    test('is kept when its save fails after an edit nobody typed came on top, and still waits for a person', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await turnOver();
+        drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'mine, renamed');
+        await link.refuse('not-connected');
+
+        nextPage();
+        await turnOver();
+        expect(draft()?.text).toBe('mine, renamed');
+        expect(link.writes).toHaveLength(0);
+    });
+
     test('comes back beside what an agent wrote meanwhile, and so does what was typed after that', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });

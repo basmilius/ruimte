@@ -279,7 +279,7 @@ function escapedCodePoint(value: number): string {
     return value === 0 || (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff ? '�' : String.fromCodePoint(value);
 }
 
-const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f]|$)|([\s\S]))/giu;
+const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f]|$|(?=\*\/))|([\s\S]))/giu;
 
 /*
  * Escapes in one form: a character a name is made of stands as itself, so no keyword hides behind one, and every other
@@ -287,7 +287,8 @@ const ESCAPE = /\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f]|$)|([\s
  */
 function withPlainNames(css: string): string {
     return css.replace(ESCAPE, (_, hex: string | undefined, end: string | undefined, literal: string | undefined) => {
-        // A backslash before a line break or the end goes on with the text and adds nothing to it.
+        // A backslash before a line break or the end goes on with the text and adds nothing to it. Nor does one before
+        // the end of a comment, which a browser reads past it.
         if (end !== undefined) {
             return '';
         }

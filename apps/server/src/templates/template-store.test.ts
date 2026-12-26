@@ -241,13 +241,17 @@ describe('writing', () => {
         await writeFile(personalPath(), broken);
         await writeFile(projectPath(), broken);
 
+        // A client shows the message of this code, and only says "changed elsewhere" for a `rev-conflict`.
         await expect(store.save('c1', { scope: 'personal', revision: personal.revision, kind: 'live', template: log })).rejects.toMatchObject({
-            code: 'rev-conflict'
+            code: 'templates-invalid',
+            message: expect.stringContaining('Repair it')
         });
         await expect(store.save('c1', { scope: 'project', projectId: 'p1', revision: project!.revision, kind: 'live', template: log })).rejects.toMatchObject({
-            code: 'rev-conflict'
+            code: 'templates-invalid'
         });
-        await expect(store.addByAgent({ kind: 'live', template: { ...log, key: 'mine' } }, 'chat-1', 'p1')).rejects.toMatchObject({ code: 'rev-conflict' });
+        await expect(store.addByAgent({ kind: 'live', template: { ...log, key: 'mine' } }, 'chat-1', 'p1')).rejects.toMatchObject({
+            code: 'templates-invalid'
+        });
         expect(await readFile(personalPath(), 'utf8')).toBe(broken);
         expect(await readFile(projectPath(), 'utf8')).toBe(broken);
     });

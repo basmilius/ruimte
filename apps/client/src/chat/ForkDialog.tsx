@@ -448,10 +448,12 @@ function ForkFolder({ folder, last, inWorktree, onInWorktree, branch, onBranch, 
     const sharedNote = last ? null : t('fork.sharedNote');
     if (!folder.repository) {
         return (
-            <p className="mt-3 text-sm text-text-muted">
-                {folder.failure === undefined ? t('fork.noRepository') : t('fork.folderUnread', { reason: folder.failure })}
-                {sharedNote === null ? '' : ` ${sharedNote}`}
-            </p>
+            <>
+                <p className="mt-3 text-sm text-text-muted">
+                    {folder.failure === undefined ? t('fork.noRepository') : t('fork.folderUnread', { reason: folder.failure })}
+                </p>
+                {sharedNote !== null && <p className="mt-2 text-sm text-text-muted">{sharedNote}</p>}
+            </>
         );
     }
     return (

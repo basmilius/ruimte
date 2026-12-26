@@ -40,7 +40,6 @@ function standing(): string[] {
     return layout === null ? [] : viewIdsIn(layout);
 }
 
-/* The storage every window of the app shares, in memory. */
 interface FakeShell {
     alive: string[];
     opened: unknown[][];

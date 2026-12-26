@@ -4,7 +4,20 @@ import { CornerLeftUp, File, Folder } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { serverInfoOf } from '@/state/server';
-import { transportFor } from '@/transport';
+import { transportFor, type Transport } from '@/transport';
+
+/* The folder browsing starts in, in full, since only `fs.browse` reads a tilde. The one a person set may be gone since, and home always exists. */
+async function startFolderOf(transport: Transport, configured: string): Promise<string> {
+    if (configured !== '') {
+        const { parentPath, exists } = await transport.request('fs.browse', { partialPath: `${configured}/` });
+
+        if (exists !== false) {
+            return parentPath;
+        }
+    }
+
+    return (await transport.request('fs.browse', { partialPath: '~/' })).parentPath;
+}
 
 /*
  * Files of the machine a device runs on, one folder at a time, so a person on another machine picks a
@@ -45,8 +58,7 @@ export function MachineFilePicker({
         let current = true;
 
         const list = async (): Promise<FsListResult> => {
-            // Only `fs.browse` reads a tilde, and answers the folder in full.
-            const path = folder ?? (await transport.request('fs.browse', { partialPath: `${serverInfoOf(endpointId).startFolder || '~'}/` })).parentPath;
+            const path = folder ?? (await startFolderOf(transport, serverInfoOf(endpointId).startFolder));
 
             return transport.request('fs.list', { path });
         };

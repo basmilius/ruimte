@@ -147,6 +147,8 @@ function decideStart(port: ProbedPort, expected: BuildIdentity, service: Service
 export function createServiceController(deps: ServiceControllerDeps): ServiceController {
     let owner: DaemonOwner | null = null;
     let failure: string | null = null;
+    // Apart from `failure`, which may say why the service does not run: this one ends once the app's own daemon is up again.
+    let respawnFailure: string | null = null;
     let pendingRestart: PendingRestart | null = null;
     let refreshing: Promise<ShellServiceState> | null = null;
     // launchd and systemd read a definition only when they start the job, so a new PATH waits for a restart.
@@ -182,7 +184,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             support: deps.support,
             keepRunning: keepRunning(),
             owner,
-            failure: failure ?? unknown,
+            failure: respawnFailure ?? failure ?? unknown,
             linger,
             pendingRestart,
             commandLineService: commandLine,
@@ -240,8 +242,15 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 return;
             }
 
-            failure = asError(e).message;
-            deps.report({ kind: 'daemon-start-failed', reason: failure });
+            respawnFailure = asError(e).message;
+            deps.report({ kind: 'daemon-start-failed', reason: respawnFailure });
+            deps.publish(state());
+
+            return;
+        }
+
+        if (respawnFailure !== null) {
+            respawnFailure = null;
             deps.publish(state());
         }
     };
@@ -447,6 +456,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
             quitting = null;
             pendingRestart = null;
             failure = null;
+            respawnFailure = null;
             staleDefinition = false;
             const service = manager !== null && managed() ? manager : null;
             const definitionChanged = installDefinition(service);

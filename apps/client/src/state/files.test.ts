@@ -119,7 +119,6 @@ function shape(): string[][] {
     return (useDocument.getState().layout?.columns ?? []).map((column) => column.cells.map((cell) => cell.viewId));
 }
 
-/* The tabs of every cell, column by column; a plain cell is one view. */
 const saves = spyOn(textDrafts, 'save');
 
 afterAll(() => {

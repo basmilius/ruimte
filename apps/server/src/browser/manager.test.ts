@@ -14,6 +14,7 @@ class FakePage implements BrowserPage {
     onNavigationFailed: ((error: Error) => void) | null = null;
     readonly calls: Array<[string, Record<string, unknown> | undefined]> = [];
     favicon: string | null = null;
+    documentTitle = '';
     /* Null is a page that does not give its text. */
     pageText: string | null = '';
     history = {
@@ -60,6 +61,10 @@ class FakePage implements BrowserPage {
                 }
 
                 return this.pageText as T;
+            }
+
+            if (expression === 'document.title') {
+                return this.documentTitle as T;
             }
 
             return (expression === 'location.href' ? this.locationUrl : expression === 'navigator.userAgent' ? this.userAgent : this.favicon) as T;
@@ -208,8 +213,28 @@ describe('BrowserManager', () => {
         const page = new FakePage();
         const manager = new BrowserManager(new LiveStreamHub(), () => page);
         await manager.open('node-1', 'client-1', 'https://example.com/second', 800, 600);
+        page.documentTitle = 'The page it went to';
 
-        expect(await manager.command('node-1', 'client-1', command)).toMatchObject({ url, loading: false, ...ends });
+        expect(await manager.command('node-1', 'client-1', command)).toMatchObject({ url, title: 'The page it went to', loading: false, ...ends });
+        manager.closeAll();
+    });
+
+    test('goes back over a blank page a person opened between two others', async () => {
+        const page = new FakePage();
+        page.history = {
+            currentIndex: 3,
+            entries: [
+                { id: 1, url: 'about:blank' },
+                { id: 2, url: 'https://example.com/first' },
+                { id: 3, url: 'about:blank' },
+                { id: 4, url: 'https://example.com/third' }
+            ]
+        };
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        expect((await manager.open('node-1', 'client-1', 'https://example.com/third', 800, 600)).canGoBack).toBe(true);
+
+        expect(await manager.command('node-1', 'client-1', 'back')).toMatchObject({ url: 'about:blank', canGoBack: true });
+        expect(await manager.command('node-1', 'client-1', 'back')).toMatchObject({ url: 'https://example.com/first', canGoBack: false });
         manager.closeAll();
     });
 

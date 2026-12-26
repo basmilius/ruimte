@@ -161,8 +161,8 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         };
     }, [cwd, activeFile, errorText]);
 
-    const failure = listFailure ?? (unread !== null && unread.path === activeFile ? unread.failure : null);
     const file = held !== null && held.path === activeFile ? held.file : null;
+    const failure = listFailure ?? (file === null && unread !== null && unread.path === activeFile ? unread.failure : null);
     const conflicts = file === null ? [] : conflictIndexes(file);
     const openHere = activeFile === null ? 0 : (open[activeFile] ?? conflicts.length);
     const block = file !== null && current !== null ? (file.blocks[current] ?? null) : null;

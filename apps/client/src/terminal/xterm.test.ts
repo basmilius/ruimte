@@ -51,6 +51,19 @@ describe('the clear key of a terminal', () => {
     });
 });
 
+describe('Shift+Enter in a terminal', () => {
+    test.each([
+        ['is written as the newline of an agent CLI', {}, false, ['\x1b\r']],
+        ['stays a return for a launch', { plainEnter: true }, true, []]
+    ])('%s', (_case, keys, passedOn, expected) => {
+        const written: string[] = [];
+        const event = Object.assign(findKey(), { key: 'Enter', code: 'Enter', metaKey: false, ctrlKey: false, shiftKey: true });
+
+        expect(bind({ write: (data) => written.push(data), ...keys })(event)).toBe(passedOn);
+        expect(written).toEqual(expected);
+    });
+});
+
 describe('the find key of a terminal', () => {
     test('opens the bar and is neither written nor passed on', () => {
         let opened = 0;

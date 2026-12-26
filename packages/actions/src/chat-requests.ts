@@ -131,17 +131,28 @@ function cardLines(text: string): string[] {
 }
 
 export function answerConfirmation(chat: string, questions: readonly FromMachine<ChatQuestion>[], given: ReadonlyMap<string, string>): ActionConfirmation {
-    const answers = cardLines(questions.map((question) => `${question.question} Answer: “${given.get(question.id)}”.`).join('\n'));
-    const consequences = [...answers, 'The agent goes on with it; an answer cannot be taken back.'];
+    return {
+        title: `Send this answer to “${chat}”?`,
+        consequences: [
+            ...questions.map((question) => `${question.question} Answer: “${given.get(question.id)}”.`),
+            'The agent goes on with it; an answer cannot be taken back.'
+        ]
+    };
+}
 
-    if (consequences.length > CARD_LINES) {
+/* The same question for a phone, refused where its card cannot hold it whole. */
+export function cardAnswerConfirmation(chat: string, questions: readonly FromMachine<ChatQuestion>[], given: ReadonlyMap<string, string>): ActionConfirmation {
+    const { title, consequences } = answerConfirmation(chat, questions, given);
+    const lines = [...cardLines(consequences.slice(0, -1).join('\n')), ...consequences.slice(-1)];
+
+    if (lines.length > CARD_LINES) {
         throw new ActionRefusal(
             'answer-too-long',
             'The questions and answers together are too long for one confirmation, so nothing was sent. Ask the user for shorter answers, or to answer in the app.'
         );
     }
 
-    return { title: `Send this answer to “${chat}”?`, consequences };
+    return { title, consequences: lines };
 }
 
 /*

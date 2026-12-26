@@ -237,16 +237,20 @@ export class DeviceManager {
         formats: readonly DeviceVideoFormat[] = FORMATS_BEFORE_H264,
         binary = false
     ): Promise<DeviceOpenResult> {
+        const key = sessionKey(backendId, deviceId);
         const session = await this.sessionFor(backendId, platform, deviceId, formats);
         session.clients.add(clientId);
         try {
             if (stream === 'events') {
                 await this.startFrameEvents(session, clientId, binary);
             } else {
-                this.frames.stop(sessionKey(backendId, deviceId), clientId);
+                this.frames.stop(key, clientId);
             }
         } catch (error) {
-            this.leave(sessionKey(backendId, deviceId), clientId);
+            // The client may have left and opened the device again since, and that newer session is not this failure's to end.
+            if (this.sessions.get(key) === session) {
+                this.leave(key, clientId);
+            }
             throw error;
         }
         return { ...session.info, streamId: session.streamId };

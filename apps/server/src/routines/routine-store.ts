@@ -162,21 +162,19 @@ export class RoutineStore {
         });
     }
 
-    /* Changes only what this person keeps of a routine, in the private file; never against a rev, since nothing a teammate wrote is touched. */
+    /*
+     * Changes only what this person keeps of a routine, in the private file; never against a rev, since nothing a teammate
+     * wrote is touched. So it goes through while a merge left the shared file broken, or a pause could not stop a routine then.
+     */
     setLocal(projectId: string, routineId: string, patch: Partial<RoutineLocal>): Promise<RoutinesDocument> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
-            await this.takeBeforeWrite(projectId, state);
+            refuseUnreadable((await this.takeOutsideEdits(projectId, state)).unreadable.own);
             if (!ordered(state).some((routine) => routine.id === routineId)) {
                 throw new RoutineError('routine-not-found', `This project has no routine ${routineId}`);
             }
             const merged = { ...state.local[routineId], ...patch };
-            await this.write(state, {
-                shared: routinesOf(state.shared),
-                own: routinesOf(state.own),
-                order: state.order,
-                local: { ...state.local, [routineId]: merged }
-            });
+            await this.writePrivate(state, { own: routinesOf(state.own), order: state.order, local: { ...state.local, [routineId]: merged } });
             return documentOf(state);
         });
     }
@@ -211,7 +209,9 @@ export class RoutineStore {
         if (baseRev !== state.rev) {
             throw new RoutineError('rev-conflict', `The routines are at rev ${state.rev}, the save was based on ${baseRev}`);
         }
-        if (await this.takeBeforeWrite(projectId, state)) {
+        const { taken, unreadable } = await this.takeOutsideEdits(projectId, state);
+        refuseUnreadable(unreadable.shared || unreadable.own);
+        if (taken) {
             throw new RoutineError('rev-conflict', `The routines changed on disk; they are now at rev ${state.rev}`);
         }
         return state;
@@ -222,8 +222,29 @@ export class RoutineStore {
         next: { shared: Routine[]; own: Routine[]; order: string[]; local: Record<string, RoutineLocal> }
     ): Promise<void> {
         const sharedFile = { version: ROUTINES_VERSION, ...state.sharedRest, routines: [...next.shared, ...rawOf(state.shared)] };
+        const writeShared = async (): Promise<void> => {
+            const text = serialize(sharedFile);
+            // A project that never shared a routine gets no file for git to see.
+            if (text === state.sharedText || (state.sharedText === '' && sharedFile.routines.length === 0)) {
+                return;
+            }
+            state.sharedText = await writeJsonDocument(sidePathsIn(state.folder, ROUTINES_FILE).shared, sharedFile, serialize);
+            state.shared = readRoutineEntries(sharedFile.routines);
+        };
+        const wasShared = new Set(routinesOf(state.shared).map((routine) => routine.id));
+        // A routine that changes file is written where it goes before it leaves the other, so a write that fails in between loses nothing.
+        if (next.own.some((routine) => wasShared.has(routine.id))) {
+            await this.writePrivate(state, next);
+            await writeShared();
+        } else {
+            await writeShared();
+            await this.writePrivate(state, next);
+        }
+    }
+
+    private async writePrivate(state: LoadedRoutines, next: { own: Routine[]; order: string[]; local: Record<string, RoutineLocal> }): Promise<void> {
         const local = withoutEmpty(next.local);
-        const privateFile = {
+        const file = {
             version: ROUTINES_VERSION,
             ...state.privateRest,
             rev: state.rev + 1,
@@ -231,33 +252,12 @@ export class RoutineStore {
             routines: [...next.own, ...rawOf(state.own)],
             local
         };
-        const paths = sidePathsIn(state.folder, ROUTINES_FILE);
-        const writeShared = async (): Promise<void> => {
-            const text = serialize(sharedFile);
-            // A project that never shared a routine gets no file for git to see.
-            if (text === state.sharedText || (state.sharedText === '' && sharedFile.routines.length === 0)) {
-                return;
-            }
-            state.sharedText = await writeJsonDocument(paths.shared, sharedFile, serialize);
-            state.shared = readRoutineEntries(sharedFile.routines);
-        };
-        const writePrivate = async (): Promise<void> => {
-            await writeGitignoreIfMissing(join(state.folder, PROJECT_DIR, PROJECT_FILE));
-            state.privateText = await writeJsonDocument(paths.own, privateFile, serialize);
-            state.rev = privateFile.rev;
-            state.own = readRoutineEntries(privateFile.routines);
-            state.order = privateFile.order;
-            state.local = local;
-        };
-        const wasShared = new Set(routinesOf(state.shared).map((routine) => routine.id));
-        // A routine that changes file is written where it goes before it leaves the other, so a write that fails in between loses nothing.
-        if (next.own.some((routine) => wasShared.has(routine.id))) {
-            await writePrivate();
-            await writeShared();
-        } else {
-            await writeShared();
-            await writePrivate();
-        }
+        await writeGitignoreIfMissing(join(state.folder, PROJECT_DIR, PROJECT_FILE));
+        state.privateText = await writeJsonDocument(sidePathsIn(state.folder, ROUTINES_FILE).own, file, serialize);
+        state.rev = file.rev;
+        state.own = readRoutineEntries(file.routines);
+        state.order = file.order;
+        state.local = local;
     }
 
     private async load(projectId: string): Promise<LoadedRoutines> {
@@ -291,29 +291,14 @@ export class RoutineStore {
         return state;
     }
 
-    /* Takes in a write the watcher has not reported yet; `unreadable` when a file does not parse, whatever the other one held. */
-    private async takeOutsideEdits(projectId: string, state: LoadedRoutines): Promise<'none' | 'taken' | 'unreadable'> {
+    /* Takes in a write the watcher has not reported yet, and says which side does not parse, whatever the other one held. */
+    private async takeOutsideEdits(projectId: string, state: LoadedRoutines): Promise<{ taken: boolean; unreadable: { shared: boolean; own: boolean } }> {
         const [shared, own] = await readSides(state.folder, ROUTINE_SIDES, { setAside: false });
         const taken = takeMovedFiles(state, shared, own, takeShared, takePrivate);
         if (taken) {
             this.onOutsideChange?.(projectId);
         }
-        if (readTextOf(shared) === null || readTextOf(own) === null) {
-            return 'unreadable';
-        }
-        return taken ? 'taken' : 'none';
-    }
-
-    /* The same before a write, which refuses a file that a merge left broken: writing over it would lose what came in. */
-    private async takeBeforeWrite(projectId: string, state: LoadedRoutines): Promise<boolean> {
-        const outside = await this.takeOutsideEdits(projectId, state);
-        if (outside === 'unreadable') {
-            throw new RoutineError(
-                'rev-conflict',
-                'The routines.json of this project changed on disk and cannot be read, as after a merge conflict. Repair it, then save again.'
-            );
-        }
-        return outside === 'taken';
+        return { taken, unreadable: { shared: readTextOf(shared) === null, own: readTextOf(own) === null } };
     }
 
     private watch(projectId: string, state: LoadedRoutines): void {
@@ -328,6 +313,16 @@ export class RoutineStore {
         });
         state.settle = settle;
         state.watchers = watchers;
+    }
+}
+
+/* A write over a file that a merge left broken would lose what came in. */
+function refuseUnreadable(unreadable: boolean): void {
+    if (unreadable) {
+        throw new RoutineError(
+            'rev-conflict',
+            'The routines.json of this project changed on disk and cannot be read, as after a merge conflict. Repair it, then save again.'
+        );
     }
 }
 

@@ -68,7 +68,7 @@ public final class PhantomCursor {
         applyPaint(look, transition: transition, motion: motion)
         applyPose(look, transition: transition, motion: motion)
         applyBeat(look, motion: motion)
-        applyHandLines(look,transition: transition, motion: motion)
+        applyHandLines(look, transition: transition, motion: motion)
         applyRing(look, scene: scene, motion: motion)
         applyMark(look, scene: scene, transition: transition, motion: motion)
         self.state = state

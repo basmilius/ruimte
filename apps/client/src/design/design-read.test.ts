@@ -98,7 +98,7 @@ describe('the design folders on disk', () => {
         machine.answer('fs.list', () => {
             throw new TransportError('not-readable', 'That folder cannot be read');
         });
-        expect(designFoldersOnDisk(LOCAL_ENDPOINT_ID, '/work/atlas')).rejects.toThrow('That folder cannot be read');
+        await expect(designFoldersOnDisk(LOCAL_ENDPOINT_ID, '/work/atlas')).rejects.toThrow('That folder cannot be read');
     });
 });
 

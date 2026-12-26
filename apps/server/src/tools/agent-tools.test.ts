@@ -830,6 +830,21 @@ describe('a start that fails after its write', () => {
         expect((await fx.canvasOnDisk()).nodes.map((node) => node.id)).toContain(id);
         expect(fx.removedWorktrees).toEqual([]);
     });
+
+    test('keeps the request id of a start whose node stays, so a retry opens no second agent', async () => {
+        fx.knobs.onStart = () => {
+            fx.knobs.breakWrites = true;
+            return Promise.reject(new Error('disk full'));
+        };
+        await fx.invoke('agent_start', { cli: 'claude', prompt: 'go', request_id: 'r1' });
+
+        fx.knobs.breakWrites = false;
+        fx.knobs.onStart = () => Promise.resolve();
+        const retry = await fx.invoke('agent_start', { cli: 'claude', prompt: 'go', request_id: 'r1' });
+
+        expect(retry.lines[0]).toStartWith('refused\trequest-unsettled\t');
+        expect(fx.started).toHaveLength(1);
+    });
 });
 
 describe('team', () => {

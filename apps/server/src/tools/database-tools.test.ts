@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +63,7 @@ let helper: FakeHelper;
 let service: DatabaseService;
 let released: string[];
 let connections: DatabaseConnection[];
+let connectionsOf: () => Promise<DatabaseConnection[]>;
 let access: DatabaseAccessStore;
 let passwords: DatabasePasswords;
 let agents: AgentDatabases;
@@ -102,6 +103,7 @@ beforeEach(async () => {
         { id: 'away', name: 'Away', shared: false, config: { engine: 'sqlite', path: join(root, 'elsewhere.sqlite') } },
         { id: 'linked', name: 'Linked', shared: false, config: { engine: 'sqlite', path: join(folder, 'data', 'linked.sqlite') } }
     ];
+    connectionsOf = async () => connections;
     access = new DatabaseAccessStore(join(root, 'home'));
     await access.load();
     passwords = new DatabasePasswords();
@@ -113,7 +115,7 @@ beforeEach(async () => {
                 return service.release(owner);
             }
         },
-        connections: { connectionsOf: async () => connections },
+        connections: { connectionsOf: () => connectionsOf() },
         projects: { holdersOf: () => ['client-1'] },
         access,
         passwords,
@@ -433,6 +435,17 @@ describe('UI database access', () => {
         await expect(agents.authorizeUiRead(place(), 'shop', grants)).rejects.toThrow('not readable');
         connections.push({ id: 'new', name: 'New', shared: true, config: { engine: 'sqlite', path: join(folder, 'data', 'local.sqlite') } });
         await expect(agents.authorizeUiRead(place(), 'new', grants)).rejects.toThrow('not readable');
+    });
+    test('connections that do not read grant no database, and leave the other sources of the block theirs', async () => {
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+        connectionsOf = () => Promise.reject(new Error('a connections file does not parse'));
+
+        try {
+            expect(await agents.captureUiAccess(place())).toEqual([]);
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
     });
     test('a captured target must be the fingerprint, never the connection target itself', async () => {
         const grants = await agents.captureUiAccess(place());

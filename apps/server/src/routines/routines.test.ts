@@ -614,7 +614,22 @@ describe('the files', () => {
         const shared = join(folder, '.ruimte', 'routines.json');
         await writeFile(shared, '<<<<<<< HEAD\n');
         await expect(store.put(PROJECT, rev, { ...morning, name: 'Later' }, true)).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect(await readFile(shared, 'utf8')).toBe('<<<<<<< HEAD\n');
+
+        const own = join(folder, '.ruimte', 'private', 'routines.json');
+        await writeFile(own, '<<<<<<< HEAD\n');
         await expect(store.setLocal(PROJECT, morning.id, { pausedAt: 1 })).rejects.toMatchObject({ code: 'rev-conflict' });
+        expect(await readFile(own, 'utf8')).toBe('<<<<<<< HEAD\n');
+    });
+
+    test('a routine is paused while a merge left the shared file broken, which stays as it is', async () => {
+        const { routines, store } = await build();
+        await routines.save(PROJECT, 0, morning, true);
+        const shared = join(folder, '.ruimte', 'routines.json');
+        await writeFile(shared, '<<<<<<< HEAD\n');
+        await routines.pause(PROJECT, morning.id);
+        expect((await store.read(PROJECT)).routines[0]!.local.pausedAt).toBe(now);
+        expect(owed()).toEqual([]);
         expect(await readFile(shared, 'utf8')).toBe('<<<<<<< HEAD\n');
     });
 

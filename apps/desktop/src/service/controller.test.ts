@@ -856,6 +856,26 @@ describe("the app's own daemon", () => {
         expect(reports).toEqual([{ kind: 'daemon-start-failed', reason: 'Nothing answered' }]);
     });
 
+    test('that comes up after a failed start says only why the service does not run again', async () => {
+        const { controller, deps, published, crash, advance } = setup({ fake: fakeManager({ refuseStart: 'Bootstrap failed: 5' }) });
+        await controller.start();
+        const { waitForHealth } = deps;
+        deps.waitForHealth = async () => {
+            throw new Error('Nothing answered');
+        };
+        crash();
+        await advance(1000);
+        await Bun.sleep(0);
+        expect(controller.state().failure).toBe('Nothing answered');
+
+        deps.waitForHealth = waitForHealth;
+        crash();
+        await advance(2000);
+        await Bun.sleep(0);
+        expect(controller.state().failure).toBe('Bootstrap failed: 5');
+        expect(published.at(-1)?.failure).toBe('Bootstrap failed: 5');
+    });
+
     test('that ends or is quit while it comes up again reports no failed start on top', async () => {
         for (const ends of ['crash', 'quit'] as const) {
             const { controller, deps, crash, advance, reports } = setup({ support: 'dev' });

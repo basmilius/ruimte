@@ -22,7 +22,7 @@ export function recordGitSpawns(): GitSpawns {
             const argv = Array.isArray(command) ? command : command.cmd;
 
             if (recorded.counting && argv[0] === 'git') {
-                recorded.subcommands.push(argv.slice(1).find((arg) => !arg.startsWith('-')) ?? '?');
+                recorded.subcommands.push(argv.slice(1).find((arg, i) => !arg.startsWith('-') && argv[i] !== '-c') ?? '?');
             }
 
             return spawn(...args);

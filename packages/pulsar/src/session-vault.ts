@@ -184,7 +184,8 @@ export class SessionVault {
         this.epoch += 1;
         this.signOuts += 1;
         // The address book ends a session only for a token that still holds.
-        const known = this.current !== null && this.current.accessExpiresAt > this.now() ? this.current.accessToken : null;
+        const held = this.current?.accessToken ?? null;
+        const known = this.current !== null && this.current.accessExpiresAt > this.now() ? held : null;
         const underway = this.refreshing;
         this.current = null;
         // Asked before anything after this call can read the store, so no later refresh finds the token.
@@ -196,7 +197,8 @@ export class SessionVault {
         // A refresh under way spent the kept token, so only its access token can still end the session.
         let token = known ?? (await underway?.catch(() => null))?.view?.accessToken ?? null;
         if (token === null) {
-            token = await this.spend(await stored).catch(() => null);
+            // A clock that runs ahead calls a good token expired and has its refresh refused, so the held one is still tried.
+            token = (await this.spend(await stored).catch(() => null)) ?? held;
         }
         if (token !== null) {
             await this.client.endSession(token).catch(() => undefined);

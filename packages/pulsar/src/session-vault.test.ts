@@ -304,6 +304,14 @@ describe('SessionVault and a sign-out', () => {
         expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('2')}` });
     });
 
+    test('on a device whose clock runs ahead, the token at hand ends the session when no fresh one comes', async () => {
+        const book = fakeAddressBook();
+        const vault = new SessionVault({ client: book.client, store: memoryStore(), signer: keyed, now: () => NOW + 900_000 });
+        await vault.exchange(exchange);
+        await vault.signOut();
+        expect(book.calls.at(-1)).toMatchObject({ method: 'DELETE', authorization: `Bearer ${token('1')}` });
+    });
+
     test('a refresh asked after signing out began finds nothing to refresh', async () => {
         const book = fakeAddressBook();
         const store = memoryStore();

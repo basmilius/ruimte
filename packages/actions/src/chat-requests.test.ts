@@ -7,7 +7,7 @@ import {
     type ChatRequestSummary,
     type FromMachine
 } from '@ruimte/contracts';
-import { answerConfirmation, approvalConfirmation, MAX_SPOKEN_COMMAND, spokenApproval, waitingRequestsOf } from './chat-requests.ts';
+import { answerConfirmation, approvalConfirmation, cardAnswerConfirmation, MAX_SPOKEN_COMMAND, spokenApproval, waitingRequestsOf } from './chat-requests.ts';
 
 function approval(fields: Partial<ChatRequestApproval>): ChatRequestSummary {
     return {
@@ -90,10 +90,10 @@ describe('an approval by voice', () => {
 describe('an answer by voice', () => {
     const LAST_LINE = 'The agent goes on with it; an answer cannot be taken back.';
 
-    function confirmationOf(texts: readonly string[], answer: string) {
+    function confirmationOf(texts: readonly string[], answer: string, confirm = cardAnswerConfirmation) {
         const questions: FromMachine<ChatQuestion>[] = texts.map((question, i) => ({ id: `q${i}`, header: '', question, choices: [], multiSelect: false }));
 
-        return answerConfirmation('Builder', questions, new Map(questions.map(({ id }) => [id, answer])));
+        return confirm('Builder', questions, new Map(questions.map(({ id }) => [id, answer])));
     }
 
     test('fits the card of a phone with every question, every answer and the warning', () => {
@@ -109,7 +109,10 @@ describe('an answer by voice', () => {
         }
     });
 
-    test('is refused where the card cannot hold it whole', () => {
-        expect(refusalOf(() => confirmationOf(['Why?'], 'x'.repeat(1500)))).toBe('answer-too-long');
+    test('is refused where the card cannot hold it whole, and asked line by line without a card', () => {
+        const texts = Array.from({ length: 4 }, () => 'w'.repeat(CHAT_REQUEST_LIMITS.question));
+
+        expect(refusalOf(() => confirmationOf(texts, 'Postgres'))).toBe('answer-too-long');
+        expect(confirmationOf(texts, 'Postgres', answerConfirmation).consequences).toEqual([...texts.map((text) => `${text} Answer: “Postgres”.`), LAST_LINE]);
     });
 });

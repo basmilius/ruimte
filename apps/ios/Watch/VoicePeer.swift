@@ -107,10 +107,12 @@
                     guard let state = State(rawValue: found.value) else { continue }
                     if state == .connected { connected = true }
                     onState?(state)
-                default:
+                case 5:
                     onClose?()
                     close()
                     return
+                // A library `build.sh` built earlier also reports the messages on the data channel.
+                default: continue
                 }
             }
         }

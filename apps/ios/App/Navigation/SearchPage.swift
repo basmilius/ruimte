@@ -390,7 +390,8 @@ final class SearchMessages {
                         createdAt: Date(timeIntervalSince1970: hit.number("createdAt") / 1000)))
             }
         }
-        guard self.query == query else { return }
+        // A page left halfway cancels every request, which says nothing about the machines.
+        guard self.query == query, !Task.isCancelled else { return }
         hits = Array(found.sorted { $0.createdAt > $1.createdAt }.prefix(8))
         failures = failed
         searching = false

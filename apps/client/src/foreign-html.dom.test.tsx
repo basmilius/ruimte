@@ -218,6 +218,10 @@ describe('foreign css that hides an outside url', () => {
     test('and an escape that is part of a name or a string keeps its meaning', () => {
         expect(sanitizeForeignCss(String.raw`.md\:flex { content: "a\"b"; }`)).toBe(String.raw`.md\3a flex { content: "a\22 b"; }`);
     });
+
+    test('and a comment that ends in a backslash takes no rule after it along', () => {
+        expect(sanitizeForeignCss(String.raw`/* not for old browsers \*/a{color:red}`)).toBe('a{color:red}');
+    });
 });
 
 describe('foreign css on the stage', () => {

@@ -173,11 +173,16 @@ function watchSession(session: VoiceWatchedSession): void {
     }
 }
 
+/* The turn that is followed now, which a steer that joined the running turn moved to that one. */
+function followedTurnId(id: string, followUp: VoiceChatFollowUp): string {
+    return followedTurns.get(id)?.turnId ?? followUp.turnId;
+}
+
 /* What this window knows of a followed chat: its thread when it holds it, else the status the machine told every client. */
-function followedChat(followUp: VoiceChatFollowUp): VoiceChatState | null {
+function followedChat(id: string, followUp: VoiceChatFollowUp): VoiceChatState | null {
     const held = useChats.getState().byKey[followUp.key];
     if (held) {
-        return followedState(held, followUp.turnId);
+        return followedState(held, followedTurnId(id, followUp));
     }
     const info = useChats.getState().statusByKey[followUp.key]?.info;
     return info ? { items: [], info } : null;
@@ -204,13 +209,13 @@ function followStep(id: string, followUp: VoiceChatFollowUp, chat: VoiceChatStat
 /* Called whenever a chat's status or thread moved, which is all that can change what Voice tells; a chat this window holds no thread of is read once it stops running. */
 function followChats(): void {
     for (const [id, followUp] of chatFollowUps) {
-        const chat = followedChat(followUp);
+        const chat = followedChat(id, followUp);
         if (chat === null) {
             readFollowUp(id, followUp);
             continue;
         }
         followStep(id, followUp, chat);
-        if (chatFollowUps.get(id) === followUp && !useChats.getState().byKey[followUp.key] && !chatRunsTurn(chat.info, followUp.turnId)) {
+        if (chatFollowUps.get(id) === followUp && !useChats.getState().byKey[followUp.key] && !chatRunsTurn(chat.info, followedTurnId(id, followUp))) {
             readFollowUp(id, followUp);
         }
     }
@@ -234,13 +239,13 @@ function readFollowUp(id: string, followUp: VoiceChatFollowUp): void {
         if (!info || chatFollowUps.get(id) !== followUp) {
             return;
         }
-        if (chatRunsTurn(info, followUp.turnId)) {
+        if (chatRunsTurn(info, followedTurnId(id, followUp))) {
             followStep(id, followUp, { items: [], info });
             return;
         }
         const snapshot = await client.inspect(chatId);
         const items = Object.fromEntries(snapshot.items.map((item) => [item.id, item]));
-        followStep(id, followUp, followedState({ info: snapshot.info, items, order: snapshot.items.map((item) => item.id) }, followUp.turnId));
+        followStep(id, followUp, followedState({ info: snapshot.info, items, order: snapshot.items.map((item) => item.id) }, followedTurnId(id, followUp)));
     })()
         .catch((error: unknown) => console.debug('[voice] reading a followed chat failed', error))
         .finally(() => readingFollowUps.delete(id));

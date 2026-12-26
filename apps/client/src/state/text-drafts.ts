@@ -485,7 +485,7 @@ export class TextDrafts {
         if (held !== null && held.mtime !== expectedMtime) {
             this.weigh(key, held);
         }
-        if (problem !== null) {
+        if (written === null) {
             this.keep(key);
         }
         this.dropIfIdle(key);

@@ -139,9 +139,12 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
     /* A relative path counts from the open project's folder, and that folder is on one machine. Kept by hand: an effect depends on it. */
     const cwdFor = useCallback((endpointId: string): string | null => (currentEndpointId === endpointId ? folder : null), [currentEndpointId, folder]);
 
-    /* A typed path browses the machine the app is pointed at, which the idle row of the web client is not. */
+    /* A typed path browses the machine the app is pointed at, which the idle row of the web client is not. A step made
+       while blocked would put its start folder in the field of the search once that is cleared. */
     const pathStep = (next: string): BrowseStep | null =>
-        isPathQuery(next, serverInfoOf(activeId).platform) && isRealMachine(activeId) ? { endpointId: activeId, machines: false, path: next } : null;
+        !blocked && isPathQuery(next, serverInfoOf(activeId).platform) && isRealMachine(activeId)
+            ? { endpointId: activeId, machines: false, path: next }
+            : null;
 
     /* Typing never leaves browsing and never empties the list: the field says where you are, the
        step says what you are doing. A path typed in the ordinary palette is the second way in. */

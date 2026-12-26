@@ -40,10 +40,10 @@ function loadActions(): Promise<ActionRegistry<void>> {
 }
 
 /*
- * Installs the late hooks, so no lower layer imports the feature that fills it: the loader of the action registry, the chat body of an extension, the render stage and what
- * it renders of each kind, the document view of an extension's `<FileDocument>`, the live link of a text draft and what
- * every machine's link is watched for. Once per process, whoever calls it first: `main.tsx`, the DOM harness and the unit
- * preload all take this same wiring.
+ * Installs the late hooks, so no lower layer imports the feature that fills it: the loader of the action registry, the
+ * chat body of an extension, the render stage and what it renders of each kind, the document view of an extension's
+ * `<FileDocument>`, the live link of a text draft and what every machine's link is watched for. Once per process, whoever
+ * calls it first: `main.tsx`, the DOM harness and the unit preload all take this same wiring.
  */
 export function installClientHooks(): void {
     if (installed) {

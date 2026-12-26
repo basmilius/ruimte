@@ -287,7 +287,7 @@ function LaunchTerminal({ sessionId }: { sessionId: string }) {
         }
 
         // Typing reaches the launch, since some dev servers listen for a key; the app keeps the shortcuts it moves between views with.
-        bindTerminalKeys(term, { write: (data) => sessions.write(sessionId, data), leaves: false });
+        bindTerminalKeys(term, { write: (data) => sessions.write(sessionId, data), leaves: false, plainEnter: true });
 
         let cancelled = false;
         const stopDrawing = drawSession(sessions, sessionId, view);

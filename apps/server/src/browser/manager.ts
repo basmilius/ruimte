@@ -77,6 +77,7 @@ function addressOf(input: string): string {
 
 const JPEG_QUALITY = 78;
 const LOCATION_EXPRESSION = 'location.href';
+const TITLE_EXPRESSION = 'document.title';
 const USER_AGENT_EXPRESSION = 'navigator.userAgent';
 const FAVICON_EXPRESSION = `
 (async () => {
@@ -100,9 +101,10 @@ const FAVICON_EXPRESSION = `
 
 /* The page one step back or forward; null at the end, and for the blank page every session starts on, which nobody opened. */
 function historyEntry(history: NavigationHistory, step: -1 | 1): HistoryEntry | null {
-    const entry = history.entries[history.currentIndex + step];
+    const index = history.currentIndex + step;
+    const isStart = history.entries.slice(0, index + 1).every((entry) => entry.url === 'about:blank');
 
-    return entry === undefined || entry.url === 'about:blank' ? null : entry;
+    return isStart ? null : (history.entries[index] ?? null);
 }
 
 /* The page answers this itself, and a client refuses a whole status over a favicon the wire does not take. */
@@ -457,8 +459,16 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
+    /* Asked of the page: `title` of Bun's WebView keeps the one of the page before it when Chrome restores a page from its back/forward cache. */
+    private async currentTitle(): Promise<string> {
+        const value = await this.enqueuePage(() => this.page.evaluate<unknown>(TITLE_EXPRESSION)).catch(() => null);
+
+        return typeof value === 'string' ? value : (this.page.title ?? '');
+    }
+
     private async refreshPage(fallbackUrl: string): Promise<void> {
-        this.update({ url: await this.currentUrl(fallbackUrl), title: this.page.title ?? '', loading: this.page.loading });
+        const [url, title] = await Promise.all([this.currentUrl(fallbackUrl), this.currentTitle()]);
+        this.update({ url, title, loading: this.page.loading });
         void this.refreshHistory();
         void this.refreshFavicon();
     }

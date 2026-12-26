@@ -66,7 +66,8 @@ describe('archives', () => {
         });
 
         it(`never writes a path of a ${format} that is absolute or climbs out`, async () => {
-            const archive = packed[format](['../escape.txt', 'a/../../escape.txt', join(folder, 'escape.txt')].map((path) => ({ path, text: 'out' })));
+            const outside = ['../escape.txt', 'a/../../escape.txt', '..\\escape.txt', 'C:\\escape.txt', join(folder, 'escape.txt')];
+            const archive = packed[format](outside.map((path) => ({ path, text: 'out' })));
 
             expect(await extractArchive(await saved(archive), format, join(folder, 'out'))).toEqual([]);
             expect(await exists(join(folder, 'escape.txt'))).toBe(false);

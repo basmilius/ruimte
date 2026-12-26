@@ -7,6 +7,7 @@ import { isWithin } from '@adecore/utils/path';
 import { startDatabaseOf, type DatabaseAgentAccess, type DatabaseConnection } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import { realOrSelf } from '../disk/real-path.ts';
+import { errorText } from '../error-text.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { DatabaseAccessStore } from './agent-access.ts';
 import type { DatabasePasswords } from './agent-passwords.ts';
@@ -237,8 +238,15 @@ export class AgentDatabases {
         if (place.folder === this.options.scratchFolder) {
             return [];
         }
+        // A capture that fails denies the reply every source for good, the git and file ones included.
+        const connections = await this.connectionsOf(place).catch((error: unknown) => {
+            console.error(`The databases of project ${place.projectId} could not be read for a UI block:`, errorText(error));
+
+            return [];
+        });
+
         return Promise.all(
-            (await this.connectionsOf(place)).map(async (connection) => ({
+            connections.map(async (connection) => ({
                 id: connection.id,
                 target: this.uiTarget(connection),
                 access: await this.levelOf(place.projectId, connection),

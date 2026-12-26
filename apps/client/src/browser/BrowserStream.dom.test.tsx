@@ -19,9 +19,13 @@ function inputs(): BrowserInput[] {
     return machine.requests('browser.input').map((request) => request.input);
 }
 
-async function pointer(type: string, init: PointerEventInit): Promise<void> {
+/* `at` is the event's own clock in milliseconds, so how fast the test runs decides no double click. */
+async function pointer(type: string, init: PointerEventInit, at = 1_000): Promise<void> {
+    const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: 40, clientY: 40, ...init });
+    Object.defineProperty(event, 'timeStamp', { value: at });
+
     await act(async () => {
-        screen()!.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, clientX: 40, clientY: 40, ...init }));
+        screen()!.dispatchEvent(event);
     });
 }
 
@@ -64,16 +68,18 @@ test("the paste chord is left to the browser, whose paste brings this person's t
 });
 
 test('the second press of a double click says so', async () => {
-    for (let press = 0; press < 2; press++) {
-        await pointer('pointerdown', { buttons: 1 });
-        await pointer('pointerup', { buttons: 0 });
+    for (const at of [1_000, 1_200, 2_000]) {
+        await pointer('pointerdown', { buttons: 1 }, at);
+        await pointer('pointerup', { buttons: 0 }, at + 50);
     }
 
     expect(inputs()).toMatchObject([
         { phase: 'down', clickCount: 1 },
         { phase: 'up', clickCount: 1 },
         { phase: 'down', clickCount: 2 },
-        { phase: 'up', clickCount: 2 }
+        { phase: 'up', clickCount: 2 },
+        { phase: 'down', clickCount: 1 },
+        { phase: 'up', clickCount: 1 }
     ]);
 });
 

@@ -12,6 +12,7 @@ import { mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { turnOver } from '../../testing/settle';
 
 let page: Mounted;
 let workspace: FakeWorkspace | null = null;
@@ -291,6 +292,13 @@ describe('browsing the folders of a machine', () => {
         expect(document.body.textContent).not.toContain('Create and open');
         expect(labels()).toEqual([]);
         expect(machine.requests('fs.browse').some((request) => request.partialPath.startsWith('/work'))).toBe(false);
+
+        const asked = machine.requests('fs.browse').length;
+        await type('');
+        await act(async () => turnOver());
+
+        expect(machine.requests('fs.browse')).toHaveLength(asked);
+        expect(field()!.value).toBe('');
     });
 });
 

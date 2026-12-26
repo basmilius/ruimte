@@ -4,6 +4,7 @@ import { act } from 'react';
 import { swapPeerLinker } from '@/clients/project/peer-linker';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { serverInfoOf, useServers } from '@/state/server';
 import { phoneCanvas } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { button, buttonWithText } from '../../testing/dom-helpers';
@@ -89,5 +90,18 @@ describe('picking an app for a device on another machine', () => {
         await clickOn(button('Up one folder'));
         await until(() => there.requests('fs.list').length === 2);
         expect(there.requests('fs.list')[1]).toEqual({ path: '/Users' });
+    });
+
+    test('starts in the home folder once the start folder set for that machine is gone', async () => {
+        await act(async () => useServers.setState({ byEndpoint: { [REMOTE]: { ...serverInfoOf(REMOTE), startFolder: '/Volumes/Work' } } }));
+        there.answer('fs.browse', ({ partialPath }) =>
+            partialPath === '~/' ? { parentPath: '/Users/b', entries: [], exists: true } : { parentPath: '/Volumes/Work', entries: [], exists: false }
+        );
+        there.answer('fs.list', ({ path }) => ({ path, entries: [], truncated: false }));
+
+        await clickOn(buttonWithText('Install app…'));
+        await until(() => there.requests('fs.list').length === 1);
+
+        expect(there.requests('fs.list')).toEqual([{ path: '/Users/b' }]);
     });
 });

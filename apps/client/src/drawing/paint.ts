@@ -1,5 +1,5 @@
-import { LINE_HEIGHT, drawingScene, pathsOfElement, writingFrameOf, type ElementPath, type WrittenElement } from '@adecore/drawing';
-import type { Rect } from '@adecore/utils/geometry';
+import { LINE_HEIGHT, pathsOfElement, writingFrameOf, type ElementPath, type WrittenElement } from '@adecore/drawing';
+import { centerOf, rotatePoint, unionOf, type Rect } from '@adecore/utils/geometry';
 import type { DrawingElement, DrawingFont } from '@ruimte/contracts';
 import { fontOfElement, linesOn } from '@/canvas-model/drawing-measure';
 import { readEdge, readFontStacks, readPalette, readPaper, type DrawingPalette } from '@/canvas-model/drawing-palette';
@@ -133,9 +133,24 @@ export function paintElements(ctx: CanvasRenderingContext2D, elements: readonly 
     }
 }
 
-/* The box around the elements as they are painted, each turned by its angle, which `boundsOfElements` leaves out. */
+/*
+ * The box around the elements as they are painted, each turned by its angle, which `boundsOfElements` leaves out.
+ * `drawingScene` has the same box, but makes every path anew for it, which a node that follows an edit cannot afford.
+ */
 export function paintedBounds(elements: readonly DrawingElement[]): Rect | null {
-    return elements.length === 0 ? null : drawingScene({ rev: 0, elements: [...elements] }).bounds;
+    return unionOf(
+        elements.flatMap((element) => {
+            const { x, y, w, h, angle = 0 } = element;
+            const center = centerOf(element);
+
+            return [
+                { x, y },
+                { x: x + w, y },
+                { x, y: y + h },
+                { x: x + w, y: y + h }
+            ].map((corner) => ({ ...rotatePoint(corner, center, angle), w: 0, h: 0 }));
+        })
+    );
 }
 
 export function paintOptions(scope?: Element): Pick<PaintOptions, 'palette' | 'paper' | 'edge' | 'fonts'> {

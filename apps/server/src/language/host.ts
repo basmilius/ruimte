@@ -1906,7 +1906,7 @@ export class LanguageHost {
         }
     }
 
-    /* Gives a document the servers it has now, after a server of a person's own came or went or the machine chose another. */
+    /* Gives a document the servers it has now, after a server of a person's own came or went or the hold on build code changed. */
     private async reroute(project: ProjectLanguage, document: SharedDocument): Promise<void> {
         const { kinds: next, held } = await this.kindsFor(project, document.languageId, document.storedPath);
         if (!isOpenIn(project, document)) {

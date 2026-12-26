@@ -62,7 +62,6 @@ function status(branch: string, behind = 0): GitStatus {
     });
 }
 
-/* The chip at the start of the panel's header, which opens the picker. */
 async function refreshPanel(): Promise<void> {
     await clickOn(document.body.querySelector<HTMLElement>('button[aria-label="More git actions"]'));
     await until(() => menuItem('Refresh') !== null);

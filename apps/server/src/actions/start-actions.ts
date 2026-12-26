@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import { narrowerMode } from '@adecore/agents/providers';
 import { KeyedSerializer } from '@adecore/utils/async';
@@ -193,7 +194,7 @@ function looseChatView(node: ProjectNode, createdBy: string): ProjectChatView {
 
 /*
  * The project without the agents a start wrote: their nodes, the lines to them and their places in a group, or the chat
- * view it opened. Their lineage and held prompts go with the nodes, as for any node deleted before it ran (`outbox/wiring.ts`).
+ * view it opened. Their lineage and held prompts go with the nodes, as for any node deleted before it ran (`wiring/outbox.ts`).
  */
 function withoutStarted(content: ProjectContent, ids: ReadonlySet<string>): ProjectContent {
     const views = content.views.filter((view) => !ids.has(view.id)).map((view) => (isCanvasView(view) ? withoutNodes(view, ids) : view));
@@ -218,7 +219,7 @@ function stillWritten(content: ProjectContent, written: ProjectNode | ProjectCha
 /*
  * Takes away what a failed start wrote, under the project's lock and only while it is still exactly that, and ends the
  * agents of a team that started before the failure. Answers the ids that stay, whose lineage and held prompt go once the
- * node does (`outbox/wiring.ts`).
+ * node does (`wiring/outbox.ts`).
  */
 async function withdrawStarted(
     host: Pick<AgentHost, 'projects' | 'endSession'>,
@@ -272,9 +273,12 @@ async function startHidden(
     }
 }
 
-/* What a failed start answers when what it wrote stays, so the caller knows it is there. */
-function staysWithoutAgent(ids: readonly string[], failure: unknown): ToolRefusal {
-    return new ToolRefusal(
+/*
+ * What a failed start answers when what it wrote stays, so the caller knows it is there. No `ToolRefusal`: `StartClaims`
+ * frees the request id of one, and a retry would open a second agent.
+ */
+function staysWithoutAgent(ids: readonly string[], failure: unknown): CodedError {
+    return new CodedError(
         'failed',
         `The start failed after it was written to the project, and ${ids.join(', ')} ${ids.length === 1 ? 'stays there without its agent' : 'stay there without their agents'}: ${errorText(failure)}`
     );

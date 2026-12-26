@@ -108,6 +108,21 @@ describe('the conflicts of a checkout', () => {
         expect(buttonWithText('Finish merge')!.disabled).toBe(true);
     });
 
+    test('a file that reads after all no longer says it cannot be read', async () => {
+        paths = ['src/a.ts', 'src/b.ts'];
+        machine.answer('git.conflict', () => Promise.reject(new Error('The machine did not answer')));
+        await openConflicts(ATLAS);
+        await until(() => everything().includes('The machine did not answer'));
+
+        machine.answer('git.conflict', ({ cwd, path }) => conflictIn(cwd, path));
+        await clickOn(entry('src/b.ts'));
+        await until(() => editorText().includes('ours in'));
+        await clickOn(entry('src/a.ts'));
+        await until(() => entry('src/a.ts')!.className.includes('bg-surface-active') && editorText().includes('ours in'));
+
+        expect(everything()).not.toContain('The machine did not answer');
+    });
+
     test('nothing reads as resolved while the list has not come', async () => {
         machine.answer('git.conflicts', () => Promise.reject(new Error('The machine did not answer')));
         await openConflicts(ATLAS);

@@ -61,7 +61,7 @@ public struct PhantomLook: Sendable {
         case .click:
             return PhantomLook(form: .arrow, ring: style.clickRing, beat: .press)
         case .drag:
-            return PhantomLook(form: .hand, handLines: true,drift: true, rimWidth: style.handRimWidth)
+            return PhantomLook(form: .hand, handLines: true, drift: true, rimWidth: style.handRimWidth)
         case .type:
             return PhantomLook(form: .beam, beat: .typing, rimWidth: style.beamRimWidth)
         case .scroll:

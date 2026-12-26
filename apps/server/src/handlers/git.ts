@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
+import { bestEffort } from '../best-effort.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
 import { GitActions } from '../git/actions.ts';
@@ -95,7 +96,7 @@ export function gitArea(deps: GitDeps): Area {
         sources: [statuses, worktrees],
         holders: [statuses],
         // A transfer that broke off starts over on a new bundle, so nobody reads the old one again.
-        closed: (clientId) => deps.bundles.letGo(clientId),
+        closed: (clientId) => bestEffort('Removing the bundles of a client that went', deps.bundles.letGo(clientId)),
         handlers: (dispatcher) => registerRequests(dispatcher, deps)
     };
 }

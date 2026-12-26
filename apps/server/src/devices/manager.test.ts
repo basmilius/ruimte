@@ -260,6 +260,27 @@ describe('DeviceManager', () => {
         expect(sources.map((source) => source.starts)).toEqual([1, 0, 1]);
     });
 
+    test('an open that fails after its client left and opened again leaves the newer session alone', async () => {
+        const backend = bootedBackend();
+        const starting = Promise.withResolvers<void>();
+        const slow = Object.assign(new FakeSource(), { start: () => starting.promise });
+        const sources = [slow, new FakeSource()];
+        Object.assign(backend, { createSource: () => sources.shift()! });
+        const manager = new DeviceManager([backend]);
+        manager.subscribe('client-1', () => undefined);
+
+        const first = manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events');
+        await Bun.sleep(0);
+        manager.detach('simctl', 'phone-1', 'client-1');
+        const second = await manager.open('simctl', 'ios', 'phone-1', 'client-1', 'events');
+        starting.reject(new DeviceError('adb-failed', 'device offline'));
+
+        await expect(first).rejects.toMatchObject({ code: 'adb-failed' });
+        expect(manager.streams.format(second.streamId)).not.toBeNull();
+        await manager.input('simctl', 'phone-1', 'client-1', { kind: 'button', button: 'home' });
+        manager.closeAll();
+    });
+
     test('ends the session when the last client disappears', async () => {
         const backend = bootedBackend();
         const manager = new DeviceManager([backend]);

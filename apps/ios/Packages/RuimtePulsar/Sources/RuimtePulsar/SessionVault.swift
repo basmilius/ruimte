@@ -109,8 +109,10 @@ public actor SessionVault {
     }
 
     public func signOut() async throws {
-        // The address book ends a session only for a token that still holds.
-        let token = try? await accessToken()
+        // The address book ends a session only for a token that still holds. A clock that runs ahead calls a good
+        // token expired and has its refresh refused, so the held one is still tried.
+        let held = current?.accessToken
+        let token = (try? await accessToken()) ?? held
         revision += 1
         dropCurrent()
         try store.write(nil)

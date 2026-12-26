@@ -18,6 +18,8 @@ interface TerminalKeys {
     find?: () => void;
     /* Whether the leave shortcut hands Escape back to the window, which a node on a canvas does and a terminal in a dialog does not. */
     leaves: boolean;
+    /* Leaves Shift+Enter a plain return. A dev server (a launch) reads its keys as lines, and Node's readline drops ESC CR. */
+    plainEnter?: boolean;
 }
 
 /*
@@ -76,7 +78,7 @@ export function bindTerminalKeys(term: Terminal, keys: TerminalKeys): void {
                 return false;
             }
         }
-        if (e.key === 'Enter' && e.shiftKey) {
+        if (e.key === 'Enter' && e.shiftKey && keys.plainEnter !== true) {
             e.preventDefault();
             keys.write(SHIFT_ENTER);
             return false;

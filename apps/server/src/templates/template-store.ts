@@ -442,12 +442,15 @@ export class TemplateStore {
         }
     }
 
-    /* Caught halfway or broken by a merge, a file is refused rather than written over with what is in it lost. */
+    /*
+     * Caught halfway or broken by a merge, a file is refused rather than written over with what is in it lost.
+     * Never as a `rev-conflict`: a client answers that by reading the list again and says it is up to date.
+     */
     private async takeBeforeWrite(loaded: Loaded): Promise<'none' | 'taken'> {
         const outside = await this.takeOutsideEdits(loaded);
 
         if (outside === 'unreadable') {
-            throw new TemplateError('rev-conflict', `${loaded.file.path} changed on disk and could not be read. Repair it, then save again`);
+            throw new TemplateError('templates-invalid', `${loaded.file.path} changed on disk and could not be read. Repair it, then save again`);
         }
 
         return outside;

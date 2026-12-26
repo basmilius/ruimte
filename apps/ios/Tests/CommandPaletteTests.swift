@@ -112,6 +112,20 @@ final class CommandPaletteTests: XCTestCase {
         XCTAssertTrue(messages.failures.isEmpty)
     }
 
+    @MainActor
+    func testAMessageSearchLeftHalfwayBlamesNoProject() async {
+        let messages = SearchMessages()
+        let mac = ChatSearchMachine()
+        mac.fail = true
+        let projects = [row(machine("mac"), "app", name: "App")]
+        messages.invalidate("pool")
+        let search = Task { await messages.search("pool", projects: projects) { _ in mac } }
+        search.cancel()
+        await search.value
+        XCTAssertTrue(messages.failures.isEmpty)
+        XCTAssertTrue(messages.searching)
+    }
+
     func testAFileIsPlacedFromItsProjectFolderDown() {
         let file = PaletteFile(
             project: UnifiedProjectRow.ID(machineID: "mac", projectID: "app"), projectName: "Recept Maker",

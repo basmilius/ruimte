@@ -1,8 +1,8 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import {
-    answerConfirmation,
     answeredQuestions,
     approvalConfirmation,
+    cardAnswerConfirmation,
     MAX_PROMPT_LENGTH,
     waitingRequestsOf,
     type ActionHandlers,
@@ -267,7 +267,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
         // Checked again once the person confirmed: the question may have been answered on a screen meanwhile.
         const questions = answeredQuestions(chat.name, requestId, (await context.host.chatThreads?.info?.(chatId))?.requests, given);
         if (!confirmed) {
-            return { confirmation: answerConfirmation(chat.name, questions, given) };
+            return { confirmation: cardAnswerConfirmation(chat.name, questions, given) };
         }
         prompts.answer(chatId, requestId, Object.fromEntries(given));
         return { output: { chatId, chat: chat.name, requestId } };
