@@ -99,6 +99,30 @@ describe('ModeApprovals', () => {
 
         expect(restarted.modeOf('/work/a', 't1')).toBe('full-access');
     });
+
+    test('two modes that fail to write at once leave the one that was on disk', async () => {
+        const failing: RuntimeMode[] = ['full-access', 'auto'];
+        const approvals = new ModeApprovals(home, {
+            writeRecord: async (path, text) => {
+                const at = failing.indexOf((JSON.parse(text) as { mode: RuntimeMode }).mode);
+
+                if (at >= 0) {
+                    failing.splice(at, 1);
+                    throw new Error('disk full');
+                }
+
+                await writeFile(path, text);
+            }
+        });
+        await approvals.approve('/work/a', 't1', 'supervised');
+        const both = await Promise.allSettled([approvals.approve('/work/a', 't1', 'full-access'), approvals.approve('/work/a', 't1', 'auto')]);
+        expect(both.map((outcome) => outcome.status)).toEqual(['rejected', 'rejected']);
+
+        const restarted = new ModeApprovals(home);
+        await restarted.load();
+        expect(approvals.modeOf('/work/a', 't1')).toBe('supervised');
+        expect(restarted.modeOf('/work/a', 't1')).toBe('supervised');
+    });
 });
 
 describe('a mode an agent writes into the private project file', () => {
