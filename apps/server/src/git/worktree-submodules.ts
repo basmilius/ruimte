@@ -7,8 +7,7 @@ import { git, GitError, gitOrThrow, READ_ONLY_GIT, runGit } from './run.ts';
  * Git may only clone and fetch over the local file protocol here, so a submodule commit the checkout it comes from
  * lacks fails instead of reaching the network.
  */
-export const LOCAL_ONLY = ['-c', 'protocol.file.allow=always'];
-export const LOCAL_ONLY_ENV = { GIT_ALLOW_PROTOCOL: 'file' };
+const LOCAL_ONLY_ENV = { GIT_ALLOW_PROTOCOL: 'file' };
 
 /* The name `.gitmodules` gives each submodule path, which is what its configuration is keyed on. */
 async function submoduleNames(checkout: string): Promise<Map<string, string>> {
@@ -46,7 +45,8 @@ async function pushUrlOf(from: string, worktree: string, name: string): Promise<
  * Initializes the submodules of a new worktree, however deep they nest, from the same submodules of the checkout it was
  * made from: a local clone with hardlinked objects, never a fetch over the network. Each submodule then pushes where the
  * checkout's own does and is on the worktree's branch, so a commit in it lands on a branch. Answers the paths, relative to
- * the worktree, of the submodules it left empty: ones the checkout never initialized, or ones it could not clone.
+ * the worktree, of the submodules it left empty, ones the checkout never initialized or ones it could not clone, and of
+ * the ones it cloned but could not put on that branch or point at that push address.
  */
 export async function initSubmodules(from: string, worktree: string, branch: string, prefix = ''): Promise<string[]> {
     const skipped: string[] = [];
@@ -64,7 +64,7 @@ export async function initSubmodules(from: string, worktree: string, branch: str
             continue;
         }
 
-        const cloned = await runGit([...LOCAL_ONLY, '-c', `submodule.${name}.url=${source}`, 'submodule', 'update', '--init', '--', path], worktree, {
+        const cloned = await runGit(['-c', `submodule.${name}.url=${source}`, 'submodule', 'update', '--init', '--', path], worktree, {
             env: LOCAL_ONLY_ENV
         });
 
@@ -74,8 +74,13 @@ export async function initSubmodules(from: string, worktree: string, branch: str
         }
 
         const url = await pushUrlOf(source, worktree, name);
-        await (url === null ? runGit(['remote', 'remove', 'origin'], target) : runGit(['remote', 'set-url', 'origin', url], target));
-        await runGit(['checkout', '--quiet', '-B', branch], target);
+        const remote = await runGit(url === null ? ['remote', 'remove', 'origin'] : ['remote', 'set-url', 'origin', url], target);
+        const branched = await runGit(['checkout', '--quiet', '-B', branch], target);
+
+        if (remote.code !== 0 || branched.code !== 0) {
+            skipped.push(`${prefix}${path}`);
+        }
+
         skipped.push(...(await initSubmodules(source, target, branch, `${prefix}${path}/`)));
     }
 
@@ -245,7 +250,12 @@ async function changedPointers(checkout: string, range: readonly string[]): Prom
 export async function carrySubmoduleCommits(main: string, worktree: string, target: string, into: string, branch: string): Promise<void> {
     const pointers = await changedPointers(main, [`refs/heads/${into}...refs/heads/${branch}`]);
 
-    await carryPointers(worktree, target, pointers ?? [], branch, '');
+    if (pointers !== null) {
+        await carryPointers(worktree, target, pointers, branch, '');
+    } else if ((await initializedSubmodules(target)).length > 0) {
+        // Git cannot tell for branches without a common ancestor, which a rebase still merges, so it only refuses where a pointer matters.
+        throw new GitError('git-failed', `What ${branch} changed in the submodules could not be read, so nothing was merged.`);
+    }
 }
 
 async function carryPointers(worktree: string, target: string, pointers: readonly Pointer[], branch: string, prefix: string): Promise<void> {
@@ -262,7 +272,7 @@ async function carryPointers(worktree: string, target: string, pointers: readonl
         const sourced = await fileExists(join(source, '.git'));
 
         if (sourced) {
-            await runGit([...LOCAL_ONLY, 'fetch', '--quiet', '--no-tags', source, `+${commit}:refs/ruimte/worktrees/${branch}`], destination, {
+            await runGit(['fetch', '--quiet', '--no-tags', source, `+${commit}:refs/ruimte/worktrees/${branch}`], destination, {
                 env: LOCAL_ONLY_ENV
             });
         }

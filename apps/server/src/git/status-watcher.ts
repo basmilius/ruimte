@@ -6,12 +6,11 @@ import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { MAX_CHANGED_PATHS } from '../disk/shared-watch.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
-import { movesStatus, statusRefs, type GitLayout } from './checkout-paths.ts';
+import { movesStatus, statusRefs } from './checkout-paths.ts';
 import { ignoredPaths } from './ignore.ts';
 import { saveIndexRefresh } from './index-refresh.ts';
-import { nativePath } from './native-path.ts';
 import { RepositoryRoots } from './repository-roots.ts';
-import { readGit, rootAsAsked } from './run.ts';
+import { readGitDirs, rootAsAsked, type GitDirs } from './run.ts';
 import { noRepository, readStatusAt, trackedFiles } from './status.ts';
 
 // A save, a formatter and a checkout all touch the repository in a burst; one status per burst is enough.
@@ -37,7 +36,7 @@ interface RootWatch {
     /* The working tree, and the common git directory when it lies outside it. */
     dirs: string[];
     /* Null when git would not say, which counts every change in its folders. */
-    layout: GitLayout | null;
+    gitDirs: GitDirs | null;
     /* The refs the last status named, null before the first one. */
     refs: ReadonlySet<string> | null;
     watchers: Map<string, DirectoryWatcher>;
@@ -78,7 +77,7 @@ export class GitStatusWatcher {
     private readonly watches = new PerClientWatches<Subscription>((subscription) => this.leave(subscription));
     private readonly roots = new Map<string, RootWatch>();
     /* Concurrent subscribers share the lookup. Only a client still listening opens the watch. */
-    private readonly preparing = new Map<string, Promise<GitLayout | null>>();
+    private readonly preparing = new Map<string, Promise<GitDirs | null>>();
     private readonly checkouts = new RepositoryRoots();
     private readonly flights = new Map<string, Flight>();
     /* Repository roots whose last run was too slow to watch, with the moment it was. */
@@ -171,13 +170,13 @@ export class GitStatusWatcher {
         }
 
         const spelled = await rootAsAsked(cwd, root);
-        const layout = this.roots.has(root) ? null : await this.prepared(root);
+        const gitDirs = this.roots.has(root) ? null : await this.prepared(root);
 
         if (!active()) {
             return;
         }
 
-        const watch = this.roots.get(root) ?? this.createWatch(root, layout);
+        const watch = this.roots.get(root) ?? this.createWatch(root, gitDirs);
         subscription.watch = watch;
         watch.spelled.set(cwd, spelled);
         const cwds = watch.clients.get(clientId) ?? new Set<string>();
@@ -193,7 +192,7 @@ export class GitStatusWatcher {
         this.watches.detachAll(clientId);
     }
 
-    private prepared(root: string): Promise<GitLayout | null> {
+    private prepared(root: string): Promise<GitDirs | null> {
         const pending = this.preparing.get(root);
         if (pending !== undefined) {
             return pending;
@@ -203,7 +202,7 @@ export class GitStatusWatcher {
         return preparing;
     }
 
-    private async prepare(root: string): Promise<GitLayout | null> {
+    private async prepare(root: string): Promise<GitDirs | null> {
         if ((await trackedFiles(root, this.now())) > MAX_TRACKED_FILES) {
             this.tooBig.add(root);
         } else {
@@ -211,17 +210,14 @@ export class GitStatusWatcher {
         }
         // A linked worktree keeps its refs in the repository it came from, where a commit on its base or
         // upstream makes its ahead and behind move. Which paths there are its own is `movesStatus`.
-        const printed = (await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
-        const [gitDir, commonDir] = (printed ?? []).map((line) => nativePath(line.trim()));
-
-        return gitDir && commonDir ? { gitDir, commonDir } : null;
+        return await readGitDirs(root);
     }
 
-    private createWatch(root: string, layout: GitLayout | null): RootWatch {
+    private createWatch(root: string, gitDirs: GitDirs | null): RootWatch {
         const watch: RootWatch = {
             root,
-            dirs: layout !== null && !layout.commonDir.startsWith(root + sep) ? [root, layout.commonDir] : [root],
-            layout,
+            dirs: gitDirs !== null && !gitDirs.common.startsWith(root + sep) ? [root, gitDirs.common] : [root],
+            gitDirs,
             refs: null,
             watchers: new Map(),
             touched: new Set(),
@@ -443,7 +439,7 @@ export class GitStatusWatcher {
         if (touched.includes(watch.root)) {
             return true;
         }
-        if (touched.some((path) => isMetadata(path, watch.root) && movesStatus(path, watch.layout, watch.refs))) {
+        if (touched.some((path) => isMetadata(path, watch.root) && movesStatus(path, watch.gitDirs, watch.refs))) {
             return true;
         }
         const tree = touched.filter((path) => !isMetadata(path, watch.root));

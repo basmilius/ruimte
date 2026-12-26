@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { abortOperation, resolveConflict } from './conflict.ts';
-import { gitIn, initRepo, NO_WORKTREE_AGENTS } from './test-repo.ts';
+import { gitIn, initRepo, NO_WORKTREE_AGENTS, testWorktrees } from './test-repo.ts';
 import { WorktreeMerge } from './worktree-merge.ts';
 import * as submodules from './worktree-submodules.ts';
-import { Worktrees } from './worktrees.ts';
+import type { Worktrees } from './worktrees.ts';
 
 // `git submodule` is a shell script, whose start alone can take a slow Windows runner past a unit test's five seconds.
 let root: string;
@@ -35,14 +35,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-    worktrees = new Worktrees(
-        join(root, `home-${++made}`),
-        NO_WORKTREE_AGENTS,
-        () => 1,
-        () => null,
-        undefined,
-        async () => ({ repos: [], truncated: false })
-    );
+    worktrees = testWorktrees(join(root, `home-${++made}`), async () => ({ repos: [], truncated: false }));
 });
 
 test('a worktree gets the submodules the main checkout initialized, offline, pushing where the original pushes, on its branch', async () => {
@@ -54,6 +47,36 @@ test('a worktree gets the submodules the main checkout initialized, offline, pus
     expect((await gitIn(lib, ['remote', 'get-url', 'origin'])).trim()).toBe(join(root, 'lib'));
     expect((await gitIn(lib, ['branch', '--show-current'])).trim()).toBe('feature');
     expect(await fileExists(join(worktree.path, 'docs', 'docs.txt'))).toBe(false);
+});
+
+test('a submodule that could not be given a push address of its own is named, however git calls the remote it was cloned from', async () => {
+    const config = join(root, 'remote-name.gitconfig');
+    const own = process.env.GIT_CONFIG_GLOBAL;
+    await writeFile(config, '[clone]\n\tdefaultRemoteName = upstream\n');
+    process.env.GIT_CONFIG_GLOBAL = config;
+
+    try {
+        expect((await worktrees.add(app, 'renamed-remote', { madeBy: 'verb' })).skipped?.sort()).toEqual(['docs', 'lib']);
+    } finally {
+        if (own === undefined) {
+            delete process.env.GIT_CONFIG_GLOBAL;
+        } else {
+            process.env.GIT_CONFIG_GLOBAL = own;
+        }
+    }
+});
+
+test('a branch without a common ancestor is not merged where a submodule pointer may have moved unseen', async () => {
+    const { worktree } = await worktrees.add(app, 'unrelated', { madeBy: 'verb' });
+    const alone = (await gitIn(worktree.path, ['commit-tree', 'HEAD^{tree}', '-m', 'alone'])).trim();
+    await gitIn(worktree.path, ['reset', '--quiet', '--hard', alone]);
+
+    await expect(
+        new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+            { repo: app, path: worktree.path, actionId: 'merge-unrelated', strategy: 'rebase' },
+            () => undefined
+        )
+    ).rejects.toMatchObject({ code: 'git-failed', message: expect.stringContaining('could not be read, so nothing was merged') });
 });
 
 test('a commit in a submodule is work, and a clean worktree with submodules is removed', async () => {

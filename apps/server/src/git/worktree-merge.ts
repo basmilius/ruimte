@@ -4,10 +4,10 @@ import { countUsage } from '../stats/usage-stats.ts';
 import { Job, type ProgressSink } from './actions.ts';
 import { abortOperation, conflictedFiles, dropSquashMessage, existingGitPaths, hasStaged, operationOf, squashWaits } from './conflict.ts';
 import { mergeHookEvents, readMergeHooks, type MergeHooks } from './merge-hooks.ts';
-import { GitError, git, readGit, runGit, streamGit, verifyRev } from './run.ts';
+import { GitError, git, gitOrThrow, readGit, runGit, streamGit, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
 import { carrySubmoduleCommits, commitSubmodules, stagePointers } from './worktree-submodules.ts';
-import type { WorktreeState, Worktrees } from './worktrees.ts';
+import { stopOrRefuse, type WorktreeState, type Worktrees } from './worktrees.ts';
 
 export interface WorktreeAgent {
     nodeId: string;
@@ -76,6 +76,9 @@ const WAIT_NOTICE_MS = 20_000;
 /* How git words a merge it refuses over a changed file of the person's; the one place its text is read, so the client branches on a code. */
 const WOULD_OVERWRITE = /would be overwritten by merge|commit your changes or stash them/i;
 
+/* What git exits with over an option it does not know, as one before 2.38 does over `merge-tree --write-tree`. */
+const GIT_USAGE_CODE = 129;
+
 export const STILL_WAITING = 'Still waiting on git. A hook or a prompt may be holding it up; cancel to stop it.';
 
 function plural(count: number, one: string, many: string): string {
@@ -141,6 +144,7 @@ export class WorktreeMerge {
     /*
      * The files a merge of the worktree's committed work would conflict in, without touching any checkout, refused
      * where the merge would refuse before it starts. A worktree set checks every member this way before merging one.
+     * A git too old to predict a merge answers none.
      */
     async predict(payload: Pick<WorktreeMergePayload, 'repo' | 'path' | 'into'>, limits: MergeLimits = {}): Promise<string[]> {
         return await this.worktrees.exclusive(payload.repo, async (main) => {
@@ -150,27 +154,28 @@ export class WorktreeMerge {
                 main
             );
 
-            return result.code === 1
-                ? result.stdout
-                      .split('\n')
-                      .slice(1)
-                      .filter((line) => line !== '')
-                : [];
-        });
-    }
+            if (result.code === 0 || result.code === GIT_USAGE_CODE) {
+                return [];
+            }
 
-    /*
-     * Takes back a merge or squash that stopped on a conflict, the same way the conflict overlay
-     * does, so a person can leave one halfway merge behind from either side of the app.
-     */
-    async abort(cwd: string): Promise<void> {
-        await abortOperation(cwd);
+            if (result.code !== 1) {
+                throw new GitError(
+                    'git-failed',
+                    `Whether ${plan.branch} merges into ${plan.into} without a conflict could not be checked. Git said: ${result.stderr.trim() || 'nothing'}`
+                );
+            }
+
+            return result.stdout
+                .split('\n')
+                .slice(1)
+                .filter((line) => line !== '');
+        });
     }
 
     /* Aborts the merge an agent's call left in the target, and says how that left the checkout. */
     private async takeBack(cwd: string): Promise<string> {
         try {
-            await this.abort(cwd);
+            await abortOperation(cwd);
 
             return `The merge was taken back and ${cwd} is as it was.`;
         } catch (e) {
@@ -261,21 +266,10 @@ export class WorktreeMerge {
         settings = settingsFor(into);
 
         const agents = this.agents.in(entry.path, record?.nodeId);
-        const working = agents.filter((agent) => agent.working);
-        const stopping = payload.stopAgent === true ? agents.filter((agent) => agent.live) : [];
-        if (working.length > 0 && payload.stopAgent !== true) {
-            throw new GitError(
-                'agent-working',
-                `${plural(working.length, 'agent is', 'agents are')} still working in ${branch}. Stop ${working.length === 1 ? 'it' : 'them'} first.`
-            );
-        }
-        for (const agent of stopping) {
-            sink('start', `Stopping ${agent.nodeId}`);
-            await this.agents.stop(agent.nodeId);
-        }
+        const stopped = await stopOrRefuse(this.agents, agents, branch, payload.stopAgent === true, (nodeId) => sink('start', `Stopping ${nodeId}`));
 
         // Counted again after the stop: an agent writes until its CLI is gone.
-        const fresh = stopping.length > 0 ? (await this.worktrees.describe(main, entry.path)).work : state.work;
+        const fresh = stopped > 0 ? (await this.worktrees.describe(main, entry.path)).work : state.work;
         // Read under the lock, so a hook changed while the merge waited for it runs nothing the person did not confirm.
         if (limits.hooks !== undefined && (await this.hooksOf(plan, payload, fresh)).digest !== limits.hooks) {
             throw new GitError('hooks-changed', `A hook of the repository changed since the person confirmed, so nothing was merged into ${into}.`);
@@ -302,7 +296,8 @@ export class WorktreeMerge {
         }
 
         await carrySubmoduleCommits(main, entry.path, target.path, into, branch);
-        const ahead = Number.parseInt((await git(['rev-list', '--count', `refs/heads/${into}..refs/heads/${branch}`], main))?.trim() ?? '0', 10) || 0;
+        // A count git cannot make throws: read as none, it would call a branch merged that never was.
+        const ahead = Number.parseInt(await gitOrThrow(['rev-list', '--count', `refs/heads/${into}..refs/heads/${branch}`], main), 10);
         const base: WorktreeMergeResult = { actionId: payload.actionId, summary: '', output: '', cwd: target.path, into };
         let summary: string;
         let squashed = false;

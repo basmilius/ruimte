@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import type { WorktreeMergePayload } from '@ruimte/contracts';
 import { documentPathInFolder } from '../projects/project-files.ts';
-import { UsageCounter } from '../stats/usage-counter.ts';
+import { usageCounterAt } from '../stats/usage-counter-test-helpers.ts';
+import type { UsageCounter } from '../stats/usage-counter.ts';
 import { installUsageCounter } from '../stats/usage-stats.ts';
 import * as conflicts from './conflict.ts';
 import { GitError } from './run.ts';
@@ -174,6 +175,21 @@ describe('WorktreeMerge', () => {
         expect((await gitIn(repo, ['log', '--format=%s', 'main'])).split('\n').slice(0, 3)).toEqual(['lexer', 'later on main', 'init']);
     });
 
+    test('a check that git cannot make is no promise of a merge without a conflict', async () => {
+        const path = await madeLexer('shared.txt', 'from lexer\n');
+        const check = (): Promise<string[]> => merges.predict({ repo, path });
+
+        expect(await check()).toEqual([]);
+
+        await writeFile(join(repo, 'shared.txt'), 'from main\n');
+        await gitIn(repo, ['commit', '--quiet', '--all', '--message', 'main edit']);
+        expect(await check()).toEqual(['shared.txt']);
+
+        const alone = (await gitIn(path, ['commit-tree', 'HEAD^{tree}', '-m', 'alone'])).trim();
+        await gitIn(path, ['reset', '--quiet', '--hard', alone]);
+        await expect(check()).rejects.toMatchObject({ code: 'git-failed', message: expect.stringContaining('could not be checked') });
+    });
+
     test('a conflict in a merge stays in the target with its files, and abort makes the checkout clean again', async () => {
         const path = await madeLexer('shared.txt', 'from lexer\n');
         await writeFile(join(repo, 'shared.txt'), 'from main\n');
@@ -186,7 +202,7 @@ describe('WorktreeMerge', () => {
         expect(await fileExists(join(repo, '.git', 'MERGE_HEAD'))).toBe(true);
         expect(await fileExists(path)).toBe(true);
 
-        await merges.abort(repo);
+        await conflicts.abortOperation(repo);
         expect(await fileExists(join(repo, '.git', 'MERGE_HEAD'))).toBe(false);
         expect((await gitIn(repo, ['status', '--porcelain'])).trim()).toBe('');
     });
@@ -219,7 +235,7 @@ describe('WorktreeMerge', () => {
         const result = await run(path, { strategy: 'squash', subject: 'Lexer' });
         expect(result.conflicts).toEqual(['shared.txt']);
 
-        await merges.abort(repo);
+        await conflicts.abortOperation(repo);
         expect((await gitIn(repo, ['status', '--porcelain'])).trim()).toBe('M README.md');
         expect(await readFile(join(repo, 'README.md'), 'utf8')).toBe('my own edit\n');
         expect(await readFile(join(repo, 'shared.txt'), 'utf8')).toBe('from main\n');
@@ -425,12 +441,7 @@ describe('WorktreeMerge', () => {
 
         beforeEach(() => {
             clock = Date.parse('2026-10-14T10:00:00Z');
-            counter = new UsageCounter({
-                store: { read: async () => null, write: async () => undefined },
-                describe: () => ({ version: '1.2.3', launcher: 'desktop' }),
-                now: () => clock,
-                schedule: () => () => undefined
-            });
+            counter = usageCounterAt(() => clock);
             installUsageCounter(counter);
         });
 

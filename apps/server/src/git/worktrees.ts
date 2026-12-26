@@ -15,7 +15,7 @@ import { localBranch, parseWorktreeList, withOperationBranches, type Listed } fr
 import { cachedRepos } from './repo-cache.ts';
 import { GitError, READ_ONLY_GIT, git, gitOrThrow as run, runGit, toplevel, verifyRev } from './run.ts';
 import { parsePorcelain, resolveBase } from './status.ts';
-import type { WorktreeAgents } from './worktree-merge.ts';
+import type { WorktreeAgent, WorktreeAgents } from './worktree-merge.ts';
 import { WorktreeRegister, type WorktreeRecord } from './worktree-register.ts';
 import { WorktreeSetRegister } from './worktree-set-register.ts';
 import { clearSubmodules, countOwnSubmoduleCommits, initSubmodules } from './worktree-submodules.ts';
@@ -123,6 +123,36 @@ export function hasWork(work: WorktreeWork): boolean {
     return work.changed + work.untracked + work.ahead > 0 || work.operation !== undefined;
 }
 
+/*
+ * Refuses while one of these agents is in a turn, or with `stop` ends every one whose CLI or shell runs. Answers how
+ * many it stopped.
+ */
+export async function stopOrRefuse(
+    host: WorktreeAgents,
+    agents: readonly WorktreeAgent[],
+    label: string,
+    stop: boolean,
+    onStop: (nodeId: string) => void = () => undefined
+): Promise<number> {
+    const working = agents.filter((agent) => agent.working).length;
+
+    if (working > 0 && !stop) {
+        throw new GitError(
+            'agent-working',
+            working === 1 ? `An agent is still working in ${label}. Stop it first.` : `${working} agents are still working in ${label}. Stop them first.`
+        );
+    }
+
+    const live = stop ? agents.filter((agent) => agent.live) : [];
+
+    for (const { nodeId } of live) {
+        onStop(nodeId);
+        await host.stop(nodeId);
+    }
+
+    return live.length;
+}
+
 /* What the worktrees need to know of work that came from another machine, which a folder cut from it carries along. */
 interface ForeignWork {
     /* The local branches whose work another machine sent. */
@@ -190,7 +220,7 @@ export class Worktrees {
 
     /* `repos` with whether the panel's cap left some out, which a worktree set must not do silently. */
     async repoList(folder: string): Promise<GitReposResult> {
-        return await this.listRepos(folder).catch(() => ({ repos: [], truncated: false }));
+        return await this.listRepos(folder);
     }
 
     /*
@@ -348,7 +378,7 @@ export class Worktrees {
         options: MakeOptions = {}
     ): Promise<{ worktree: Worktree; created: boolean; skipped?: string[] }> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             const { entries } = await this.read(repo);
             const existing = entries.find((entry) => entry.path !== main && entry.branch === branch);
             if (existing === undefined) {
@@ -370,7 +400,7 @@ export class Worktrees {
      */
     async addFresh(repo: string, name: string, origin: WorktreeOrigin, options: MakeOptions = {}): Promise<Worktree> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             const { entries } = await this.read(repo);
             const taken = new Set([...(await this.branches(main)), ...entries.map((entry) => basename(entry.path))]);
             return (await this.make(repo, main, entries, freeBranch(name, taken), origin, options)).worktree;
@@ -390,7 +420,7 @@ export class Worktrees {
         const register = this.registerOf(main);
         const branchExists = await this.branchExists(main, branch);
         const based = options.base === undefined ? null : await this.resolveBase(repo, main, options.base, branchExists);
-        const dir = options.path === undefined ? join(this.checkoutRoot() ?? this.root, folderKey(main)) : dirname(options.path);
+        const dir = options.path === undefined ? join(this.checkoutFolder(), folderKey(main)) : dirname(options.path);
         await mkdir(dir, { recursive: true, mode: 0o700 });
         // Git answers real paths, and the register is keyed on what git answers.
         const realDir = await realpath(dir);
@@ -537,7 +567,7 @@ export class Worktrees {
      */
     async remove(repo: string, path: string, options: RemoveOptions = {}): Promise<RemoveResult> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, async () => {
+        return await this.locks.run(main, async () => {
             await this.settleAgents(main, path, options.stopAgent === true);
             return await this.removeHeld(main, path, options);
         });
@@ -549,19 +579,7 @@ export class Worktrees {
         if (entry === null) {
             return;
         }
-        const agents = this.agents.in(entry.path, record?.nodeId);
-        const working = agents.filter((agent) => agent.working);
-        if (working.length > 0 && !stop) {
-            throw new GitError(
-                'agent-working',
-                `${working.length === 1 ? 'An agent is' : `${working.length} agents are`} still working in ${label}. Stop ${working.length === 1 ? 'it' : 'them'} first.`
-            );
-        }
-        if (stop) {
-            for (const agent of agents.filter((candidate) => candidate.live)) {
-                await this.agents.stop(agent.nodeId);
-            }
-        }
+        await stopOrRefuse(this.agents, this.agents.in(entry.path, record?.nodeId), label, stop);
     }
 
     /*
@@ -570,7 +588,7 @@ export class Worktrees {
      */
     async exclusive<T>(repo: string, work: (main: string) => Promise<T>): Promise<T> {
         const { main } = await this.read(repo);
-        return await this.serialize(main, () => work(main));
+        return await this.locks.run(main, () => work(main));
     }
 
     /*
@@ -822,10 +840,6 @@ export class Worktrees {
             return entry === null || entry.branch === record.branch ? record.branch : null;
         }
         return keepBranch === false ? (entry?.branch ?? null) : null;
-    }
-
-    private serialize<T>(key: string, work: () => Promise<T>): Promise<T> {
-        return this.locks.run(key, work);
     }
 
     announce(main: string): void {

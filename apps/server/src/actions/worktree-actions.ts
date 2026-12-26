@@ -107,7 +107,7 @@ async function named(
     );
 }
 
-function hookLines(hooks: readonly MergeHook[]): string[] {
+export function hookLines(hooks: readonly MergeHook[]): string[] {
     return hooks.map((hook) => ['hook', field(hook.name), hook.events.join(','), field(hook.command ?? '-')].join('\t'));
 }
 
@@ -129,9 +129,11 @@ async function mergeSet(
 
     for (const [index, member] of members.entries()) {
         const payload = payloads[index]!;
-        const planned = await merges.hooks(payload).catch((e: unknown) => {
+        const refuse = (e: unknown): never => {
             throw new ToolRefusal(e instanceof GitError ? e.code : 'failed', `${member.repo}: ${errorText(e)}; nothing of the set was merged`);
-        });
+        };
+
+        const planned = await merges.hooks(payload).catch(refuse);
         into ??= planned.into;
 
         if (!fullAccess && planned.hooks.length > 0) {
@@ -142,7 +144,7 @@ async function mergeSet(
             );
         }
 
-        const conflicts = await merges.predict(payload);
+        const conflicts = await merges.predict(payload).catch(refuse);
 
         if (conflicts.length > 0) {
             throw new ToolRefusal(
