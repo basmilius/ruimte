@@ -68,7 +68,7 @@ struct GitCopyItems: View {
                 UIPasteboard.general.string = relative
             }
             Button(String(localized: "Copy name"), lucideIcon: "copy") {
-                UIPasteboard.general.string = (absolute as NSString).lastPathComponent
+                UIPasteboard.general.string = MachinePath(inferring: absolute).name(absolute)
             }
         } label: {
             Label(String(localized: "More ways to copy"), lucideIcon: "copy")
@@ -137,6 +137,15 @@ enum GitChangeTree {
         return folderRows + fileRows
     }
 
+    /// A folder row's path on the machine and under its repository; nil for a repository's own row and for a folder
+    /// above it.
+    static func folder(key: String, in checkout: GitCheckout, named: Bool) -> (absolute: String, relative: String)? {
+        let label = named ? checkout.label + "/" : ""
+        guard key.hasPrefix(label) else { return nil }
+        let relative = String(key.dropFirst(label.count))
+        return ("\(checkout.path)/\(relative)", relative)
+    }
+
     private static func collapse(name: String, key: String, entries: [GitChangeEntry]) -> GitChangeRow {
         let inner = rows(entries, under: key)
         if inner.count == 1, case .folder(let child, let childKey, let childEntries) = inner[0] {
@@ -202,7 +211,9 @@ struct GitChangeRows: View {
         ForEach(GitChangeTree.rows(entries, under: prefix)) { row in
             switch row {
             case .folder(let name, let key, let inside):
-                let folder = folderPath(key: key, inside: inside)
+                let folder = inside.first.flatMap {
+                    GitChangeTree.folder(key: key, in: $0.checkout, named: repositories.named)
+                }
                 HStack(spacing: 0) {
                     GitCheckbox(check: GitCheck.of(inside)) { toggle(inside) }
                         .padding(.leading, PageMetrics.margin - 6)
@@ -297,16 +308,6 @@ struct GitChangeRows: View {
         }
     }
 
-    /// A folder row's path on the machine and under its repository; nil for a repository's own row.
-    private func folderPath(key: String, inside: [GitChangeEntry]) -> (absolute: String, relative: String)? {
-        guard let first = inside.first else { return nil }
-        var steps = key.split(separator: "/").map(String.init)
-        if repositories.named { steps.removeFirst() }
-        guard !steps.isEmpty else { return nil }
-        let relative = steps.joined(separator: "/")
-        return ("\(first.checkout.path)/\(relative)", relative)
-    }
-
     /// A box that is not wholly checked stages everything it holds; a checked one takes it all out.
     private func toggle(_ entries: [GitChangeEntry]) {
         let stage = GitCheck.of(entries) != .on
@@ -386,6 +387,7 @@ struct GitCommitDock: View {
                 .background(MobileStyle.fill, in: .circle)
             }
             .buttonStyle(.plain)
+            .disabled(!model.canWrite)
             .accessibilityLabel(Text("Write the message with \(model.providerName)"))
         }
     }
@@ -420,16 +422,16 @@ struct GitCommitDock: View {
             }
             Button(String(localized: "Details"), action: more)
         } label: {
-            if model.amending { Text("Amend") } else { Image(lucide: "ellipsis", size: 16) }
+            if model.amendsNow { Text("Amend") } else { Image(lucide: "ellipsis", size: 16) }
         }
         .buttonStyle(MobileCapsuleButtonStyle(size: .small))
-        .accessibilityLabel(model.amending ? Text("Amend") : Text("More"))
+        .accessibilityLabel(model.amendsNow ? Text("Amend") : Text("More"))
     }
 
     private var commitMenu: some View {
         Menu {
             Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
-                .disabled(model.amending)
+                .disabled(!model.canPush)
         } label: {
             Text("Commit").fixedSize()
         } primaryAction: {

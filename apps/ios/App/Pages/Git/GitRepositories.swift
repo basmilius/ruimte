@@ -18,6 +18,8 @@ import SwiftUI
     var progress: String?
     /// Which repository a run over several of them is on, as "backend (2/9)".
     var step: String?
+    /// Goes up whenever a status landed, which is when a log may have moved too.
+    private(set) var revision = 0
 
     /// A folder with one repository names none, in the list, the log and the commit box.
     var named: Bool { checkouts.count > 1 }
@@ -81,11 +83,17 @@ import SwiftUI
     func refreshAll(client: any MachineRequesting) async {
         for path in checkouts.map(\.path) {
             if Task.isCancelled { return }
-            await refresh(client: client, cwd: path)
+            await readStatus(client: client, cwd: path)
         }
+        revision += 1
     }
 
     func refresh(client: any MachineRequesting, cwd: String) async {
+        await readStatus(client: client, cwd: cwd)
+        revision += 1
+    }
+
+    private func readStatus(client: any MachineRequesting, cwd: String) async {
         do {
             let status = try await client.request(.gitStatus, payload: .object(["cwd": .string(cwd)]))
             store(path: cwd, result: .success(try status.decoded(as: GitStatus.self)))
@@ -112,6 +120,7 @@ import SwiftUI
         else { return }
         checkouts[index].status = hideNested(event.status, root: event.cwd)
         checkouts[index].failure = nil
+        revision += 1
     }
 
     private func hideNested(_ status: GitStatus, root: String) -> GitStatus? {

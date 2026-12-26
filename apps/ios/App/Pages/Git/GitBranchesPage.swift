@@ -103,7 +103,8 @@ struct GitBranchRow: View {
     var body: some View {
         let name = ref.name
         let isCurrent = ref.current
-        let elsewhere = ref.worktree
+        // The machine names the checkout itself as the worktree of the branch that is out.
+        let elsewhere = isCurrent ? nil : ref.worktree
         Button {
             Task { await actions.switchTo(client: client, branch: name) }
         } label: {
@@ -128,7 +129,9 @@ struct GitBranchRow: View {
     }
 
     private func detail(isCurrent: Bool, elsewhere: String?) -> String? {
-        if let elsewhere { return String(localized: "Checked out in \((elsewhere as NSString).lastPathComponent)") }
+        if let elsewhere {
+            return String(localized: "Checked out in \(MachinePath(inferring: elsewhere).name(elsewhere))")
+        }
         if isCurrent, let checkout = actions.checkout {
             var parts: [String] = []
             if checkout.ahead > 0 { parts.append("↑\(checkout.ahead)") }

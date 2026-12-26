@@ -35,7 +35,7 @@ import RuimteTransport
         }
         let id = "file-" + UUID().uuidString
         let view = JSONValue.object([
-            "id": .string(id), "kind": .string("file"), "name": .string((path as NSString).lastPathComponent),
+            "id": .string(id), "kind": .string("file"), "name": .string(MachinePath(inferring: path).name(path)),
             "path": .string(stored),
         ])
         let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
@@ -55,11 +55,7 @@ enum FilesMention {
     /// What a mention names: the path under the project folder. Nil for the folder itself and anything outside it,
     /// where a mention would name nothing.
     static func relative(folder: String, path: String) -> String? {
-        let root = folder.hasSuffix("/") ? String(folder.dropLast()) : folder
-        guard path.hasPrefix(root + "/") else { return nil }
-        let relative = String(path.dropFirst(root.count + 1))
-        let trimmed = relative.hasSuffix("/") ? String(relative.dropLast()) : relative
-        return trimmed.isEmpty ? nil : trimmed
+        MachinePath(inferring: folder).relative(path, to: folder)
     }
 
     /// Every chat of the project, the current one first and the rest in the order the project lists them.
@@ -87,7 +83,7 @@ struct GitFileMarks: Equatable {
 
     init(_ checkouts: [GitCheckout] = []) {
         for checkout in checkouts {
-            let root = checkout.status?.root ?? checkout.path
+            let root = Self.slashed(checkout.status?.root ?? checkout.path)
             let rootLength = root.utf8.count
             for file in checkout.files {
                 let relative = file.path
@@ -108,6 +104,11 @@ struct GitFileMarks: Equatable {
         }
     }
 
+    /// A path as the marks are kept: a Windows machine lists its files with backslashes and git names them with slashes.
+    private static func slashed(_ path: String) -> String {
+        MachinePath(inferring: path).style == .windows ? path.replacingOccurrences(of: "\\", with: "/") : path
+    }
+
     /// The folder a path is in, as `NSString.deletingLastPathComponent` reads it, without bridging every step.
     private static func parent(_ path: Substring) -> Substring {
         var trimmed = path
@@ -117,6 +118,7 @@ struct GitFileMarks: Equatable {
     }
 
     func mark(path: String, directory: Bool) -> String? {
+        let path = Self.slashed(path)
         if let letter = files[path] { return letter }
         if newDirectories.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { return "A" }
         return directory && directories.contains(path) ? "M" : nil
@@ -167,8 +169,10 @@ enum FileLineChanges {
             if removed > 0 && at > 0 && marks[at] == nil { marks[at] = .deleted }
             removed = 0
         }
-        let body = diff.hasSuffix("\n") ? String(diff.dropLast()) : diff
-        for raw in body.split(separator: "\n", omittingEmptySubsequences: false) {
+        // Swift reads a Windows line ending as one `Character`, which is not "\n".
+        var lines = diff.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        if lines.last?.isEmpty == true { lines.removeLast() }
+        for raw in lines {
             if raw.hasPrefix("@@") {
                 flush(line)
                 line = newStart(raw) ?? line
@@ -215,7 +219,7 @@ enum FileLineChanges {
     func change(at line: Int) -> FileLineChange? { untracked ? .added : marks[line] }
 
     func load(client: any MachineRequesting, path: String) async {
-        let parent = (path as NSString).deletingLastPathComponent
+        let parent = MachinePath(inferring: path).parent(path)
         guard
             let answer = try? await client.request(.gitStatus, payload: .object(["cwd": .string(parent)])),
             let status = try? answer.decoded(as: GitStatus.self), status.repo, let root = status.root,

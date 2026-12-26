@@ -163,6 +163,127 @@ final class GitSheetTests: XCTestCase {
         XCTAssertEqual(asked?.payload["provider"], .string("claude"))
     }
 
+    func testStoppingTheAgentThatWritesTheMessageShowsNoProblem() async {
+        let machine = ScriptedMachine()
+        machine.refusals[.gitSuggestMessage] = "git-failed"
+        let repositories = await GitSheetRepositories.with([checkout("app", ["staged"])])
+        let model = GitCommitModel(repositories: repositories)
+        machine.hold(.gitSuggestMessage)
+        let writing = Task { await model.write(client: machine) }
+        await machine.waitForRequest(.gitSuggestMessage)
+        await model.write(client: machine)
+        machine.release(.gitSuggestMessage)
+        await writing.value
+        XCTAssertNil(repositories.problem)
+        XCTAssertFalse(model.writing)
+        XCTAssertEqual(machine.requests, [.gitSuggestMessage, .gitCancel])
+        XCTAssertEqual(machine.sent[1].payload["actionId"], machine.sent[0].payload["actionId"])
+
+        await model.write(client: machine)
+        XCTAssertNotNil(repositories.problem, "A run nobody stopped still says why it failed")
+    }
+
+    func testAnAmendIsNotPushedAndCountsOnlyWhileThereIsOneCommitToRewrite() async {
+        let machine = ScriptedMachine([
+            .gitCapabilities: { _ in
+                .object(["gh": .bool(false), "messageProvider": .null, "amend": .bool(true)])
+            }
+        ])
+        let one = GitCommitModel(repositories: await GitSheetRepositories.with([checkout("app", ["unstaged"])]))
+        await one.loadProvider(client: machine)
+        one.subject = "Share one backoff"
+        XCTAssertTrue(one.canPush)
+        XCTAssertTrue(one.stagesAll)
+        await one.setAmending(true, client: machine)
+        XCTAssertTrue(one.ready)
+        XCTAssertFalse(one.canPush)
+        XCTAssertFalse(one.stagesAll)
+        XCTAssertTrue(one.files.isEmpty)
+
+        let two = GitCommitModel(
+            repositories: await GitSheetRepositories.with([checkout("one", ["staged"]), checkout("two", ["staged"])]))
+        await two.loadProvider(client: machine)
+        two.subject = "Share one backoff"
+        await two.setAmending(true, client: machine)
+        XCTAssertFalse(two.amendsNow)
+        XCTAssertTrue(two.canPush)
+        XCTAssertFalse(two.canWrite, "Two staged repositories have no one diff to write from")
+    }
+
+    func testADiscardThatFailedIsNotAnEmptyOne() async {
+        let machine = ScriptedMachine([.gitDiscard: { _ in .object(["stash": .null]) }])
+        let repositories = await GitSheetRepositories.with([checkout("app", ["unstaged"])])
+        let empty = await repositories.discard(client: machine, cwd: "/work/app", path: "0.ts")
+        XCTAssertEqual(empty, GitDiscardResult(stash: nil))
+        machine.refusals[.gitDiscard] = "git-failed"
+        let refused = await repositories.discard(client: machine, cwd: "/work/app", path: "0.ts")
+        XCTAssertNil(refused)
+        XCTAssertNotNil(repositories.problem)
+    }
+
+    func testStagingWhileAnotherActionRunsSaysItDidNothing() async {
+        let machine = ScriptedMachine()
+        let repositories = await GitSheetRepositories.with([checkout("app", ["unstaged"])])
+        repositories.busy = true
+        let skipped = await repositories.stage(client: machine, cwd: "/work/app", paths: ["0.ts"], staged: true)
+        XCTAssertFalse(skipped)
+        repositories.busy = false
+        let done = await repositories.stage(client: machine, cwd: "/work/app", paths: ["0.ts"], staged: true)
+        XCTAssertTrue(done)
+    }
+
+    func testAFolderOfChangesLiesUnderItsRepositoryHoweverDeepThatStands() throws {
+        let checkout = checkout("libs/core", ["unstaged"])
+        let folder = try XCTUnwrap(GitChangeTree.folder(key: "libs/core/src", in: checkout, named: true))
+        XCTAssertEqual(folder.absolute, "/work/libs/core/src")
+        XCTAssertEqual(folder.relative, "src")
+        XCTAssertNil(GitChangeTree.folder(key: "libs/core", in: checkout, named: true))
+        XCTAssertNil(GitChangeTree.folder(key: "libs", in: checkout, named: true))
+        XCTAssertEqual(GitChangeTree.folder(key: "src/api", in: checkout, named: false)?.relative, "src/api")
+    }
+
+    func testAFileOpenedAgainstTheLastCommitCanStillBeComparedWithTheBaseBranch() {
+        var target = GitDiffTarget(cwd: "/work/app", path: "a.ts", staged: false, commit: nil, base: "HEAD")
+        XCTAssertEqual(target.comparison, "Against the working tree")
+        XCTAssertEqual(target.request(showWhitespace: true)["base"], .string("HEAD"))
+        target.againstBase = true
+        XCTAssertEqual(target.comparison, "Against the base branch")
+        XCTAssertEqual(target.request(showWhitespace: true)["scope"], .string("base"))
+        XCTAssertNil(target.request(showWhitespace: true)["base"])
+    }
+
+    func testEveryStatusThatLandsSendsTheHistoryBackToTheMachine() async {
+        let machine = GitSheetMachine()
+        let repositories = await GitSheetRepositories.with([checkout("app", ["staged"])])
+        let opened = repositories.revision
+        let model = GitCommitModel(repositories: repositories)
+        model.subject = "Share one backoff"
+        _ = await model.commit(client: machine, push: false)
+        XCTAssertGreaterThan(repositories.revision, opened)
+        let committed = repositories.revision
+        await repositories.act(client: machine, cwd: "/work/app", kind: "pull")
+        XCTAssertGreaterThan(repositories.revision, committed)
+    }
+
+    func testAPageOfAnOlderLogIsDroppedOnceTheLogWasReadAgain() async {
+        let machine = GitLogMachine()
+        let history = GitHistoryModel()
+        let sources = [checkout("app")]
+        await history.load(client: machine, sources: sources)
+        XCTAssertEqual(history.merged.rows.map(\.commit.hash), ["old"])
+        machine.beforeNextPage = {
+            machine.newest = "new"
+            await history.load(client: machine, sources: sources)
+        }
+        await history.loadMore(client: machine)
+        XCTAssertEqual(history.merged.rows.map(\.commit.hash), ["new"])
+        XCTAssertFalse(history.paging)
+
+        machine.beforeNextPage = nil
+        await history.loadMore(client: machine)
+        XCTAssertEqual(history.merged.rows.map(\.commit.hash), ["new", "older"])
+    }
+
     func testCommitAndPushIsOneActionPerRepositoryWithTheSameWords() async {
         let machine = GitSheetMachine()
         let repositories = await GitSheetRepositories.with([checkout("one", ["staged"]), checkout("two", ["staged"])])
@@ -177,6 +298,24 @@ final class GitSheetTests: XCTestCase {
         XCTAssertTrue(commits.allSatisfy { $0.payload["kind"] == .string("commit-push") })
         XCTAssertTrue(commits.allSatisfy { $0.payload["subject"] == .string("Share one backoff") })
         XCTAssertEqual(model.subject, "")
+    }
+
+    func testPushAllNamesTheRepositoryWhosePushFailedAfterAnotherOneLanded() async {
+        let machine = ScriptedMachine([
+            .gitAction: { payload in
+                if payload["cwd"] == .string("/work/one") {
+                    throw MachineClientError.server(code: "git-failed", message: "rejected")
+                }
+                return .object(["actionId": .string("a1"), "summary": .string("Done."), "output": .string("")])
+            },
+            .gitStatus: { _ in GitWire.json(GitWire.status([:])) },
+        ])
+        let repositories = await GitSheetRepositories.with([checkout("one", ahead: 1), checkout("two", ahead: 1)])
+        await repositories.pushAll(client: machine)
+        let pushes = machine.sent.filter { $0.type == .gitAction }
+        XCTAssertEqual(pushes.map { $0.payload["cwd"] }, [.string("/work/one"), .string("/work/two")])
+        XCTAssertEqual(repositories.problem, "one: rejected")
+        XCTAssertFalse(repositories.busy)
     }
 
     func testAWorktreeSaysWhoWorksInIt() {
@@ -342,6 +481,33 @@ final class GitSheetTests: XCTestCase {
             {}
         }
     }
+}
+
+/// A log of two pages with one commit each.
+@MainActor private final class GitLogMachine: MachineRequesting {
+    var newest = "old"
+    /// Runs while the second page is unanswered, as a person refreshing during it.
+    var beforeNextPage: (() async -> Void)?
+
+    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
+        guard payload["cursor"] != nil else { return page(newest, at: 2000, cursor: .string("1")) }
+        await beforeNextPage?()
+        return page("older", at: 1000, cursor: .null)
+    }
+
+    private func page(_ hash: String, at: Double, cursor: JSONValue) -> JSONValue {
+        .object([
+            "commits": .array([
+                .object([
+                    "hash": .string(hash), "shortHash": .string(hash), "subject": .string(hash),
+                    "author": .string("Ada"), "at": .number(at), "refs": .array([]),
+                ])
+            ]),
+            "cursor": cursor,
+        ])
+    }
+
+    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
 
 @MainActor private final class GitSheetMachine: MachineRequesting {

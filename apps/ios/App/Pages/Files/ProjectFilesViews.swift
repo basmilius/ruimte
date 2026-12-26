@@ -39,7 +39,7 @@ struct FileLinesView: View {
     private static let colorLimit = 200_000
 
     var body: some View {
-        let lines = text.components(separatedBy: "\n")
+        let lines = Self.lines(text)
         LazyVStack(alignment: .leading, spacing: 3) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                 let number = index + 1
@@ -80,12 +80,18 @@ struct FileLinesView: View {
         }
     }
 
+    static func lines(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+    }
+
+    /// Breaks where `lines` does. A Windows line ending is one `Character`, which equals neither of its halves.
     static func split(_ text: AttributedString) -> [AttributedString] {
         var lines: [AttributedString] = []
         var start = text.startIndex
         var index = text.startIndex
         while index < text.endIndex {
-            if text.characters[index] == "\n" {
+            let character = text.characters[index]
+            if character == "\n" || character == "\r\n" {
                 lines.append(AttributedString(text[start..<index]))
                 start = text.characters.index(after: index)
             }
@@ -206,14 +212,14 @@ enum FilesNaming: Identifiable, Equatable {
 
     var title: String {
         switch self {
-        case .rename(let path): String(localized: "Rename \((path as NSString).lastPathComponent)")
+        case .rename(let path): String(localized: "Rename \(MachinePath(inferring: path).name(path))")
         case .newFile: String(localized: "New file")
         case .newFolder: String(localized: "New folder")
         }
     }
 
     var initial: String {
-        if case .rename(let path) = self { return (path as NSString).lastPathComponent }
+        if case .rename(let path) = self { return MachinePath(inferring: path).name(path) }
         return ""
     }
 }
@@ -260,16 +266,16 @@ struct FileNamingPrompt: ViewModifier {
         switch pending {
         case .rename(let path):
             type = .fsRename
+            let style = MachinePath(inferring: path)
             payload["path"] = .string(path)
-            payload["to"] = .string(
-                ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(trimmed))
+            payload["to"] = .string(style.child(trimmed, in: style.parent(path)))
         case .newFile(let folder):
             type = .fsCreate
-            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["path"] = .string(MachinePath(inferring: folder).child(trimmed, in: folder))
             payload["kind"] = .string("file")
         case .newFolder(let folder):
             type = .fsCreate
-            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["path"] = .string(MachinePath(inferring: folder).child(trimmed, in: folder))
             payload["kind"] = .string("directory")
         }
         do {
@@ -284,20 +290,24 @@ struct FileNamingPrompt: ViewModifier {
 struct FileDeleteConfirmation: ViewModifier {
     let client: any MachineRequesting
     @Binding var path: String?
+    /// Lets the project's language servers update the files that import the deleted one.
+    var projectID: String?
     let onDeleted: () -> Void
     @State private var problem: String?
 
     func body(content: Content) -> some View {
         content
             .alert(
-                path.map { String(localized: "Delete \(($0 as NSString).lastPathComponent)?") } ?? "",
+                path.map { String(localized: "Delete \(MachinePath(inferring: $0).name($0))?") } ?? "",
                 isPresented: $path.isPresent(),
                 presenting: path
             ) { pending in
                 Button("Move to Trash", role: .destructive) {
                     Task {
+                        var payload: [String: JSONValue] = ["path": .string(pending)]
+                        if let projectID { payload["projectId"] = .string(projectID) }
                         do {
-                            _ = try await client.request(.fsDelete, payload: .object(["path": .string(pending)]))
+                            _ = try await client.request(.fsDelete, payload: .object(payload))
                             onDeleted()
                         } catch {
                             problem = error.localizedDescription

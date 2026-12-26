@@ -50,6 +50,20 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertEqual(GitFileMarks([checkout]).mark(path: "/w/a.ts", directory: false), "A")
     }
 
+    func testTheChangesOfAFileInASubmoduleAreAskedOfTheSubmodule() {
+        let checkouts = [
+            GitCheckout(path: "/work/app", label: "app", kind: .root),
+            GitCheckout(path: "/work/app/vendor/lib", label: "vendor/lib", kind: .submodule),
+        ]
+        let nested = GitDiffTarget(file: "/work/app/vendor/lib/a.ts", in: checkouts)
+        XCTAssertEqual(nested?.cwd, "/work/app/vendor/lib")
+        XCTAssertEqual(nested?.path, "a.ts")
+        let beside = GitDiffTarget(file: "/work/app/vendor/library.ts", in: checkouts)
+        XCTAssertEqual(beside?.cwd, "/work/app")
+        XCTAssertEqual(beside?.path, "vendor/library.ts")
+        XCTAssertNil(GitDiffTarget(file: "/work/other/a.ts", in: checkouts))
+    }
+
     func testTheDiffMarksAddedChangedAndRemovedLinesByTheirNumberInTheFile() {
         let diff = """
             diff --git a/pool.ts b/pool.ts
@@ -86,6 +100,42 @@ final class ProjectFilesTests: XCTestCase {
     func testLinesTakenFromTheEndMarkTheLastLineThatIsLeft() {
         let marks = FileLineChanges.parse("@@ -1,3 +1,1 @@\n keep\n-gone\n-also gone\n")
         XCTAssertEqual(marks, [1: .deleted])
+    }
+
+    func testAFileWithWindowsLineEndingsHasOneColoredRowPerLine() {
+        let text = "one\r\ntwo\r\n\r\nfour"
+        XCTAssertEqual(FileLinesView.lines(text), ["one", "two", "", "four"])
+        XCTAssertEqual(
+            FileLinesView.split(AttributedString(text)).map { String($0.characters) }, ["one", "two", "", "four"])
+        XCTAssertEqual(
+            FileLinesView.split(AttributedString("one\ntwo")).map { String($0.characters) }, ["one", "two"])
+    }
+
+    func testADiffOfAFileWithWindowsLineEndingsMarksTheSameLines() {
+        XCTAssertEqual(FileLineChanges.parse("@@ -1,3 +1,3 @@\n a\r\n-b\r\n+B\r\n c\r\n"), [2: .modified])
+        XCTAssertEqual(FileLineChanges.parse("@@ -1,2 +1,1 @@\n keep\r\n-gone\r\n"), [1: .deleted])
+    }
+
+    func testTheFilesOfAWindowsMachineCarryTheirMarksAndMentions() async {
+        XCTAssertEqual(FilesMention.relative(folder: "C:\\proj", path: "C:\\proj\\src\\a.ts"), "src/a.ts")
+        XCTAssertNil(FilesMention.relative(folder: "C:\\proj", path: "C:\\project\\a.ts"))
+
+        let checkout = GitCheckout(
+            path: "C:\\proj", label: "proj", kind: .root,
+            status: GitWire.status([
+                "root": .string("C:\\proj"),
+                "files": .array([change("src/a.ts", "unstaged", "M"), change("assets/", "untracked", "?")]),
+            ]))
+        let marks = GitFileMarks([checkout])
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\src\\a.ts", directory: false), "M")
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\src", directory: true), "M")
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\assets\\hero.png", directory: false), "A")
+        XCTAssertNil(marks.mark(path: "C:\\proj", directory: true))
+        XCTAssertEqual(GitDiffTarget(file: "C:\\proj\\src\\a.ts", in: [checkout])?.path, "src/a.ts")
+
+        let machine = FilesMachine()
+        await FileChangeMarksModel().load(client: machine, path: "C:\\proj\\src\\a.ts")
+        XCTAssertEqual(machine.sent.first?.payload["cwd"], .string("C:\\proj\\src"))
     }
 
     func testAFileOpenedFromTheProjectReadsItsChangesAgainstTheLastCommit() async {

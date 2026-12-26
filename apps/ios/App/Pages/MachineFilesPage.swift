@@ -136,7 +136,11 @@ struct MachineFilesPage: View {
             GitDiffPage(client: client, target: target, project: project)
                 .toolbar { NeedsYouToolbarItem() }
         }
-        .modifier(FileDeleteConfirmation(client: client, path: $deleting) { Task { await load() } })
+        .modifier(
+            FileDeleteConfirmation(client: client, path: $deleting, projectID: project?.workspace.projectID) {
+                Task { await load() }
+            }
+        )
         .modifier(
             FileNamingPrompt(client: client, naming: $naming, projectID: project?.workspace.projectID) {
                 Task { await load() }
@@ -202,7 +206,10 @@ struct MachineFilesPage: View {
         let root = listing?.path ?? path
         PageSection(
             found.paths.isEmpty
-                ? String(localized: "No matching files") : String(localized: "\(found.paths.count) files"))
+                ? String(localized: "No matching files")
+                : found.truncated
+                    ? String(localized: "The first \(found.paths.count) files")
+                    : String(localized: "\(found.paths.count) files"))
         ForEach(found.paths, id: \.self) { relative in
             let absolute = root + "/" + relative
             Button {
@@ -278,7 +285,7 @@ struct MachineFilesPage: View {
         }
         Button(String(localized: "Rename…"), lucideIcon: "square-pen") { naming = .rename(entryPath) }
         Divider()
-        let folder = directory ? entryPath : (entryPath as NSString).deletingLastPathComponent
+        let folder = directory ? entryPath : MachinePath(inferring: entryPath).parent(entryPath)
         Button(String(localized: "New file…"), lucideIcon: "file-plus") { naming = .newFile(in: folder) }
         Button(String(localized: "New folder…"), lucideIcon: "folder-plus") { naming = .newFolder(in: folder) }
         Divider()
@@ -299,11 +306,9 @@ struct MachineFilesPage: View {
 
     /// The diff of a changed file against what its repository last committed; nil for a file git sees no change in.
     private func changeTarget(_ path: String) -> GitDiffTarget? {
-        guard let checkout = marks?.checkouts.first(where: { path.hasPrefix(($0.status?.root ?? $0.path) + "/") }),
-            cache.marks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
-        else { return nil }
-        let root = checkout.status?.root ?? checkout.path
-        return GitDiffTarget(cwd: root, path: String(path.dropFirst(root.count + 1)), staged: false, commit: nil)
+        let checkouts = marks?.checkouts ?? []
+        guard cache.marks(checkouts).mark(path: path, directory: false) != nil else { return nil }
+        return GitDiffTarget(file: path, in: checkouts)
     }
 
     /// The machine's search by name under this folder, once a person stops typing; a machine that refuses leaves
@@ -316,11 +321,14 @@ struct MachineFilesPage: View {
         }
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         let cwd = listing?.path ?? path
+        let limit = 50
         let answer = try? await client.request(
-            .fsSearch, payload: .object(["cwd": .string(cwd), "query": .string(query), "limit": .number(50)])
+            .fsSearch,
+            payload: .object(["cwd": .string(cwd), "query": .string(query), "limit": .number(Double(limit))])
         ).decoded(as: FsSearchResult.self)
         guard !Task.isCancelled else { return }
-        found = answer.map { FilesFound(paths: $0.files, truncated: $0.truncated) }
+        // The machine's `truncated` is about the files it walked, so only a full page says it stopped at the limit.
+        found = answer.map { FilesFound(paths: $0.files, truncated: $0.truncated || $0.files.count == limit) }
     }
 
     private func load() async {
@@ -332,6 +340,17 @@ struct MachineFilesPage: View {
             try stillTheLatest()
             listing = result
         }
+    }
+}
+
+extension GitDiffTarget {
+    /// The change of a file in the innermost checkout that holds it, since a repository and its submodules both do.
+    init?(file path: String, in checkouts: [GitCheckout]) {
+        let root = checkouts.map { $0.status?.root ?? $0.path }
+            .filter { FilesMention.relative(folder: $0, path: path) != nil }
+            .max { $0.count < $1.count }
+        guard let root, let relative = FilesMention.relative(folder: root, path: path) else { return nil }
+        self.init(cwd: root, path: relative, staged: false, commit: nil)
     }
 }
 
@@ -457,7 +476,11 @@ struct FileContentPage: View {
             .navigationDestination(item: $diff) { target in
                 GitDiffPage(client: client, target: target, project: project)
             }
-            .modifier(FileDeleteConfirmation(client: client, path: $deleting) { dismiss() })
+            .modifier(
+                FileDeleteConfirmation(client: client, path: $deleting, projectID: project?.workspace.projectID) {
+                    dismiss()
+                }
+            )
             .task(id: file.map(versionKey)) {
                 guard project != nil, file != nil else { return }
                 await changes.load(client: client, path: path)

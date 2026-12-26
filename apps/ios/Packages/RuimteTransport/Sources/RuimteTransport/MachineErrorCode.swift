@@ -14,7 +14,6 @@ public enum MachineErrorCode: String, Sendable {
     /// A request the machine takes only from Ruimte on the machine itself.
     case forbidden
     case stale
-    case cancelled
     case sessionExists = "session-exists"
     case scratchUnavailable = "scratch-unavailable"
     case historyExpired = "history-expired"

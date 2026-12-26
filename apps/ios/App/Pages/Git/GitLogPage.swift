@@ -12,19 +12,30 @@ import SwiftUI
     var problem: String?
 
     static let page = 30
+    /// The most commits a machine answers with at once.
+    private static let limit = 200
+
+    /// Counts the loads that started, so one that a newer one overtook writes nothing.
+    @ObservationIgnored private var loads = 0
+    /// Counts the loads that landed, so a further page of the log they replaced is dropped.
+    @ObservationIgnored private var landed = 0
 
     var merged: (rows: [GitLogRow], more: Bool) { GitPanel.mergeLogs(logs) }
 
+    /// Reads the log from the top, as far down as it was already on screen.
     func load(client: any MachineRequesting, sources: [GitCheckout]) async {
+        loads += 1
+        let attempt = loads
         loading = logs.isEmpty
-        defer { loading = false }
+        defer { if attempt == loads { loading = false } }
+        let depths = Dictionary(uniqueKeysWithValues: logs.map { ($0.cwd, $0.commits.count) })
         var loaded: [GitLoadedLog] = []
         var failures = 0
         for checkout in sources {
+            let depth = min(max(Self.page, depths[checkout.path] ?? 0), Self.limit)
             do {
                 let answer = try await client.request(
-                    .gitLog, payload: .object(["cwd": .string(checkout.path), "limit": .number(Double(Self.page))]
-                    )
+                    .gitLog, payload: .object(["cwd": .string(checkout.path), "limit": .number(Double(depth))])
                 ).decoded(as: GitLogResult.self)
                 loaded.append(
                     GitLoadedLog(
@@ -35,6 +46,8 @@ import SwiftUI
                 failures += 1
             }
         }
+        guard attempt == loads, !Task.isCancelled else { return }
+        landed += 1
         // Only a folder where not one repository answered has nothing to say but the failure.
         problem = failures > 0 && loaded.isEmpty ? String(localized: "Could not read the history.") : nil
         logs = loaded
@@ -45,6 +58,7 @@ import SwiftUI
         guard !paging else { return }
         paging = true
         defer { paging = false }
+        let read = landed
         var next: [GitLoadedLog] = []
         for log in logs {
             guard let cursor = log.cursor else {
@@ -65,6 +79,7 @@ import SwiftUI
             }
             next.append(updated)
         }
+        guard read == landed else { return }
         logs = next
     }
 }
@@ -185,7 +200,7 @@ struct GitLogPage: View {
         .navigationTitle(repositories.checkout(only)?.label ?? String(localized: "History"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $diff) { target in GitDiffPage(client: client, target: target) }
-        .task(id: only) { await history.load(client: client, sources: sources) }
+        .task(id: repositories.revision) { await history.load(client: client, sources: sources) }
         .refreshable { await history.load(client: client, sources: sources) }
     }
 }

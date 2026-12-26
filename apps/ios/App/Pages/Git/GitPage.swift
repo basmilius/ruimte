@@ -66,7 +66,9 @@ struct GitPage: View {
         .task(id: ObjectIdentifier(repositories)) {
             if commitModel?.repositories !== repositories { commitModel = GitCommitModel(repositories: repositories) }
         }
-        .task(id: checkouts.map(\.path)) { await history.load(client: client, sources: checkouts) }
+        .task(id: GitHistorySource(paths: checkouts.map(\.path), revision: repositories.revision)) {
+            await history.load(client: client, sources: checkouts)
+        }
         .navigationTitle("Git")
         .modifier(PhoneSubtitle(text: workspace?.title))
         .navigationBarTitleDisplayMode(.inline)
@@ -95,7 +97,7 @@ struct GitPage: View {
         .navigationDestination(isPresented: $showRepositories) {
             GitRepositoriesPage(
                 client: client, repositories: repositories, workspace: workspace,
-                title: workspace?.title ?? (current as NSString).lastPathComponent)
+                title: workspace?.title ?? MachinePath(inferring: current).name(current))
         }
         .navigationDestination(item: $repositoryPage) { path in
             GitRepositoryPage(client: client, repositories: repositories, path: path, workspace: workspace)
@@ -109,8 +111,8 @@ struct GitPage: View {
         ) { entry in
             Button(String(localized: "Discard"), role: .destructive) {
                 Task {
-                    let stash = await repositories.discard(client: client, cwd: entry.checkout.path, path: entry.path)
-                    note = stash.map {
+                    let answer = await repositories.discard(client: client, cwd: entry.checkout.path, path: entry.path)
+                    note = answer?.stash.map {
                         String(localized: "Discarded \(entry.path). Restore it with git stash pop \($0).")
                     }
                 }
@@ -303,6 +305,12 @@ struct GitPage: View {
         commitModel = nil
         note = nil
     }
+}
+
+/// What the history of the sheet is read from; a change of either reads it again.
+private struct GitHistorySource: Hashable {
+    let paths: [String]
+    let revision: Int
 }
 
 /// A folder of the changes the page shows on top of itself.

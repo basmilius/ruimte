@@ -76,10 +76,13 @@ struct GitChangesList: View {
             Button(pending.confirmLabel, role: .destructive) {
                 guard case .discard(let cwd, let path) = pending else { return }
                 Task {
-                    let stash = await repositories.discard(client: client, cwd: cwd, path: path)
-                    note =
-                        stash.map { String(localized: "Discarded \(path). Restore it with git stash pop \($0).") }
-                        ?? String(localized: "Nothing to discard in \(path).")
+                    let answer = await repositories.discard(client: client, cwd: cwd, path: path)
+                    note = answer.map { answer in
+                        answer.stash.map {
+                            String(localized: "Discarded \(path). Restore it with git stash pop \($0).")
+                        }
+                            ?? String(localized: "Nothing to discard in \(path).")
+                    }
                 }
             }
             Button("Cancel", role: .cancel) {}

@@ -273,6 +273,8 @@ enum GitConflictModel {
     private(set) var files: [String: GitConflictFile] = [:]
     private(set) var drafts: [String: GitConflictDraft] = [:]
     private(set) var agentRun: AgentRun?
+    /// The action id of the run a person stopped, which the machine reports as one that failed.
+    @ObservationIgnored private var stoppedRun: String?
     var problem: String?
     var note: String?
     var busy = false
@@ -415,6 +417,7 @@ enum GitConflictModel {
             for (index, path) in paths.enumerated() {
                 agentRun = AgentRun(actionId: actionId, done: index, total: paths.count, path: path)
                 if files[path] == nil { files[path] = try await read(client: client, path: path) }
+                if stoppedRun == actionId { return }
                 guard let file = files[path], !file.whole else { continue }
                 let result = try await client.request(
                     .gitResolveAi,
@@ -433,12 +436,13 @@ enum GitConflictModel {
             note = ([summary] + notes).joined(separator: "\n")
         } catch is CancellationError {
         } catch {
-            problem = error.localizedDescription
+            if stoppedRun != actionId { problem = error.localizedDescription }
         }
     }
 
     func cancelAgent(client: any MachineRequesting) async {
         guard let run = agentRun else { return }
+        stoppedRun = run.actionId
         _ = try? await client.request(.gitCancel, payload: .object(["actionId": .string(run.actionId)]))
     }
 
