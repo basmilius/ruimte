@@ -210,8 +210,9 @@ function widened(extra: DataView | undefined, fields: { size: number; compressed
 }
 
 /*
- * The entries in the order of the central directory, up to `max`. The directory's own count is only a
- * hint: an entry is read while its signature is there and it fits inside the directory.
+ * The entries in the order of the central directory, up to `max`. The directory's size says where they end, since a
+ * writer without ZIP64 wraps its 16-bit count past 65535 entries. The count only tells an extra record behind the last
+ * entry, such as a digital signature, from a directory that breaks off.
  */
 export async function readZipDirectory(file: RandomAccess, max: number = ARCHIVE_SCAN_MAX_ENTRIES): Promise<{ entries: ZipEntry[]; truncated: boolean }> {
     const directory = await locateDirectory(file);
@@ -219,13 +220,16 @@ export async function readZipDirectory(file: RandomAccess, max: number = ARCHIVE
     const entries: ZipEntry[] = [];
     const end = directory.offset + directory.size;
     let at = directory.offset;
-    while (at + CENTRAL_SIZE <= end && entries.length < directory.count) {
-        if (entries.length >= max) {
-            return { entries, truncated: true };
-        }
+    while (at + CENTRAL_SIZE <= end) {
         const head = view(await window.at(at, CENTRAL_SIZE));
         if (head.getUint32(0, true) !== CENTRAL_SIGNATURE) {
+            if (entries.length >= directory.count) {
+                break;
+            }
             throw new ArchiveError('corrupt', 'The central directory of this zip breaks off');
+        }
+        if (entries.length >= max) {
+            return { entries, truncated: true };
         }
         const flags = head.getUint16(8, true);
         const nameLength = head.getUint16(28, true);

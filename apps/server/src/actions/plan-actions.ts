@@ -3,8 +3,7 @@ import { parsePlanDraft, parsePlanMarkdown, progressText, type PlanApplied, type
 import type { ActionActor, ActionHandlers, ActionName } from '@ruimte/actions';
 import type { Plan, PlanActor, PlanOp } from '@ruimte/contracts';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
-import { callerKind } from '../agent-calls/tasks.ts';
-import { youAre, type ServerActionContext } from './context.ts';
+import { requireChatCaller, type ServerActionContext } from './context.ts';
 import { parseJson } from './json-input.ts';
 
 /* The plan store holds a person-only step against anyone who is not a person, whoever runs the action. */
@@ -13,11 +12,12 @@ function planActorOf(actor: ActionActor): PlanActor {
 }
 
 /* The chat the caller is: a plan is kept beside a chat's record, and a terminal has none. */
-async function callerChat({ host, place }: ServerActionContext, caller: string): Promise<string> {
-    const kind = callerKind(await host.projects.read(place.projectId), caller);
-    if (kind !== 'chat') {
-        throw new ToolRefusal('plan-needs-chat', `A plan belongs to a chat, and you are ${youAre(kind)}: only a chat has a record to keep a plan beside`);
-    }
+async function callerChat(context: ServerActionContext, caller: string): Promise<string> {
+    await requireChatCaller(
+        context,
+        caller,
+        (you) => new ToolRefusal('plan-needs-chat', `A plan belongs to a chat, and you are ${you}: only a chat has a record to keep a plan beside`)
+    );
     return caller;
 }
 

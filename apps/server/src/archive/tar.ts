@@ -33,10 +33,13 @@ function text(bytes: Uint8Array): string {
     return UTF8.decode(end < 0 ? bytes : bytes.subarray(0, end));
 }
 
-/* An octal field, or a base-256 one when its high bit is set, which is how GNU writes what octal cannot hold. */
+/*
+ * An octal field, or a base-256 one when its high bit is set, which is how GNU writes what octal cannot hold. One that
+ * starts with 0xff is negative, in two's complement: a time before 1970.
+ */
 function numeric(bytes: Uint8Array): number {
     if ((bytes[0]! & 0x80) !== 0) {
-        let value = bytes[0]! & 0x7f;
+        let value = bytes[0] === 0xff ? -1 : bytes[0]! & 0x7f;
         for (const byte of bytes.subarray(1)) {
             value = value * 256 + byte;
         }
@@ -141,6 +144,9 @@ export async function* tarEntries(reader: ChunkReader): AsyncGenerator<TarEntry>
         }
         const type = String.fromCharCode(block[156]!);
         let size = numeric(block.subarray(124, 136));
+        if (size < 0) {
+            throw new ArchiveError('corrupt', 'A tar header names a size no file has');
+        }
         if (type === 'L' || type === 'K' || type === 'x' || type === 'g') {
             if (size > META_MAX_BYTES) {
                 throw new ArchiveError('corrupt', 'A long name or pax header of this tar is larger than any header');
@@ -169,6 +175,15 @@ export async function* tarEntries(reader: ChunkReader): AsyncGenerator<TarEntry>
         const paxTime = pax.get('mtime');
         const seconds = paxTime === undefined ? numeric(block.subarray(136, 148)) : Number.parseFloat(paxTime);
         const kind = kindOf(type, name);
+        // The rest of a long map of an old GNU sparse file, which its size leaves out.
+        let extended = type === 'S' && block[482] !== 0;
+        while (extended) {
+            const map = await reader.read(BLOCK);
+            if (map === null) {
+                throw new ArchiveError('corrupt', 'The archive ends in the middle of a header');
+            }
+            extended = map[504] !== 0;
+        }
         // Only a file carries bytes; the size of a link, a folder or a device is no data.
         const carried = kind === 'file' ? size : 0;
         longName = null;

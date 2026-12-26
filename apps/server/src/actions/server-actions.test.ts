@@ -352,6 +352,18 @@ describe('the daemon actions', () => {
         expect(await serverActions.execute('plan.list', {}, as('term-1'))).toMatchObject({ status: 'failed', error: { code: 'plan-needs-chat' } });
     });
 
+    test('a chat its opener keeps off every canvas keeps plans too', async () => {
+        const node = { id: 'chat-hidden', kind: 'chat' as const, title: 'Runner', x: 0, y: 0, w: 560, h: 360 };
+        const hiddenAgents = { get: (id: string) => (id === node.id ? { projectId: 'project-1', openedBy: 'chat-1', node } : undefined) };
+        const call = serverActionCall({ ...host(), hiddenAgents: hiddenAgents as AgentHost['hiddenAgents'] }, PLACE, node.id);
+        const document = JSON.stringify({ meta: { title: 'Nightly' }, items: [{ type: 'step', id: 'look', title: 'Look' }] });
+
+        expect(await serverActions.execute('plan.create', { document, markdown: null, title: null, kind: null, checks: null }, call)).toMatchObject({
+            status: 'completed'
+        });
+        expect((await plans.read(node.id)).map((plan) => plan.meta.title)).toEqual(['Nightly']);
+    });
+
     test('the lengths a CLI flag held are held for every call of the action', async () => {
         lineOnMain('term-1', 'term-2');
         expect(

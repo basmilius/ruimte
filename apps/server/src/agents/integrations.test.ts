@@ -154,6 +154,18 @@ describe('AgentIntegrations', () => {
         expect(await readFile(settingsPath(), 'utf8')).toContain('RUIMTE_HOOK_URL');
     });
 
+    test('a file that could not be cleaned keeps its place in the ledger, so the next off still deletes what Ruimte created', async () => {
+        const subject = await loaded();
+        await subject.set('claude', true);
+        const whole = await readFile(settingsPath(), 'utf8');
+        await writeFile(settingsPath(), whole.slice(0, 20));
+
+        expect(await subject.set('claude', false)).toEqual([{ path: settingsPath(), kind: 'hooks', outcome: 'refused' }]);
+
+        await writeFile(settingsPath(), whole);
+        expect(await (await loaded()).set('claude', false)).toEqual([{ path: settingsPath(), kind: 'hooks', outcome: 'deleted' }]);
+    });
+
     test('installing the Codex hooks removes the rules file an earlier release wrote, and writes none', async () => {
         const rules = join(env.CODEX_HOME!, 'rules', 'ruimte.rules');
         await mkdir(dirname(rules));
@@ -251,6 +263,14 @@ describe('AgentIntegrations', () => {
 
         expect(await fileExists(settings)).toBe(false);
         expect(await fileExists(join(env.GEMINI_HOME!, 'config', 'hooks.json'))).toBe(true);
+    });
+
+    test('turning Antigravity off finds nothing in the empty hooks file agy leaves behind', async () => {
+        const hooks = join(env.GEMINI_HOME!, 'config', 'hooks.json');
+        await mkdir(dirname(hooks), { recursive: true });
+        await writeFile(hooks, '');
+
+        expect(await (await loaded()).set('antigravity', false)).toEqual([{ path: hooks, kind: 'hooks', outcome: 'none' }]);
     });
 
     test("Antigravity's hook joins a person's hooks under a name of its own, and an edited one stays", async () => {

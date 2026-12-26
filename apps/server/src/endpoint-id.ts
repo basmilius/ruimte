@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
+import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import {
@@ -70,6 +71,13 @@ export interface KeepAwakeSetting {
     lidClosed: boolean;
 }
 
+/* What a person changes of the machine, which goes in the file beside its id and key pair. */
+interface Chosen {
+    name: string | null;
+    icon: ProjectIconChoice | null;
+    values: MachineSettingValues;
+}
+
 /* Every setting of `MACHINE_SETTINGS` reads from the identity by its own name; the constructor defines them. */
 const SettingReaders = class {} as unknown as new () => Readonly<MachineSettingValues>;
 
@@ -86,9 +94,8 @@ export class EndpointIdentity extends SettingReaders {
     private readonly defaultName: string;
     private readonly sinks = new ClientSinks();
     private readonly ports: () => SettingPorts;
-    private chosenName: string | null;
-    private chosenIcon: ProjectIconChoice | null;
-    private values: MachineSettingValues;
+    private readonly writes = new Serializer();
+    private chosen: Chosen;
 
     constructor(options: IdentityOptions) {
         super();
@@ -97,58 +104,57 @@ export class EndpointIdentity extends SettingReaders {
         this.publicKey = options.publicKey;
         this.privateKey = options.privateKey;
         this.defaultName = options.defaultName;
-        this.chosenName = options.name;
-        this.chosenIcon = options.icon;
-        this.values = options.settings;
+        this.chosen = { name: options.name, icon: options.icon, values: options.settings };
         this.ports = options.ports;
-        for (const key of Object.keys(this.values) as (keyof MachineSettingValues)[]) {
-            Object.defineProperty(this, key, { get: () => this.values[key], enumerable: true });
+        for (const key of Object.keys(options.settings) as (keyof MachineSettingValues)[]) {
+            Object.defineProperty(this, key, { get: () => this.chosen.values[key], enumerable: true });
         }
     }
 
     /* What clients call this machine: the name a person gave it, or the one it started with. */
     get label(): string {
-        return this.chosenName ?? this.defaultName;
+        return this.chosen.name ?? this.defaultName;
     }
 
     get nameSource(): EndpointNameSource {
-        return this.chosenName === null ? 'default' : 'chosen';
+        return this.chosen.name === null ? 'default' : 'chosen';
     }
 
     get icon(): ProjectIconChoice | null {
-        return this.chosenIcon;
+        return this.chosen.icon;
     }
 
     get keepAwakeSetting(): KeepAwakeSetting {
         return {
-            mode: this.values.keepAwake,
-            onBattery: this.values.keepAwakeOnBattery,
-            display: this.values.keepAwakeDisplay,
-            lidClosed: this.values.keepAwakeLidClosed
+            mode: this.chosen.values.keepAwake,
+            onBattery: this.chosen.values.keepAwakeOnBattery,
+            display: this.chosen.values.keepAwakeDisplay,
+            lidClosed: this.chosen.values.keepAwakeLidClosed
         };
     }
 
     nodeSize(kind: NodeKind): NodeSize {
-        return nodeSizeOf(this.values.nodeSizes, kind);
+        return nodeSizeOf(this.chosen.values.nodeSizes, kind);
     }
 
     /* Null puts the kind back to its built-in size. Every client hears it, since every client adds nodes here. */
     async setNodeSize(kind: NodeKind, size: NodeSize | null): Promise<void> {
-        const { [kind]: _replaced, ...others }: NodeSizes = this.values.nodeSizes;
-        this.values = { ...this.values, nodeSizes: size === null ? others : { ...others, [kind]: { w: size.w, h: size.h } } };
-        await this.persist();
+        await this.change((chosen) => {
+            const { [kind]: _replaced, ...others }: NodeSizes = chosen.values.nodeSizes;
+
+            return { ...chosen, values: { ...chosen.values, nodeSizes: size === null ? others : { ...others, [kind]: { w: size.w, h: size.h } } } };
+        });
         this.announce();
     }
 
     /* Empty puts browsing back in the home folder. Nothing is checked on disk: a folder that is gone already sends browsing home. */
     async setStartFolder(folder: string): Promise<void> {
-        this.values = { ...this.values, startFolder: folder.trim() };
-        await this.persist();
+        await this.change((chosen) => ({ ...chosen, values: { ...chosen.values, startFolder: folder.trim() } }));
         this.announce();
     }
 
     settings(): MachineSettingValues {
-        return this.values;
+        return this.chosen.values;
     }
 
     /* Where the parts of the daemon stand, which every event carries. */
@@ -157,7 +163,7 @@ export class EndpointIdentity extends SettingReaders {
     }
 
     ownerSettings(): Partial<EndpointInfo> {
-        return settingFields(this.values, 'owner');
+        return settingFields(this.chosen.values, 'owner');
     }
 
     /* Signs a message with the daemon's private key; the private half never leaves this object. */
@@ -173,18 +179,12 @@ export class EndpointIdentity extends SettingReaders {
      * A null name hands the machine back to the one it starts with; a null icon leaves it without
      * one. A setting not passed stays as it stands, since naming a machine is a control of its own.
      */
-    async setIdentity(name: string | null, icon: ProjectIconChoice | null, patch: SettingPatch = {}): Promise<void> {
-        const before = this.values;
-        this.chosenName = name;
-        this.chosenIcon = icon;
-        this.values = withSettings(before, patch);
-        await this.persist();
-        await followSettings(before, this.values, this.ports);
-        this.announce();
+    setIdentity(name: string | null, icon: ProjectIconChoice | null, patch: SettingPatch = {}): Promise<void> {
+        return this.changeAndFollow((chosen) => ({ name, icon, values: withSettings(chosen.values, patch) }));
     }
 
     setSwitches(patch: SettingPatch): Promise<void> {
-        return this.setIdentity(this.chosenName, this.chosenIcon, patch);
+        return this.changeAndFollow((chosen) => ({ ...chosen, values: withSettings(chosen.values, patch) }));
     }
 
     /* What `endpoint.changed` says, and the part of `endpoint.info` that does not depend on who asks. */
@@ -193,8 +193,8 @@ export class EndpointIdentity extends SettingReaders {
             id: this.id,
             label: this.label,
             nameSource: this.nameSource,
-            icon: this.chosenIcon,
-            ...settingFields(this.values, 'everyone'),
+            icon: this.chosen.icon,
+            ...settingFields(this.chosen.values, 'everyone'),
             ...this.ports().describe()
         } as EndpointChangedEvent;
     }
@@ -206,14 +206,39 @@ export class EndpointIdentity extends SettingReaders {
 
     /* Writes the file as this object stands; a fresh home is written the moment it is minted. */
     async persist(): Promise<void> {
+        await this.change((chosen) => chosen);
+    }
+
+    private async changeAndFollow(next: (chosen: Chosen) => Chosen): Promise<void> {
+        const { before, after } = await this.change(next);
+        await followSettings(before.values, after.values, this.ports);
+        this.announce();
+    }
+
+    /*
+     * One change at a time, each made of what the last one left, so the file never ends with the older of two. The
+     * change counts only once the file holds it: a write that failed leaves a retry something to follow.
+     */
+    private change(next: (chosen: Chosen) => Chosen): Promise<{ before: Chosen; after: Chosen }> {
+        return this.writes.run(async () => {
+            const before = this.chosen;
+            const after = next(before);
+            await this.write(after);
+            this.chosen = after;
+
+            return { before, after };
+        });
+    }
+
+    private async write({ name, icon, values }: Chosen): Promise<void> {
         const file = {
             version: 1,
             id: this.id,
             publicKey: this.publicKey,
             privateKey: this.privateKey,
-            ...(this.chosenName === null ? {} : { name: this.chosenName }),
-            ...(this.chosenIcon === null ? {} : { icon: this.chosenIcon }),
-            ...settingsToFile(this.values)
+            ...(name === null ? {} : { name }),
+            ...(icon === null ? {} : { icon }),
+            ...settingsToFile(values)
         };
         await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
         // Durable: a power cut right after a change must not leave an empty file where the key pair was.

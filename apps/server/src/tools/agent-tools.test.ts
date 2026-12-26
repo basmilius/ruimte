@@ -699,6 +699,26 @@ describe('worktree', () => {
         expect(fx.worktreeFroms).toEqual([fx.folder, own, undefined, undefined]);
     });
 
+    test("a child of a chat view starts from the branch of that chat's worktree", async () => {
+        const own = join(fx.root, 'parent-worktree');
+        await mkdir(own, { recursive: true });
+        fx.knobs.branches = ['main'];
+        fx.knobs.repos = [{ path: fx.folder, label: 'repo', kind: 'root' }];
+        fx.knobs.checkouts = [
+            { root: own, main: fx.folder },
+            { root: fx.folder, main: fx.folder }
+        ];
+        const next = content();
+        await fx.replaceContent({
+            ...next,
+            views: next.views.map((view) => (view.id === 'chat-1' && view.kind === 'chat' ? { ...view, node: { ...view.node, cwd: own } } : view))
+        });
+
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true, view: 'board' }, 'chat');
+
+        expect(fx.worktreeFroms).toEqual([own]);
+    });
+
     describe('in a project of several repositories', () => {
         beforeEach(() => {
             fx.knobs.repos = [
@@ -761,6 +781,62 @@ describe('worktree', () => {
         expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true })).status).toBe(422);
         expect(fx.removedWorktrees).toEqual(fx.madeWorktrees.map((made) => made.path));
         expect(fx.removedWorktrees).toHaveLength(1);
+    });
+});
+
+describe('a start that fails after its write', () => {
+    const roles = JSON.stringify([
+        { provider: 'claude', title: 'One', prompt: 'a' },
+        { provider: 'claude', title: 'Two', prompt: 'b' }
+    ]);
+
+    beforeEach(() => {
+        fx.knobs.branches = ['main'];
+    });
+
+    test('takes its node and its worktree away again', async () => {
+        const before = (await fx.onDisk()).views;
+        fx.knobs.onStart = () => Promise.reject(new Error('disk full'));
+
+        await expect(fx.invoke('agent_start', { cli: 'claude', worktree: true, prompt: 'go' })).rejects.toThrow('disk full');
+
+        expect((await fx.onDisk()).views).toEqual(before);
+        expect(fx.removedWorktrees).toEqual(fx.madeWorktrees.map((made) => made.path));
+    });
+
+    test('takes a whole team away again and ends the role that ran already', async () => {
+        const before = (await fx.onDisk()).views;
+        fx.knobs.onStart = () => (fx.started.length === 2 ? Promise.reject(new Error('disk full')) : Promise.resolve());
+
+        await expect(fx.invoke('agent_team', { label: 'Crew', worktree: true, roles })).rejects.toThrow('disk full');
+
+        expect((await fx.onDisk()).views).toEqual(before);
+        expect(fx.ended).toEqual(fx.started.map((start) => `chat\t${start.nodeId}`));
+        expect(fx.removedWorktrees).toEqual(fx.madeWorktrees.map((made) => made.path));
+    });
+
+    test('forgets a hidden agent again', async () => {
+        fx.knobs.onStart = () => Promise.reject(new Error('disk full'));
+
+        await expect(fx.invoke('agent_start', { cli: 'claude', prompt: 'go' }, 'chat')).rejects.toThrow('disk full');
+
+        expect(fx.started).toHaveLength(1);
+        expect(fx.store.hiddenAgents.all()).toEqual([]);
+    });
+
+    test('keeps the worktree of a node that stays, and names the node', async () => {
+        fx.knobs.onStart = () => {
+            fx.knobs.breakWrites = true;
+            return Promise.reject(new Error('disk full'));
+        };
+
+        const { lines } = await fx.invoke('agent_start', { cli: 'claude', worktree: true, prompt: 'go' });
+
+        const id = fx.started[0]!.nodeId;
+        expect(lines[0]).toStartWith('refused\tfailed\t');
+        expect(lines[0]).toContain(id);
+        expect((await fx.canvasOnDisk()).nodes.map((node) => node.id)).toContain(id);
+        expect(fx.removedWorktrees).toEqual([]);
     });
 });
 

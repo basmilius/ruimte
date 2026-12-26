@@ -81,8 +81,10 @@ const LAN_PORT_OFFSET = 10;
 // The external MCP listener sits above the door: 4230 beside 4210, 4231 beside a dev daemon on 4211.
 const EXTERNAL_PORT_OFFSET = 20;
 
-function defaultExternalPort(port: number): number {
-    return port === 0 || port + EXTERNAL_PORT_OFFSET > 65535 ? 0 : port + EXTERNAL_PORT_OFFSET;
+/* The system picks one where that port does not exist or a flag gave it to the door. */
+function defaultExternalPort(port: number, lanPort: number): number {
+    const above = port + EXTERNAL_PORT_OFFSET;
+    return port === 0 || above > 65535 || above === lanPort ? 0 : above;
 }
 
 /* The door's port when no flag names one; a daemon on a port the system picked gets a door on one too. */
@@ -187,7 +189,7 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
         throw new Error(`Invalid --lan-port: ${values['lan-port']}`);
     }
 
-    const externalPort = values['external-port'] === undefined ? defaultExternalPort(port) : Number(values['external-port']);
+    const externalPort = values['external-port'] === undefined ? defaultExternalPort(port, lanPort) : Number(values['external-port']);
     if (
         !Number.isInteger(externalPort) ||
         externalPort < 0 ||

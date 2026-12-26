@@ -77,19 +77,22 @@ async function touchAll(repo: string, paths: readonly string[]): Promise<void> {
     await Promise.all(paths.map((path) => utimes(join(repo, path), at, at)));
 }
 
+const paths = Array.from({ length: FILES }, (_, i) => (i < WIDE_FOLDER_FILES ? `wide/file-${i}.ts` : `src/d${i % 50}/e${i % 7}/file-${i}.ts`));
+const narrowFiles = FILES - WIDE_FOLDER_FILES;
+
+if (!(CHANGED >= 1 && CHANGED <= narrowFiles)) {
+    console.error(`changed is between 1 and the files past the first ${WIDE_FOLDER_FILES}, so at most ${Math.max(0, narrowFiles)} of ${FILES}`);
+    process.exit(2);
+}
+
+const changedStep = Math.min(97, Math.floor(narrowFiles / CHANGED));
+const changedPaths = Array.from({ length: CHANGED }, (_, i) => paths[WIDE_FOLDER_FILES + i * changedStep]!);
 const root = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-measure-git-large-')));
 const repo = join(root, 'repo');
 
 try {
     await mkdir(repo);
     await gitIn(repo, ['init', '--quiet', '--initial-branch=main']);
-    const paths: string[] = [];
-
-    for (let i = 0; i < FILES; i++) {
-        const path = i < WIDE_FOLDER_FILES ? `wide/file-${i}.ts` : `src/d${i % 50}/e${i % 7}/file-${i}.ts`;
-        paths.push(path);
-    }
-
     const folders = new Set(paths.map((path) => path.slice(0, path.lastIndexOf('/'))));
     await Promise.all([...folders].map((folder) => mkdir(join(repo, folder), { recursive: true })));
     await Promise.all(paths.map((path, i) => writeFile(join(repo, path), `export const value${i} = ${i};\n`.repeat(20))));
@@ -101,8 +104,8 @@ try {
         await gitIn(repo, ['branch', `feature/${i}`]);
     }
 
-    for (let i = 0; i < CHANGED; i++) {
-        await writeFile(join(repo, paths[WIDE_FOLDER_FILES + i * 97]!), `export const changed = ${i};\n`.repeat(30));
+    for (const [i, path] of changedPaths.entries()) {
+        await writeFile(join(repo, path), `export const changed = ${i};\n`.repeat(30));
     }
 
     console.log(`${FILES} tracked files, ${BRANCHES} branches, ${CHANGED} changed files\n`);
@@ -141,7 +144,7 @@ try {
     await report('  ls-files of the folder (what leaving tracked ones out costs)', () => runGit(['ls-files', '-z', '--', 'wide'], repo));
     await report('fs.list of the root, depth 3', () => listDirectory(repo, { depth: 3 }));
 
-    const changed = paths[WIDE_FOLDER_FILES]!;
+    const changed = changedPaths[0]!;
     await report('git.diff of one changed file', () => diffFile(repo, changed, { scope: 'worktree', staged: false, ignoreWhitespace: false }, null));
     await report('  numstat alone', () => runGit(['diff', '--numstat', '--', changed], repo));
     await report('  rev-parse --show-toplevel alone', () => runGit(['rev-parse', '--show-toplevel'], repo));

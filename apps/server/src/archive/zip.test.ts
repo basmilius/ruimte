@@ -91,6 +91,18 @@ describe('the zip reader', () => {
         await expect(text(file, entries[0]!)).rejects.toMatchObject({ code: 'corrupt' });
     });
 
+    test('reads every entry of a directory whose 16-bit count wrapped, and stops at an extra record behind the last one', async () => {
+        const three = [{ name: 'a.txt' }, { name: 'b.txt' }, { name: 'c.txt' }];
+        const wrapped = await readZipDirectory(inMemory(buildZip(three, { count: 1 })));
+        const signature = Buffer.alloc(64);
+        signature.writeUInt32LE(0x05054b50, 0);
+        const signed = await readZipDirectory(inMemory(buildZip(three, { behind: signature })));
+
+        expect(wrapped.entries.map((entry) => entry.name)).toEqual(['a.txt', 'b.txt', 'c.txt']);
+        expect(signed).toMatchObject({ entries: [{ name: 'a.txt' }, { name: 'b.txt' }, { name: 'c.txt' }], truncated: false });
+        await expect(readZipDirectory(inMemory(buildZip(three, { count: 4, behind: signature })))).rejects.toMatchObject({ code: 'corrupt' });
+    });
+
     test('an empty zip is its end record alone', async () => {
         expect((await readZipDirectory(inMemory(buildZip([])))).entries).toEqual([]);
     });

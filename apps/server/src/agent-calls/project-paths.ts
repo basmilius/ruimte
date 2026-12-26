@@ -2,7 +2,9 @@ import { lstat, readdir, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
+import { designNodeChats, isCanvasView, isChatHostView, isDesignView, type ProjectContent } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
+import type { HiddenAgentStore } from '../projects/hidden-agents.ts';
 
 interface InsideRule {
     flag: string;
@@ -74,6 +76,25 @@ export async function checkCwd(folder: string, cwd: string, worktreePaths: (fold
         throw new ToolRefusal('bad-cwd', `${resolved} is not a folder; cwd is resolved against the project folder unless it is absolute`);
     }
     return resolved;
+}
+
+/*
+ * The folder stored for a caller wherever it stands: on a canvas, as a view of its own, as a further chat of a design
+ * or hidden behind the chat that opened it. Undefined for one that works in the project folder.
+ */
+export function storedCwd(content: ProjectContent | null, caller: string, hiddenAgents: Pick<HiddenAgentStore, 'get'> | undefined): string | undefined {
+    for (const view of content?.views ?? []) {
+        const nodes = isCanvasView(view) ? view.nodes : [];
+        const laterChats = (isDesignView(view) ? [view] : nodes).flatMap(designNodeChats);
+        const own = view.id === caller && (view.kind === 'terminal' || isChatHostView(view)) ? view.node : undefined;
+        const found = own ?? nodes.find((node) => node.id === caller) ?? laterChats.find((chat) => chat.id === caller)?.node;
+
+        if (found !== undefined) {
+            return found.cwd;
+        }
+    }
+
+    return hiddenAgents?.get(caller)?.node.cwd;
 }
 
 interface StartCwdDeps {

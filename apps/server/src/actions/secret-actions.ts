@@ -20,18 +20,24 @@ async function targetOf(input: TargetInput, context: ServerActionContext): Promi
 
     if (delivery === 'file') {
         if (input.launch || input.variable) {
-            throw new ToolRefusal('secret-file-launch', 'A file has no launch or variable; leave both out, or ask with delivery launch');
+            throw new ToolRefusal('secret-file-launch', 'A secret in a file has no variable; give launch as well, or leave variable out');
         }
 
         return input.fields ? { delivery, fields: input.fields.map(fieldOf) } : { delivery };
     }
 
     if (input.fields) {
-        throw new ToolRefusal('secret-launch-fields', 'A launch variable holds one value; ask for several with delivery file');
+        throw new ToolRefusal(
+            'secret-launch-fields',
+            'A launch variable holds one value; leave out fields, or leave out launch and variable to get the values in files'
+        );
     }
 
     if (!input.launch || !input.variable) {
-        throw new ToolRefusal('secret-launch-needs', 'A launch secret needs launch and variable, or ask with delivery file for your own commands');
+        throw new ToolRefusal(
+            'secret-launch-needs',
+            'A launch secret needs launch and variable; add variable, or leave launch out to get a file for your own commands'
+        );
     }
 
     if (input.variable.toUpperCase().startsWith(RESERVED_PREFIX)) {

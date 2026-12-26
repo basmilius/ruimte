@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE_SIZE } from '@ruimte/contracts';
@@ -276,6 +276,38 @@ describe('readOrCreateEndpointIdentity', () => {
         await identity.setIdentity(null, null, { broker: { mode: 'default' } });
         const written = await readWritten();
         expect(written.broker).toBeUndefined();
+    });
+
+    test('changes that overlap all land in the file, the last one last', async () => {
+        const identity = await readOrCreateEndpointIdentity(home, 'the-hostname');
+
+        await Promise.all([
+            identity.setSwitches({ streamingAllowed: false }),
+            identity.setIdentity('Studio', null),
+            identity.setSwitches({ reachOpenProjects: true }),
+            ...Array.from({ length: 20 }, (_, i) => identity.setStartFolder(`/work/${i}`))
+        ]);
+
+        const again = await readOrCreateEndpointIdentity(home, 'the-hostname');
+        expect([again.label, again.streamingAllowed, again.reachOpenProjects, again.startFolder]).toEqual(['Studio', false, true, '/work/19']);
+    });
+
+    test('a setting whose write failed stays as it was, and the retry applies it', async () => {
+        const followed: boolean[] = [];
+        const identity = await readOrCreateEndpointIdentity(home, 'the-hostname', { localServersChanged: (on) => void followed.push(on) });
+        const path = join(home, 'endpoint.json');
+        await identity.setSwitches({ devicesOpenLocalServers: true });
+        // A folder with something in it takes no file over itself, on every platform.
+        await rm(path);
+        await mkdir(join(path, 'in-the-way'), { recursive: true });
+
+        await expect(identity.setSwitches({ devicesOpenLocalServers: false })).rejects.toThrow();
+        expect(identity.devicesOpenLocalServers).toBe(true);
+
+        await rm(path, { recursive: true });
+        await identity.setSwitches({ devicesOpenLocalServers: false });
+        expect(identity.devicesOpenLocalServers).toBe(false);
+        expect(followed.at(-1)).toBe(false);
     });
 
     test('a broker setting that will not read falls back to the default', async () => {

@@ -41,12 +41,25 @@ function waitFor(check: () => boolean): Promise<void> {
 /* Plays a client opening a project against a real daemon, and answers every frame it received. */
 async function capture(repository: string, chatSource: string): Promise<string[]> {
     const root = await mkdtemp(join(tmpdir(), 'ruimte-measure-wire-'));
+
+    try {
+        return await captureIn(root, repository, chatSource);
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+}
+
+async function captureIn(root: string, repository: string, chatSource: string): Promise<string[]> {
     const home = join(root, 'home');
     const userHome = join(root, 'user');
     const folder = join(root, 'repo');
     await mkdir(join(home, 'chats'), { recursive: true });
     await mkdir(userHome, { recursive: true });
-    Bun.spawnSync(['git', 'clone', '--quiet', '--local', repository, folder]);
+    const clone = Bun.spawnSync(['git', 'clone', '--quiet', '--local', repository, folder], { stderr: 'inherit' });
+
+    if (!clone.success) {
+        throw new Error(`${repository} could not be cloned`);
+    }
 
     // A spread over the sizes: the largest few and an even sample of the rest.
     const chatFiles = (await readdir(chatSource)).filter((name) => /^chat-[a-z0-9]+\.json$/.test(name));
@@ -191,7 +204,6 @@ async function capture(repository: string, chatSource: string): Promise<string[]
     } finally {
         daemon.kill();
         await daemon.exited;
-        await rm(root, { recursive: true, force: true });
     }
 }
 

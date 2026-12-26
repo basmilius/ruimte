@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ChunkReader } from './streams.ts';
 import { isTarHeader, tarEntries, type TarHeader } from './tar.ts';
-import { buildTar, paxRecord } from './test-archives.ts';
+import { buildTar, paxRecord, tarHeader } from './test-archives.ts';
 
 /* The tar in pieces of an awkward size, the way a gunzip hands it over. */
 async function* pieces(bytes: Uint8Array, size = 100): AsyncGenerator<Uint8Array> {
@@ -64,6 +64,35 @@ describe('the tar reader', () => {
             ['a/prefix/folder/name.txt', 'ustar']
         ]);
         expect(entries[1]!.mtime).toBe(1_700_000_001_500);
+    });
+
+    test('a GNU time before 1970 leaves the entry without a time and the rest readable, and a negative size is corrupt', async () => {
+        const time = Buffer.alloc(12, 0xff);
+        time.writeInt32BE(-3600, 8);
+        const old = buildTar([
+            { name: 'old.txt', data: 'old', fields: [[136, time]] },
+            { name: 'new.txt', data: 'new' }
+        ]);
+
+        expect((await read(old)).map((entry) => [entry.name, entry.mtime, entry.text])).toEqual([
+            ['old.txt', null, 'old'],
+            ['new.txt', 1_700_000_000_000, 'new']
+        ]);
+        await expect(read(buildTar([{ name: 'a.txt', fields: [[124, time]] }]))).rejects.toMatchObject({ code: 'corrupt' });
+    });
+
+    test('an old GNU sparse file with a long map is not readable, and the entry after it is', async () => {
+        const map = Buffer.alloc(512);
+        const more = Buffer.alloc(512);
+        more[504] = 1;
+        const sparse = tarHeader({ name: 'sparse.bin', type: 'S', data: new Uint8Array(700), fields: [[482, Uint8Array.of(1)]] });
+        const bytes = Buffer.concat([sparse, more, map, Buffer.alloc(1024, 0x78), buildTar([{ name: 'after.txt', data: 'after' }])]);
+
+        expect((await read(bytes)).map((entry) => [entry.name, entry.readable, entry.text])).toEqual([
+            ['sparse.bin', false, null],
+            ['after.txt', true, 'after']
+        ]);
+        await expect(read(bytes.subarray(0, 1024))).rejects.toMatchObject({ code: 'corrupt' });
     });
 
     test('a header whose checksum fails is a corrupt archive', async () => {

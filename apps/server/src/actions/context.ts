@@ -110,7 +110,7 @@ export async function callerNodeKind({ host, place, origin }: ServerActionContex
 }
 
 /* What the caller is, as a refusal says it to a caller that is no chat. */
-export function youAre(kind: string | null): string {
+function youAre(kind: string | null): string {
     return kind === null ? 'not a node of this project' : `a ${kind}`;
 }
 

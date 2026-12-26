@@ -61,6 +61,11 @@ interface AgentIntegrationsOptions {
     installed?: (kind: AgentKind) => Promise<boolean>;
 }
 
+/* Whether what Ruimte wrote may still be in the file, so its ledger entry stays for the next try. */
+function stillWritten({ outcome }: AgentIntegrationReport): boolean {
+    return outcome === 'kept-edited' || outcome === 'refused' || outcome === 'failed';
+}
+
 function unset(): ProviderState {
     return { state: 'unset', reviewed: false, written: [] };
 }
@@ -363,7 +368,7 @@ export class AgentIntegrations {
 
         const report = kind === 'antigravity' ? await revokeAntigravityRules(path, entry) : await revokeCodexRules(path);
 
-        if (report.outcome !== 'kept-edited' && report.outcome !== 'refused' && report.outcome !== 'failed') {
+        if (!stillWritten(report)) {
             this.providers[kind] = { ...state, written: state.written.filter((written) => written !== entry) };
         }
 
@@ -411,6 +416,7 @@ export class AgentIntegrations {
             }
         }
         const reports: AgentIntegrationReport[] = [];
+        const kept: Written[] = [];
         for (const [key, target] of targets) {
             const written = ledger.get(key);
 
@@ -420,9 +426,13 @@ export class AgentIntegrations {
             }
 
             const entry: LedgerEntry = written ?? { createdFile: false, createdHooksKey: false };
-            reports.push(await this.revokeTarget(kind, target, entry));
+            const report = await this.revokeTarget(kind, target, entry);
+            reports.push(report);
+            if (written !== undefined && stillWritten(report)) {
+                kept.push(written);
+            }
         }
-        this.providers[kind] = { ...this.stateOf(kind), written: [] };
+        this.providers[kind] = { ...this.stateOf(kind), written: kept };
         return reports;
     }
 

@@ -148,6 +148,20 @@ test('a node that is no agent the caller started names no operation, even one th
     expect((await operation('chat-lead', `agent.start:${agent}`))[0]).toBe(`operation\tagent.start:${agent}\tagent.start\tqueued`);
 });
 
+test('a cancel that names a node of somebody else stops none of them', async () => {
+    const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', prompt: 'slow' });
+    const child = line!.split('\t')[0]!;
+
+    await daemon.worker.settled();
+    await daemon.until(() => daemon.chats.get(child)?.info.status === 'running');
+
+    expect((await cancel('chat-lead', `team.start:${child},term-other`))[0]).toStartWith('refused\tunknown-operation\t');
+    expect(await operation('chat-lead', child)).toEqual([
+        `operation\tagent.start:${child}\tagent.start\trunning`,
+        `agent\t${child}\trunning\t-\tit is working`
+    ]);
+});
+
 test('the parent that stops a child cancels its task, so nothing wakes it', async () => {
     const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Lexer', prompt: 'slow' });
     const [child, , , , , taskId] = line!.split('\t');

@@ -23,7 +23,7 @@ import { namedAccount, requireInstalled, requireOfferedKind, startPrompt, termin
 import { depthForOpening } from '../agent-calls/depth.ts';
 import { freeAgentDesignFolder, refuseDesignStart } from '../agent-calls/design-agent.ts';
 import { designChatName, designNamed, reachesDesign, refuseDesignChatStart, withDesignChat, withoutDesignChat } from '../agent-calls/design-chats.ts';
-import { field, referencedBy, type AgentStartHost, type ProjectHost, type AgentCall } from '../agent-calls/host.ts';
+import { field, referencedBy, type AgentHost, type AgentStartHost, type ProjectHost, type AgentCall } from '../agent-calls/host.ts';
 import { modeForOpening } from '../agent-calls/mode.ts';
 import { EFFORT_REFUSALS, selectionForOpening } from '../agent-calls/model.ts';
 import type { FirstPrompt } from '../agent-calls/pending-prompts.ts';
@@ -33,6 +33,7 @@ import { refuseRemoteStart, resolveMachine, sourceCheckout } from '../agent-call
 import { startInputHash } from '../agent-calls/start-claims.ts';
 import { MAX_TASK_PROMPT_LENGTH, requireChatParent, taskFirstPrompt } from '../agent-calls/tasks.ts';
 import { branchSlug, makeWorktrees, refuseSetFields, worktreeSource, type StartWorktree } from '../agent-calls/worktree.ts';
+import { bestEffort } from '../best-effort.ts';
 import { agentNode, groupLines, grownGroup, readsOf } from '../canvas/agent-nodes.ts';
 import { OPENING_OFF_CANVAS, canvasFor, canvasLines } from '../canvas/canvases.ts';
 import { MAX_CANVAS_NODES, NEW_NODE, canvasFull, newNode, nodeLines, nodesNamed } from '../canvas/nodes.ts';
@@ -190,27 +191,27 @@ function looseChatView(node: ProjectNode, createdBy: string): ProjectChatView {
 }
 
 /*
- * The project without an agent a start wrote: its node, the lines to it and its place in a group, or the chat view it
- * opened. Its lineage and held prompt go with the node, as for any node deleted before it ran (`outbox/wiring.ts`).
+ * The project without the agents a start wrote: their nodes, the lines to them and their places in a group, or the chat
+ * view it opened. Their lineage and held prompts go with the nodes, as for any node deleted before it ran (`outbox/wiring.ts`).
  */
-function withoutStarted(content: ProjectContent, id: string): ProjectContent {
+function withoutStarted(content: ProjectContent, ids: ReadonlySet<string>): ProjectContent {
     const views = content.views
-        .filter((view) => view.id !== id)
+        .filter((view) => !ids.has(view.id))
         .map((view) => {
             if (!isCanvasView(view)) {
                 return view;
             }
             const nodes = view.nodes
-                .filter((node) => node.id !== id)
+                .filter((node) => !ids.has(node.id))
                 .map((node) =>
-                    node.memberIds?.includes(id)
+                    node.memberIds?.some((member) => ids.has(member))
                         ? withMemberIds(
                               node,
-                              node.memberIds.filter((member) => member !== id)
+                              node.memberIds.filter((member) => !ids.has(member))
                           )
                         : node
                 );
-            return { ...view, nodes, edges: view.edges.filter((edge) => edge.from !== id && edge.to !== id) };
+            return { ...view, nodes, edges: view.edges.filter((edge) => !ids.has(edge.from) && !ids.has(edge.to)) };
         });
     return { ...content, views };
 }
@@ -230,18 +231,68 @@ function stillWritten(content: ProjectContent, written: ProjectNode | ProjectCha
 }
 
 /*
- * Takes away what a refused start wrote, under the project's lock and only while it is still exactly that. False when it
- * stays, in which case its lineage and held prompt go once the node does (`outbox/wiring.ts`).
+ * Takes away what a failed start wrote, under the project's lock and only while it is still exactly that, and ends the
+ * agents of a team that started before the failure. Answers the ids that stay, whose lineage and held prompt go once the
+ * node does (`outbox/wiring.ts`).
  */
-async function withdrawStarted(projects: ProjectHost, projectId: string, written: ProjectNode | ProjectChatView): Promise<boolean> {
-    return projects
-        .mutate(projectId, (content) =>
-            stillWritten(content, written) ? { content: withoutStarted(content, written.id), result: true } : { content: null, result: false }
-        )
+async function withdrawStarted(
+    host: Pick<AgentHost, 'projects' | 'endSession'>,
+    projectId: string,
+    written: ReadonlyArray<ProjectNode | ProjectChatView>
+): Promise<string[]> {
+    if (written.length === 0) {
+        return [];
+    }
+
+    return host.projects
+        .mutate(projectId, async (content) => {
+            const going = written.filter((item) => stillWritten(content, item));
+
+            for (const { kind, id } of going) {
+                if (kind === 'chat' || kind === 'terminal') {
+                    await host.endSession(kind, id);
+                }
+            }
+
+            const ids = new Set(going.map((item) => item.id));
+
+            return {
+                content: ids.size === 0 ? null : withoutStarted(content, ids),
+                result: written.flatMap((item) => (ids.has(item.id) ? [] : [item.id]))
+            };
+        })
         .catch((failure: unknown) => {
-            console.warn(`The agent node ${written.id} stays without its agent: ${errorText(failure)}`);
-            return false;
+            const ids = written.map((item) => item.id);
+            console.warn(`${ids.join(', ')} stay without an agent: ${errorText(failure)}`);
+            return ids;
         });
+}
+
+/* Off a canvas a start runs before any write to the project, so a step that fails takes the hidden agents away again here. */
+async function startHidden(
+    host: Pick<AgentHost, 'hiddenAgents' | 'endSession'>,
+    agents: ReadonlyArray<{ nodeId: string; kind: 'chat' | 'terminal' }>,
+    start: () => Promise<void>
+): Promise<void> {
+    try {
+        await start();
+    } catch (e) {
+        await bestEffort('Taking back hidden agents', host.hiddenAgents!.remove(new Set(agents.map((agent) => agent.nodeId))));
+
+        for (const { kind, nodeId } of agents) {
+            await bestEffort('Ending a hidden agent', host.endSession(kind, nodeId));
+        }
+
+        throw e;
+    }
+}
+
+/* What a failed start answers when what it wrote stays, so the caller knows it is there. */
+function staysWithoutAgent(ids: readonly string[], failure: unknown): ToolRefusal {
+    return new ToolRefusal(
+        'failed',
+        `The start failed after it was written to the project, and ${ids.join(', ')} ${ids.length === 1 ? 'stays there without its agent' : 'stay there without their agents'}: ${errorText(failure)}`
+    );
 }
 
 /*
@@ -290,7 +341,7 @@ function requireTaskPrompt(task: string | null, prompt: string | null, onLine: b
 }
 
 /*
- * Takes away a further chat of a design a refused start wrote, under the project's lock and only while it is still
+ * Takes away a further chat of a design a failed start wrote, under the project's lock and only while it is still
  * exactly that. False when it stays, in which case its lineage and held prompt go once the chat does.
  */
 async function withdrawDesignChat(projects: ProjectHost, projectId: string, written: DesignChat): Promise<boolean> {
@@ -356,7 +407,8 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
     const runtimeMode = input.mode ?? undefined;
     const account = await namedAccount(caller, kind, place.projectId, input.account, null);
     context.stillAllowed?.();
-    let withdrawn: DesignChat | null = null;
+    // What the project holds once the start runs, taken away again when a step of it fails.
+    let written: DesignChat | null = null;
 
     return host.projects
         .mutate<Awaited<ReturnType<StartHandler>>>(place.projectId, async (content) => {
@@ -395,27 +447,20 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
                 node: { provider: kind, providerFixed: true, ...(account === undefined ? {} : { account }) }
             };
             const output: ActionOutput<'agent.start'> = { nodeId: id, kind: 'chat', viewId, provider: kind, edge: null, reads: [], taskId: null };
-            const stillAllowed = (): void => {
-                try {
-                    context.stillAllowed?.();
-                } catch (e) {
-                    withdrawn = chat;
-                    throw e;
-                }
-            };
             const start = async (): Promise<void> => {
-                stillAllowed();
+                written = chat;
+                context.stillAllowed?.();
                 await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: caller.caller, depth, agent: true, ceiling });
-                stillAllowed();
+                context.stillAllowed?.();
                 if (input.task != null && prompt !== null) {
                     const task = await host.tasks.open({ projectId: place.projectId, parentId: caller.caller, childId: id, title: input.task, prompt });
                     output.taskId = task.id;
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 if (prompt !== null) {
                     const first: FirstPrompt = input.task == null ? { prompt } : taskFirstPrompt(prompt, true);
                     await host.starts.holdPrompt(place.projectId, id, first.prompt, first.brief);
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 await host.starts.startAgent({
                     projectId: place.projectId,
@@ -438,12 +483,9 @@ async function startDesignChat(input: StartInput, call: Parameters<StartHandler>
             };
         })
         .catch(async (e: unknown) => {
-            const written: DesignChat | null = withdrawn;
-            if (written !== null && !(await withdrawDesignChat(host.projects, place.projectId, written))) {
-                throw new ToolRefusal(
-                    'failed',
-                    `The start was refused after its chat ${written.id} was written, and ${written.id} stays in the design without its agent`
-                );
+            const chat: DesignChat | null = written;
+            if (chat !== null && !(await withdrawDesignChat(host.projects, place.projectId, chat))) {
+                throw staysWithoutAgent([chat.id], e);
             }
             throw e;
         });
@@ -555,8 +597,8 @@ const startAgentNow: StartHandler = async (input, call) => {
     const source = worktrees?.source;
     const made = worktrees?.made[0];
     const cwd = made?.cwd ?? checkedCwd;
-    // What a refusal of `stillAllowed` found already on disk, which is taken away again before the refusal answers.
-    let withdrawn: ProjectNode | ProjectChatView | null = null;
+    // What the project holds once the start runs, taken away again when a step of it fails.
+    let written: Array<ProjectNode | ProjectChatView> = [];
 
     return host.projects
         .mutate<{ output: ActionOutput<'agent.start'>; operation?: { id: string; status: 'running' } }>(place.projectId, async (content) => {
@@ -670,17 +712,8 @@ const startAgentNow: StartHandler = async (input, call) => {
             };
 
             const chatView = loose ? looseChatView(node, caller.caller) : null;
-            // Off a canvas the start runs before the write, so a refusal there leaves nothing in the project to take away.
-            const stillAllowed = (): void => {
-                try {
-                    context.stillAllowed?.();
-                } catch (e) {
-                    withdrawn = hidden ? null : (chatView ?? node);
-                    throw e;
-                }
-            };
             const start = async (): Promise<void> => {
-                stillAllowed();
+                context.stillAllowed?.();
                 if (hidden) {
                     await host.hiddenAgents!.put({
                         projectId: place.projectId,
@@ -688,10 +721,10 @@ const startAgentNow: StartHandler = async (input, call) => {
                         node: { ...node, kind: kindName },
                         ...(designFolder === undefined ? {} : { design: designFolder })
                     });
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: caller.caller, depth, agent: true, ceiling });
-                stillAllowed();
+                context.stillAllowed?.();
                 if (remote !== null && input.task != null && prompt !== null) {
                     // The task first, then the entry that asks the machine to start it; the task is what the machine's answer settles.
                     const task = await host.tasks.open({
@@ -703,7 +736,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                         machine: remote.machineId
                     });
                     output.taskId = task.id;
-                    stillAllowed();
+                    context.stillAllowed?.();
                     await host.remote!.give(place.projectId, id, {
                         machineId: remote.machineId,
                         remoteProjectId: remote.remoteProjectId,
@@ -720,7 +753,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                 }
                 if (made !== undefined) {
                     await made.claim(id);
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 // Before the agent starts, so a child that is done at once finds its task open.
                 if (input.task != null && prompt !== null) {
@@ -732,7 +765,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                         prompt
                     });
                     output.taskId = task.id;
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 if (prompt !== null) {
                     const task: FirstPrompt = input.task == null ? { prompt } : taskFirstPrompt(prompt, chat);
@@ -741,7 +774,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                             ? task
                             : { ...task, brief: [task.brief, designTaskNote(designFolder)].filter((part) => part !== undefined).join(' ') };
                     await host.starts.holdPrompt(place.projectId, id, first.prompt, first.brief);
-                    stillAllowed();
+                    context.stillAllowed?.();
                 }
                 await host.starts.startAgent({
                     projectId: place.projectId,
@@ -757,10 +790,16 @@ const startAgentNow: StartHandler = async (input, call) => {
                 });
             };
             if (hidden) {
-                await start();
+                await startHidden(host, [output], start);
             }
             return {
-                landed: hidden ? undefined : start,
+                landed: hidden
+                    ? undefined
+                    : () => {
+                          // The project holds a node of another machine with that machine on it.
+                          written = [chatView ?? (remote === null ? node : { ...node, machine: remote.machineId })];
+                          return start();
+                      },
                 content: canvas
                     ? {
                           ...content,
@@ -778,15 +817,11 @@ const startAgentNow: StartHandler = async (input, call) => {
         })
         .catch(async (e: unknown) => {
             // Outside the lock `landed` ran under, so a person's change may have landed in between.
-            const written = withdrawn;
-            const stays = written !== null && !(await withdrawStarted(host.projects, place.projectId, written)) ? written.id : null;
-            await worktrees?.undo();
-            if (stays !== null) {
-                throw new ToolRefusal(
-                    'failed',
-                    `The start was refused after its node ${stays} was written, and ${stays} stays in the project without its agent`
-                );
+            const stays = await withdrawStarted(host, place.projectId, written);
+            if (stays.length > 0) {
+                throw staysWithoutAgent(stays, e);
             }
+            await worktrees?.undo();
             throw e;
         });
 };
@@ -913,6 +948,7 @@ async function startTeam(...[input, call]: Parameters<TeamHandler>): Promise<Awa
         kindOf(host.starts, role) === 'chat' ? (input.mode ?? undefined) : terminalMode(caller, input.mode ?? undefined, ceiling)
     );
     const accounts = await Promise.all(roles.map((role) => namedAccount(caller, role.provider, place.projectId, role.account, input.machine)));
+    let written: ProjectNode[] = [];
 
     return host.projects
         .mutate<{ output: ActionOutput<'team.start'>; operation?: { id: string; status: 'running' } }>(place.projectId, async (content) => {
@@ -1090,13 +1126,18 @@ async function startTeam(...[input, call]: Parameters<TeamHandler>): Promise<Awa
                 }
             };
             if (hidden) {
-                await start();
+                await startHidden(host, output.agents, start);
             }
             // The team is written in as its group's members, so nothing that stood under the frame joins it, and the group joins the frame it stands in.
             const members = output.agents.map((made) => made.nodeId);
             const team = nodes.map((node) => (node.id === groupId ? withMemberIds(node, members) : node));
             return {
-                landed: hidden ? undefined : start,
+                landed: hidden
+                    ? undefined
+                    : () => {
+                          written = team.map((node) => (remote === null || node.id === groupId ? node : { ...node, machine: remote.machineId }));
+                          return start();
+                      },
                 content: canvas
                     ? {
                           ...content,
@@ -1125,6 +1166,10 @@ async function startTeam(...[input, call]: Parameters<TeamHandler>): Promise<Awa
             };
         })
         .catch(async (e: unknown) => {
+            const stays = await withdrawStarted(host, place.projectId, written);
+            if (stays.length > 0) {
+                throw staysWithoutAgent(stays, e);
+            }
             await worktrees?.undo();
             throw e;
         });

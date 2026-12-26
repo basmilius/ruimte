@@ -18,8 +18,11 @@ function bytesOf(data: string | Uint8Array | undefined): Uint8Array {
     return typeof data === 'string' ? new TextEncoder().encode(data) : (data ?? new Uint8Array(0));
 }
 
-/* A zip in the shape any tool writes; with `zip64` every size and offset is in the ZIP64 records instead. */
-export function buildZip(entries: readonly ZipFixtureEntry[], options: { zip64?: boolean } = {}): Buffer {
+/*
+ * A zip in the shape any tool writes; with `zip64` every size and offset is in the ZIP64 records instead. `count` is
+ * what the end record says in place of the entries there are, and `behind` goes behind the last one in the directory.
+ */
+export function buildZip(entries: readonly ZipFixtureEntry[], options: { zip64?: boolean; count?: number; behind?: Uint8Array } = {}): Buffer {
     const zip64 = options.zip64 === true;
     const locals: Buffer[] = [];
     const centrals: Buffer[] = [];
@@ -79,7 +82,7 @@ export function buildZip(entries: readonly ZipFixtureEntry[], options: { zip64?:
         centrals.push(Buffer.concat([central, name, centralExtra]));
         offset += localRecord.length;
     }
-    const directory = Buffer.concat(centrals);
+    const directory = Buffer.concat([...centrals, options.behind ?? new Uint8Array()]);
     const tail: Buffer[] = [];
     if (zip64) {
         const record = Buffer.alloc(56);
@@ -99,8 +102,8 @@ export function buildZip(entries: readonly ZipFixtureEntry[], options: { zip64?:
     }
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
-    end.writeUInt16LE(zip64 ? 0xffff : entries.length, 8);
-    end.writeUInt16LE(zip64 ? 0xffff : entries.length, 10);
+    end.writeUInt16LE(zip64 ? 0xffff : (options.count ?? entries.length), 8);
+    end.writeUInt16LE(zip64 ? 0xffff : (options.count ?? entries.length), 10);
     end.writeUInt32LE(zip64 ? 0xffffffff : directory.length, 12);
     end.writeUInt32LE(zip64 ? 0xffffffff : offset, 16);
     return Buffer.concat([...locals, directory, ...tail, end]);
@@ -117,6 +120,8 @@ interface TarFixtureEntry {
     /* Puts the leading folders in the ustar prefix field. */
     prefix?: string;
     badChecksum?: boolean;
+    /* Bytes written over the header at their offsets, before its checksum. */
+    fields?: ReadonlyArray<readonly [offset: number, bytes: Uint8Array]>;
 }
 
 function field(block: Buffer, offset: number, length: number, text: string): void {
@@ -136,6 +141,9 @@ export function tarHeader(entry: TarFixtureEntry): Buffer {
     field(block, 157, 100, entry.linkName ?? '');
     block.write('ustar\u000000', 257, 8, 'latin1');
     field(block, 345, 155, entry.prefix ?? '');
+    for (const [offset, bytes] of entry.fields ?? []) {
+        block.set(bytes, offset);
+    }
     block.fill(0x20, 148, 156);
     let sum = 0;
     for (const byte of block) {
