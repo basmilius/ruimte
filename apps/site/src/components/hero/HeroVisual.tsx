@@ -84,6 +84,12 @@ export function HeroVisual() {
         });
         intersection.observe(container);
         document.addEventListener('visibilitychange', sync);
+
+        // The poster is one drawing, so a font that arrives after it needs another.
+        if (reduced) {
+            document.fonts.addEventListener('loadingdone', draw);
+        }
+
         resize();
         sync();
         return () => {
@@ -91,6 +97,7 @@ export function HeroVisual() {
             observer.disconnect();
             intersection.disconnect();
             document.removeEventListener('visibilitychange', sync);
+            document.fonts.removeEventListener('loadingdone', draw);
         };
     }, [reduced]);
 

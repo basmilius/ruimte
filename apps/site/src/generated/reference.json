@@ -768,13 +768,19 @@
                 "name": "canvas",
                 "kind": "const",
                 "doc": "Needs `canvas.write`, except `reveal` and `select`. What makes a node answers `no-canvas` without a canvas in front.",
-                "code": "export const canvas: {\n    createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Result<NodeRef>;\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Result<void>;\n    /** A person confirms first; `refused` when they did not. */\n    remove(nodes: NodeRef[]): Promise<Result<void>>;\n    createFile(path: string, options?: { near?: NodeRef[] }): Result<NodeRef>;\n    createBrowser(url: string, options?: { near?: NodeRef[] }): Result<NodeRef>;\n    /** A node of this extension's own, by the id it gave `defineNode`. */\n    createNode<Data>(type: string, options?: { data?: Data; title?: string; near?: NodeRef[] }): Result<NodeRef>;\n    update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Result<void>;\n    writeNote(node: NodeRef, text: string): Result<void>;\n    group(nodes: NodeRef[]): Result<NodeRef>;\n    link(from: NodeRef, to: NodeRef): Result<void>;\n    unlink(from: NodeRef, to: NodeRef): Result<void>;\n    select(nodes: NodeRef[]): void;\n    reveal(target: NodeRef): void;\n};"
+                "code": "export const canvas: {\n    createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Result<NodeRef>;\n    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Result<void>;\n    /** A person confirms first; `refused` when they did not. `not-found` when none of the nodes is on the canvas in front. */\n    remove(nodes: NodeRef[]): Promise<Result<void>>;\n    createFile(path: string, options?: { near?: NodeRef[] }): Result<NodeRef>;\n    createBrowser(url: string, options?: { near?: NodeRef[] }): Result<NodeRef>;\n    /** A node of this extension's own, by the id it gave `defineNode`. */\n    createNode<Data>(type: string, options?: { data?: Data; title?: string; near?: NodeRef[] }): Result<NodeRef>;\n    update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Result<void>;\n    writeNote(node: NodeRef, text: string): Result<void>;\n    group(nodes: NodeRef[]): Result<NodeRef>;\n    /** `not-found` when the two are not on one canvas, `refused` for a node to itself or a folded one. Two that are linked already are fine. */\n    link(from: NodeRef, to: NodeRef): Result<void>;\n    unlink(from: NodeRef, to: NodeRef): Result<void>;\n    select(nodes: NodeRef[]): void;\n    reveal(target: NodeRef): void;\n};"
             }
         ]
     },
     {
         "module": "server",
         "entries": [
+            {
+                "name": "@ruimte/extension/client",
+                "kind": "export",
+                "doc": null,
+                "code": "export type { AgentMode, MachineActionName, MachineActions, MachineInput, MachineOutput } from './client';"
+            },
             {
                 "name": "ExtensionErrorCode",
                 "kind": "type",
@@ -917,6 +923,12 @@
                 "kind": "export",
                 "doc": "The components of Ruimte. Optional: any other React library works too.",
                 "code": "export * from '@adecore/ui';"
+            },
+            {
+                "name": "@adecore/ui/settings",
+                "kind": "export",
+                "doc": "A settings page as Ruimte draws its own: a titled card of sections, each a row with its label, description and control.",
+                "code": "export { SettingsRow, SettingsSection, type SettingsRowProps, type SettingsSectionProps } from '@adecore/ui/settings';"
             }
         ]
     },

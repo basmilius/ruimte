@@ -134,7 +134,7 @@ function Tile({ size }: { readonly size: number }) {
 }
 
 /* `ExtensionsPane`: the store and what is installed on the left, the chosen extension on the right. */
-function ExtensionsPane({ selected, children }: { readonly selected: 'standup' | 'browse'; readonly children: ReactNode }) {
+function ExtensionsPane({ selected, children }: { readonly selected: 'standup' | 'browse' | 'disk'; readonly children: ReactNode }) {
     return (
         <MasterDetail
             listWidth={280}
@@ -147,7 +147,7 @@ function ExtensionsPane({ selected, children }: { readonly selected: 'standup' |
                         </span>
                         Browse store
                     </MasterItem>
-                    <MasterItem selected={false} onSelect={() => undefined}>
+                    <MasterItem selected={selected === 'disk'} onSelect={() => undefined}>
                         <span className="inline-flex w-5 shrink-0 justify-center">
                             <Icon icon={HardDrive} size={16} />
                         </span>
@@ -278,7 +278,7 @@ export function InstallPermissions() {
             label="Settings, Extensions, after picking a pack from a file. Standup shows its name, version and description, the two permissions it asks for with their reasons, a note that the store has not reviewed it, and Install."
         >
             <SettingsWindow>
-                <ExtensionsPane selected="browse">
+                <ExtensionsPane selected="disk">
                     <ExtensionHeader />
                     <Permissions />
                     <p className="text-sm text-text-muted">

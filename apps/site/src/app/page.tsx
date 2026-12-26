@@ -65,7 +65,9 @@ export default function Home() {
                         <div id="preview" className="relative z-10 mt-6 lg:mt-12">
                             <Film />
                         </div>
-                        <p className="mt-6 text-[14px] text-text-muted">Chats run Claude Code and Codex. Any other CLI runs in a terminal.</p>
+                        <p className="mt-6 text-[14px] text-text-muted">
+                            Chats run Claude Code, Codex, GitHub Copilot, Grok, Antigravity and agents you add in Settings. Any CLI runs in a terminal.
+                        </p>
                     </div>
                 </section>
 
