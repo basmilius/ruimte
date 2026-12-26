@@ -50,7 +50,7 @@ export function isHexColor(value: string): boolean {
 const SIDES: readonly PaletteSide[] = ['light', 'dark'];
 
 /* A color as channels, for the tokens that carry it with an alpha: `rgb(var(--accent-rgb) / a)`. */
-export function channelsOf(hex: string): string {
+function channelsOf(hex: string): string {
     const value = Number.parseInt(hex.slice(1), 16);
     return `${(value >> 16) & 255} ${(value >> 8) & 255} ${value & 255}`;
 }

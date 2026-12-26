@@ -1,43 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { FakeLink } from '../../testing/fake-link';
-import type { Transport } from '../transport-api/transport';
-import { watchPool, type WatchablePool } from './pool-watch';
-
-class FakePool implements WatchablePool {
-    private readonly links = new Map<string, FakeLink>();
-    private readonly listeners = new Set<() => void>();
-
-    put(endpointId: string, link: FakeLink): void {
-        this.links.set(endpointId, link);
-        this.announce();
-    }
-
-    drop(endpointId: string): void {
-        this.links.delete(endpointId);
-        this.announce();
-    }
-
-    ids(): string[] {
-        return [...this.links.keys()];
-    }
-
-    peek(endpointId: string): Transport | null {
-        return this.links.get(endpointId) ?? null;
-    }
-
-    subscribe(handler: () => void): () => void {
-        this.listeners.add(handler);
-        return () => {
-            this.listeners.delete(handler);
-        };
-    }
-
-    private announce(): void {
-        for (const listener of this.listeners) {
-            listener();
-        }
-    }
-}
+import { FakePool } from '../../testing/fake-pool';
+import { watchPool } from './pool-watch';
 
 describe('watchPool', () => {
     test('attaches to a link the pool already holds and ends with it', () => {

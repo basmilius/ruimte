@@ -13,7 +13,7 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { projectNodes } from '@/state/view-nodes';
-import { nextWaiting, projectWaiting, useWaitingSince, type Waiting } from '@/state/waiting';
+import { compareSince, nextWaiting, projectWaiting, useWaitingSince, type Waiting } from '@/state/waiting';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { sidebarMachineSnapshot } from '../project/sidebar-projects';
 import { currentCardWaits } from './card-waits';
@@ -85,7 +85,7 @@ function openProjectWaits(): ProjectWait[] {
         }
     }
 
-    return waits.sort((before, next) => (before.since === next.since ? 0 : before.since < next.since ? -1 : 1));
+    return waits.sort((before, next) => compareSince(before.since, next.since));
 }
 
 /* The oldest wait across this window's observed tabs; a second press advances, while an in-flight switch consumes no new visit. */

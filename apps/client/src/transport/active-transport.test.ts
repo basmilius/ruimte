@@ -80,10 +80,6 @@ class FakeTransport implements PooledTransport {
         };
     }
 
-    switchTo(): void {}
-
-    retarget(): void {}
-
     reconnect(): void {}
 
     dispose(): void {}

@@ -121,7 +121,7 @@ export function blockAt(state: EditorState, position: number): number | null {
     return null;
 }
 
-export function spanOf(state: EditorState, block: number): LiveSpan | undefined {
+function spanOf(state: EditorState, block: number): LiveSpan | undefined {
     return state.field(spansField).find((span) => span.block === block);
 }
 

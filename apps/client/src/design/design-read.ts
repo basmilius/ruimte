@@ -5,6 +5,7 @@ import { inlinedAsset, inlinedPage, pageFailureText } from '@/surface/inline-pag
 import { machineTransport, pool } from '@/transport';
 import { readPiece } from '@/transport-api/piece';
 import { TransportError } from '@/transport-api/transport';
+import { Turns } from '@/transport-api/turns';
 import { readResource } from '@/transport/byte-transfer';
 import { machineAnswers } from '@/transport/features';
 import { readLargeText } from '@/transport/large-text';
@@ -133,40 +134,18 @@ export async function standaloneDesignPage(endpointId: string, design: DesignFol
  */
 const BUILDS_AT_ONCE = 4;
 
-const turnsByMachine = new Map<string, { running: number; waiting: Array<() => void> }>();
+const turnsByMachine = new Map<string, Turns>();
 
-/* Runs `build` once fewer than `BUILDS_AT_ONCE` of this machine's pages are being built and read. */
-async function inTurn<T>(endpointId: string, build: () => Promise<T>): Promise<T> {
-    const turns = turnsByMachine.get(endpointId) ?? { running: 0, waiting: [] };
+function turnsOf(endpointId: string): Turns {
+    const turns = turnsByMachine.get(endpointId) ?? new Turns(BUILDS_AT_ONCE);
 
     turnsByMachine.set(endpointId, turns);
 
-    if (turns.running >= BUILDS_AT_ONCE) {
-        await new Promise<void>((resolve) => turns.waiting.push(resolve));
-    } else {
-        turns.running += 1;
-    }
-
-    try {
-        return await build();
-    } finally {
-        const next = turns.waiting.shift();
-
-        // The slot passes straight to the next in line, so `running` counts it without a gap another call could take.
-        if (next !== undefined) {
-            next();
-        } else {
-            turns.running -= 1;
-        }
-
-        if (turns.running === 0) {
-            turnsByMachine.delete(endpointId);
-        }
-    }
+    return turns;
 }
 
 function builtOnMachine(endpointId: string, page: { projectId: string; designId: string; file: string }): Promise<string> {
-    return inTurn(endpointId, () => buildAndRead(endpointId, page));
+    return turnsOf(endpointId).run(() => buildAndRead(endpointId, page));
 }
 
 /*

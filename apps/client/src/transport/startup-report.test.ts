@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { RequestMap, RequestType } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { FakeLink } from '../../testing/fake-link';
-import type { WatchablePool } from './pool-watch';
+import { FakePool } from '../../testing/fake-pool';
 import { startStartupReport } from './startup-report';
 
 class Link extends FakeLink {
@@ -20,30 +20,12 @@ class Link extends FakeLink {
     }
 }
 
-function poolOf(links: Record<string, Link>): WatchablePool & { replace(next: Record<string, Link>): void } {
-    const handlers = new Set<() => void>();
-    return {
-        ids: () => Object.keys(links),
-        peek: (endpointId) => links[endpointId] ?? null,
-        subscribe: (handler) => {
-            handlers.add(handler);
-            return () => handlers.delete(handler);
-        },
-        replace: (next) => {
-            links = next;
-            for (const handler of handlers) {
-                handler();
-            }
-        }
-    };
-}
-
 describe('the startup report', () => {
     test('sends the time the shell hands out to this machine only, once', async () => {
         const local = new Link(['usage.startup']);
         const other = new Link(['usage.startup']);
         const replacement = new Link(['usage.startup']);
-        const source = poolOf({ elsewhere: other, [LOCAL_ENDPOINT_ID]: local });
+        const source = new FakePool({ elsewhere: other, [LOCAL_ENDPOINT_ID]: local });
         const startup = Promise.withResolvers<number | null>();
         let taken = 0;
         const stop = startStartupReport(() => {
@@ -53,8 +35,8 @@ describe('the startup report', () => {
         try {
             local.setStatus('closed');
             local.setStatus('open');
-            source.replace({ elsewhere: other });
-            source.replace({ [LOCAL_ENDPOINT_ID]: replacement, elsewhere: other });
+            source.drop(LOCAL_ENDPOINT_ID);
+            source.put(LOCAL_ENDPOINT_ID, replacement);
             startup.resolve(1834.4);
             await startup.promise;
             replacement.setStatus('closed');
@@ -77,11 +59,11 @@ describe('the startup report', () => {
                 taken += 1;
                 return null;
             },
-            poolOf({ [LOCAL_ENDPOINT_ID]: older })
+            new FakePool({ [LOCAL_ENDPOINT_ID]: older })
         );
         const current = new Link(['usage.startup']);
         const withheld = Promise.resolve(null);
-        const stopCurrent = startStartupReport(() => withheld, poolOf({ [LOCAL_ENDPOINT_ID]: current }));
+        const stopCurrent = startStartupReport(() => withheld, new FakePool({ [LOCAL_ENDPOINT_ID]: current }));
         try {
             await withheld;
             expect(taken).toBe(0);
