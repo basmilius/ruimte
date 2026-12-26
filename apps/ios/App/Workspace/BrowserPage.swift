@@ -116,10 +116,6 @@ private final class BrowserState {
         started = true
     }
 
-    func restoreAddress() {
-        if let url = webView?.url { address = PortStandIn.shown(url).absoluteString }
-    }
-
     /// What the proxy refused for the page on screen, as one sentence.
     var refusalSentence: String? {
         guard inPortMode, let refused = site()?.refusals(since: refusalMark), !refused.isEmpty else { return nil }
@@ -131,6 +127,11 @@ private final class BrowserState {
     }
 }
 
+extension URL {
+    /// The host, with the port where the address names one, as "localhost:5173".
+    var hostAndPort: String? { host().map { host in port.map { "\(host):\($0)" } ?? host } }
+}
+
 /// A page in the browser of a view, with its address under the title, the way back and forward, reloading and
 /// sharing in the bar at the bottom, and a new address from the menu. A loopback address belongs to the project's
 /// machine and opens through the machine connection while the machine lets the person's devices open its local servers.
@@ -140,7 +141,7 @@ struct BrowserPage: View {
     @State private var typed = ""
     /// The machine of the project, which a loopback address is on.
     let machineName: String?
-    init(url: String, machineName: String? = nil, site: @escaping () -> PortSite? = { nil }) {
+    init(url: String, machineName: String?, site: @escaping () -> PortSite?) {
         _state = State(initialValue: BrowserState(url, site: site))
         self.machineName = machineName
     }
@@ -152,8 +153,7 @@ struct BrowserPage: View {
 
     /// The host and port, and for a loopback address the machine it is on, as "localhost:5173 · on MacBook Pro".
     private var subtitle: String {
-        guard let url, let host = url.host() else { return state.address }
-        let address = url.port.map { "\(host):\($0)" } ?? host
+        guard let url, let address = url.hostAndPort else { return state.address }
         guard BrowserLoopback.isLoopback(url), let machineName else { return address }
         return String(
             localized: "\(address) · on \(machineName)",

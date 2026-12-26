@@ -6,7 +6,11 @@ import SwiftUI
 /// Tracks task updates for projects open on this device and reloads each project on open.
 @MainActor @Observable
 final class TaskStore {
-    private(set) var tasks: [String: AgentTask] = [:]
+    private(set) var tasks: [String: AgentTask] = [:] {
+        didSet { byChild = Self.newest(tasks.values) }
+    }
+    /// The newest task each node was opened with, since a node given a task twice shows the one it works on now.
+    private(set) var byChild: [String: AgentTask] = [:]
     @ObservationIgnored private var projects: [String: Int] = [:]
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private lazy var live = LiveResource(
@@ -52,9 +56,10 @@ final class TaskStore {
 
     func task(_ id: String) -> AgentTask? { tasks[id] }
 
-    /// The newest task a node was opened with, since a node given a task twice shows the one it works on now.
-    func childTask(_ childID: String) -> AgentTask? {
-        tasks.values.filter { $0.childId == childID }.max { $0.createdAt < $1.createdAt }
+    func childTask(_ childID: String) -> AgentTask? { byChild[childID] }
+
+    private static func newest(_ tasks: some Sequence<AgentTask>) -> [String: AgentTask] {
+        Dictionary(tasks.map { ($0.childId, $0) }) { $0.createdAt <= $1.createdAt ? $1 : $0 }
     }
 
     var parentsWithOpenTasks: Set<String> {

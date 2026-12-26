@@ -3,20 +3,11 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// A canvas state set from outside its gestures, for the design harness: a selection, selecting more, or a line on its
-/// way from one node to another.
+/// The state a canvas starts in, for the design harness: a selection, selecting more, or as a list.
 struct CanvasPreset {
     var selection: [String] = []
     var selectingMore = false
-    var line: CanvasLinePreset?
     var listed = false
-    /// A node opened over the canvas, as a double tap opens it.
-    var opened: String?
-}
-
-struct CanvasLinePreset: Equatable {
-    let from: String
-    let to: String
 }
 
 extension EnvironmentValues {
@@ -28,9 +19,6 @@ struct CanvasPage: View {
     @Environment(\.scenePhase) private var scenePhase
     let workspace: MobileWorkspace
     let viewID: String
-    private let linePreset: CanvasLinePreset?
-    private let openedPreset: String?
-    @State private var presetOpened = false
     @State private var selectedID: String?
     @State private var adding = false
     @State private var addingKind = "chat"
@@ -49,7 +37,7 @@ struct CanvasPage: View {
     /// Each tap adds a node to the selection or takes it out again, until the bar closes it.
     @State private var selectingMore: Bool
     /// The selected node shows its ports, and a drag from one draws a line to the node it ends on.
-    @State private var drawingLine: Bool
+    @State private var drawingLine = false
     @State private var selectionFrame: CGRect?
     @State private var barWidth: CGFloat = 0
     @State private var previews: CanvasTerminalPreviews
@@ -66,13 +54,10 @@ struct CanvasPage: View {
         self.workspace = workspace
         self.viewID = viewID
         self.subtitle = subtitle
-        linePreset = preset.line
-        _selection = State(initialValue: preset.line.map { [$0.from] } ?? preset.selection)
+        _selection = State(initialValue: preset.selection)
         _selectingMore = State(initialValue: preset.selectingMore)
-        _drawingLine = State(initialValue: preset.line != nil)
         _listed = State(initialValue: preset.listed)
         _previews = State(initialValue: CanvasTerminalPreviews(client: workspace.client))
-        openedPreset = preset.opened
     }
 
     /// The terminals on this canvas whose shell the machine knows, which their cards show the screen of.
@@ -89,16 +74,8 @@ struct CanvasPage: View {
             sources: CanvasFaceSources(
                 statuses: attention.statuses, needingYou: Set(status.needsYou), unseen: attention.unseen,
                 waits: attention.waits, activity: attention.activity,
-                providers: attention.agents.mapValues(\.provider), tasks: tasks, screens: previews.lines))
-    }
-
-    /// The newest task each node was opened with.
-    private var tasks: [String: AgentTask] {
-        workspace.session.tasks.tasks.values.reduce(into: [:]) { marks, task in
-            if marks[task.childId].map({ $0.createdAt <= task.createdAt }) ?? true {
-                marks[task.childId] = task
-            }
-        }
+                providers: attention.agents.mapValues(\.provider), tasks: workspace.session.tasks.byChild,
+                screens: previews.lines))
     }
 
     private var canvas: JSONValue { workspace.view(viewID) }
@@ -131,16 +108,14 @@ struct CanvasPage: View {
                 MobileScrollViewport { insets in
                     CanvasViewport(
                         canvas: workspace.storedView(viewID)?.canvas, hidden: hidden,
-                        statuses: workspace.session.attention.statuses, tasks: tasks, faces: faces, previews: previews,
-                        unseen: workspace.session.attention.unseen,
-                        needingYou: Set(status.needsYou), camera: workspace.camera(for: viewID), fit: fit,
+                        tasks: workspace.session.tasks.byChild, faces: faces, previews: previews,
+                        camera: workspace.camera(for: viewID), fit: fit,
                         locks: locks, viewportInsets: insets,
                         open: { selectedID = $0 },
                         cameraChanged: { workspace.setCamera($0, viewID: viewID) },
                         selected: selection,
                         selectingMore: selectingMore,
                         drawingLine: drawingLine,
-                        line: linePreset,
                         select: { ids in
                             selection = ids
                             drawingLine = false
@@ -200,7 +175,7 @@ struct CanvasPage: View {
             if !listed {
                 CanvasDock(
                     status: status, locks: locks, layouts: CanvasEditing.layoutNames(canvas),
-                    add: compose,
+                    add: { compose("chat") },
                     fit: fitCanvas,
                     openNext: { selectedID = status.next(after: selectedID) },
                     setLocks: { workspace.setLocks($0, viewID: viewID) },
@@ -242,22 +217,9 @@ struct CanvasPage: View {
         .alert("Rename node", isPresented: $renameID.isPresent()) {
             TextField("Title", text: $name)
             Button("Save") {
-                let id = renameID
-                let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let id = renameID else { return }
+                Task { [name] in await workspace.rename(id, to: name) }
                 renameID = nil
-                guard !title.isEmpty else { return }
-                Task {
-                    await workspace.updateView(viewID) { view in
-                        view.setting(
-                            "nodes",
-                            .array(
-                                view.list("nodes").map {
-                                    $0.stableID == id
-                                        ? $0.setting("title", .string(title)).setting("titleSource", .string("user"))
-                                        : $0
-                                }))
-                    }
-                }
             }
             Button("Cancel", role: .cancel) { renameID = nil }
         }
@@ -310,11 +272,6 @@ struct CanvasPage: View {
         .onAppear {
             AppUsage.screen(.screenCanvas)
             previews.follow(listed ? [] : followedShells)
-            // A destination is pushed on a change of its item, so a preset node is opened once the page stands.
-            if let openedPreset, !presetOpened {
-                presetOpened = true
-                Task { selectedID = openedPreset }
-            }
         }
     }
 
@@ -843,36 +800,32 @@ struct CanvasLook: Equatable {
 private struct CanvasViewport: UIViewRepresentable {
     let canvas: StoredCanvasView?
     let hidden: Set<String>
-    let statuses: [String: AgentStatus]
     let tasks: [String: AgentTask]
     let faces: [String: CanvasNodeFace]
     let previews: CanvasTerminalPreviews
-    let unseen: Set<String>
-    let needingYou: Set<String>
     let camera: JSONValue?
     let fit: Int
     let locks: CanvasLocks
     let viewportInsets: UIEdgeInsets
     let open: (String) -> Void
     let cameraChanged: (JSONValue) -> Void
-    var selected: [String] = []
-    var selectingMore = false
-    var drawingLine = false
-    var line: CanvasLinePreset?
-    var select: ([String]) -> Void = { _ in }
-    var carried: (String) -> Set<String> = { _ in [] }
-    var moved: (String, CGRect) -> Void = { _, _ in }
+    let selected: [String]
+    let selectingMore: Bool
+    let drawingLine: Bool
+    let select: ([String]) -> Void
+    let carried: (String) -> Set<String>
+    let moved: (String, CGRect) -> Void
     /// A line drawn from a port of the first node, on the side named last, to the second.
-    var linked: (String, String, String) -> Void = { _, _, _ in }
-    var selectionMoved: (CGRect?) -> Void = { _ in }
-    var nodeMenu: (String) -> UIMenu? = { _ in nil }
-    var look: CanvasLook?
-    var shownMoved: (CGRect) -> Void = { _ in }
+    let linked: (String, String, String) -> Void
+    let selectionMoved: (CGRect?) -> Void
+    let nodeMenu: (String) -> UIMenu?
+    let look: CanvasLook?
+    let shownMoved: (CGRect) -> Void
     func makeUIView(context: Context) -> CanvasScrollView { CanvasScrollView() }
     func updateUIView(_ view: CanvasScrollView, context: Context) {
         view.contentInset = viewportInsets
         view.scrollIndicatorInsets = viewportInsets
-        view.setAttention(statuses: statuses, unseen: unseen, needingYou: needingYou, tasks: tasks)
+        view.setTasks(tasks)
         view.setFaces(faces)
         previews.changed = { [weak view] screens, ids in view?.setScreens(screens, of: ids) }
         view.shownMoved = shownMoved
@@ -892,7 +845,6 @@ private struct CanvasViewport: UIViewRepresentable {
         view.pinchGestureRecognizer?.isEnabled = !locks.zoom
         view.update(canvas, hidden: hidden, camera: camera, fit: fit)
         if let look { view.look(look) }
-        if let line, drawingLine { view.showLine(from: line.from, to: line.to) }
     }
 }
 
@@ -930,14 +882,6 @@ enum CanvasSide: String, CaseIterable {
         case .left: CGPoint(x: frame.minX, y: frame.midY)
         }
     }
-
-    /// The side of `frame` that faces `point`, as a line from it would leave.
-    static func facing(_ point: CGPoint, from frame: CGRect) -> CanvasSide {
-        let dx = (point.x - frame.midX) / max(frame.width, 1)
-        let dy = (point.y - frame.midY) / max(frame.height, 1)
-        if abs(dx) > abs(dy) { return dx < 0 ? .left : .right }
-        return dy < 0 ? .top : .bottom
-    }
 }
 
 final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuInteractionDelegate {
@@ -969,7 +913,6 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
     private let editGate = CanvasEditGate()
     private var drag: CanvasDrag?
     private var reportedFrame: CGRect?
-    var visibleNodeCount: Int { surface.accessibilityElements?.count ?? 0 }
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
@@ -1000,16 +943,6 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         guard surface.selectedIDs != ids || surface.selectingMore != more || surface.drawingLine != line else { return }
         surface.setSelection(ids, more: more, line: line)
         reportSelection()
-    }
-
-    /// A line on its way from one node to another, as if a finger drew it there.
-    func showLine(from source: String, to target: String) {
-        guard surface.draft?.target != target, let from = surface.frame(of: source),
-            let to = surface.frame(of: target)
-        else { return }
-        let side = CanvasSide.facing(CGPoint(x: to.midX, y: to.midY), from: from)
-        let end = CanvasSide.facing(side.point(on: from), from: to).point(on: to)
-        surface.draft = CanvasLineDraft(start: side.point(on: from), end: end, target: target)
     }
 
     /// The frame of what is selected in this view's own coordinates, said again whenever the camera or a node moves.
@@ -1164,19 +1097,8 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         }
         updateVisible()
     }
-    func setAttention(
-        statuses: [String: AgentStatus], unseen: Set<String>, needingYou: Set<String>, tasks: [String: AgentTask] = [:]
-    ) {
-        guard
-            surface.statuses != statuses || surface.tasks != tasks || surface.unseen != unseen
-                || surface.needingYou != needingYou
-        else { return }
-        surface.statuses = statuses
-        surface.tasks = tasks
-        surface.unseen = unseen
-        surface.needingYou = needingYou
-        surface.redraw()
-    }
+    /// The tasks VoiceOver names on their nodes; the cards show theirs through the faces.
+    func setTasks(_ tasks: [String: AgentTask]) { surface.tasks = tasks }
     func setFaces(_ faces: [String: CanvasNodeFace]) {
         guard surface.faces != faces else { return }
         surface.faces = faces
@@ -1340,12 +1262,9 @@ private final class CanvasSurface: UIView {
     }
     private let drawing = CanvasDrawing()
     var open: (String) -> Void = { _ in }
-    var statuses: [String: AgentStatus] = [:]
     var tasks: [String: AgentTask] = [:] {
         didSet { if oldValue != tasks { updateAccessibility() } }
     }
-    var unseen = Set<String>()
-    var needingYou = Set<String>()
     var faces: [String: CanvasNodeFace] = [:]
     private var nodes: [StoredNode] = []
     /// Groups first, so their frames lie under the nodes they hold.
@@ -1650,8 +1569,8 @@ private final class CanvasSurface: UIView {
             let color = CanvasEdgeBatch.color(context: context)
             let sides = CanvasEdgeRoute.facingSides(a, b, from: edge.fromSide?.rawValue, to: edge.toSide?.rawValue)
             let gap: CGFloat = 6
-            let start = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(a, sides.from), sides.from, gap)
-            let end = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(b, sides.to), sides.to, gap)
+            let start = CanvasEdgeRoute.push(sides.from.point(on: a), sides.from, gap)
+            let end = CanvasEdgeRoute.push(sides.to.point(on: b), sides.to, gap)
             let points = CanvasEdgeRoute.legs(from: start, fromSide: sides.from, to: end, toSide: sides.to)
             batch.style(context: context)
             batch.lines.append(CanvasEdgeRoute.rounded(points, radius: 12))

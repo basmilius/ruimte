@@ -1,11 +1,13 @@
 import Foundation
+import OSLog
 import Observation
 import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// What one session's status is made of. The word follows `sessionStatus` in the desktop client's
-/// `state/sessions.ts` one for one, so a machine that restarted reads the same on both.
+/// What one session's status is made of. The word follows `sessionStatus` in `packages/contracts`, so a machine that
+/// restarted reads the same on the desktop. Only a live agent's word this app does not know differs: idle here, no
+/// status there.
 struct SessionReading: Equatable {
     /// The agent record the CLI's hooks wrote, which outlives the CLI itself.
     var agent: SessionAgent?
@@ -15,7 +17,7 @@ struct SessionReading: Equatable {
     var attached = false
 
     var status: AgentStatus? {
-        let recorded = AgentStatus(rawValue: agent?.status ?? "") ?? .idle
+        let recorded = AgentStatus.of(agent?.status ?? "")
         if agent?.live == true {
             return recorded
         }
@@ -83,6 +85,8 @@ extension ChatActivity {
 
 @MainActor @Observable
 final class AttentionStore {
+    private static let log = Logger(subsystem: "app.ruimte.mobile", category: "attention")
+
     private(set) var statuses: [String: AgentStatus] = [:]
     private(set) var unseen = Set<String>()
     private(set) var waits: [String: ChatWait] = [:]
@@ -217,7 +221,7 @@ final class AttentionStore {
                     .pushRead, payload: .object(["nodeId": .string(id), "issuedAt": .number(issuedAt)]))
                 receivePush(
                     PushAttentionEntry(nodeId: id, issuedAt: Int64(issuedAt), readThrough: Int64(issuedAt)))
-            } catch {}
+            } catch { report("Could not mark a session as read", error) }
         }
     }
 
@@ -252,16 +256,16 @@ final class AttentionStore {
     }
 
     private func refresh() async {
-        if let snapshot = try? await client.request(.pushAttention, payload: .object([:]))
-            .decoded(as: PushAttentionResult.self)
-        {
+        do {
+            let snapshot = try await client.request(.pushAttention, payload: .object([:]))
+                .decoded(as: PushAttentionResult.self)
             guard !Task.isCancelled else { return }
             marksFrom = snapshot.marksFrom.map(Double.init)
             marksTurns = snapshot.turns == true
             for entry in snapshot.entries { receivePush(entry) }
             let unread = pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)
             await onUnread?(Set(unread))
-        }
+        } catch { report("Could not read what is unread", error) }
         let known = Set(statuses.keys)
         do {
             let sessions = try await client.request(.sessionList, payload: .object([:]))
@@ -293,7 +297,13 @@ final class AttentionStore {
             if let kept = Self.pruned(readings, to: ids) { readings = kept }
             let marked = ids.union(unreadPushIDs)
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
-        } catch {}
+        } catch { report("Could not read the state of the sessions", error) }
+    }
+
+    /// A read that was called off or lost its link says nothing here, since the next link reads again.
+    private func report(_ failure: String, _ error: any Error) {
+        guard !Task.isCancelled, error as? MachineClientError != .disconnected else { return }
+        Self.log.error("\(failure, privacy: .public): \(error.localizedDescription, privacy: .public)")
     }
 
     /// The entries under `ids`, or nil when that is every entry.

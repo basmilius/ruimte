@@ -20,14 +20,17 @@ import Testing
                 [.open, .openAsView, .rename, .color, .snooze], [.linkAsContext, .groupSelection], [.delete],
             ])
         #expect(
-            CanvasNodeAction.actions(for: node("d", "device")) == [
-                .open, .openAsView, .rename, .color, .linkAsContext, .groupSelection, .delete,
+            CanvasNodeAction.sections(for: node("d", "device")) == [
+                [.open, .openAsView, .rename, .color], [.linkAsContext, .groupSelection], [.delete],
             ])
         #expect(
-            CanvasNodeAction.actions(for: node("n", "note")) == [
-                .open, .rename, .color, .linkAsContext, .groupSelection, .delete,
+            CanvasNodeAction.sections(for: node("n", "note")) == [
+                [.open, .rename, .color], [.linkAsContext, .groupSelection], [.delete],
             ])
-        #expect(CanvasNodeAction.actions(for: node("g", "group")) == [.open, .rename, .color, .linkAsContext, .delete])
+        #expect(
+            CanvasNodeAction.sections(for: node("g", "group")) == [
+                [.open, .rename, .color], [.linkAsContext], [.delete],
+            ])
         #expect(CanvasNodeAction.sections(for: node("u", "hologram")) == [[.delete]])
     }
 
@@ -95,14 +98,11 @@ import Testing
         let sections = CanvasNodeSections.sections(canvas)
         #expect(sections.map { $0.group?.stableID } == ["release", nil])
         #expect(sections.map { $0.nodes.map(\.stableID) } == [["notes"], ["queue", "ideas", "preview"]])
-        let queue = canvas.list("nodes")[2]
-        #expect(
-            CanvasNodeSections.detail(queue, in: canvas, request: nil, running: false)
-                == "Chat · reads IDEAS, works on PREVIEW")
-        #expect(
-            CanvasNodeSections.detail(canvas.list("nodes")[4], in: canvas, request: nil, running: false)
-                == "Browser · localhost:5173")
-        #expect(CanvasNodeSections.detail(canvas.list("nodes")[3], in: canvas, request: nil, running: false) == "Note")
+        let links = CanvasNodeSections.Links(canvas)
+        let details = canvas.list("nodes").dropFirst(2).map {
+            CanvasNodeSections.detail($0, links: links, request: nil, running: false)
+        }
+        #expect(details == ["Chat · reads IDEAS, works on PREVIEW", "Note", "Browser · localhost:5173"])
     }
 
     @Test func aColorTakesTheOldPaperOffANoteAndLeavesEveryOtherKeyAlone() throws {

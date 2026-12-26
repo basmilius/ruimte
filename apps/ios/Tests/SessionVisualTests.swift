@@ -71,11 +71,11 @@ final class SessionVisualTests: XCTestCase {
         timeline.beginUserScroll()
         timeline.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
         await displayFrames(4)
-        let before = pixelRegion(window, rect: CGRect(x: 36, y: 240, width: 300, height: 300))
+        let before = try pixelRegion(window, rect: CGRect(x: 36, y: 240, width: 300, height: 300))
         capture(window, name: "chat-scroll-before")
         timeline.setContentOffset(CGPoint(x: 0, y: 200), animated: false)
         await displayFrames(4)
-        let after = pixelRegion(window, rect: CGRect(x: 36, y: 160, width: 300, height: 300))
+        let after = try pixelRegion(window, rect: CGRect(x: 36, y: 160, width: 300, height: 300))
         capture(window, name: "chat-scroll-after")
         XCTAssertEqual(timeline.contentOffset.y, 200, accuracy: 1)
         XCTAssertEqual(before.count, after.count)
@@ -87,23 +87,14 @@ final class SessionVisualTests: XCTestCase {
         XCTAssertGreaterThan(Set(before).count, 30, "Compare rendered text, not an empty background")
     }
 
-    @MainActor private func pixelRegion(_ window: UIWindow, rect: CGRect) -> [UInt8] {
+    @MainActor private func pixelRegion(_ window: UIWindow, rect: CGRect) throws -> [UInt8] {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: rect.size, format: format).image { context in
             context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        guard let image = image.cgImage else { return [] }
-        var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        pixels.withUnsafeMutableBytes { storage in
-            let context = CGContext(
-                data: storage.baseAddress, width: image.width, height: image.height,
-                bitsPerComponent: 8, bytesPerRow: image.width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        }
-        return pixels
+        return try XCTUnwrap(image.cgImage).rgba()
     }
 
     @MainActor func testHomeAtPhoneWidths() async throws {
@@ -118,7 +109,9 @@ final class SessionVisualTests: XCTestCase {
         // The Keychain refuses an unsigned Simulator build, and its sign-in alert would cover the logo.
         let key = DeviceKey()
         let vault = SessionVault(client: client, store: EmptySessionStore(), signer: { key })
-        let runtime = AppRuntime(client: client, vault: vault, defaults: defaults, deviceKey: key)
+        let runtime = AppRuntime(
+            client: client, vault: vault, defaults: defaults, connections: MachineConnections(monitorPaths: false),
+            deviceKey: key)
         await runtime.start()
         XCTAssertNil(runtime.problem)
         for (name, dark, signedIn, size, typeSize) in [
@@ -164,7 +157,7 @@ final class SessionVisualTests: XCTestCase {
             let window = UIWindow.showing(host, size: size)
             await displayFrames(20)
             let image = capture(window, name: name)
-            if !signedIn { assertLogoVisible(image, name: name) }
+            if !signedIn { try assertLogoVisible(image, name: name) }
             if signedIn {
                 XCTAssertEqual(model.open.map(\.summary.name), ["Ruimte", "Flux", "Homey dashboard"])
                 let recentHost = UIHostingController(
@@ -179,7 +172,7 @@ final class SessionVisualTests: XCTestCase {
             window.close()
             model.stop()
         }
-        runtime.connections.shutdown()
+        runtime.connections.disconnectAll()
     }
 
     @MainActor func testInitialProjectLoadingState() async throws {
@@ -192,7 +185,10 @@ final class SessionVisualTests: XCTestCase {
         runtime.loading = true
         let host = UIHostingController(
             rootView: NavigationStack {
-                ProjectsPage(runtime: runtime, projects: UnifiedProjects(defaults: defaults), showRecent: {}) {
+                ProjectsPage(
+                    runtime: runtime, projects: UnifiedProjects(defaults: defaults), now: NowModel(),
+                    gitLines: ProjectGitLines(), showRecent: {}
+                ) {
                     EmptyView()
                 }
             }.tint(MobileStyle.accent))
@@ -203,20 +199,15 @@ final class SessionVisualTests: XCTestCase {
         capture(window, name: "projects-loading")
         runtime.loading = false
         window.close()
-        runtime.connections.shutdown()
+        runtime.connections.disconnectAll()
     }
 
     private func visualProject(
         _ id: String, name: String, opened: Double, closed: Double? = nil, available: Bool = true
     ) -> JSONValue {
-        .object([
-            "projectId": .string(id), "name": .string(name), "color": .string("#155dfc"),
-            "folder": .string("/work/\(id)"),
-            "lastOpenedAt": .number(opened), "closedAt": closed.map(JSONValue.number) ?? .null,
-            "available": .bool(available),
-            "icon": .object(["kind": .string("initial"), "value": .string(String(name.prefix(1)))]),
-            "nameSource": .string("chosen"),
-        ])
+        ProjectRowWire.summary(
+            id, name: name, opened: opened, closed: closed, available: available, color: "#155dfc",
+            icon: .object(["kind": .string("initial"), "value": .string(String(name.prefix(1)))]))
     }
 
     @MainActor func testAddingAMachineAtPhoneWidth() async throws {
@@ -282,20 +273,22 @@ final class SessionVisualTests: XCTestCase {
                 "y": .number(400), "w": .number(480), "h": .number(280),
             ]),
         ]
-        let document = try! ProjectWire.view(
-            .object([
-                "id": .string("canvas"), "kind": .string("canvas"), "nodes": .array(nodes),
-                "edges": .array([.object(["id": .string("link"), "from": .string("chat"), "to": .string("terminal")])]),
-            ])
-        ).decoded(as: StoredCanvasView.self)
+        let view: JSONValue = .object([
+            "id": .string("canvas"), "kind": .string("canvas"), "nodes": .array(nodes),
+            "edges": .array([.object(["id": .string("link"), "from": .string("chat"), "to": .string("terminal")])]),
+        ])
+        let document = try! ProjectWire.view(view).decoded(as: StoredCanvasView.self)
         canvas.update(document, camera: nil, fit: 0)
-        canvas.setAttention(
-            statuses: ["chat": .running, "terminal": .needsYou], unseen: [], needingYou: ["terminal"])
+        canvas.setFaces(
+            CanvasNodeFaces.make(
+                view,
+                sources: CanvasFaceSources(
+                    statuses: ["chat": .running, "terminal": .needsYou], needingYou: ["terminal"])))
         canvas.layoutIfNeeded()
         await displayFrames()
         capture(window, name: "canvas-ipad")
         XCTAssertGreaterThan(canvas.contentSize.width, 0)
-        XCTAssertEqual(canvas.visibleNodeCount, 3)
+        XCTAssertEqual(nodesOnScreen(canvas), 3)
         window.close()
     }
 
@@ -306,10 +299,16 @@ final class SessionVisualTests: XCTestCase {
         let document = try twoChats()
         canvas.update(document, camera: nil, fit: 0)
         canvas.layoutIfNeeded()
-        XCTAssertEqual(canvas.visibleNodeCount, 2)
+        XCTAssertEqual(nodesOnScreen(canvas), 2)
         canvas.update(document, hidden: ["second"], camera: nil, fit: 0)
         canvas.layoutIfNeeded()
-        XCTAssertEqual(canvas.visibleNodeCount, 1)
+        XCTAssertEqual(nodesOnScreen(canvas), 1)
+    }
+
+    /// How many nodes the canvas offers VoiceOver, which are the ones on screen. A scroll view adds subviews of its own,
+    /// so the one with the nodes need not be the first.
+    @MainActor private func nodesOnScreen(_ canvas: CanvasScrollView) -> Int? {
+        canvas.subviews.lazy.compactMap(\.accessibilityElements).first?.count
     }
 
     @MainActor func testTheSelectionStandsOutInLightAndDark() throws {
@@ -370,26 +369,8 @@ final class SessionVisualTests: XCTestCase {
         return own + (layer.sublayers ?? []).flatMap(strokes)
     }
 
-    @MainActor private func assertLogoVisible(_ image: UIImage, name: String) {
-        guard let source = image.cgImage else {
-            XCTFail("Missing screenshot pixels: \(name)")
-            return
-        }
-        var pixels = [UInt8](repeating: 0, count: source.width * source.height * 4)
-        pixels.withUnsafeMutableBytes { storage in
-            guard
-                let context = CGContext(
-                    data: storage.baseAddress, width: source.width, height: source.height,
-                    bitsPerComponent: 8, bytesPerRow: source.width * 4,
-                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                )
-            else {
-                XCTFail("Cannot read screenshot pixels: \(name)")
-                return
-            }
-            context.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
-        }
+    @MainActor private func assertLogoVisible(_ image: UIImage, name: String) throws {
+        let pixels = try XCTUnwrap(image.cgImage, "Missing screenshot pixels: \(name)").rgba()
         var navy = 0
         var silver = 0
         for offset in stride(from: 0, to: pixels.count, by: 4) {

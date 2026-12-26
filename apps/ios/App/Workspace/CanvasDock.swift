@@ -6,7 +6,7 @@ struct CanvasDock: View {
     let status: CanvasStatus
     let locks: CanvasLocks
     let layouts: [String]
-    let add: (String) -> Void
+    let add: () -> Void
     let fit: () -> Void
     let openNext: () -> Void
     let setLocks: (CanvasLocks) -> Void
@@ -67,15 +67,8 @@ struct CanvasDock: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    /// Opens the sheet that picks what to add, starting on a chat.
-    private var addMenu: some View {
-        Button {
-            add("chat")
-        } label: {
-            icon("plus")
-        }
-        .accessibilityLabel("Add a node")
-    }
+    /// Opens the sheet that picks what to add.
+    private var addMenu: some View { control(String(localized: "Add a node"), icon: "plus", action: add) }
 
     private var lockMenu: some View {
         Menu {

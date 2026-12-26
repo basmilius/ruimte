@@ -6,7 +6,6 @@ struct WorkspacePage: View {
     @Bindable var navigation: WorkspaceNavigation
     /// The router the page stands in: on an iPad the list opens views beside it instead of over it.
     let navigator: any ProjectNavigator
-    var settingsLink: SettingsLink?
     var gitLines: ProjectGitLines?
     /// What the iPhone's card for a machine that does not answer opens its diagnostics with.
     var runtime: AppRuntime?
@@ -20,7 +19,7 @@ struct WorkspacePage: View {
     @State private var deleteView: ViewDeletion?
     @State private var showProcesses = false
     @State private var forkProblem: String?
-    @State private var listState: ProjectListState
+    @State private var listState = ProjectListState()
     @State private var newView: NewViewResult?
     /// A view New view made that opens once its settings asked what it shows.
     @State private var openAfterSettings: String?
@@ -29,18 +28,6 @@ struct WorkspacePage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.voiceScene) private var voiceScene
     @Environment(\.showRoutines) private var showRoutines
-
-    init(
-        navigation: WorkspaceNavigation, navigator: any ProjectNavigator, settingsLink: SettingsLink? = nil,
-        gitLines: ProjectGitLines? = nil, runtime: AppRuntime? = nil
-    ) {
-        _navigation = Bindable(navigation)
-        self.navigator = navigator
-        self.settingsLink = settingsLink
-        self.gitLines = gitLines
-        self.runtime = runtime
-        _listState = State(initialValue: ProjectListState())
-    }
 
     private var isSidebar: Bool { navigator.placement == .beside }
 
@@ -68,10 +55,10 @@ struct WorkspacePage: View {
                     selectedID: navigation.selectedViewID, open: openView, act: act,
                     header: workspace.isScratch ? nil : AnyView(phonePills), page: true
                 )
-                .opacity(machineLost ? 0.3 : 1)
-                .allowsHitTesting(!machineLost)
+                .opacity(workspace.session.lost ? 0.3 : 1)
+                .allowsHitTesting(!workspace.session.lost)
                 .overlay {
-                    if machineLost {
+                    if workspace.session.lost {
                         EmptyView()
                     } else if !workspace.ready {
                         openingStatus
@@ -83,7 +70,7 @@ struct WorkspacePage: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !isSidebar && machineLost {
+            if !isSidebar && workspace.session.lost {
                 MachineLostCard(
                     session: workspace.session, diagnostics: runtime == nil ? nil : { showDiagnostics = true },
                     otherProject: { dismiss() })
@@ -93,12 +80,12 @@ struct WorkspacePage: View {
             VStack(spacing: 0) {
                 if isSidebar && workspace.ready && !workspace.session.connected {
                     HStack {
-                        if workspace.session.failedAttempts >= 3 {
+                        if MachineLost.retrying(failedAttempts: workspace.session.failedAttempts) {
+                            MobileLoadingRow(String(localized: "Reconnecting to your machine"))
+                        } else {
                             Text("Could not reconnect to your machine.").font(.caption)
                             Spacer()
                             Button("Try again") { workspace.session.reconnect() }
-                        } else {
-                            MobileLoadingRow(String(localized: "Reconnecting to your machine"))
                         }
                     }.frame(maxWidth: .infinity).padding(8).background(.thinMaterial)
                 }
@@ -271,13 +258,8 @@ struct WorkspacePage: View {
         ) {
             TextField("Name", text: $renameText)
             Button("Save") {
-                let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let id = renamed?.id, !name.isEmpty else { return }
-                Task {
-                    await workspace.updateView(id) {
-                        $0.setting("name", .string(name)).setting("titleSource", .string("user"))
-                    }
-                }
+                guard let id = renamed?.id else { return }
+                Task { [renameText] in await workspace.rename(id, to: renameText) }
                 renamed = nil
             }
             Button("Cancel", role: .cancel) { renamed = nil }
@@ -292,7 +274,7 @@ struct WorkspacePage: View {
                 Task {
                     await workspace.edit(ending: pending.question) { document in
                         var views = document.list("views").filter { $0.stableID != pending.item.id }
-                        if views.isEmpty && !workspace.isScratch { views = [newCanvas()] }
+                        if views.isEmpty && !workspace.isScratch { views = [NewViewFactory.view(kind: "canvas")] }
                         return document.setting("views", .array(views))
                     }
                 }
@@ -313,9 +295,9 @@ struct WorkspacePage: View {
         }
     }
 
-    /// The project's menu beside the avatar, so Settings is one tap away here too. The Chats project's folder is the
-    /// machine's own, so its menu holds New chat, Output and Usage only. Its entries wait for the project, not the item, so the
-    /// item stays the same through a push the project opens during.
+    /// Voice, a new view or chat, and the project's menu. The Chats project's folder is the machine's own, so its menu
+    /// has no settings and no way to close it. The entries wait for the project, not the item, so the item stays the
+    /// same through a push the project opens during.
     @ToolbarContentBuilder private var phoneToolbar: some ToolbarContent {
         // Voice stands in a glass of its own, apart from what acts on the project.
         if let runtime, let voiceScene, showsVoice(runtime.voice, scene: voiceScene) {
@@ -340,7 +322,7 @@ struct WorkspacePage: View {
                     .accessibilityLabel(workspace.isScratch ? Text("New chat") : Text("New view"))
             }
             .accessibilityIdentifier(workspace.isScratch ? "project.newChat" : "project.newView")
-            .disabled(!workspace.ready || machineLost)
+            .disabled(!workspace.ready || workspace.session.lost)
         }
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
@@ -373,25 +355,28 @@ struct WorkspacePage: View {
     private var phonePills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MobileSpacing.small) {
-                pill(String(localized: "Files"), icon: "folder", id: "project.files") {
-                    navigation.showingFiles = true
+                MobilePill(title: String(localized: "Files"), icon: "folder") { navigation.showingFiles = true }
+                    .accessibilityIdentifier("project.files")
+                MobilePill(title: String(localized: "Git"), count: gitLine?.changed ?? 0, icon: "git-branch") {
+                    navigation.showingGit = true
                 }
-                pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
-                pill(launchesPillTitle, icon: "rocket", id: "project.launches") {
+                .accessibilityIdentifier("project.git")
+                MobilePill(title: String(localized: "Launches"), count: waitingLaunches, icon: "rocket") {
                     navigation.showingLaunches = true
                 }
+                .accessibilityIdentifier("project.launches")
                 if let showRoutines {
-                    pill(String(localized: "Routines"), icon: "calendar-clock", id: "project.routines") {
+                    MobilePill(title: String(localized: "Routines"), icon: "calendar-clock") {
                         showRoutines(
                             RoutineFilter(
                                 machineID: workspace.session.machine.id, projectID: workspace.projectID,
                                 name: workspace.title))
                     }
+                    .accessibilityIdentifier("project.routines")
                 }
                 if OutputMachine.answers(workspace.client) {
-                    pill(String(localized: "Output"), icon: "package", id: "project.output") {
-                        navigation.showingOutput = true
-                    }
+                    MobilePill(title: String(localized: "Output"), icon: "package") { navigation.showingOutput = true }
+                        .accessibilityIdentifier("project.output")
                 }
             }
             .padding(.horizontal, PageMetrics.margin)
@@ -403,26 +388,8 @@ struct WorkspacePage: View {
         .listRowSeparator(.hidden)
     }
 
-    private var gitPillTitle: String {
-        guard let changed = gitLine?.changed, changed > 0 else { return String(localized: "Git") }
-        return "\(String(localized: "Git")) · \(changed.formatted())"
-    }
-
-    private var launchesPillTitle: String {
-        let waiting = workspace.session.proposals.launchCards(ofProject: workspace.projectID).count
-        guard waiting > 0 else { return String(localized: "Launches") }
-        return "\(String(localized: "Launches")) · \(waiting.formatted())"
-    }
-
-    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
-                Text(verbatim: title)
-            }
-        }
-        .buttonStyle(MobileCapsuleButtonStyle())
-        .accessibilityIdentifier(id)
+    private var waitingLaunches: Int {
+        workspace.session.proposals.launchCards(ofProject: workspace.projectID).count
     }
 
     /// The mic stands in a project whose machine offers Voice, and stays to stop a session this scene runs.
@@ -455,19 +422,13 @@ struct WorkspacePage: View {
         }
     }
 
-    /// Once git answered, the branch with the lines that changed on it, then the machine.
+    /// The machine and, once git answered, the branch.
     private var phoneSubtitle: String {
         [workspace.session.machine.name, gitLine?.branchName].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var gitLine: ProjectGitLine? {
         gitLines?.line(UnifiedProjectRow.ID(machineID: workspace.session.machine.id, projectID: workspace.projectID))
-    }
-
-    private var machineLost: Bool {
-        MachineLost.isLost(
-            connected: workspace.session.connected, failedAttempts: workspace.session.failedAttempts,
-            problem: workspace.session.problem)
     }
 
     private func act(_ action: ProjectRowAction, on item: ProjectItem) {
@@ -700,13 +661,6 @@ private struct ViewDeletion {
     let question: SessionEnding.Question
 }
 
-func newCanvas() -> JSONValue {
-    .object([
-        "id": .string("canvas-" + UUID().uuidString), "kind": .string("canvas"), "name": .string("Canvas"),
-        "nodes": .array([]), "texts": .array([]), "edges": .array([]), "layouts": .array([]),
-    ])
-}
-
 /// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows. Only a title
 /// a person `named` it by is marked as theirs, since a marked one never gives way to the session's own.
 func newCanvasNode(
@@ -749,7 +703,8 @@ struct WorkspaceOpeningStatus: View {
 
     var body: some View {
         if let problem = workspace.problem
-            ?? (workspace.session.failedAttempts >= 3 ? String(localized: "Could not connect to your machine.") : nil)
+            ?? (MachineLost.retrying(failedAttempts: workspace.session.failedAttempts)
+                ? nil : String(localized: "Could not connect to your machine."))
         {
             ContentUnavailableView {
                 Label(failure, lucideIcon: "triangle-alert", iconSize: 48)
@@ -857,7 +812,7 @@ struct ProjectItemPage: View {
         .task(id: "\(workspace.session.generation):\(workspace.ready)") { await prepare() }
         .alert("Rename", isPresented: $renaming) {
             TextField("Name", text: $renameText)
-            Button("Save") { Task { await rename(to: renameText) } }
+            Button("Save") { Task { await workspace.rename(current.id, to: renameText) } }
             Button("Cancel", role: .cancel) {}
         }
         .alert("End this terminal?", isPresented: $ending) {
@@ -872,28 +827,6 @@ struct ProjectItemPage: View {
             Button("OK", role: .cancel) {}
         } message: { problem in
             Text(problem)
-        }
-    }
-
-    /// A view takes the name itself; a node on a canvas takes it as its title.
-    private func rename(to typed: String) async {
-        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        let id = current.id
-        if current.isView {
-            await workspace.updateView(id) {
-                $0.setting("name", .string(name)).setting("titleSource", .string("user"))
-            }
-            return
-        }
-        await workspace.updateView(canvasHolding.stableID) { view in
-            view.setting(
-                "nodes",
-                .array(
-                    view.list("nodes").map {
-                        $0.stableID == id
-                            ? $0.setting("title", .string(name)).setting("titleSource", .string("user")) : $0
-                    }))
         }
     }
 
@@ -976,7 +909,7 @@ struct ProjectItemPage: View {
         case "diagram":
             RenderDocumentPage(
                 client: workspace.client, projectID: workspace.projectID,
-                viewID: current.viewId ?? current.id, kind: current.kind,
+                viewID: current.viewId ?? current.id,
                 agent: workspace.isScratch
                     ? nil : DiagramAgentTarget(workspace: workspace, item: current, title: title),
                 openChat: { selectedMember = $0 })
@@ -1026,9 +959,7 @@ struct ProjectItemPage: View {
         }
     }
 
-    private var canvasHolding: JSONValue {
-        workspace.views.first { $0.list("nodes").contains { $0.stableID == item.id } } ?? .object([:])
-    }
+    private var canvasHolding: JSONValue { workspace.canvas(holding: item.id) ?? .object([:]) }
 
     /// The nodes inside a group's frame, which the document alone can say.
     private var members: [JSONValue] {

@@ -56,14 +56,12 @@ enum CanvasNodeAction: Equatable {
         // A kind this version does not know is kept as it is, so the menu only offers to take it away.
         guard ProjectKinds.editsOnCanvas(kind) else { return [[.delete]] }
         var first: [CanvasNodeAction] = [.open]
-        if CanvasEditing.opensAsView(kind) { first.append(.openAsView) }
+        if ProjectKinds.runs(kind) { first.append(.openAsView) }
         first += [.rename, .color]
         if CanvasEditing.isAgent(kind) { first.append(.snooze) }
         let links: [CanvasNodeAction] = kind == "group" ? [.linkAsContext] : [.linkAsContext, .groupSelection]
         return [first, links, [.delete]]
     }
-
-    static func actions(for node: JSONValue) -> [CanvasNodeAction] { sections(for: node).flatMap { $0 } }
 
     /// Its words and mark in a node's menu. Taking a node away says what it ends, as the confirmation's button does.
     func label(kind: String) -> (title: String, icon: String) {
@@ -98,7 +96,6 @@ enum CanvasEditing {
 
     /// A node folded to its header takes no new line, from or to it; the ones it has stay.
     static func isFolded(_ node: JSONValue) -> Bool { node["collapsed"]?.boolValue == true }
-    static func opensAsView(_ kind: String) -> Bool { ProjectKinds.runs(kind) }
 
     /// `Math.round` of the desktop, which rounds a half up where Swift rounds it away from zero.
     static func snap(_ value: Double) -> Double { (value / grid + 0.5).rounded(.down) * grid }
@@ -124,7 +121,7 @@ enum CanvasEditing {
     /// 0.29 wrote `memberIds: []` on open groups it read off their frame, so an empty list counts only with
     /// `membersListed`, which 0.29 never writes.
     static func spellsOutMembers(_ group: JSONValue) -> Bool {
-        if group["collapsed"]?.boolValue == true { return true }
+        if isFolded(group) { return true }
         guard group["memberIds"] != nil else { return false }
         return !group.list("memberIds").isEmpty || group["membersListed"]?.boolValue == true
     }
@@ -224,8 +221,8 @@ enum CanvasEditing {
     static func groupUnder(_ point: CGPoint, in canvas: JSONValue, excluding excluded: Set<String>) -> JSONValue? {
         canvas.list("nodes")
             .filter { node in
-                node.text("kind") == "group" && node["collapsed"]?.boolValue != true
-                    && !excluded.contains(node.stableID) && rect(node).contains(point)
+                node.text("kind") == "group" && !isFolded(node) && !excluded.contains(node.stableID)
+                    && rect(node).contains(point)
             }
             .min { rect($0).width * rect($0).height < rect($1).width * rect($1).height }
     }
@@ -291,8 +288,7 @@ enum CanvasEditing {
 
     /// Where a dragged node lands once it snaps to an edge or center of another within `tolerance`, and the lines it
     /// then shares with them, as the desktop's `alignmentGuides` draws them.
-    static func aligning(_ frame: CGRect, to others: [CGRect], tolerance: CGFloat) -> (frame: CGRect, guides: [Guide])
-    {
+    static func aligning(_ frame: CGRect, to others: [CGRect], tolerance: CGFloat) -> (frame: CGRect, guides: [Guide]) {
         func stops(_ box: CGRect, vertical: Bool) -> [CGFloat] {
             vertical ? [box.minX, box.midX, box.maxX] : [box.minY, box.midY, box.maxY]
         }
@@ -341,14 +337,16 @@ enum CanvasEditing {
     /// as `nodeColorPatch` in `packages/contracts` writes it.
     static func coloring(_ canvas: JSONValue, id: String, accent: String?) -> JSONValue {
         let value: JSONValue? = accent.flatMap { RuimteColors.nodeAccents[$0] == nil ? nil : .string($0) }
-        return canvas.setting(
-            "nodes",
-            .array(
-                canvas.list("nodes").map { node in
-                    guard node.stableID == id, ProjectKinds.editsOnCanvas(node.text("kind")) else { return node }
-                    let colored = node.setting("accent", value)
-                    return node.text("kind") == "note" ? colored.setting("color", nil) : colored
-                }))
+        return changing(canvas, id: id) { node in
+            guard ProjectKinds.editsOnCanvas(node.text("kind")) else { return node }
+            let colored = node.setting("accent", value)
+            return node.text("kind") == "note" ? colored.setting("color", nil) : colored
+        }
+    }
+
+    /// The canvas with one node changed and the others as they were.
+    static func changing(_ canvas: JSONValue, id: String, _ change: (JSONValue) -> JSONValue) -> JSONValue {
+        canvas.setting("nodes", .array(canvas.list("nodes").map { $0.stableID == id ? change($0) : $0 }))
     }
 
     /// Lets `target` read `source`. A line into an agent is labeled context; between two agents it runs both ways,
