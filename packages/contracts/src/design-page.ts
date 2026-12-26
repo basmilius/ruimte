@@ -128,13 +128,9 @@ export function byteLength(text: string): number {
  * A file named in many places is in every one of them, so each place takes what it adds from `room`, and one that
  * does not fit stays the path it was.
  */
-export function withAssets(html: string, inline: ReadonlyMap<string, string>, room?: Room): string {
+export function withAssets(html: string, inline: ReadonlyMap<string, string>, room: Room): string {
     const weights = new Map<string, number>();
     const grows = (reference: string, url: string): boolean => {
-        if (room === undefined) {
-            return true;
-        }
-
         for (const text of [reference, url]) {
             if (!weights.has(text)) {
                 weights.set(text, byteLength(text));
@@ -297,7 +293,7 @@ export function pageDataUrl(html: string): string {
 }
 
 /* `assetPathOf` for the scripts that run in a page, which take no module. */
-export const RESOLVE_SCRIPT = String.raw`function resolved(text, from) {
+const RESOLVE_SCRIPT = String.raw`function resolved(text, from) {
         var cut = text.search(/[?#]/);
         var path = cut === -1 ? text : text.slice(0, cut);
         if (path === '' || /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(text)) { return null; }
@@ -358,7 +354,7 @@ export function withFramedPages(html: string, from: string, pages: ReadonlyMap<s
     return atHeadStart(html, framedPagesElement(inlineJson(Object.fromEntries(pages)), from));
 }
 
-export function atHeadStart(html: string, element: string): string {
+function atHeadStart(html: string, element: string): string {
     const opening = /<head(?:\s[^>]*)?>/i.exec(html) ?? /<html(?:\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
     const at = opening === null ? 0 : opening.index + opening[0].length;
 

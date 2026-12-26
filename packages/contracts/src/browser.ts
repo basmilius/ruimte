@@ -187,7 +187,7 @@ export type BrowserPageState = z.infer<typeof BrowserPageStateSchema>;
 export type BrowserDriveEvent = z.infer<typeof BrowserDriveEventSchema>;
 export type BrowserDriveResult = z.infer<typeof BrowserDriveResultPayloadSchema>;
 
-// Shared by terminal links and the desktop request guard, after WHATWG URL normalization.
+// Whether an address reaches the computer that opens it, matched on the hostname as WHATWG URL parsing normalizes it.
 export function isLoopbackBrowserUrl(value: string): boolean {
     const url = URL.parse(value);
     if (!url) {

@@ -1,12 +1,12 @@
 import { resolve } from 'node:path';
+import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import { launchCwdOf, launchGap } from '../src/launch-rules.ts';
 import { groupFrame } from '../src/node-defaults.ts';
 import { deriveNodeTitle } from '../src/node-title.ts';
-import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews } from '../src/project-sidebar.ts';
+import { projectSidebarViews } from '../src/project-sidebar.ts';
 import { ProjectViewSchema, type ProjectView } from '../src/project.ts';
 import { sessionStatus, type SessionReading } from '../src/session-status.ts';
 import { freeSlug, slugOf } from '../src/slug.ts';
-import { writeGenerated } from './generated.ts';
 
 /*
  * The cases the iPhone app holds its Swift copies of Ruimte's rules to, each with the answer the TypeScript rule gives.
@@ -398,8 +398,6 @@ function sidebarCases(): unknown {
             return {
                 view: raw,
                 listed: row !== undefined,
-                head: projectSidebarRowHead(view, sidebarShared, sidebarFlags),
-                self: projectSidebarSelf(view),
                 row: row ?? null
             };
         })
@@ -426,6 +424,4 @@ const ports = {
 
 const contents = `${JSON.stringify(ports, null, 2)}\n`;
 
-const written = await writeGenerated(new Map([[destination, contents]]));
-
-console.log(`${written} ${Object.keys(ports).length} groups of port cases.`);
+await writeGenerated(new Map([[destination, contents]]), `${Object.keys(ports).length} groups of port cases`);
