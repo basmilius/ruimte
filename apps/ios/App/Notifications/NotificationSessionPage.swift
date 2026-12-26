@@ -12,13 +12,11 @@ struct NotificationSessionPage: View {
     /// Once up, a screen stays through a reconnect, which it rides out itself; taking it down lost the keyboard, the
     /// scroll position and the terminal with it.
     @State private var screenShown = false
-    private var screenUp: Bool { session?.connected == true && ["machine", "chat", "terminal"].contains(target) }
+    private var screenUp: Bool { session?.connected == true && ["chat", "terminal"].contains(target) }
     var body: some View {
         Group {
             if let session, session.connected || screenShown {
-                if target == "machine" {
-                    MachineActivityPage(session: session)
-                } else if target == "chat" {
+                if target == "chat" {
                     ChatScreen(
                         client: session.rpc, chatID: destination.nodeID, title: String(localized: "Chat"),
                         session: session)
@@ -36,7 +34,7 @@ struct NotificationSessionPage: View {
                 ContentUnavailableView(
                     String(localized: "Machine unavailable"), lucideIcon: "triangle-alert",
                     description: Text(problem))
-            } else if let session, session.failedAttempts >= 3 {
+            } else if let session, !MachineLost.retrying(failedAttempts: session.failedAttempts) {
                 ContentUnavailableView {
                     Label(String(localized: "Machine unavailable"), lucideIcon: "triangle-alert")
                 } description: {
@@ -63,7 +61,7 @@ struct NotificationSessionPage: View {
             lease = MachineNavigationLease(shared)
             // A view from the project widget that no open project holds can only still be a session, so it is looked up.
             target = destination.target == "view" ? "unknown" : destination.target
-            if target != "machine" { await shared.markSeen(destination.nodeID) }
+            await shared.markSeen(destination.nodeID)
         }
         .task(id: session?.generation) {
             guard let session, session.connected, target == "unknown" else { return }
@@ -84,78 +82,6 @@ struct NotificationSessionPage: View {
                 }
                 target = "terminal"
             }
-        }
-    }
-}
-
-private struct MachineActivityPage: View {
-    let session: SharedMachineSession
-    @State private var sessions: [SessionInfo] = []
-    @State private var chats: [ChatInfo] = []
-    @State private var work = RemotePageState()
-    @State private var subscriptions: [() -> Void] = []
-
-    var body: some View {
-        MobileList {
-            if let problem = work.problem { Text(problem).foregroundStyle(MobileStyle.statusError) }
-            MobileSection("Needs your attention") { rows(status: "needs-you") }
-            MobileSection("Working") { rows(status: "running") }
-            if !sessions.contains(where: { active($0.agent.present?.status) })
-                && !chats.contains(where: { active($0.status) })
-            {
-                ContentUnavailableView(
-                    String(localized: "All caught up"), lucideIcon: "circle-check",
-                    description: Text("No agents are working or waiting for you on this machine."))
-            }
-        }
-        .navigationTitle(session.machine.name)
-        .task(id: session.generation) {
-            subscriptions.forEach { $0() }
-            subscriptions = [.sessionStatus, .sessionListChanged, .chatEvent].map { event in
-                session.rpc.subscribe(event) { payload in
-                    if event == .chatEvent {
-                        guard let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
-                            case .info = envelope.event
-                        else { return }
-                    }
-                    Task { await load() }
-                }
-            }
-            await load()
-        }
-        .refreshable { await load() }
-        .onDisappear {
-            subscriptions.forEach { $0() }
-            subscriptions.removeAll()
-        }
-    }
-
-    @ViewBuilder private func rows(status: String) -> some View {
-        ForEach(chats.filter { $0.status == status }, id: \.chatId) { chat in
-            let title = chat.suggestedTitle ?? String(localized: "Chat")
-            NavigationLink(title) {
-                ChatScreen(client: session.rpc, chatID: chat.chatId, title: title, session: session)
-            }
-        }
-        ForEach(sessions.filter { $0.agent.present?.status == status }, id: \.sessionId) { terminal in
-            let title = terminal.agent.present?.suggestedTitle ?? String(localized: "Terminal")
-            NavigationLink(title) {
-                TerminalScreen(client: session.rpc, sessionID: terminal.sessionId, title: title)
-            }
-        }
-    }
-
-    private func active(_ status: String?) -> Bool { status == "running" || status == "needs-you" }
-
-    private func load() async {
-        await work.read(loaded: true) { stillTheLatest in
-            async let terminalResult = session.rpc.request(.sessionList)
-            async let chatResult = session.rpc.request(.chatList)
-            let terminals = try await terminalResult.decoded(as: SessionListResult.self).sessions
-            let listed = try await chatResult.decoded(as: ChatListResult.self).chats
-            try stillTheLatest()
-            sessions = terminals.filter { !$0.exited }
-            chats = listed
         }
     }
 }

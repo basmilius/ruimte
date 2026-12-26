@@ -82,9 +82,6 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var artwork: ViewArtworkReference?
     var id: String { target.id }
 
-    /// Where it stands: its project.
-    var place: String { projectName }
-
     /// Whether it waits on a person through a child agent. A child that stands on Now itself already does, so the
     /// parent is not counted a second time; `waiting` holds `machineID:itemID` of what waits by its own status. A child
     /// paused on a limit waits on no answer, so it holds its parent among the working, as on the desktop.
@@ -110,7 +107,7 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// The second line of a working row: where it stands, then what runs beside its turn where the machine says.
     /// The machine names no step of a turn itself, so a turn with nothing beside it reads as its place alone.
     var workingLine: String {
-        var parts = [place]
+        var parts = [projectName]
         if activity.background.count == 1, let name = activity.background.first?.name, !name.isEmpty {
             parts.append(name)
         } else if !activity.background.isEmpty {
@@ -132,36 +129,6 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var workingSince: Double? { activity.background.map(\.startedAt).filter { $0 > 0 }.min() }
 }
 
-/// One row of Coming up on Now: a snoozed node by when it wakes, or a routine by when it runs next.
-struct NowComingUp: Identifiable, Equatable {
-    enum Subject: Equatable {
-        case snoozed(ProjectViewEntry)
-        case routine(ScheduledItem)
-    }
-
-    let subject: Subject
-    let at: Date
-
-    var id: String {
-        switch subject {
-        case .snoozed(let entry): "snoozed:\(entry.id)"
-        case .routine(let item): "routine:\(item.id)"
-        }
-    }
-
-    /// Every snooze, and the first `routines` routines due before tomorrow noon, the soonest first. Later routines
-    /// stay on Scheduled, so Now does not grow with every routine there is.
-    static func build(snoozed: [ProjectViewEntry], scheduled: ScheduledBoard, routines: Int = 3) -> [NowComingUp] {
-        let wakes = snoozed.compactMap { entry in
-            entry.snoozedUntil.map { NowComingUp(subject: .snoozed(entry), at: $0) }
-        }
-        let runs = (scheduled.today + scheduled.overnight).prefix(routines).compactMap { item in
-            item.entry.nextDate.map { NowComingUp(subject: .routine(item), at: $0) }
-        }
-        return (wakes + runs).sorted { $0.at < $1.at }
-    }
-}
-
 /// The sections of Now, in the order the design fixes: what waits on a person, what works, what ended, and what waits
 /// but was put aside.
 struct NowBoard: Equatable {
@@ -173,8 +140,6 @@ struct NowBoard: Equatable {
     var recentlyFinished: [ProjectViewEntry] = []
     /// Waiting nodes snoozed until a moment, the first to wake first.
     var snoozed: [ProjectViewEntry] = []
-    /// Rows name their machine only once the work spans more than one.
-    var namesMachines = false
 
     var isEmpty: Bool {
         needsYou.isEmpty && working.isEmpty && finished.isEmpty && recentlyFinished.isEmpty && snoozed.isEmpty
@@ -203,8 +168,6 @@ struct NowBoard: Equatable {
         board.recentlyFinished = Array(
             board.recentlyFinished.sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }.prefix(recentLimit))
         board.snoozed.sort { ($0.snoozedUntil ?? .distantPast) < ($1.snoozedUntil ?? .distantPast) }
-        let listed = board.needsYou + board.working + board.finished + board.recentlyFinished + board.snoozed
-        board.namesMachines = Set(listed.map(\.target.machineID)).count > 1
         return board
     }
 

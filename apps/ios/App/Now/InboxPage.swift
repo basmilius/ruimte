@@ -2,8 +2,8 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The iPhone's first tab: everything that waits on you as a card, what works and what ended as rows, and what you put
-/// aside at the bottom. The routines have a tab of their own.
+/// The Inbox: everything that waits on you as a card, what works and what ended as rows, and what you put aside at the
+/// bottom. The routines have a page of their own.
 struct InboxPage: View {
     let runtime: AppRuntime
     let now: NowModel
@@ -82,12 +82,9 @@ struct InboxSections: View {
     }
 
     private func card(_ entry: ProjectViewEntry) -> some View {
-        NowCard(
-            now: now, entry: entry, subtitle: NowCard.subtitle(entry),
-            connected: now.connected(entry.target.machineID), task: now.task(for: entry.target)
-        ) { open(entry.target) }
-        .contextMenu { menu(entry) }
-        .accessibilityIdentifier("now.\(entry.target.itemID)")
+        NowCard(now: now, entry: entry) { open(entry.target) }
+            .contextMenu { menu(entry) }
+            .accessibilityIdentifier("now.\(entry.target.itemID)")
     }
 
     @ViewBuilder private func group(_ title: String, _ entries: [ProjectViewEntry], finished: Bool) -> some View {
@@ -133,7 +130,7 @@ struct InboxSections: View {
 
     private func workingRow(_ entry: ProjectViewEntry) -> some View {
         PageRow(title: entry.title, subtitle: entry.workingLine) {
-            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+            ViewGlyph(entry: entry)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
                 if let task = now.task(for: entry.target) { TaskMark(task: task) }
@@ -146,8 +143,8 @@ struct InboxSections: View {
     }
 
     private func finishedRow(_ entry: ProjectViewEntry) -> some View {
-        PageRow(title: entry.title, subtitle: entry.place) {
-            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+        PageRow(title: entry.title, subtitle: entry.projectName) {
+            ViewGlyph(entry: entry)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
                 if let finishedAt = entry.finishedAt {
@@ -169,10 +166,8 @@ struct InboxSections: View {
                     Button {
                         open(entry.target)
                     } label: {
-                        PageRow(title: entry.title, subtitle: entry.place) {
-                            ViewGlyph(
-                                kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider,
-                                artwork: entry.artwork)
+                        PageRow(title: entry.title, subtitle: entry.projectName) {
+                            ViewGlyph(entry: entry)
                         } trailing: {
                             if let until = entry.snoozedUntil {
                                 Text(verbatim: SnoozeChoice.moment(until, from: date))
@@ -197,7 +192,8 @@ struct InboxSections: View {
 
     private func snoozeSwipe(_ entry: ProjectViewEntry) -> some View {
         Button {
-            snooze(entry, for: .hour)
+            now.snoozes(for: entry.target.machineID)?.snooze(
+                entry.target.itemID, until: SnoozeChoice.hour.until(from: .now))
         } label: {
             Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
         }
@@ -214,10 +210,6 @@ struct InboxSections: View {
             runtime.notifications.preferences.set(
                 .off, machineID: entry.target.machineID, projectID: entry.target.projectID)
         }
-    }
-
-    private func snooze(_ entry: ProjectViewEntry, for choice: SnoozeChoice) {
-        now.snoozes(for: entry.target.machineID)?.snooze(entry.target.itemID, until: choice.until(from: .now))
     }
 
     private func markRead(_ entry: ProjectViewEntry) {
