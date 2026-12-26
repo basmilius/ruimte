@@ -20,6 +20,7 @@ import type { ClientAccess } from '../wire.ts';
 import { authenticateChannel } from './channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
 import { DirectClient, type DirectCredential } from './direct-client.ts';
+import { ipv6Routes, readSourceAddress } from './ipv6-routes.ts';
 import { LanDoor } from './lan-door.ts';
 import { DirectPeers } from './peers.ts';
 import { SignalGate } from './signal-gate.ts';
@@ -64,6 +65,7 @@ beforeAll(async () => {
         iceServers: () => [],
         portRange: null,
         hostAddresses: [],
+        ipv6Routes: () => ipv6Routes(readSourceAddress),
         attemptTimeoutMs: 10_000,
         log: logger,
         authenticate: (channel, binding) => {
@@ -158,6 +160,7 @@ describe('a direct connection', () => {
             iceServers: () => [{ urls: `stun:127.0.0.1:${stun.address().port}` }],
             portRange: null,
             hostAddresses: [],
+            ipv6Routes: async () => null,
             createPeer: (config) => new RTCPeerConnection({ ...config, iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false }),
             log: logger,
             authenticate: (channel, binding) =>
@@ -318,6 +321,7 @@ describe('a direct connection', () => {
             iceServers: () => [],
             portRange: null,
             hostAddresses: [],
+            ipv6Routes: async () => null,
             attemptTimeoutMs: 300,
             log: logger,
             authenticate: async () => null,

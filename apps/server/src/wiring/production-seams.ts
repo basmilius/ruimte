@@ -14,6 +14,7 @@ import { ProjectStore } from '../projects/project-store.ts';
 import { RUIMTE_ACCOUNTS_HOST } from '../providers/accounts-host.ts';
 import { refreshAgentModels } from '../providers/model-refresh.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
+import { readSourceAddress } from '../pulsar/ipv6-routes.ts';
 import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
 import { childLauncher, renderCommand } from '../visuals/renderer.ts';
@@ -49,6 +50,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         voiceLive: openAiLive(),
         power: { hold: blockHolder, closedLid: macClosedLidSystem },
         machine: { model: readMachineModel, sessionFs: nodeSessionFs },
+        network: { sourceAddress: readSourceAddress },
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

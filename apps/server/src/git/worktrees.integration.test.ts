@@ -583,6 +583,33 @@ describe('Worktrees', () => {
         expect(await readFile(join(path, 'mine.md'), 'utf8')).toBe('mine');
     });
 
+    test('a checkout another git put at the path in the meantime stays, with what is in it', async () => {
+        const path = join(root, 'home', 'raced');
+        const race = async (): Promise<void> => {
+            await git(['worktree', 'add', '--quiet', '--lock', '-b', 'theirs', path]);
+            await writeFile(join(path, 'unsaved.md'), 'unsaved');
+        };
+
+        await expect(worktrees.add(repo, 'mine', { madeBy: 'verb' }, { path, beforeAdd: race })).rejects.toMatchObject({
+            code: 'git-failed',
+            message: expect.stringContaining('already exists')
+        });
+        expect(await readFile(join(path, 'unsaved.md'), 'utf8')).toBe('unsaved');
+        expect(await branchList()).toEqual(['main', 'theirs']);
+    });
+
+    test('commits only this branch has are counted in a repository without a default branch', async () => {
+        await git(['branch', '-m', 'main', 'trunk']);
+        const path = join(root, 'home', 'by-hand');
+        await git(['worktree', 'add', '--quiet', '-b', 'work', path]);
+        await gitIn(path, ['commit', '--quiet', '--allow-empty', '--message', 'work']);
+        forgetBase();
+
+        expect((await worktrees.list(repo, { inspect: true }))[0]?.work?.ahead).toBe(1);
+        await expect(worktrees.remove(repo, path, { keepBranch: false })).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await branchList()).toEqual(['trunk', 'work']);
+    });
+
     test('two branches whose names make one folder name get a folder each', async () => {
         const flat = (await worktrees.add(repo, 'fix-lexer')).worktree;
         const nested = (await worktrees.add(repo, 'fix/lexer')).worktree;

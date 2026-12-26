@@ -208,6 +208,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         voiceLive: openAiLive(),
         power: NO_POWER,
         machine: { model: async () => null, sessionFs: nodeSessionFs },
+        network: { sourceAddress: async () => null },
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

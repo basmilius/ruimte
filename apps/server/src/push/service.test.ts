@@ -347,6 +347,22 @@ describe('offline push delivery', () => {
         await service.settled();
         expect(alerts()).toMatchObject([{ kind: 'approval' }, { kind: 'attention' }]);
     });
+
+    test('an approval no card can hold leaves the wait to say that the chat needs a person', async () => {
+        service.consume(approvalFrame('node', 'x'.repeat(257)));
+        service.consume(chatInfo('needs-you'));
+        await service.settled();
+
+        expect(pushes.filter((push) => push.pushType === 'alert').map(decrypt)).toMatchObject([{ kind: 'attention' }]);
+    });
+
+    test('an approval of a chat with a very long title still reaches the phone', async () => {
+        service = openPush({ titleFor: () => 'x'.repeat(400) });
+        service.consume(approvalFrame('node', 'request'));
+        await service.settled();
+
+        expect(pushes.filter((push) => push.pushType === 'alert').map(decrypt)).toMatchObject([{ kind: 'approval', title: 'x'.repeat(160) }]);
+    });
 });
 
 describe('what a wait says on the phone', () => {

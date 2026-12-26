@@ -454,7 +454,7 @@ export class Worktrees {
         );
 
         if (added.code !== 0) {
-            throw await this.takeBack(main, entries, path, branchExists || !head ? null : { name: branch, commit: head }, added.stderr.trim());
+            throw await this.takeBack(main, entries, path, branch, branchExists || !head ? null : { name: branch, commit: head }, added.stderr.trim());
         }
 
         const record: WorktreeRecord | null = fork
@@ -478,17 +478,19 @@ export class Worktrees {
 
     /*
      * Takes back what a failed `worktree add` left: a hook that fails after the checkout leaves the whole worktree, and
-     * any other failure the branch it had just made. Answers the error to throw; `before` is what git listed until then.
+     * any other failure the branch it had just made. A checkout of another branch at that path is someone else's and stays.
+     * Answers the error to throw; `before` is what git listed until then.
      */
     private async takeBack(
         main: string,
         before: readonly Listed[],
         path: string,
+        branch: string,
         made: { name: string; commit: string } | null,
         said: string
     ): Promise<GitError> {
         const known = before.some((entry) => entry.path === path);
-        const standing = known ? undefined : (await this.read(main)).entries.find((entry) => entry.path === path);
+        const standing = known ? undefined : (await this.read(main)).entries.find((entry) => entry.path === path && entry.branch === branch);
         let left = '';
 
         if (standing !== undefined) {
@@ -788,7 +790,8 @@ export class Worktrees {
         let ahead = 0;
         let behind = 0;
         if (tips.length > 0) {
-            const not = target === null ? [...branches.map((name) => `--exclude=refs/heads/${name}`), '--branches'] : [target];
+            // `--branches` takes an exclude by its short name and ignores one that starts with `refs/heads/`.
+            const not = target === null ? [...branches.map((name) => `--exclude=${name}`), '--branches'] : [target];
             ahead = await count([...tips, '--not', ...not]);
             behind = target === null ? 0 : await count([target, '--not', ...tips]);
         }

@@ -7,6 +7,7 @@ import { BrokerSwitch } from '../pulsar/broker-switch.ts';
 import { authenticateChannel } from '../pulsar/channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS } from '../pulsar/data-channel.ts';
 import { readTunnel } from '../pulsar/default-route.ts';
+import { ipv6Routes } from '../pulsar/ipv6-routes.ts';
 import { lanAddresses } from '../pulsar/lan-addresses.ts';
 import { LanDoor } from '../pulsar/lan-door.ts';
 import { DirectPeers } from '../pulsar/peers.ts';
@@ -16,6 +17,7 @@ import { StatementGate, TEST_STATEMENT_KEY_VARIABLE, trustedStatementKeys } from
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
 import type { MachineBundle } from './machine.ts';
+import type { DaemonSeams } from './seams.ts';
 
 type LanDoorDescription = Pick<SettingDescription, 'lan' | 'lanDoorFixed'>;
 
@@ -36,6 +38,7 @@ export function wireNetwork(
     config: ServerConfig,
     compiled: boolean,
     machine: MachineBundle,
+    { network }: Pick<DaemonSeams, 'network'>,
     later: Later<Pick<DaemonBundles, 'clients' | 'tunnels'>>
 ): NetworkBundle {
     const { identity, auth, handshake, access } = machine;
@@ -45,6 +48,7 @@ export function wireNetwork(
         iceServers: () => [...config.stun.map((urls) => ({ urls })), ...brokerSwitch.iceServers()],
         portRange: config.directPorts,
         hostAddresses: config.directHostAddresses,
+        ipv6Routes: () => ipv6Routes(network.sourceAddress),
         authenticate: (channel, binding, remoteAddress) =>
             authenticateChannel({
                 channel,
