@@ -202,7 +202,11 @@ export async function servedIcon(folder: string, icon: DerivedIcon, theme: 'ligh
 
 export function faviconHref(html: string): string | null {
     for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
-        const rel = tag.match(/\brel\s*=\s*["']?([^"'>\s]+)/i)?.[1]?.toLowerCase();
+        const rel = tag
+            .match(/\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^"'>\s]+))/i)
+            ?.slice(1)
+            .join('')
+            .toLowerCase();
         if (!rel || !/(^|\s)(icon|shortcut)(\s|$)/.test(rel.replace(/-/g, ' '))) {
             continue;
         }

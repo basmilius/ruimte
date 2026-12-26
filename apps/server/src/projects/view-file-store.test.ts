@@ -136,6 +136,32 @@ for (const kind of ['drawing', 'diagram'] as const) {
             expect(received[0]).toMatchObject({ event: `${kind}.changed`, payload: { projectId, viewId: 'view', document: { rev: 2 } } });
             expect(await idsOf()).toEqual(['new']);
         });
+        test('an outside edit reaches a client while another one closes the view, goes or opens the project', async () => {
+            const received: SessionEvent[] = [];
+            const file = viewFilePathOf(path, kind, 'view', []);
+            const document = JSON.parse(await readFile(file, 'utf8'));
+            const editOutside = async (rev: number): Promise<void> => {
+                await writeFile(file, JSON.stringify({ ...document, rev }));
+                watch.on(dirname(file)).emit('view.json');
+                await watch.settle();
+            };
+            const gone = drawings.subscribe('gone', () => undefined);
+            drawings.subscribe('reader', (event) => received.push(event));
+            for (const clientId of ['reader', 'closer', 'gone']) {
+                await drawings.open(projectId, 'view', clientId);
+            }
+
+            drawings.close(projectId, 'view', 'closer');
+            gone();
+            await editOutside(5);
+            await projects.openProject({ projectId });
+            await editOutside(6);
+            expect(received).toMatchObject([{ payload: { document: { rev: 5 } } }, { payload: { document: { rev: 6 } } }]);
+
+            drawings.close(projectId, 'view', 'reader');
+            await editOutside(7);
+            expect(received).toHaveLength(2);
+        });
         test('an existing destination blocks sharing without overwriting either file', async () => {
             const target = viewFilePathOf(path, kind, 'view', ['view']);
             await mkdir(dirname(target), { recursive: true });

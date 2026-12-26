@@ -172,6 +172,7 @@ function fakeSystem() {
     const calls: string[] = [];
     const state = {
         rule: true,
+        installs: 1,
         sleepDisabled: false,
         marker: false,
         sudoWorks: true,
@@ -180,7 +181,7 @@ function fakeSystem() {
         watchdogs: 0
     };
     const system: ClosedLidSystem = {
-        rulePresent: async () => state.rule,
+        ruleStamp: async () => (state.rule ? `rule-${state.installs}` : null),
         sleepDisabled: async () => {
             calls.push('read sleep');
             return state.sleepDisabled;
@@ -428,6 +429,20 @@ describe('ClosedLid', () => {
             await lid.refreshRule();
             await lid.settled();
             expect([changes, state.sleepDisabled]).toEqual([[true, false], false]);
+        });
+
+        test('a refused rule that a terminal installed again is usable at the next read', async () => {
+            const { lid, state, changes, reading } = lidOf({ setting: setting() });
+            await lid.start();
+            state.sudoWorks = false;
+            await reading(ADAPTER);
+            expect(await lid.refreshRule()).toBe(false);
+
+            state.sudoWorks = true;
+            state.installs += 1;
+            expect(await lid.refreshRule()).toBe(true);
+            await reading(ADAPTER);
+            expect([changes, state.sleepDisabled]).toEqual([[true, true], true]);
         });
 
         test('removing lets go while sudo still takes the rule, and only then asks for an administrator', async () => {

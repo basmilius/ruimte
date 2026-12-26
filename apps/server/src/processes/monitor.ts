@@ -430,6 +430,7 @@ export class ProcessMonitor {
             ppid: process.ppid,
             name: process.name,
             ownFamily: latest.index.ownFamily.get(entry.identity) ?? null,
+            args: this.commandLines.get(entry.identity)?.args ?? null,
             readable: process.readable,
             cpu: rate?.cpu ?? null,
             memory: rate?.memory ?? null,

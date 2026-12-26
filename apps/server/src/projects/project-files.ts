@@ -225,8 +225,8 @@ export interface FolderChain {
  * name), the watch starts again from that next folder down. `heard` gets the depth of the folder that heard.
  *
  * With `moved`, the nearest folder above the first one that is there is watched too: it hears the first folder go,
- * which lets go of the watcher that died with it and calls `moved(false)`, and come back, which arms the chain again
- * and calls `moved(true)`. When that folder goes itself, as a disk that is ejected, the one above it takes over.
+ * which lets go of the watcher that died with it and calls `moved(false)`, and come back or be replaced, which arms the
+ * chain again and calls `moved(true)`. When that folder goes itself, as a disk that is ejected, the one above it takes over.
  */
 export function watchFolderChain(
     seams: WatchSeams,
@@ -347,7 +347,14 @@ export function watchFolderChain(
             anchorAt();
         }
 
+        const had = watchers[0] !== null;
+
         rearm();
+
+        // Another folder may stand in its place already, by a rename the first one's watcher never reports.
+        if (had && watchers[0] !== null) {
+            moved?.(true);
+        }
     };
 
     arm(0);
@@ -791,14 +798,18 @@ export const ICON_EXTENSION_BY_MIME: Record<string, string> = {
 
 const ICON_EXTENSIONS = Object.values(ICON_EXTENSION_BY_MIME).concat('jpeg');
 
-function iconPathInFolder(folder: string, extension: string): string {
-    return join(folder, PROJECT_DIR, `icon.${extension}`);
+function iconPathInFolder(folder: string, extension: string, name: 'icon' | 'icon_dark' = 'icon'): string {
+    return join(folder, PROJECT_DIR, `${name}.${extension}`);
 }
 
-/* Only one `.ruimte/icon.*` may exist, or the derivation order would decide which one wins. */
+/*
+ * Only one `.ruimte/icon.*` may exist, or the derivation order would decide which one wins. A dark variant goes
+ * with it, since it would pair with the next icon of its extension.
+ */
 export async function removeIconFiles(folder: string): Promise<void> {
     for (const extension of ICON_EXTENSIONS) {
         await rm(iconPathInFolder(folder, extension), { force: true });
+        await rm(iconPathInFolder(folder, extension, 'icon_dark'), { force: true });
     }
 }
 

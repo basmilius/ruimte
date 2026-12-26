@@ -277,6 +277,24 @@ describe('data toward the client', () => {
         expect(service.resumes).toBe(1);
     });
 
+    test('lets a service paused over what other streams of its client hold go again once one of them closes', async () => {
+        const client = fakeClient('client-1');
+        const stalled = Array.from({ length: 4 }, (_, i) => `stalled-${i}`);
+
+        for (const streamId of [...stalled, 'waiting-1']) {
+            await streams.open(client, streamId, 3000, '127.0.0.1');
+        }
+
+        const waiting = network.services.at(-1)!;
+        network.services.slice(0, -1).forEach((service) => service.handlers.data(bytes(PORT_WINDOW_BYTES + 1000)));
+        waiting.handlers.data(bytes(1000));
+        streams.credit(client, 'waiting-1', 1000);
+        expect([waiting.pauses, waiting.resumes]).toEqual([1, 0]);
+
+        streams.close(client, stalled[0]!, undefined);
+        expect([waiting.pauses, waiting.resumes]).toEqual([1, 1]);
+    });
+
     test('cuts off a service that ignores the pause and floods the queue', async () => {
         const { client, service } = await opened();
 

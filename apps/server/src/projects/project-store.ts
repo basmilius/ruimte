@@ -736,8 +736,9 @@ export class ProjectStore {
             this.tellReopened(entry.projectId);
         }
 
-        this.release(entry.projectId);
         await this.settleDesigns(entry.projectId, entry.folder, { views: document.views, shared: document.shared ?? [] });
+        // Not the view files: another client may have some of them open.
+        this.unload(entry.projectId);
         const daemonSide = this.fromDisk(entry.projectId, document, entry.folder);
         this.index.set(entry.projectId, entry.folder, daemonSide);
         const state: OpenProject = {
@@ -871,7 +872,11 @@ export class ProjectStore {
             written = await this.writeFiles(path, portable, ids, document.rev, moved, state.overlayFields);
         } catch (error) {
             await this.unplaceAfterFailedWrite(projectId, path, placed);
-            await this.remote.restore(projectId, boundBefore);
+
+            // An interrupted write may still land, and its document names the nodes this save bound.
+            if (!(await fileExists(pendingWritePathOf(path)))) {
+                await this.remote.restore(projectId, boundBefore);
+            }
 
             throw error;
         }
@@ -1389,12 +1394,19 @@ export class ProjectStore {
      * the registry alone; a person closing a project is `closeProject`.
      */
     release(projectId: string): void {
-        const state = this.open.get(projectId);
-        if (!state) {
+        if (!this.open.has(projectId)) {
             return;
         }
         for (const files of this.links.viewFiles()) {
             files.closeProject(projectId);
+        }
+        this.unload(projectId);
+    }
+
+    private unload(projectId: string): void {
+        const state = this.open.get(projectId);
+        if (!state) {
+            return;
         }
         this.links.databases.closeProject(projectId);
         this.links.templates.closeProject(projectId);
@@ -1545,9 +1557,10 @@ export class ProjectStore {
 
     private async deleteUnlocked(projectId: string, removeFiles: boolean): Promise<void> {
         const entry = await this.registry.entry(projectId);
+        // First, since a list that could not be written leaves the project whole for another try.
+        await this.registry.update((entries) => entries.filter((candidate) => candidate.projectId !== projectId));
         this.release(projectId);
         this.index.remove(projectId);
-        await this.registry.update((entries) => entries.filter((candidate) => candidate.projectId !== projectId));
         await rm(this.localPath(projectId), { force: true });
         await this.remote.forget(projectId);
         await this.peers.forgetProject(projectId);
@@ -1573,10 +1586,10 @@ export class ProjectStore {
     }
 
     /*
-     * Reads the document of every known project into the index, open or not. A file that is missing
-     * or will not parse is skipped rather than set aside: nobody asked for it, and a daemon must
-     * start whatever state a folder is in. A project a save or an open indexed meanwhile is newer
-     * than what this read, so it is left alone.
+     * Reads the document of every known project into the index, open or not. A project with a file that
+     * is missing, will not parse or cannot be read is skipped, and no file is set aside: nobody asked for
+     * it, and a daemon must start whatever state a folder is in. A project a save or an open indexed
+     * meanwhile is newer than what this read, so it is left alone.
      */
     async warmIndex(): Promise<void> {
         await this.hiddenAgents.load();
@@ -1590,9 +1603,14 @@ export class ProjectStore {
                     return;
                 }
                 const parsed = parseSharedFile(text);
-                if (parsed.kind === 'ok' && !this.index.has(entry.projectId)) {
-                    const loaded = await this.loadFiles(this.documentPath(entry), entry, parsed.document);
+                if (parsed.kind !== 'ok' || this.index.has(entry.projectId)) {
+                    return;
+                }
+                try {
+                    const loaded = await this.loadFiles(this.documentPath(entry), entry, parsed.document, true);
                     await this.indexRead(entry, documentOf(loaded.content, loaded.rev, loaded.shared));
+                } catch (e) {
+                    console.warn(`Project ${entry.projectId} was skipped at start:`, errorText(e));
                 }
             })
         );

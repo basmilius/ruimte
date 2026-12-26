@@ -78,8 +78,8 @@ export class DrawingStore extends ProjectViewFileStore<DrawingDocument, DrawingC
         return null;
     }
 
-    override async open(projectId: string, viewId: string): Promise<DrawingDocument> {
-        const document = await super.open(projectId, viewId);
+    override async open(projectId: string, viewId: string, clientId: string | null = null): Promise<DrawingDocument> {
+        const document = await super.open(projectId, viewId, clientId);
         this.changes.note(changeKey(projectId, viewId), document);
         return document;
     }

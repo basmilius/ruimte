@@ -129,6 +129,18 @@ describe('ProjectFolderWatch', () => {
         expect(watch.openOn(native('/work/one/.ruimte/private'))[0]).not.toBe(dead);
     });
 
+    test('takes a project folder that was replaced in one go for one that came back', async () => {
+        const { watch, heard, folders } = setup();
+        folders.sync(new Map([['one', native('/work/one')]]));
+        const [dead] = watch.openOn(native('/work/one/assets'));
+        watch.on(native('/work')).emit('one', 'rename');
+        await watch.settle();
+
+        expect(watch.openOn(native('/work/one/assets'))).toHaveLength(1);
+        expect(watch.openOn(native('/work/one/assets'))[0]).not.toBe(dead);
+        expect(heard).toEqual(['one', 'one icon']);
+    });
+
     test('watches a project folder that was missing when the watch began once the list is given again', async () => {
         const watch = new FakeWatch();
         const heard: string[] = [];

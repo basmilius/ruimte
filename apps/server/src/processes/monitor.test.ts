@@ -170,6 +170,33 @@ describe('signals', () => {
 });
 
 describe('warnings', () => {
+    test('a clone that runs for an hour is none, and a git that does is one', () => {
+        const samplerRunning = (command: string): ProcessSampler => {
+            const base = new FakeSampler();
+            const git = proc(400, 100, 0, { name: 'git', startTime: (base.at - 60 * 60_000) * 1000 });
+
+            return {
+                sample: () => {
+                    const raw = base.sample();
+
+                    return { ...raw, processes: [...raw.processes, git] };
+                },
+                inspect: (pid) => base.inspect(pid),
+                commandLine: (pid) => (pid === git.pid ? { args: ['git', command], env: {} } : null)
+            };
+        };
+
+        const alertsOf = (command: string): string[] => {
+            const monitor = monitorWith(samplerRunning(command));
+            monitor.sampleNow(false);
+
+            return monitor.alerts().map((alert) => alert.kind);
+        };
+
+        expect(alertsOf('clone')).toEqual([]);
+        expect(alertsOf('gc')).toEqual(['probe-hung']);
+    });
+
     test('an observer hears each change of the list, and only a change', () => {
         const monitor = monitorWith(new FakeSampler(), [], { thresholds: { ...STUCK_THRESHOLDS, memoryBytes: 5 } });
         const heard: string[][] = [];

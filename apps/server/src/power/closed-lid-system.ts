@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { runProcess } from '@adecore/agents';
 import { fileExists, writeAtomic } from '@adecore/utils/fs';
@@ -78,7 +78,11 @@ export function streamPower(listener: (power: PowerState | null) => void): Stopp
 export function macClosedLidSystem(home: string, uid: number): ClosedLidSystem {
     const marker = closedLidMarkerPath(home);
     return {
-        rulePresent: () => fileExists(closedLidRulePath(uid)),
+        ruleStamp: async () => {
+            const file = await stat(closedLidRulePath(uid)).catch(() => null);
+
+            return file === null ? null : `${file.ino}:${file.ctimeMs}`;
+        },
         sleepDisabled: async () => sleepDisabledIn((await runProcess([PMSET, '-g'])).stdout),
         setSleepDisabled: async (disabled) => (await runProcess(sudoSleepCommand(disabled)).catch(() => null))?.exitCode === 0,
         enableSleepNow: () => Bun.spawnSync(sudoSleepCommand(false), { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }).exitCode === 0,

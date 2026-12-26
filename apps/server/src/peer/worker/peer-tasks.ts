@@ -37,6 +37,7 @@ import { peerCanvasId, type PeerLinks } from '../../projects/peer-links.ts';
 import type { ProjectStore } from '../../projects/project-store.ts';
 import { DEFAULT_RUNTIME_MODE } from '../../providers/launch.ts';
 import { peerLane } from '../giver/connect-peer.ts';
+import { MAX_REFUSAL_LENGTH, resultText } from '../result-text.ts';
 import { idTakenOutside, nodeOf, sameCanvas, stripHidden } from './peer-canvas.ts';
 
 export interface PeerTasksDeps {
@@ -370,8 +371,21 @@ export class PeerTasks {
             await this.settleDelivery(payload.nodeId, task);
             return { status: task.status, result: task.result, bundle: null };
         }
-        const bundle = await this.resultBundle(machineId, clientId, task, payload.haves ?? []);
-        return { status: task.status, result: task.result, bundle };
+        try {
+            const bundle = await this.resultBundle(machineId, clientId, task, payload.haves ?? []);
+
+            return { status: task.status, result: task.result, bundle };
+        } catch (e) {
+            // A place frees once that machine read another result, so it asks again. Any other refusal is the same at every try.
+            if (!(e instanceof CodedError) || e.code === 'bundle-limit') {
+                throw e;
+            }
+
+            const base = task.result ?? { text: 'This task ended without a result.', source: 'exit' as const, at: Date.now() };
+            const note = `The work stayed on the machine where it was done: ${e.message.slice(0, MAX_REFUSAL_LENGTH)}`;
+
+            return { status: task.status, result: { ...base, text: resultText(base.text, note) }, bundle: null };
+        }
     }
 
     /* The other machine has the result: it is not offered again, and the entry that waited for this goes. */

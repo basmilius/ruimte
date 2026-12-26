@@ -14,7 +14,7 @@ export function drawingArea({ store }: DrawingDeps): Area {
         handlers: (dispatcher) => {
             const handlers = viewFileHandlers(store);
 
-            dispatcher.register('drawing.paths', (payload) => handlers.scene(payload, drawingScene));
+            dispatcher.register('drawing.paths', (payload, client) => handlers.scene(payload, client, drawingScene));
             dispatcher.register('drawing.open', handlers.open);
             dispatcher.register('drawing.save', handlers.save);
             dispatcher.register('drawing.close', handlers.close);

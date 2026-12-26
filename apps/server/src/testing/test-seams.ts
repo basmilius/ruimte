@@ -92,7 +92,7 @@ class NoCheckpoints extends Checkpoints {
 const NO_POWER: DaemonSeams['power'] = {
     hold: () => () => ({ kill: () => undefined, exited: Promise.resolve() }),
     closedLid: () => ({
-        rulePresent: async () => false,
+        ruleStamp: async () => null,
         sleepDisabled: async () => false,
         setSleepDisabled: async () => false,
         enableSleepNow: () => false,

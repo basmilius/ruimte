@@ -3,7 +3,15 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import { PROJECT_VERSION, emptyCanvasView, withNodeAsView, type ProjectCanvasView, type ProjectContent, type ProjectView } from '@ruimte/contracts';
+import {
+    PROJECT_PRIVATE_VERSION,
+    PROJECT_VERSION,
+    emptyCanvasView,
+    withNodeAsView,
+    type ProjectCanvasView,
+    type ProjectContent,
+    type ProjectView
+} from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { DiagramStore } from './diagram-store.ts';
 import { DrawingStore } from './drawing-store.ts';
@@ -386,8 +394,11 @@ describe('ProjectStore', () => {
         await fake.settle();
         expect(await summary).toMatchObject({ event: 'project.summary', payload: { summary: { icon: { kind: 'image', value: '.ruimte/icon.png' } } } });
 
+        // A dark variant left behind would pair with the next PNG.
+        await writeFile(join(folder, '.ruimte', 'icon_dark.png'), PNG);
         const cleared = await store.setIcon({ projectId: opened.summary.projectId, image: null });
         expect(cleared.icon).toEqual({ kind: 'initial', value: 'R' });
+        await expect(readFile(join(folder, '.ruimte', 'icon_dark.png'))).rejects.toMatchObject({ code: 'ENOENT' });
 
         const set = await store.setIcon({ projectId: opened.summary.projectId, image: { mime: 'image/png', base64: PNG.toString('base64') } });
         expect(set.icon).toMatchObject({ kind: 'image', value: '.ruimte/icon.png' });
@@ -981,6 +992,32 @@ describe('the project index', () => {
         expect(restarted.index.has(opened.summary.projectId)).toBe(false);
         // Nobody asked for that file, so it is not set aside the way an open would.
         expect(await readFile(documentPathInFolder(folder), 'utf8')).toBe('{ not json');
+    });
+
+    test.each([
+        ['comes from a newer Ruimte', JSON.stringify({ version: PROJECT_PRIVATE_VERSION + 1, rev: 3 })],
+        ['will not parse', '{ not json']
+    ])('warming skips a project whose private file %s, leaves the file and reads the others', async (_state, text) => {
+        const opened = await store.openProject({ folder });
+        await store.save(opened.summary.projectId, 0, linked('x'));
+        const other = join(root, 'other');
+        await mkdir(other);
+        const healthy = await store.openProject({ folder: other });
+        const path = privatePathOf(documentPathInFolder(folder));
+        await writeFile(path, text);
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const restarted = new ProjectStore(home, projectLinks(), projectOverlays(home), fake);
+            await restarted.warmIndex();
+            expect(restarted.index.has(opened.summary.projectId)).toBe(false);
+            expect(restarted.index.has(healthy.summary.projectId)).toBe(true);
+            expect(warn).toHaveBeenCalledTimes(1);
+        } finally {
+            warn.mockRestore();
+        }
+
+        expect(await readFile(path, 'utf8')).toBe(text);
     });
 });
 
@@ -1756,6 +1793,29 @@ describe('the machine of a node', () => {
         expect(writes).toBe(1);
         expect(store.remote.machineOf(projectId, 'n1')).toBeNull();
         expect((await documentOnDisk(folder)).views).toEqual([]);
+    });
+
+    test('stays when a save broke off after its write was promised, since that write still lands', async () => {
+        store.closeAll();
+        let failAt = 0;
+        let writes = 0;
+        store = new ProjectStore(home, links, projectOverlays(home), fake, {
+            ...PROJECT_WRITE_IO,
+            write: async (...args) => {
+                writes += 1;
+                if (writes === failAt) {
+                    throw new Error('disk full');
+                }
+                await PROJECT_WRITE_IO.write(...args);
+            }
+        });
+        const opened = await store.openProject({ folder });
+        const projectId = opened.summary.projectId;
+        failAt = writes + 2;
+        await expect(store.save(projectId, opened.document.rev, bound('machine-b'))).rejects.toThrow('disk full');
+
+        const again = await store.openProject({ projectId });
+        expect(canvas(again.document).nodes[0]).toMatchObject({ id: 'n1', machine: 'machine-b' });
     });
 
     test('goes with its node', async () => {

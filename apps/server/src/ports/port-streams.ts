@@ -501,5 +501,10 @@ export class PortStreams {
                 ...(message === undefined ? {} : { message })
             });
         }
+
+        // What this stream held counted against every stream of its client, and one paused over that hears of nothing else.
+        for (const other of [...(this.clients.get(stream.client.id)?.streams.values() ?? [])]) {
+            this.balance(other);
+        }
     }
 }

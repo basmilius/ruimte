@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { STUCK_THRESHOLDS, StuckJudge, type AgentState, type ObservedGroup, type ObservedProcess, type Observation } from './stuck.ts';
+import { StuckJudge, type AgentState, type ObservedGroup, type ObservedProcess, type Observation } from './stuck.ts';
 
 const MINUTE = 60_000;
 const T0 = 1_800_000_000_000;
@@ -12,6 +12,7 @@ function proc(pid: number, overrides: Partial<ObservedProcess> = {}): ObservedPr
         ppid: 100,
         name: `p${pid}`,
         ownFamily: null,
+        args: null,
         readable: true,
         cpu: 0,
         memory: 100 * 1024 ** 2,
@@ -205,11 +206,25 @@ describe('orphans', () => {
 
 describe('a probe that hangs', () => {
     test('git or an agent CLI the daemon started, past twice its timeout', () => {
-        const git = proc(400, { name: 'git', startTime: (T0 - 5 * MINUTE) * 1000 });
-        const probe = proc(401, { name: '2.1.269', ownFamily: 'claude', startTime: (T0 - MINUTE) * 1000 });
-        const alerts = new StuckJudge().observe(observation(T0, null, [], { daemon: [proc(100, { ppid: 50 }), git, probe] }));
-        expect(alerts).toMatchObject([{ kind: 'probe-hung', pid: 400 }]);
-        expect(STUCK_THRESHOLDS.hungGitMs).toBeLessThan(5 * MINUTE);
+        const git = proc(400, { name: 'git', args: ['git', 'status'], startTime: (T0 - 11 * MINUTE) * 1000 });
+        const probe = proc(401, { name: '2.1.269', ownFamily: 'claude', startTime: (T0 - 7 * MINUTE) * 1000 });
+        const young = proc(402, { name: '2.1.269', ownFamily: 'claude', startTime: (T0 - MINUTE) * 1000 });
+        const alerts = new StuckJudge().observe(observation(T0, null, [], { daemon: [proc(100, { ppid: 50 }), git, probe, young] }));
+        expect(alerts.map((alert) => [alert.kind, alert.pid])).toEqual([
+            ['probe-hung', 400],
+            ['probe-hung', 401]
+        ]);
+    });
+
+    test('nothing inside the time it was given: a slow git read, the update of a CLI, and a clone of any length with what it started', () => {
+        const daemon = [
+            proc(100, { ppid: 50 }),
+            proc(400, { name: 'git', args: ['git', '-c', 'safe.bareRepository=explicit', 'log'], startTime: (T0 - 5 * MINUTE) * 1000 }),
+            proc(401, { name: '2.1.269', ownFamily: 'claude', args: ['claude', 'update'], startTime: (T0 - 10 * MINUTE) * 1000 }),
+            proc(402, { name: 'git', args: ['git', '-c', 'core.pager=cat', 'clone', '--progress', '--', 'url'], startTime: (T0 - 90 * MINUTE) * 1000 }),
+            proc(403, { ppid: 402, name: 'git', args: ['git', 'index-pack', '--stdin'], startTime: (T0 - 90 * MINUTE) * 1000 })
+        ];
+        expect(new StuckJudge().observe(observation(T0, null, [], { daemon }))).toEqual([]);
     });
 
     test('a git the machine slept on is no hang, until it was awake that long itself', () => {
@@ -222,8 +237,8 @@ describe('a probe that hangs', () => {
         judge.reset();
         expect(judge.observe(observation(woke, null, [], { daemon: [git], awakeMs: T0 + 2000 }))).toEqual([]);
 
-        const later = observation(woke + 5 * MINUTE, 5 * MINUTE, [], { daemon: [git], awakeMs: T0 + 2000 + 5 * MINUTE });
-        expect(judge.observe(later)).toMatchObject([{ kind: 'probe-hung', pid: 400, value: 2000 + 5 * MINUTE }]);
+        const later = observation(woke + 10 * MINUTE, 10 * MINUTE, [], { daemon: [git], awakeMs: T0 + 2000 + 10 * MINUTE });
+        expect(judge.observe(later)).toMatchObject([{ kind: 'probe-hung', pid: 400, value: 2000 + 10 * MINUTE }]);
     });
 });
 

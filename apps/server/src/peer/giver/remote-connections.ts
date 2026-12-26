@@ -158,7 +158,8 @@ export class RemoteConnections {
     }
 
     closeAll(): void {
-        for (const machineId of new Set([...this.links.keys(), ...this.attempts.keys()])) {
+        // A machine that is only waited for has a standing, and neither a link nor an attempt.
+        for (const machineId of new Set([...this.links.keys(), ...this.attempts.keys(), ...this.options.status.machineIds()])) {
             this.close(machineId);
         }
     }
