@@ -36,7 +36,7 @@ const DOMAIN_TOOLS: Record<ActionDomain, { name: string; description: string }> 
     sessions: {
         name: 'run_sessions',
         description:
-            'Run the AI Chats and terminals of this project: read what a chat waits on, stop a turn, a sub-agent, a background task or a terminal, handle queued messages, answer a question in the user’s words, compact, change the model, fork, summarize a fork, read what a turn changed or what a sub-agent wrote, resume a terminal agent, and restart a terminal whose shell ended. Approvals are the user’s to answer in the app.'
+            'Run the AI Chats and terminals of this project: read what a chat waits on, stop a turn, a sub-agent, a background task or a terminal, handle queued messages, answer a question in the user’s words, allow or deny an approval the way the user decides, compact, change the model, fork, summarize a fork, read what a turn changed or what a sub-agent wrote, resume a terminal agent, and restart a terminal whose shell ended.'
     },
     plans: { name: 'manage_plans', description: 'Read the plans of an AI Chat, set the state of its steps and write a note on a step.' },
     agents: { name: 'inspect_agents', description: 'Read the status of the agents in this project and the tool calls of an AI Chat.' },
