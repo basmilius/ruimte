@@ -283,6 +283,17 @@ import XCTest
         XCTAssertNotNil(started, model.problem ?? "")
     }
 
+    func testANewChatsProblemGoesWithThePlaceItWasAbout() {
+        let model = NowNewChatModel(machineID: "mac")
+        model.problem = "Refused"
+        model.projectID = "project"
+        XCTAssertNil(model.problem)
+        model.projectID = nil
+        model.problem = "Refused"
+        model.machineID = "studio"
+        XCTAssertNil(model.problem)
+    }
+
     /// The edits and drafts on disk for a machine, read by a store of its own, since a page that reads through the
     /// app's store takes a machine that left back.
     private func onDisk(_ machineID: String) async -> Int {

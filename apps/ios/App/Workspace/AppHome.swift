@@ -84,17 +84,9 @@ struct AppHome: View {
             projects.reconcile(runtime: runtime)
             now.reconcile(runtime: runtime)
         }
-        .onChange(of: now.entries) { _, entries in
-            if now.loaded {
-                ProjectWidgetRecorder.record(entries)
-                ChatTargetRecorder.record(now)
-                NotificationSounds.recordNodes(
-                    entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
-            }
-        }
-        .onChange(of: now.board) { _, board in
-            if now.loaded { NeedsYouWidgetRecorder.record(board) }
-        }
+        .onChange(of: now.entries) { recordNow() }
+        // A machine whose last project closed while this phone was away answers without changing the entries.
+        .onChange(of: now.unheard) { recordNow() }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
         .modifier(
             AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
@@ -139,7 +131,7 @@ struct AppHome: View {
             if current == .active {
                 Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
                 // A quiet board changes nothing, and its widget would look older than it is.
-                if now.loaded { NeedsYouWidgetRecorder.record(now.board) }
+                if now.loaded { NeedsYouWidgetRecorder.record(now) }
             }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
@@ -149,6 +141,15 @@ struct AppHome: View {
             runtime.voice.sceneClosed(sceneID)
             runtime.connections.setScene(sceneID, foreground: false)
         }
+    }
+
+    private func recordNow() {
+        guard now.loaded else { return }
+        ProjectWidgetRecorder.record(now)
+        NeedsYouWidgetRecorder.record(now)
+        ChatTargetRecorder.record(now)
+        NotificationSounds.recordNodes(
+            now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)
     }
 
     private var voicePanel: Binding<Bool> {

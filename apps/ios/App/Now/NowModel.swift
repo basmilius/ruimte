@@ -175,6 +175,8 @@ final class NowModel {
     var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
+    /// The machines that did not answer yet. The app group keeps what it held of them.
+    var unheard: Set<String> { Set(feeds.filter { !$0.value.loaded }.keys) }
 
     /// Where a node stands, reading the machine again when the last answer does not hold it yet: a notification can
     /// arrive before Now ever asked, or name a chat made a moment ago.

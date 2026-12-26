@@ -413,6 +413,39 @@ final class NowBoardTests: XCTestCase {
         XCTAssertTrue(snapshot.says(NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 2))))
     }
 
+    func testTheNeedsYouWidgetKeepsWhatWasKnownOfAMachineThatDidNotAnswerYet() {
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [
+                    project(
+                        "app", name: "App", opened: 1,
+                        views: [view("asks", kind: "chat"), view("busy", kind: "chat")])
+                ], attention: NowAttention(statuses: ["asks": .needsYou, "busy": .running]))
+        ])
+        let before = NeedsYouWidgetSnapshot(
+            items: ["mac", "away"].map {
+                NeedsYouWidgetItem(
+                    machineID: $0, projectID: "old", nodeID: "old", target: "chat", title: "Old", projectName: "Old",
+                    detail: "")
+            }, workingByMachine: ["mac": ["old": 4], "away": ["old": 2]], updatedAt: .distantPast)
+        let snapshot = NeedsYouWidgetRecorder.snapshot(board, unheard: ["away"], before: before)
+        XCTAssertEqual(snapshot.items.map(\.id), ["mac:asks", "away:old"])
+        XCTAssertEqual(snapshot.working, 3)
+        XCTAssertEqual(snapshot.workingProjects, 2)
+
+        let answered = NeedsYouWidgetRecorder.snapshot(board, before: snapshot)
+        XCTAssertEqual(answered.items.map(\.id), ["mac:asks"])
+        XCTAssertEqual(answered.working, 1)
+    }
+
+    func testAPushOfAMachineThatDidNotAnswerYetStillFindsItsProject() {
+        let map = NotificationSounds.nodeProjects(
+            [(machineID: "mac", nodeID: "chat", projectID: "app")], unheard: ["away"],
+            before: ["mac:gone": "app", "away:chat": "site"])
+        XCTAssertEqual(map, ["mac:chat": "app", "away:chat": "site"])
+    }
+
     func testAWorkingRowSaysOnlyWhatTheMachineToldAndTimesOnlyWorkWithAStart() {
         let projects = [
             project(

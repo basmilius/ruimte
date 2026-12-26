@@ -35,6 +35,8 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
     public var working: Int
     /// The projects the working ones are in; nil in a snapshot written before it was kept.
     public var workingProjects: Int?
+    /// How many work in each project of each machine; nil in a snapshot written before it was kept.
+    public private(set) var workingByMachine: [String: [String: Int]]?
     public var updatedAt: Date
 
     public init(
@@ -46,11 +48,18 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
         self.updatedAt = updatedAt
     }
 
+    public init(items: [NeedsYouWidgetItem], workingByMachine: [String: [String: Int]], updatedAt: Date) {
+        let counts = workingByMachine.values.flatMap(\.values)
+        self.init(items: items, working: counts.reduce(0, +), workingProjects: counts.count, updatedAt: updatedAt)
+        self.workingByMachine = workingByMachine
+    }
+
     public var projects: Int { Set(items.map { "\($0.machineID):\($0.projectID)" }).count }
 
     /// Whether two snapshots say the same, whenever each was taken.
     public func says(_ other: NeedsYouWidgetSnapshot) -> Bool {
         items == other.items && working == other.working && workingProjects == other.workingProjects
+            && workingByMachine == other.workingByMachine
     }
 
     public static let nowURL = URL(string: "ruimte://now")!
@@ -67,11 +76,12 @@ public enum NeedsYouWidgetStore {
 
     /// Leaves out the machines that are gone, so a removed machine or a sign-out leaves nothing behind.
     public static func keep(machineIDs: Set<String>) {
-        guard var current = snapshot() else { return }
-        let items = current.items.filter { machineIDs.contains($0.machineID) }
-        guard items != current.items || machineIDs.isEmpty else { return }
-        current.items = items
-        if machineIDs.isEmpty { current.working = 0 }
-        save(current)
+        guard let current = snapshot() else { return }
+        let next = NeedsYouWidgetSnapshot(
+            items: current.items.filter { machineIDs.contains($0.machineID) },
+            workingByMachine: (current.workingByMachine ?? [:]).filter { machineIDs.contains($0.key) },
+            updatedAt: current.updatedAt)
+        guard !current.says(next) else { return }
+        save(next)
     }
 }

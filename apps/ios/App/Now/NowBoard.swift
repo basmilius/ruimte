@@ -93,6 +93,14 @@ struct ProjectViewEntry: Identifiable, Hashable {
         return !waiting.contains("\(target.machineID):\(child.id)")
     }
 
+    /// Whether it waits on a person by its own status or through a child, snoozed or not.
+    func waits(besides waiting: Set<String>) -> Bool { status == .needsYou || waitsOnChild(besides: waiting) }
+
+    var works: Bool { status == .running || delegating }
+
+    /// What works can be put aside before it asks, and a snooze that stands can always be ended.
+    var canSnooze: Bool { snoozedUntil != nil || works || waits(besides: []) }
+
     /// The chat a request on its card is answered in.
     var requestChatID: String { asking ?? target.itemID }
 
@@ -177,15 +185,15 @@ struct NowBoard: Equatable {
     static func build(_ machines: [NowMachineInput]) -> NowBoard {
         var board = NowBoard()
         let all = entries(machines)
-        let waiting = Set(all.filter { $0.status == .needsYou }.map { "\($0.target.machineID):\($0.target.itemID)" })
+        let waiting = Self.waiting(all)
         for entry in all {
-            if entry.status == .needsYou || entry.waitsOnChild(besides: waiting) {
+            if entry.waits(besides: waiting) {
                 if entry.snoozedUntil == nil {
                     board.needsYou.append(entry)
                 } else {
                     board.snoozed.append(entry)
                 }
-            } else if entry.status == .running || entry.delegating {
+            } else if entry.works {
                 board.working.append(entry)
             } else {
                 if entry.unseen { board.finished.append(entry) }
@@ -198,6 +206,11 @@ struct NowBoard: Equatable {
         let listed = board.needsYou + board.working + board.finished + board.recentlyFinished + board.snoozed
         board.namesMachines = Set(listed.map(\.target.machineID)).count > 1
         return board
+    }
+
+    /// What waits by its own status, as the `machineID:itemID` that `waitsOnChild` compares with.
+    static func waiting(_ entries: [ProjectViewEntry]) -> Set<String> {
+        Set(entries.filter { $0.status == .needsYou }.map { "\($0.target.machineID):\($0.target.itemID)" })
     }
 
     /// What the app icon's badge counts, as push ledger keys. A finished turn counts only on a node a project lists: a

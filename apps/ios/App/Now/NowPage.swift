@@ -223,10 +223,10 @@ struct NowEntryMenu: View {
             lucideIcon: entry.iconName, action: open)
         Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
         let request = entry.kind == "chat" ? entry.requests.first : nil
-        if entry.status == .needsYou || request?.approval != nil {
+        if entry.canSnooze || request?.approval != nil {
             Divider()
         }
-        if entry.status == .needsYou {
+        if entry.canSnooze {
             SnoozeMenu(until: entry.snoozedUntil) {
                 now.snoozes(for: entry.target.machineID)?.snooze(entry.target.itemID, until: $0)
             } wake: {
