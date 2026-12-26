@@ -1,8 +1,8 @@
 import { Icon, IconButton } from '@adecore/ui';
 import { nodeChats, nodeColorOf, type DesignPlace, type ProjectNode } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { ChevronRight, FileCode2, RotateCw, SwatchBook, TriangleAlert } from 'lucide-react';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { FileCode2, RotateCw, SwatchBook, TriangleAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { accentColor, accentHeaderStyle, accentShades } from '@/canvas-model/accents';
@@ -18,18 +18,13 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { activeDesignChat, useDesignChat } from '@/state/design-chat';
 import { useDesignFolder } from '@/state/design-places';
 import { storedJson } from '@/state/stored-json';
+import { GUTTER, LINE_H, STACK_GAP } from '@/surface/canvas/beside-metrics';
+import { FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
+import { CardLine } from '@/surface/canvas/DerivedCardLook';
 import { DerivedSet, type DerivedCard } from '@/surface/canvas/DerivedSet';
 import { KindIcon } from '@/surface/canvas/KindIcon';
 import { NodeHeaderControls, NodePlate } from '@/surface/nodes/node-chrome';
 
-const FRAME = 'flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-clip-padding shadow-node';
-const HEADER = 'flex h-[39px] shrink-0 items-center gap-2 border-b border-border bg-surface-raised pr-1 pl-3 text-sm text-text';
-
-const GUTTER = 72;
-const LINE_H = 40;
-const STACK_GAP = 8;
-/* Where a line meets a card, and the node: the middle of a 39px header, which a closed page of 40 is all of. */
-const HEADER_MIDDLE = 20;
 const OPEN_SIZE = { w: 720, h: 560 };
 const OPEN_MIN = { w: 360, h: 320 };
 /* The card is placed by its top-left corner beside the node, so only its right and bottom edges move. */
@@ -84,7 +79,7 @@ const PageSizeSchema = z.object({ w: z.number().min(OPEN_MIN.w), h: z.number().m
 
 /* The size a person gave the open page beside a design node: this client's, per canvas and node, never in the project. */
 function storedPageSize(viewId: string, nodeId: string) {
-    return storedJson<{ w: number; h: number }>(`ruimte.designPage.${viewId}.${nodeId}`, PageSizeSchema);
+    return storedJson(`ruimte.designPage.${viewId}.${nodeId}`, PageSizeSchema);
 }
 
 /*
@@ -135,6 +130,7 @@ export function DesignBeside({ id, z }: { id: string; z: number }) {
         return null;
     }
     const accent = accentColor(nodeColorOf(node));
+    const stroke = accent === undefined ? undefined : accentShades(accent).line;
 
     if (pages.length === 0) {
         const text = problem === null ? t('design.empty') : t('design.listFailed', { reason: problem });
@@ -144,7 +140,7 @@ export function DesignBeside({ id, z }: { id: string; z: number }) {
                 owner={id}
                 z={z}
                 lineDown={HEADER_MIDDLE}
-                {...(accent === undefined ? {} : { stroke: accentShades(accent).line })}
+                stroke={stroke}
                 cards={[
                     {
                         key: 'empty',
@@ -160,7 +156,6 @@ export function DesignBeside({ id, z }: { id: string; z: number }) {
     }
 
     const chatId = activeDesignChat(design, picked);
-    const openPage = (page: string | null): void => setOpen(page);
     const resize = ({ w, h }: Rect): void => {
         setSize({ w, h });
         if (viewId !== null) {
@@ -178,9 +173,9 @@ export function DesignBeside({ id, z }: { id: string; z: number }) {
             label: pageName(page),
             lineDown: HEADER_MIDDLE,
             content: isOpen ? (
-                <div className={clsx(FRAME, 'bg-surface')} style={accent === undefined ? undefined : { borderColor: accentShades(accent).frameBorder }}>
+                <div className={clsx(FRAME, 'bg-surface')} style={frameStyle(accent)}>
                     <header className={clsx(HEADER, 'group/header')} style={accent === undefined ? undefined : accentHeaderStyle(accent)}>
-                        <KindIcon toggle={{ folded: false, label: t('design.node.closePage'), onToggle: () => openPage(null) }}>
+                        <KindIcon toggle={{ folded: false, label: t('design.node.closePage'), onToggle: () => setOpen(null) }}>
                             <Icon icon={FileCode2} size={14} />
                         </KindIcon>
                         <span className="min-w-0 grow truncate font-medium">{pageName(page)}</span>
@@ -190,14 +185,16 @@ export function DesignBeside({ id, z }: { id: string; z: number }) {
                     </div>
                 </div>
             ) : (
-                <PageLine page={page} accent={accent} onOpen={() => openPage(page)} />
+                <CardLine icon={<Icon icon={FileCode2} size={14} />} accent={accent} onOpen={() => setOpen(page)}>
+                    <span className="min-w-0 grow truncate">{pageName(page)}</span>
+                </CardLine>
             ),
             // Its frame holds what the page's own script set, which drawing it again would lose; one page of a design is open at most.
             ...(isOpen ? { resize: { edges: OPEN_EDGES, minimum: OPEN_MIN, apply: resize }, live: true } : {})
         };
     });
 
-    return <DerivedSet owner={id} z={z} cards={cards} lineDown={HEADER_MIDDLE} {...(accent === undefined ? {} : { stroke: accentShades(accent).line })} />;
+    return <DerivedSet owner={id} z={z} cards={cards} lineDown={HEADER_MIDDLE} stroke={stroke} />;
 }
 
 /* Where the chat will write, as a line beside a design without pages yet; nothing opens from it. A folder that could not be read says so, with a way to read it again. */
@@ -210,32 +207,5 @@ function EmptyLine({ text, failed, onRetry }: { text: string; failed: boolean; o
             <span className="min-w-0 grow truncate">{text}</span>
             {failed && <IconButton icon={RotateCw} size="sm" label={t('action.retry')} onClick={onRetry} />}
         </div>
-    );
-}
-
-function PageLine({ page, accent, onOpen }: { page: string; accent: string | undefined; onOpen: () => void }) {
-    // A closed page is all header, so a colored one is tinted as a colored node's header is.
-    const shades = accent === undefined ? null : accentShades(accent);
-    return (
-        <button
-            type="button"
-            aria-expanded={false}
-            className={clsx(
-                FRAME,
-                'group/header flex-row items-center gap-2 px-3 text-left text-sm text-text',
-                shades === null ? 'bg-surface hover:bg-surface-raised' : 'bg-(--page-tint) hover:bg-(--page-hover)'
-            )}
-            style={
-                shades === null ? undefined : ({ borderColor: shades.frameBorder, '--page-tint': shades.header, '--page-hover': shades.hover } as CSSProperties)
-            }
-            onClick={onOpen}
-        >
-            {/* The page's icon, which shows the chevron to open it while the pointer is on the line, as a node's header does. */}
-            <span aria-hidden className="relative flex size-3.5 shrink-0 items-center justify-center text-text-muted">
-                <Icon icon={FileCode2} size={14} className="transition-opacity group-hover/header:opacity-0" />
-                <Icon icon={ChevronRight} size={14} className="absolute opacity-0 transition-opacity group-hover/header:opacity-100" />
-            </span>
-            <span className="min-w-0 grow truncate">{pageName(page)}</span>
-        </button>
     );
 }

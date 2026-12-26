@@ -3,7 +3,8 @@ import type { ChatAttachmentUpload } from '@ruimte/contracts';
 import { Eraser, Send } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { layoutPoint, strokesBox, type Point, type Rect } from '@/design/design-page';
+import type { Point } from '@/canvas-model/math';
+import { layoutPoint, strokesBox, type Rect } from '@/design/design-page';
 
 function paintStrokes(element: HTMLCanvasElement, strokes: readonly (readonly Point[])[]): void {
     const context = element.getContext('2d');

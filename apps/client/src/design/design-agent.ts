@@ -91,17 +91,17 @@ export function openDesignButton(taskId: string): HTMLElement | null {
  * Opens the design of a hidden design agent over the window, on `page`, which `picked` says a person picked
  * themselves. A folder that is gone by now says so in a toast instead, and opens nothing.
  */
-export async function openAgentDesign(design: AgentDesign, page: { file: string | null; picked: boolean }, goneText: string): Promise<void> {
+export async function openAgentDesign(design: AgentDesign, page: { file: string | null; picked: boolean }): Promise<void> {
     const read = await listDesignFolder(design.endpointId, design.folder);
 
     if (read.kind === 'missing') {
-        useToasts.getState().show({ kind: 'error', title: goneText });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:design.card.gone') });
 
         return;
     }
 
     useDesignChat.getState().openAgentPage(design.agentId, page.file, page.picked);
-    agentDesignDialog.open(design);
+    agentDesignDialog.set(design);
 }
 
 export interface KeepDesign {

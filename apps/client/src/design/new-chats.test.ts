@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectView, SplitLayout } from '@ruimte/contracts';
+import type { ProjectView } from '@ruimte/contracts';
 import { startNewDesignChats } from '@/design/new-chats';
+import { singleLayout } from '@/layout/split';
 import { activeDesignChat, useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 
@@ -14,10 +15,6 @@ function designWith(...later: string[]): ProjectView {
     return { kind: 'design', id: 'desktop', name: 'Desktop', path: 'desktop', node: {}, chats: later.map(chatOf) } as unknown as ProjectView;
 }
 
-function layoutOf(viewId: string): SplitLayout {
-    return { columns: [{ size: 1, cells: [{ viewId, size: 1 }] }], focus: { column: 0, cell: 0 } };
-}
-
 function shownIn(...later: string[]): string {
     return activeDesignChat({ id: 'desktop', chats: ['desktop', ...later].map((id) => ({ id })) }, useDesignChat.getState().picked);
 }
@@ -26,7 +23,7 @@ let stop: () => void;
 
 beforeEach(() => {
     useDesignChat.setState({ picked: {} });
-    useDocument.setState({ views: [OTHER, designWith('second')], layout: layoutOf('lead') });
+    useDocument.setState({ views: [OTHER, designWith('second')], layout: singleLayout('lead') });
     stop = startNewDesignChats();
 });
 
@@ -52,7 +49,7 @@ describe('a chat that joins a design', () => {
             useDesignChat.getState().pick('desktop', 'desktop');
         }
 
-        useDocument.setState({ layout: layoutOf('desktop') });
+        useDocument.setState({ layout: singleLayout('desktop') });
         useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
 
         expect(shownIn('second', 'third')).toBe(chatId);

@@ -6,15 +6,11 @@ import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
+import { FOLDER, page } from '../../testing/design-folder';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-
-const FOLDER = '/work/atlas/.ruimte/private/designs/pricing';
-
-function page(name: string, mtime: number): FsEntry {
-    return { name, path: `${FOLDER}/${name}`, kind: 'file', size: 10, mtime, hidden: false, ignored: false };
-}
 
 const DESIGN: ProjectView = { kind: 'design', id: 'pricing', name: 'Pricing', path: 'pricing', node: { provider: 'claude' } };
 
@@ -75,55 +71,72 @@ function button(label: string): HTMLElement | null {
     );
 }
 
+async function remount(): Promise<void> {
+    await mounted.unmount();
+    mounted = mount();
+    await mounted.renderApp();
+}
+
+interface Posted {
+    method: string;
+    params?: { styles?: object; [name: string]: unknown };
+}
+
+const ELEMENT = {
+    selector: 'body > h1:nth-of-type(1)',
+    option: null,
+    name: 'h1',
+    html: '<h1>Pricing</h1>',
+    text: 'Pricing',
+    rect: { x: 0, y: 0, width: 100, height: 20 },
+    style: { fontSize: '16px' }
+};
+
+/* A stand-in beside the real frame, which waits for a measured width this DOM never has: what it was told, and what it says. */
+async function standInPage(): Promise<{ stand: HTMLIFrameElement; posted: Posted[]; say(method: string, params: object): Promise<void> }> {
+    await until(() => shownPage() === '2a Dense');
+
+    const posted: Posted[] = [];
+    const frame = { postMessage: (message: Posted) => posted.push(message) };
+    const stand = document.createElement('iframe');
+
+    Object.defineProperty(stand, 'contentWindow', { value: frame });
+    mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
+
+    return {
+        stand,
+        posted,
+        say: (method, params) =>
+            act(async () => {
+                window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method, params } }));
+            })
+    };
+}
+
+async function comment(say: (method: string, params: object) => Promise<void>, text: string): Promise<void> {
+    await say(DESIGN_METHODS.pick, { tool: 'comment', element: ELEMENT });
+    await until(() => document.querySelector('textarea[placeholder="What should change here?"]') !== null);
+    await typeInto(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What should change here?"]')!, text);
+    await clickOn(button('Add comment'));
+}
+
 describe('a design view', () => {
     test('gives a page the camera a person left it at when the view opens again', async () => {
         const camera = { x: -120, y: 40, zoom: 0.5 };
-        const posted: { method: string; params?: unknown }[] = [];
-        const frame = { postMessage: (message: { method: string; params?: unknown }) => posted.push(message) };
+        const before = await standInPage();
 
-        // The real frame waits for a measured width, which this DOM never has; a stand-in beside it speaks for the page.
-        const openPage = async (): Promise<void> => {
-            await until(() => shownPage() !== null);
+        await before.say(DESIGN_METHODS.camera, camera);
+        await remount();
 
-            const stand = document.createElement('iframe');
-            const box = mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling;
+        const { posted, say } = await standInPage();
 
-            Object.defineProperty(stand, 'contentWindow', { value: frame });
-            box?.prepend(stand);
-        };
-
-        const say = (method: string, params: object): Promise<void> =>
-            act(async () => {
-                window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method, params } }));
-            });
-
-        await openPage();
-        await say(DESIGN_METHODS.camera, camera);
-        await mounted.unmount();
-
-        mounted = mount();
-        await mounted.renderApp();
-        await openPage();
         await say(DESIGN_METHODS.ready, { canvas: true, tweaks: null });
 
         expect(posted.find((message) => message.method === DESIGN_METHODS.camera)?.params).toEqual(camera);
     });
 
     test('moves a board by a drag the page hands over, and draws it back into the page', async () => {
-        const posted: { method: string; params?: unknown }[] = [];
-        const frame = { postMessage: (message: { method: string; params?: unknown }) => posted.push(message) };
-
-        await until(() => shownPage() !== null);
-
-        const stand = document.createElement('iframe');
-
-        Object.defineProperty(stand, 'contentWindow', { value: frame });
-        mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
-
-        const say = (method: string, params: object): Promise<void> =>
-            act(async () => {
-                window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method, params } }));
-            });
+        const { posted, say } = await standInPage();
 
         await say(DESIGN_METHODS.ready, { canvas: true, tweaks: null, camera: { x: 48, y: 48, zoom: 1 } });
         await say(DESIGN_METHODS.pan, { dx: 30, dy: -10 });
@@ -132,18 +145,10 @@ describe('a design view', () => {
     });
 
     test('a press in the page focuses its cell and leaves the keyboard in the page', async () => {
-        await until(() => shownPage() !== null);
+        const { stand, say } = await standInPage();
 
-        const frame = { postMessage: () => undefined };
-        const stand = document.createElement('iframe');
-
-        Object.defineProperty(stand, 'contentWindow', { value: frame });
-        mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
         act(() => useDocument.getState().setBodyFocused(false));
-
-        await act(async () => {
-            window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method: DESIGN_METHODS.press, params: {} } }));
-        });
+        await say(DESIGN_METHODS.press, {});
 
         expect(useDocument.getState().bodyFocused).toBe(true);
         expect(document.activeElement).toBe(stand);
@@ -151,9 +156,7 @@ describe('a design view', () => {
 
     test('says why a page larger than a page may be does not show', async () => {
         machine.answer('fs.read', () => ({ kind: 'too-large' as const, size: 17 * 1024 * 1024, mtime: 300 }));
-        await mounted.unmount();
-        mounted = mount();
-        await mounted.renderApp();
+        await remount();
 
         await until(() => mounted.host.textContent?.includes('a page holds at most') === true);
 
@@ -165,9 +168,7 @@ describe('a design view', () => {
         const fetched = spyOn(globalThis, 'fetch').mockImplementation((async () => new Response(html)) as unknown as typeof fetch);
 
         machine.answer('fs.read', () => ({ kind: 'too-large' as const, size: 3 * 1024 * 1024, mtime: 300 }));
-        await mounted.unmount();
-        mounted = mount();
-        await mounted.renderApp();
+        await remount();
 
         await until(() => fetched.mock.calls.length > 0 && mounted.host.querySelector('[role="progressbar"]') === null);
 
@@ -188,9 +189,7 @@ describe('a design view', () => {
 
             return { kind: 'text' as const, text: '<p>a page</p>', encoding: 'utf-8' as const, size: 13, mtime: 300 };
         });
-        await mounted.unmount();
-        mounted = mount();
-        await mounted.renderApp();
+        await remount();
 
         await until(() => mounted.host.textContent?.includes('The line dropped') === true);
         await clickOn(button('Read again')!);
@@ -201,9 +200,7 @@ describe('a design view', () => {
 
     test('says a folder that cannot be read could not be read, not that the design has no pages', async () => {
         listError = new TransportError('not-readable', 'That folder cannot be read');
-        await mounted.unmount();
-        mounted = mount();
-        await mounted.renderApp();
+        await remount();
 
         await until(() => mounted.host.textContent?.includes('The pages could not be read') === true);
 
@@ -236,9 +233,7 @@ describe('a design view', () => {
 
     test('shows an empty design for a folder that is not there yet', async () => {
         listError = new TransportError('not-found', 'That folder is not there');
-        await mounted.unmount();
-        mounted = mount();
-        await mounted.renderApp();
+        await remount();
 
         await until(() => mounted.host.textContent?.includes('No pages yet') === true);
 
@@ -275,39 +270,10 @@ describe('a design view', () => {
     });
 
     test('stays on the page while a comment on it waits to be sent', async () => {
-        await until(() => shownPage() === '2a Dense');
+        const { say } = await standInPage();
 
-        const frame = { postMessage: () => undefined };
-        const stand = document.createElement('iframe');
-        const element = {
-            selector: 'h1',
-            option: null,
-            name: 'h1',
-            html: '<h1>Pricing</h1>',
-            text: 'Pricing',
-            rect: { x: 0, y: 0, width: 100, height: 20 },
-            style: {}
-        };
-
-        Object.defineProperty(stand, 'contentWindow', { value: frame });
-        mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
         await clickOn(button('Comment'));
-        await act(async () => {
-            window.dispatchEvent(
-                new MessageEvent('message', {
-                    source: frame as never,
-                    data: { jsonrpc: '2.0', method: DESIGN_METHODS.pick, params: { tool: 'comment', element } }
-                })
-            );
-        });
-        await until(() => document.querySelector('textarea') !== null);
-        await act(async () => {
-            const area = document.querySelector('textarea')!;
-
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, 'Make it larger');
-            area.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        await clickOn(button('Add comment'));
+        await comment(say, 'Make it larger');
         await until(() => button('Send 1 comment') !== null);
 
         listing = [...PAGES, page('3a Airy.html', 400)];
@@ -433,55 +399,6 @@ describe('a design view on a machine that builds its pages', () => {
 });
 
 describe('the tools of the stage', () => {
-    interface Posted {
-        method: string;
-        params?: { styles?: object; pins?: object[] };
-    }
-
-    const ELEMENT = {
-        selector: 'body > h1:nth-of-type(1)',
-        option: null,
-        name: 'h1',
-        html: '<h1>Pricing</h1>',
-        text: 'Pricing',
-        rect: { x: 0, y: 0, width: 100, height: 20 },
-        style: { fontSize: '16px' }
-    };
-
-    /* A stand-in beside the real frame, which waits for a measured width this DOM never has: what it was told, and what it says. */
-    async function standInPage(): Promise<{ posted: Posted[]; say(method: string, params: object): Promise<void> }> {
-        await until(() => shownPage() === '2a Dense');
-
-        const posted: Posted[] = [];
-        const frame = { postMessage: (message: Posted) => posted.push(message) };
-        const stand = document.createElement('iframe');
-
-        Object.defineProperty(stand, 'contentWindow', { value: frame });
-        mounted.host.querySelector('button[aria-label^="Page: "]')?.parentElement?.nextElementSibling?.prepend(stand);
-
-        return {
-            posted,
-            say: (method, params) =>
-                act(async () => {
-                    window.dispatchEvent(new MessageEvent('message', { source: frame as never, data: { jsonrpc: '2.0', method, params } }));
-                })
-        };
-    }
-
-    async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
-        await act(async () => {
-            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-    }
-
-    async function comment(say: (method: string, params: object) => Promise<void>, text: string): Promise<void> {
-        await say(DESIGN_METHODS.pick, { tool: 'comment', element: ELEMENT });
-        await until(() => document.querySelector('textarea[placeholder="What should change here?"]') !== null);
-        await type(document.querySelector<HTMLTextAreaElement>('textarea[placeholder="What should change here?"]')!, text);
-        await clickOn(button('Add comment'));
-    }
-
     async function pickPage(from: string, to: string): Promise<void> {
         await clickOn(mounted.host.querySelector(`button[aria-label="Page: ${from}"]`));
         await until(() => document.querySelector(`[aria-label="${to}"] [role="menuitem"]`) !== null);
@@ -493,7 +410,7 @@ describe('the tools of the stage', () => {
         const field = [...mounted.host.querySelectorAll('label')].find((label) => label.textContent === 'font-size');
         const input = field?.parentElement?.querySelector('input') ?? field?.querySelector('input') ?? null;
 
-        await type(input!, value);
+        await typeInto(input!, value);
         await pressKey(input!, 'Enter');
     }
 

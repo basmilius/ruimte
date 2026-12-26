@@ -17,6 +17,7 @@ import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -69,7 +70,7 @@ function card(): HTMLElement | null {
     return mounted.host.querySelector<HTMLElement>('[data-design-card]');
 }
 
-/* Whether a person sees the element: the thread under an open design stays mounted, hidden. */
+/* Whether neither the element nor anything around it is `display: none`. */
 function inView(element: HTMLElement | null): boolean {
     for (let node = element; node !== null; node = node.parentElement) {
         if (node.style.display === 'none') {
@@ -88,18 +89,14 @@ function button(label: string): HTMLElement | null {
     );
 }
 
-function overlay(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
-}
-
 async function openDesign(): Promise<void> {
     await clickOn(button('Open design'));
-    await until(() => overlay() !== null);
+    await until(() => dialog() !== null);
 }
 
 /* The overlay is gone and the keyboard is back on the button it was opened from. */
 async function closedOnCard(): Promise<void> {
-    await until(() => overlay() === null);
+    await until(() => dialog() === null);
     await until(() => document.activeElement === button('Open design'));
 }
 
@@ -115,13 +112,13 @@ const ELEMENT = {
 
 /* The real frame waits for a measured width, which this DOM never has; a stand-in in the stage speaks for the page. */
 async function standInFrame(): Promise<(method: string, params: object) => Promise<void>> {
-    await until(() => overlay()?.querySelector('[aria-label^="Page: "]') != null);
+    await until(() => dialog()?.querySelector('[aria-label^="Page: "]') != null);
 
     const frame = { postMessage: () => undefined };
     const stand = document.createElement('iframe');
 
     Object.defineProperty(stand, 'contentWindow', { value: frame });
-    overlay()!.querySelector('[aria-label^="Page: "]')!.parentElement!.nextElementSibling!.prepend(stand);
+    dialog()!.querySelector('[aria-label^="Page: "]')!.parentElement!.nextElementSibling!.prepend(stand);
 
     return (method, params) =>
         act(async () => {
@@ -133,7 +130,7 @@ beforeEach(() => {
     localStorage.clear();
     useDesignAgents.setState({ folders: {} });
     useDesignChat.setState({ pages: {}, pickedPages: {} });
-    agentDesignDialog.close();
+    agentDesignDialog.set(null);
     restoreLayout = layOutChat();
     listing = [];
     machine = new FakeMachine();
@@ -251,12 +248,12 @@ describe('opening the design from the card', () => {
         await openDesign();
 
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === 'designer'));
-        await until(() => overlay()?.querySelector('[aria-label="Page: Sign up"]') != null);
-        expect(overlay()!.textContent).toContain('Design the sign in pages');
-        expect(overlay()!.querySelector('[data-chat-body="designer"]')).not.toBeNull();
+        await until(() => dialog()?.querySelector('[aria-label="Page: Sign up"]') != null);
+        expect(dialog()!.textContent).toContain('Design the sign in pages');
+        expect(dialog()!.querySelector('[data-chat-body="designer"]')).not.toBeNull();
         expect(inView(card())).toBe(true);
 
-        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Close') ?? null);
+        await clickOn(buttonWithText('Close', dialog()!));
         await closedOnCard();
 
         expect(machine.requests('project.save')).toEqual([]);
@@ -267,9 +264,9 @@ describe('opening the design from the card', () => {
         await open([taskRow('designer', 'done')]);
         await until(() => button('Open design') !== null);
         await openDesign();
-        await until(() => overlay()?.querySelector('[data-chat-body="designer"] .cm-content') != null);
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"] .cm-content') != null);
 
-        await pressKey(overlay()!.querySelector('[data-chat-body="designer"] .cm-content')!, 'Escape');
+        await pressKey(dialog()!.querySelector('[data-chat-body="designer"] .cm-content')!, 'Escape');
         await closedOnCard();
 
         expect(machine.requests('project.save')).toEqual([]);
@@ -282,13 +279,13 @@ describe('opening the design from the card', () => {
         await openDesign();
         const say = await standInFrame();
 
-        await clickOn(overlay()!.querySelector('[aria-label="Comment"]'));
+        await clickOn(dialog()!.querySelector('[aria-label="Comment"]'));
         await say(DESIGN_METHODS.pick, { tool: 'comment', element: ELEMENT });
-        await until(() => overlay()?.querySelector('textarea') != null);
+        await until(() => dialog()?.querySelector('textarea') != null);
 
         await say(DESIGN_METHODS.escape, {});
-        await until(() => overlay()?.querySelector('textarea') == null);
-        expect(overlay()).not.toBeNull();
+        await until(() => dialog()?.querySelector('textarea') == null);
+        expect(dialog()).not.toBeNull();
 
         await say(DESIGN_METHODS.escape, {});
         await closedOnCard();
@@ -299,15 +296,15 @@ describe('opening the design from the card', () => {
         await open([taskRow('designer', 'done')]);
         await until(() => button('Open design') !== null);
         await openDesign();
-        await until(() => overlay()?.querySelector('[aria-label="Page: Sign up"]') != null);
+        await until(() => dialog()?.querySelector('[aria-label="Page: Sign up"]') != null);
 
-        await clickOn(overlay()!.querySelector('[aria-label="Page: Sign up"]'));
+        await clickOn(dialog()!.querySelector('[aria-label="Page: Sign up"]'));
         await until(() => document.querySelector('[role="menu"]') !== null);
         await pressKey(document.querySelector('[role="menu"]')!, 'Escape');
         await until(() => document.querySelector('[role="menu"]') === null);
-        expect(overlay()).not.toBeNull();
+        expect(dialog()).not.toBeNull();
 
-        await pressKey(overlay()!, 'Escape');
+        await pressKey(dialog()!, 'Escape');
         await closedOnCard();
     });
 
@@ -345,7 +342,7 @@ describe('opening the design from the card', () => {
         await clickOn(button('Open design'));
         await until(() => document.body.textContent?.includes("The design's folder is gone.") === true);
 
-        expect(overlay()).toBeNull();
+        expect(dialog()).toBeNull();
         expect(card()).not.toBeNull();
     });
 });
@@ -384,9 +381,9 @@ describe('keeping the design', () => {
         expect(button('Keep as design')).toBeNull();
 
         await openDesign();
-        await until(() => overlay()?.querySelector('[data-chat-body="designer"]') != null);
-        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Go to view') ?? null);
-        await until(() => overlay() === null);
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"]') != null);
+        await clickOn(buttonWithText('Go to view', dialog()!));
+        await until(() => dialog() === null);
         await until(() => useDocument.getState().activeViewId === 'designer');
 
         expect(machine.requests('design.keep')).toHaveLength(1);
@@ -399,8 +396,8 @@ describe('keeping the design', () => {
         await until(() => button('Open design') !== null);
         await openDesign();
 
-        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Keep as design') ?? null);
-        await until(() => overlay() === null);
+        await clickOn(buttonWithText('Keep as design', dialog()!));
+        await until(() => dialog() === null);
         await until(() => useDocument.getState().activeViewId === 'designer');
     });
 
@@ -494,7 +491,7 @@ describe('opening the design from the card of a chat node on a canvas', () => {
         expect(card()!.closest('[data-chat-body="lead-node"]')).not.toBeNull();
 
         await openDesign();
-        await until(() => overlay()?.querySelector('[data-chat-body="designer"]') != null);
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"]') != null);
         const say = await standInFrame();
 
         await say(DESIGN_METHODS.escape, {});

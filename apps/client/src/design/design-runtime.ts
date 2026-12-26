@@ -11,7 +11,7 @@ import { SPACE_CONTROLS } from '@/surface/canvas/space-pan';
  * stage draws its popovers over the frame from the rectangles this reports. Every message is JSON-RPC
  * with a method of `DESIGN_METHODS`, checked again by the stage.
  */
-const RUNTIME = String.raw`(function () {
+export const DESIGN_RUNTIME = String.raw`(function () {
     if (window.__ruimteDesign) { return; }
     window.__ruimteDesign = true;
     var M = ${JSON.stringify(DESIGN_METHODS)};
@@ -333,7 +333,7 @@ const RUNTIME = String.raw`(function () {
         var root = document.documentElement;
         Object.keys(values).forEach(function (name) {
             var value = values[name];
-            root.style.setProperty('--tweak-' + name, typeof value === 'number' ? String(value) : String(value));
+            root.style.setProperty('--tweak-' + name, String(value));
             root.setAttribute('data-tweak-' + name, String(value));
         });
         window.ruimteTweaks = values;
@@ -398,11 +398,9 @@ const RUNTIME = String.raw`(function () {
     }
 })();`;
 
-export const DESIGN_RUNTIME = RUNTIME;
-
 /* The page with the design runtime at the end of its body, so it runs once the page's own markup is there. */
 export function withDesignRuntime(html: string): string {
-    const script = `<script data-ruimte-design>${RUNTIME}</script>`;
+    const script = `<script data-ruimte-design>${DESIGN_RUNTIME}</script>`;
     const end = html.search(/<\/body\s*>/i);
 
     return end === -1 ? `${html}${script}` : `${html.slice(0, end)}${script}${html.slice(end)}`;
