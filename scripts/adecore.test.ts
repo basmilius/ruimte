@@ -10,6 +10,7 @@ import {
     dockerCatalogDrift,
     lockedOffVersion,
     lockedPackages,
+    npmRegistry,
     type Registry,
     type RunCommand
 } from './adecore.ts';
@@ -218,6 +219,51 @@ describe('awaitRelease', () => {
             '@adecore/plan is not on npm at 0.24.0 after 4 tries. No file was changed.'
         );
         expect(fake.pauses).toBe(3);
+    });
+});
+
+describe('npmRegistry', () => {
+    function npm(tarball: number, versions: string[]): { asked: string[]; registry: Registry } {
+        const asked: string[] = [];
+
+        return {
+            asked,
+            registry: npmRegistry(async (url) => {
+                asked.push(url);
+
+                return url.includes('.tgz')
+                    ? new Response(null, { status: tarball })
+                    : Response.json({ versions: Object.fromEntries(versions.map((version) => [version, {}])) });
+            })
+        };
+    }
+
+    test('never asks for a missing tarball at the same address twice, and leaves the index alone until it is there', async () => {
+        const { asked, registry } = npm(404, []);
+
+        expect(await registry.has('@adecore/ui', '0.24.0')).toBe(false);
+        expect(await registry.has('@adecore/ui', '0.24.0')).toBe(false);
+        expect(new Set(asked).size).toBe(2);
+        expect(asked.every((url) => url.startsWith('https://registry.npmjs.org/@adecore/ui/-/ui-0.24.0.tgz?'))).toBe(true);
+    });
+
+    test('asks for what an install reads only once npm lists the version', async () => {
+        const plain = ['https://registry.npmjs.org/@adecore%2fui', 'https://registry.npmjs.org/@adecore/ui/-/ui-0.24.0.tgz'];
+        const behind = npm(200, ['0.23.0']);
+        const ready = npm(200, ['0.23.0', '0.24.0']);
+
+        expect(await behind.registry.has('@adecore/ui', '0.24.0')).toBe(false);
+        expect(behind.asked.filter((url) => plain.includes(url))).toEqual([]);
+        expect(await ready.registry.has('@adecore/ui', '0.24.0')).toBe(true);
+        expect(ready.asked.slice(-2)).toEqual(plain);
+    });
+
+    test('waits while the tarball an install downloads is still an older 404', async () => {
+        const registry = npmRegistry(async (url) =>
+            url.includes('.tgz') ? new Response(null, { status: url.includes('?') ? 200 : 404 }) : Response.json({ versions: { '0.24.0': {} } })
+        );
+
+        expect(await registry.has('@adecore/ui', '0.24.0')).toBe(false);
     });
 });
 
