@@ -34,7 +34,7 @@ describe('topLevelArrows', () => {
 
 describe('conventionProblems', () => {
     test('refuses a component that reaches sessions through the module-level client', () => {
-        const text = "import { sessionClient } from '@/terminal';";
+        const text = "import { sessionClient } from '@/workspace/connections';";
 
         expect(conventionProblems('apps/client/src/Panel.tsx', text)).toEqual([
             "apps/client/src/Panel.tsx: reach sessions and chats through the component's machine"

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -78,8 +78,9 @@ export function lookup(table: SymbolTable, offset: number, innermost: boolean): 
 
 async function symbolFolder(version: string, platform: string): Promise<string> {
     const folder = join(homedir(), '.cache', 'ruimte', 'electron-symbols', `${version}-${platform}`);
+    const symbols = join(folder, 'breakpad_symbols');
 
-    if (existsSync(join(folder, 'breakpad_symbols'))) {
+    if (existsSync(symbols)) {
         return folder;
     }
 
@@ -93,11 +94,18 @@ async function symbolFolder(version: string, platform: string): Promise<string> 
     mkdirSync(folder, { recursive: true });
     const archive = join(folder, name);
     await Bun.write(archive, response);
-    const unzip = Bun.spawnSync(['unzip', '-q', '-o', archive, '-d', folder]);
+
+    // Unpacked beside the cache and moved in whole, since an interrupted unzip leaves a folder that looks complete.
+    const unpacked = join(folder, 'unpacked');
+    rmSync(unpacked, { recursive: true, force: true });
+    const unzip = Bun.spawnSync(['unzip', '-q', '-o', archive, '-d', unpacked]);
 
     if (unzip.exitCode !== 0) {
         throw new Error(`Could not unpack ${name}: ${unzip.stderr.toString()}`);
     }
+
+    renameSync(join(unpacked, 'breakpad_symbols'), symbols);
+    rmSync(unpacked, { recursive: true, force: true });
 
     return folder;
 }

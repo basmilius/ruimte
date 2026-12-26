@@ -85,7 +85,7 @@ export function topLevelArrows(path: string, text: string): TopLevelArrow[] {
 export function conventionProblems(path: string, text: string): string[] {
     const problems: string[] = [];
     // Cleanup after a machine switch must still reach the original machine.
-    if (path.endsWith('.tsx') && /import\s*\{[^}]*\b(sessionClient|chatClient)\b[^}]*\}\s*from\s*'@\/(terminal|transport\/connections)'/.test(text)) {
+    if (path.endsWith('.tsx') && /import\s*\{[^}]*\b(sessionClient|chatClient)\b[^}]*\}\s*from\s*'@\/workspace\/connections'/.test(text)) {
         problems.push(`${path}: reach sessions and chats through the component's machine`);
     }
     for (const arrow of topLevelArrows(path, text)) {
