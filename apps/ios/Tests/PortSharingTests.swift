@@ -241,6 +241,17 @@ final class PortProxyParsingTests: XCTestCase {
         machine.emit(.endpointChanged, .object(["devicesOpenLocalServers": .bool(true)]))
         XCTAssertTrue(site.opensLocalServers)
     }
+
+    func testAPageStillHearsItsOwnRefusalsAfterManyOthers() {
+        let site = PortSite.of(client: FakePortMachine(), machineID: "machine-refusals", projectID: "project-1")
+        for _ in 0..<100 { site.refused("tracker.example") }
+        let mark = site.refusalCount
+
+        XCTAssertEqual(site.refusals(since: mark), [])
+        site.refused("cdn.example")
+        XCTAssertEqual(site.refusals(since: mark), ["cdn.example"])
+        XCTAssertEqual(site.refusals.count, 64)
+    }
 }
 
 @MainActor final class PortStreamTests: XCTestCase {

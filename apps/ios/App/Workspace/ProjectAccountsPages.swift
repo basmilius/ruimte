@@ -8,8 +8,6 @@ import SwiftUI
 final class ProjectAccountsModel {
     let workspace: MobileWorkspace
     let catalog: NewChatModel
-    /// What the machine answered last, which a save sends back as what it read.
-    private(set) var saved: JSONValue?
     var problem: String?
 
     init(workspace: MobileWorkspace) {
@@ -17,7 +15,9 @@ final class ProjectAccountsModel {
         catalog = NewChatModel(client: workspace.client, machineID: workspace.session.machine.id)
     }
 
-    private var accounts: JSONValue? { saved ?? workspace.document["accounts"] }
+    /// The machine sends the changed project to every client before it answers the one that asked, so this holds a
+    /// save by the time it returns.
+    private var accounts: JSONValue? { workspace.document["accounts"] }
     var entries: [ProviderAccountEntry] {
         (catalog.accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }
     }
@@ -33,12 +33,12 @@ final class ProjectAccountsModel {
     var allowed: [ProviderAccountEntry] { entries.filter { !off($0.kind).contains($0.id) } }
 
     func setDefault(_ entry: ProviderAccountEntry?) async {
-        let kinds = Set(entries.map(\.kind)).filter { defaultAccount($0) != nil }
+        let others = Set(entries.map(\.kind)).filter { $0 != entry?.kind && defaultAccount($0) != nil }
+        for kind in others {
+            guard await save(kind: kind, default: nil, off: off(kind)) else { return }
+        }
         if let entry {
-            for kind in kinds where kind != entry.kind { await save(kind: kind, default: nil, off: off(kind)) }
             await save(kind: entry.kind, default: entry.id, off: off(entry.kind).filter { $0 != entry.id })
-        } else {
-            for kind in kinds { await save(kind: kind, default: nil, off: off(kind)) }
         }
     }
 
@@ -49,7 +49,7 @@ final class ProjectAccountsModel {
         await save(kind: entry.kind, default: fallback, off: off)
     }
 
-    private func save(kind: String, default chosen: String?, off: [String]) async {
+    @discardableResult private func save(kind: String, default chosen: String?, off: [String]) async -> Bool {
         var seen: [String: JSONValue] = [:]
         if let current = defaultAccount(kind) { seen["default"] = .string(current) }
         if !self.off(kind).isEmpty { seen["off"] = .array(self.off(kind).map { .string($0) }) }
@@ -59,11 +59,12 @@ final class ProjectAccountsModel {
             "seen": .object(seen),
         ])
         do {
-            let result = try await workspace.client.request(.projectSetAccounts, payload: payload)
-            saved = result["accounts"]
+            _ = try await workspace.client.request(.projectSetAccounts, payload: payload)
             problem = nil
+            return true
         } catch {
             problem = error.localizedDescription
+            return false
         }
     }
 
@@ -176,6 +177,8 @@ struct ProjectAccountRows: View {
                     Text("Allowed accounts")
                 }
             }
+            // A choice in Chat with closes that page before the machine answers.
+            if let problem = model.problem { Text(problem).foregroundStyle(MobileStyle.statusError) }
         } header: {
             MobileSectionTitle("Agents")
         }

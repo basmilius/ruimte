@@ -32,8 +32,10 @@ import WebKit
     /// The machine's switch that lets a person's devices open its local servers. A machine that answers the streams
     /// starts with it on, so it reads as on until the machine says otherwise.
     private(set) var opensLocalServers = true
-    /// What the proxy refused, newest last: another site, or a port while the switch is off.
+    /// The last addresses the proxy refused, newest last: another site, or a port while the switch is off.
     private(set) var refusals: [String] = []
+    /// How many it refused in all, which a page notes when it starts to ask `refusals(since:)` for its own.
+    private(set) var refusalCount = 0
     private(set) var loaded = false
     @ObservationIgnored private var proxy: PortProxy?
     @ObservationIgnored private var store: WKWebsiteDataStore?
@@ -64,7 +66,11 @@ import WebKit
 
     func refused(_ address: String) {
         refusals = Array((refusals + [address]).suffix(64))
+        refusalCount += 1
     }
+
+    /// What it refused after `mark`, as far as it is kept. A mark from a site this one replaced may be past the count.
+    func refusals(since mark: Int) -> [String] { Array(refusals.suffix(max(0, refusalCount - mark))) }
 
     func refresh() {
         Task { [weak self] in

@@ -47,10 +47,12 @@ struct PhoneProjectsPage: View {
         }
         .task(id: gitRequestKey) { await gitLines.refresh(projects.open, session: runtime.session(for:)) }
         .refreshable {
+            problem = nil
             await runtime.refreshMachines()
             projects.reconcile(runtime: runtime)
             await projects.refresh()
             await now.refresh()
+            await gitLines.refresh(projects.open, session: runtime.session(for:))
         }
         .alert(
             String(localized: "Close this project?"), isPresented: $closing.isPresent(), presenting: closing
@@ -126,12 +128,13 @@ struct PhoneProjectsPage: View {
         .accessibilityIdentifier(overview.accessibilityID)
         .contextMenu { menu(overview) }
         // What works, waits on you or just finished stands under its project, always; the rest is a tap away.
-        ForEach(offline ? [] : ProjectOverview.moving(overview.row.id, board: board)){ entry in
+        ForEach(offline ? [] : ProjectOverview.moving(overview.row.id, board: board)) { entry in
             Button {
                 openView(entry.target)
             } label: {
                 PageRow(title: entry.title, indented: true) {
-                    ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+                    ViewGlyph(
+                        kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
                 } trailing: {
                     HStack(spacing: MobileSpacing.small) {
                         if let at = ProjectOverview.moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
@@ -195,6 +198,7 @@ struct PhoneProjectsPage: View {
     }
 
     private func close(_ row: UnifiedProjectRow) {
+        problem = nil
         Task {
             do {
                 _ = try await runtime.session(for: row.machine).rpc.request(

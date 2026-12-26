@@ -184,12 +184,14 @@ private struct ProjectListCell: View {
                 Label(String(localized: "Delete"), lucideIcon: "trash")
             }
             .tint(MobileStyle.swipeDestructive)
-            Button {
-                workspace.session.snoozes.snooze(item.id, until: SnoozeChoice.hour.until(from: .now))
-            } label: {
-                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            if ProjectListLogic.canSnooze(item) {
+                Button {
+                    workspace.session.snoozes.snooze(item.id, until: SnoozeChoice.hour.until(from: .now))
+                } label: {
+                    Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                }
+                .tint(MobileStyle.swipeQuiet)
             }
-            .tint(MobileStyle.swipeQuiet)
         }
     }
 

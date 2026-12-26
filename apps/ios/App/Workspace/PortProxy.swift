@@ -40,6 +40,7 @@ import RuimteTransport
     func stop() {
         listener?.cancel()
         listener = nil
+        settle(.failure(URLError(.cannotConnectToHost)))
         for connection in Array(connections.values) { connection.close() }
         connections.removeAll()
     }

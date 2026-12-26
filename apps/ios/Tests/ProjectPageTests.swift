@@ -195,6 +195,13 @@ final class NewViewTests: XCTestCase {
         XCTAssertEqual(chosen.text("name"), "Docs")
         XCTAssertEqual(chosen.text("titleSource"), "user")
 
+        // An agent names a view without a word on who named it.
+        let storybook = browser.setting("name", .string("Storybook")).setting("url", .string("http://localhost:6006"))
+        XCTAssertEqual(
+            ViewSettings.applying(name: "Storybook", address: "http://localhost:6006", to: storybook), storybook)
+        let moved = ViewSettings.applying(name: "Storybook", address: "http://localhost:7007", to: storybook)
+        XCTAssertEqual(moved.text("name"), "http://localhost:7007")
+
         let terminal = NewViewFactory.view(kind: "terminal")
         XCTAssertEqual(ViewSettings.applying(name: "  ", address: nil, to: terminal), terminal)
     }

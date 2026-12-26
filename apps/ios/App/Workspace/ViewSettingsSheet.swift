@@ -25,7 +25,7 @@ enum ViewSettings {
         if !typed.isEmpty && typed != view.text("name") {
             changed = changed.setting("name", .string(typed)).setting("titleSource", .string("user"))
         }
-        if view.text("kind") == "browser", let address {
+        if view.text("kind") == "browser", let address, address != Self.address(view.text("url")) {
             changed = changed.setting("url", .string(address))
             // A browser nobody named takes the name of what it shows, cut as the desktop cuts the title of its page.
             if changed.text("titleSource") != "user" {

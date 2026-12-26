@@ -12,8 +12,6 @@ final class SharedMachineSession {
     private(set) var failedAttempts = 0
     private(set) var problem: String?
     private(set) var route: LinkRoute?
-    /// When the link this phone had last went down; nil while it never had one this launch.
-    private(set) var lastConnectedAt: Date?
     private var lease: MachineLease?
     /// The pick of account each new link tells the machine, and again whenever the pick changes.
     @ObservationIgnored private lazy var preferences = LiveResource(
@@ -92,7 +90,6 @@ final class SharedMachineSession {
                 guard let self else { return }
                 linkEpoch += 1
                 if error != nil || !connected { failedAttempts += 1 }
-                if connected { lastConnectedAt = .now }
                 connected = false
                 route = nil
                 problem = error?.localizedDescription

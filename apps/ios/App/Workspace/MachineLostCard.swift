@@ -12,7 +12,7 @@ enum MachineLost {
     /// The phone keeps trying on its own until its third try failed; after that only Try again does.
     static func retrying(failedAttempts: Int) -> Bool { failedAttempts < 3 }
 
-    /// "Last connected 4 minutes ago", from when this phone last had a link, else when the machine was last seen.
+    /// "Last connected 4m ago", from the session's `lastSeen`, the moment the Machines page names too.
     static func lastConnected(_ moment: Date?, now: Date) -> String? {
         guard let moment else { return nil }
         if now.timeIntervalSince(moment) < 60 { return String(localized: "Last connected just now") }
@@ -49,7 +49,7 @@ struct MachineLostCard: View {
                 Button("Try again") { session.reconnect() }.font(.footnote.weight(.semibold))
             }
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                if let line = MachineLost.lastConnected(lastSeen, now: context.date) {
+                if let line = MachineLost.lastConnected(session.lastSeen, now: context.date) {
                     Text(line).font(.caption).foregroundStyle(MobileStyle.faint)
                 }
             }
@@ -72,9 +72,5 @@ struct MachineLostCard: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 30))
         .padding(.horizontal, 12).padding(.bottom, 8)
         .accessibilityElement(children: .contain)
-    }
-
-    private var lastSeen: Date? {
-        session.lastConnectedAt ?? session.machine.lastSeenAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }
 }
