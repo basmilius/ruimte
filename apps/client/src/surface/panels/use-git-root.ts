@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useGitSignal } from '@/controllers/git-watch';
 import { dirnameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
+import { isConnectionError, readOnEveryOpen } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 
 interface Checkout {
@@ -23,20 +24,41 @@ function useCheckoutOf(path: string, follow: boolean): Checkout | undefined {
 
     useEffect(() => {
         let alive = true;
-        transport
-            .request('git.status', { cwd: dirnameOf(path) })
-            .then((status) => {
-                if (alive) {
-                    setFound({ key, root: status.repo ? status.root : null, branch: status.repo ? status.branch : null });
-                }
-            })
-            .catch(() => {
-                if (alive) {
-                    setFound({ key, root: null, branch: null });
-                }
-            });
+        let answered = false;
+
+        const ask = (): void => {
+            if (answered) {
+                return;
+            }
+
+            transport
+                .request('git.status', { cwd: dirnameOf(path) })
+                .then((status) => {
+                    answered = true;
+
+                    if (alive) {
+                        setFound({ key, root: status.repo ? status.root : null, branch: status.repo ? status.branch : null });
+                    }
+                })
+                .catch((error: unknown) => {
+                    // A question the link dropped is asked again once it is back.
+                    if (isConnectionError(error)) {
+                        return;
+                    }
+
+                    answered = true;
+
+                    if (alive) {
+                        setFound((previous) => (previous?.key === key ? previous : { key, root: null, branch: null }));
+                    }
+                });
+        };
+
+        const stop = readOnEveryOpen(transport, ask);
+
         return () => {
             alive = false;
+            stop();
         };
     }, [transport, key, path, signal]);
 

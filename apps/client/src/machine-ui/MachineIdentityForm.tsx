@@ -65,7 +65,7 @@ export function MachineIdentityForm({ endpointId, label, disabledReason, knownIc
                         onChange={(e) => setName(e.target.value)}
                         onKeyDown={(e) => {
                             e.stopPropagation();
-                            if (e.key === 'Enter' && dirty) {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing && dirty) {
                                 void save();
                             }
                         }}

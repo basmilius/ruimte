@@ -29,19 +29,27 @@ export interface WindowPlace {
 }
 
 const MessageSchema = z.discriminatedUnion('type', [
-    /* A new auxiliary window asks whoever opened it for its views. */
+    /*
+     * A new auxiliary window asks whoever opened it for its views. The window that has the project says it to each
+     * auxiliary window when the project opens, which then sends again what a page that was still loading never heard.
+     */
     z.object({ type: z.literal('ready') }),
     /* The answer to `ready` while the drag that opened the window is still under way. The views come when it ends, unless something else takes them. */
     z.object({ type: z.literal('wait'), items: z.array(ItemSchema).min(1) }),
     /* The answer to `ready` of a window that opened none. */
     z.object({ type: z.literal('none') }),
-    /* The sender already let go of the views. Without a place they join the tabs of the receiver's focused cell. */
+    /*
+     * Without a place the views join the tabs of the receiver's focused cell. The sender already let go of them, except
+     * when they go to the window that has the project, which answers with `took`.
+     */
     z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1), place: PlaceSchema.nullable() }),
-    /* The sender took these out of a drag, so the receiver lets go of them. */
+    /* The sender has these now, out of a drag or a `give`, so the receiver lets go of them. */
     z.object({ type: z.literal('took'), ids: z.array(z.string().min(1)).min(1) }),
     z.object({ type: z.literal('show'), viewId: z.string().min(1) }),
     /* A command an auxiliary window leaves to the window that has the project. */
     z.object({ type: z.literal('run'), command: z.string().min(1) }),
+    /* The answer to `run`. */
+    z.object({ type: z.literal('ran'), command: z.string().min(1) }),
     /* The project closed, and its auxiliary windows go with it. */
     z.object({ type: z.literal('leave') })
 ]);

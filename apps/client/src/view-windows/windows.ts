@@ -9,7 +9,7 @@ import { auxWindowId } from '@/state/window-target';
 import { looseTabLabel } from '@/surface/panels/tab-label';
 import { fireAndForget } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
-import { idOf, itemsOf, letGo, placeItems, type TakenItems } from './items';
+import { idOf, itemsOf, letGo, placeItems, stands, type TakenItems } from './items';
 import { canMoveViews, ownWindowKey, postToWindow, projectKey, tellWindow, type WindowItem, type WindowMessage, type WindowPlace } from './messages';
 
 /* The views for a window this one just opened, by that window's key, until it asks for them. */
@@ -37,6 +37,13 @@ export function ungrant(ids: Iterable<string>): void {
     }
 }
 
+/*
+ * What this auxiliary window asked of the window that has the project and has no answer to yet. The
+ * shell also hands a message to a page that is still loading, where nobody hears it, so this goes out
+ * again once that window says it is `ready`.
+ */
+const unanswered = { ids: new Set<string>(), commands: [] as string[] };
+
 interface Following {
     key: string;
     ids: readonly string[];
@@ -51,6 +58,8 @@ let following: Following | null = null;
 export function resetWindows(): void {
     pending.clear();
     granted.clear();
+    unanswered.ids.clear();
+    unanswered.commands = [];
     following = null;
 }
 
@@ -164,6 +173,7 @@ export async function endFollowing(keep: boolean): Promise<void> {
     keepLocal();
 }
 
+/* The views stay here until the window that has the project says it took them. */
 export async function moveToMainWindow(ids: readonly string[]): Promise<boolean> {
     const project = projectKey();
 
@@ -182,14 +192,42 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<boolean>
     // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
     desktop()?.openWindow?.(project);
 
+    const given = taken.items.map(idOf);
+    given.forEach((id) => unanswered.ids.add(id));
+
     if (!(await postToWindow(project, { type: 'give', items: taken.items, place: null }))) {
+        given.forEach((id) => unanswered.ids.delete(id));
+
         return false;
     }
 
-    letGo(taken.items.map(idOf));
-    keepLocal();
-
     return true;
+}
+
+export function runInMainWindow(command: string): void {
+    const project = projectKey();
+
+    if (project === null) {
+        return;
+    }
+
+    unanswered.commands.push(command);
+    desktop()?.openWindow?.(project);
+    tellWindow(project, { type: 'run', command });
+}
+
+function askAgain(project: string): void {
+    // A view that left this grid since is no longer this window's to give.
+    const { items } = itemsOf([...unanswered.ids].filter(stands));
+    unanswered.ids = new Set(items.map(idOf));
+
+    if (items.length > 0) {
+        tellWindow(project, { type: 'give', items, place: null });
+    }
+
+    for (const command of unanswered.commands) {
+        tellWindow(project, { type: 'run', command });
+    }
 }
 
 /* Whether the views are all this window shows. An auxiliary window that gives those away is no window any more. */
@@ -199,7 +237,7 @@ export function isWholeWindow(ids: readonly string[]): boolean {
     return layout !== null && viewIdsIn(layout).every((id) => ids.includes(id));
 }
 
-/* A drop in this window took the views out of another one, which hears it and lets go of them. */
+/* This window has the views of another one now, which hears it and lets go of them. */
 export function takeFromWindow(from: string, items: readonly WindowItem[], place: WindowPlace | null): void {
     const ids = items.map(idOf);
     grant(ids);
@@ -212,6 +250,8 @@ function gaveAway(ids: readonly string[]): void {
     const { views } = useDocument.getState();
 
     for (const id of ids) {
+        unanswered.ids.delete(id);
+
         if (views.some((view) => view.id === id)) {
             useDocument.getState().closeViewTab(id);
         } else {
@@ -242,6 +282,12 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
                 return true;
             }
 
+            if (from === projectKey()) {
+                askAgain(from);
+
+                return true;
+            }
+
             const items = pending.get(from);
             pending.delete(from);
             tellWindow(from, items === undefined ? { type: 'none' } : { type: 'give', items, place: null });
@@ -258,6 +304,11 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
 
         case 'took':
             gaveAway(message.ids);
+
+            return true;
+
+        case 'ran':
+            unanswered.commands = unanswered.commands.filter((command) => command !== message.command);
 
             return true;
 

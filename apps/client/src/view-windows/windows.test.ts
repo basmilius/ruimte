@@ -8,13 +8,14 @@ import { viewIdsIn } from '@/layout/split';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { setAuxWindowId } from '@/state/window-target';
+import { AUX_COMMAND_RELAY } from './aux-commands';
 import { startAuxWindow } from './aux-window';
-import { windowDragType } from './drag';
+import { carryToWindows, watchDragOut, windowDragType } from './drag';
 import { startMainWindow } from './main-window';
 import type { WindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { readAuxViews, writeAuxViews } from './registry';
-import { endFollowing, moveToNewWindow, startFollowing } from './windows';
+import { endFollowing, moveToMainWindow, moveToNewWindow, startFollowing } from './windows';
 
 const PROJECT = 'local:p1';
 
@@ -147,7 +148,10 @@ describe('the window that has the project', () => {
 
         expect(standing()).toEqual(['a']);
         expect(shell.opened).toEqual([[auxWindowKey(PROJECT, 'w1')]]);
-        expect(shell.posted).toEqual([{ to: auxWindowKey(PROJECT, 'w1'), message: { type: 'show', viewId: 'b' } }]);
+        expect(shell.posted).toEqual([
+            { to: auxWindowKey(PROJECT, 'w1'), message: { type: 'ready' } },
+            { to: auxWindowKey(PROJECT, 'w1'), message: { type: 'show', viewId: 'b' } }
+        ]);
     });
 
     test('opens nothing of an auxiliary window a person closed, whose views are its own to show again', async () => {
@@ -243,6 +247,39 @@ describe('the window that has the project', () => {
         shell.message(auxWindowKey(PROJECT, 'w1'), { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
 
         expect(standing()).toEqual(['a', 'b']);
+    });
+
+    test('keeps a view given to a project in the back until the window shows that project, whatever else changes meanwhile', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        open(shell, ['a', 'b'], side('a'));
+        useProject.getState().setCurrent({ projectId: 'p2', name: 'P2' } as ProjectSummary, 1, 'local');
+        stop = startMainWindow();
+        await settle();
+        shell.message(aux, { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
+        useProject.getState().setSwitching(true);
+
+        expect(standing()).toEqual(['a']);
+
+        useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
+
+        expect(standing()).toEqual(['a', 'b']);
+        expect(shell.posted.filter(({ to }) => to === aux)).toEqual([{ to: aux, message: { type: 'took', ids: ['b'] } }]);
+    });
+
+    test('drops what a closed auxiliary window of a project in the back asked', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        open(shell, ['a', 'b'], side('a'));
+        useProject.getState().setCurrent({ projectId: 'p2', name: 'P2' } as ProjectSummary, 1, 'local');
+        stop = startMainWindow();
+        await settle();
+        shell.message(aux, { type: 'give', items: [{ kind: 'view', id: 'b' }], place: null });
+        shell.alive = [];
+        shell.closed(aux);
+        useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
+
+        expect(standing()).toEqual(['a']);
     });
 
     test('lets go of a view another window took out of a drag', async () => {
@@ -350,6 +387,52 @@ describe('an auxiliary window', () => {
         expect(shell.opened).toEqual([[PROJECT, 'a']]);
     });
 
+    test('keeps a view it moves to the main window until that window took it, and gives it again to one that was still loading', async () => {
+        const give = { to: PROJECT, message: { type: 'give' as const, items: [{ kind: 'view' as const, id: 'b' }], place: null } };
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('b'));
+        let closed = 0;
+        stop = startAuxWindow({ close: () => (closed += 1) });
+        await settle();
+
+        expect(await moveToMainWindow(['b'])).toBe(true);
+        expect(shell.opened).toEqual([[PROJECT]]);
+        expect(shell.posted).toEqual([give]);
+        expect(standing()).toEqual(['b']);
+
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([give, give]);
+
+        shell.message(PROJECT, { type: 'took', ids: ['b'] });
+
+        expect(standing()).toEqual([]);
+        expect(closed).toBe(1);
+
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([give, give]);
+    });
+
+    test('leaves a command again to a main window that was still loading, until that window ran it', async () => {
+        const run = { to: PROJECT, message: { type: 'run' as const, command: 'settings' } };
+        const shell = fakeShell(['w1']);
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('b'));
+        stop = startAuxWindow({ close: () => undefined });
+        await settle();
+        AUX_COMMAND_RELAY.relay('settings');
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([run, run]);
+
+        shell.message(PROJECT, { type: 'ran', command: 'settings' });
+        shell.message(PROJECT, { type: 'ready' });
+
+        expect(shell.posted).toEqual([run, run]);
+    });
+
     test('runs the commands about its grid itself and leaves the ones about the project to the window that has it', async () => {
         const shell = fakeShell(['w1']);
         setAuxWindowId('w1');
@@ -363,6 +446,18 @@ describe('an auxiliary window', () => {
         expect(commandPlace('settings')).toBe('relayed');
         expect(commandPlace('sidebar')).toBe('dropped');
     });
+});
+
+test('a drop in this window ends its drag, also when the dragged tab left the page and says nothing', () => {
+    const shell = fakeShell([]);
+    open(shell, ['a', 'b'], side('a', 'b'));
+    const host = new EventTarget();
+    stop = watchDragOut(host as Window);
+    carryToWindows({ setData: () => undefined } as unknown as DataTransfer, 'b', false);
+    host.dispatchEvent(new Event('drop'));
+    host.dispatchEvent(Object.assign(new Event('dragleave'), { relatedTarget: null }));
+
+    expect(shell.drags).toEqual([]);
 });
 
 describe('windowDragType', () => {

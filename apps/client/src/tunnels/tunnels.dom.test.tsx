@@ -628,6 +628,24 @@ describe('the hostnames', () => {
         expect(machine.requests('tunnel.update')).toEqual([{ id: 'b', enabled: true }]);
     });
 
+    test('keeps the reason of a refused change on screen when the machine also says the state moved', async () => {
+        const read = Promise.withResolvers<TunnelState>();
+
+        state = stateOf({ rows: [{ id: 'b', kind: 'dev', hostname: 'shop.bmnw.nl', port: 3000, enabled: false, comeBack: false }] });
+        await open();
+        await until(() => document.querySelector('[role="switch"][aria-label="shop.bmnw.nl"]') !== null);
+        machine.answer('tunnel.state', () => read.promise);
+        machine.answer('tunnel.update', () => {
+            machine.emit('tunnel.changed', {});
+            throw new Error('Port 3000 belongs to Ruimte itself');
+        });
+        await clickOn(document.querySelector('[role="switch"][aria-label="shop.bmnw.nl"]'));
+        await until(() => everything().includes('Port 3000 belongs to Ruimte itself'));
+        await act(async () => read.resolve(state));
+
+        expect(everything()).toContain('Port 3000 belongs to Ruimte itself');
+    });
+
     test('shows the table loading while Cloudflare is asked, instead of saying there are no hostnames', async () => {
         state = stateOf({ stage: 'checking' });
         await open();
@@ -774,6 +792,36 @@ describe('a bearer', () => {
         expect(cells()).toContain('Bearer');
         expect(cells()).toContain('Work · All projects');
         expect(everything()).not.toContain('rmb_only-shown-once');
+    });
+
+    test('stays open until the machine answered, so its secret is always seen', async () => {
+        const made = Promise.withResolvers<{ credential: Credential; secret: string }>();
+
+        state = stateOf({ mcp: { enabled: true, port: 4230 } });
+        machine.answer('credential.create', () => made.promise);
+        await openMcp();
+        await until(() => buttonWithText('New bearer') !== null);
+        await clickOn(buttonWithText('New bearer'));
+        await until(() => document.querySelector('input[maxlength="120"]') !== null);
+        await typeInto(document.querySelector<HTMLInputElement>('input[maxlength="120"]')!, 'Hosted bot');
+        await clickOn(buttonWithText('Create'));
+        await until(() => machine.requests('credential.create').length === 1);
+        expect(buttonWithText('Cancel', dialog()!)?.disabled).toBe(true);
+        await pressKey(document.querySelector<HTMLInputElement>('input[maxlength="120"]')!, 'Escape');
+
+        const credential: Credential = {
+            id: 'cred-1',
+            label: 'Hosted bot',
+            kind: 'bearer',
+            grant: { tier: 'work', projects: null, ceiling: 'supervised', approvals: false },
+            bearerOnHostname: false,
+            expiresAt: null,
+            createdAt: 1,
+            lastUsedAt: null
+        };
+
+        await act(async () => made.resolve({ credential, secret: 'rmb_only-shown-once' }));
+        await until(() => dialog()?.textContent?.includes('rmb_only-shown-once') === true);
     });
 
     test('says what the approvals box costs before it is ticked', async () => {

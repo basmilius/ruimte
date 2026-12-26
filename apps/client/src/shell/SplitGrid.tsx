@@ -28,6 +28,7 @@ import {
     draggingWholeCell,
     isNowhereDrop,
     pathZoneAt,
+    setDragging,
     setGridTakesPath,
     shapeOf,
     shapeRect,
@@ -372,7 +373,16 @@ function Cell({
                         hideDropPreview(true);
                     }
                 }}
-                onDrop={(event) => (overBar(event) ? dropOnBar(event) : dropInZone(event))}
+                onDrop={(event) => {
+                    if (overBar(event)) {
+                        dropOnBar(event);
+                    } else {
+                        dropInZone(event);
+                    }
+
+                    // A tab that moved is out of the page before its `dragend`, which then never reaches the window.
+                    setDragging(null);
+                }}
             >
                 <CellToolbar at={at} view={view} focused={focused} hidden={hidden}>
                     {body}

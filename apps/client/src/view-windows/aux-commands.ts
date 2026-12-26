@@ -5,7 +5,6 @@ import type { CommandRelay } from '@/commands/behavior';
 import { generatedOf } from '@/commands/generated';
 import { GRID_COMMANDS } from '@/commands/grid-command-table';
 import { isCommandId } from '@/commands/registry';
-import { desktop } from '@/desktop/bridge';
 import { DIAGRAM_COMMANDS } from '@/diagram/command-table';
 import { DICTATION_COMMANDS } from '@/dictation/command-table';
 import { DRAWING_COMMANDS } from '@/drawing/command-table';
@@ -13,7 +12,7 @@ import { FIND_COMMANDS } from '@/find/command-table';
 import { LANGUAGE_AND_EDITOR_COMMANDS } from '@/language/command-specs';
 import { TERMINAL_COMMANDS } from '@/terminal/command-table';
 import { VIEW_WINDOW_COMMANDS } from './command-table';
-import { projectKey, tellWindow } from './messages';
+import { runInMainWindow } from './windows';
 
 /*
  * An auxiliary window runs the commands about its grid and about what stands in a cell. Every other
@@ -58,14 +57,5 @@ export const AUX_COMMAND_RELAY: CommandRelay = {
         // A generated row (an agent, a launch, a layout) starts something in the project. Any other id is the palette's own.
         return generatedOf(id) === undefined ? 'here' : 'relayed';
     },
-    relay(id) {
-        const project = projectKey();
-
-        if (project === null) {
-            return;
-        }
-
-        desktop()?.openWindow?.(project);
-        tellWindow(project, { type: 'run', command: id });
-    }
+    relay: runInMainWindow
 };

@@ -104,7 +104,7 @@ export function machineRoute(request: MachineRequest = (type, payload) => machin
                 return;
             }
             const target = sessionId === null ? { sceneId, startId } : { sceneId, sessionId };
-            void fireAndForget('request', request('voice.stop', target));
+            void fireAndForget('voice.stop', request('voice.stop', target));
         }
     };
 }

@@ -21,7 +21,9 @@ export function useTunnels(endpointId: string) {
     const answers = useMachineAnswers(endpointId, 'tunnel.link');
     const [state, setState] = useState<TunnelState | null>(null);
     const [credentials, setCredentials] = useState<FromMachine<Credential>[] | null>(null);
-    const [failure, setFailure] = useState<string | null>(null);
+    const [loadFailure, setLoadFailure] = useState<string | null>(null);
+    // Apart from the load: the machine also says the state moved for a change it refuses, and the read that follows would clear the reason.
+    const [refusal, setRefusal] = useState<string | null>(null);
 
     const load = (): void => {
         const transport = transportFor(endpointId);
@@ -34,9 +36,9 @@ export function useTunnels(endpointId: string) {
             .request('tunnel.state', {})
             .then((next) => {
                 setState(next);
-                setFailure(null);
+                setLoadFailure(null);
             })
-            .catch((e: unknown) => setFailure(messageOf(e, t('tunnels.loadFailed'))));
+            .catch((e: unknown) => setLoadFailure(messageOf(e, t('tunnels.loadFailed'))));
         // Only the local secret lists credentials; another client reads the state alone.
         transport
             .request('credential.list', {})
@@ -63,6 +65,8 @@ export function useTunnels(endpointId: string) {
             return null;
         }
 
+        setRefusal(null);
+
         try {
             setState((await transport.request(type as 'tunnel.install', payload as never)) as TunnelState);
 
@@ -74,8 +78,8 @@ export function useTunnels(endpointId: string) {
 
     /* A request whose refusal shows under the section. */
     const change = async (type: TunnelChangeType, payload: object = {}): Promise<void> => {
-        setFailure(await attempt(type, payload));
+        setRefusal(await attempt(type, payload));
     };
 
-    return { answers, open: status === 'open', state, credentials, failure, load, attempt, change };
+    return { answers, open: status === 'open', state, credentials, failure: refusal ?? loadFailure, load, attempt, change };
 }

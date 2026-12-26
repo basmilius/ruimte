@@ -145,12 +145,20 @@ export function watchDragOut(host: Window = window): () => void {
         }
     };
 
+    // A tab dropped in another cell leaves the page before its `dragend`, which then never reaches the window.
+    const onDrop = (): void => {
+        outgoing = null;
+        void fireAndForget('endFollowing', endFollowing(false));
+    };
+
     // In the capture phase, since a source may stop the event before it reaches the window.
     host.addEventListener('dragleave', onLeave, true);
     host.addEventListener('dragend', onEnd, true);
+    host.addEventListener('drop', onDrop, true);
 
     return () => {
         host.removeEventListener('dragleave', onLeave, true);
         host.removeEventListener('dragend', onEnd, true);
+        host.removeEventListener('drop', onDrop, true);
     };
 }

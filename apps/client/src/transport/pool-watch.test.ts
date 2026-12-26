@@ -90,6 +90,20 @@ describe('watchPool', () => {
         expect(asks).toEqual(['one', 'one']);
     });
 
+    test('asks nothing again when an open link only moves onto another path', () => {
+        const pool = new FakePool();
+        const link = new FakeLink();
+        link.setStatus('open');
+        pool.put('one', link);
+        const asks: string[] = [];
+
+        const stop = watchPool((_link, endpointId) => ({ onOpen: () => asks.push(endpointId), subscriptions: [] }), pool);
+
+        link.setStatus('open');
+        expect(asks).toEqual(['one']);
+        stop();
+    });
+
     test('asks an already open link at once and attaches every link only once', () => {
         const pool = new FakePool();
         const link = new FakeLink();

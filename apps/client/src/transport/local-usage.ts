@@ -16,7 +16,7 @@ export function localUsage(localLink: () => Transport | null) {
         if (link === null || link.status !== 'open' || !machineAnswers(link.connection, type)) {
             return;
         }
-        void fireAndForget('as', (link.request as (type: T, payload: unknown) => Promise<unknown>)(type, payload));
+        void fireAndForget(type, (link.request as (type: T, payload: unknown) => Promise<unknown>)(type, payload));
     };
     return {
         count: (counter: UsageCountPayload['counter']) => send('usage.count', { counter }),

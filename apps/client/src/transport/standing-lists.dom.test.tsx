@@ -26,6 +26,14 @@ async function quiet(): Promise<void> {
     }
 }
 
+/* The shell is a chunk of its own, so the machine may hear nothing for a while before the sidebar is drawn. */
+async function drawWindow(): Promise<void> {
+    page = mount();
+    await page.renderApp();
+    await until(() => asked('project.sidebar') > 0);
+    await quiet();
+}
+
 beforeEach(async () => {
     machine = new FakeMachine();
     workspace = await openFakeWorkspace(machine, { views: [CANVAS] } as never, { activeViewId: CANVAS.id, views: {} });
@@ -41,18 +49,14 @@ describe('the standing lists of a machine', () => {
         // The clients of the machine were built on an open socket, and asked it in one turn.
         expect([asked('session.list'), asked('chat.list')]).toEqual([1, 1]);
 
-        page = mount();
-        await page.renderApp();
-        await quiet();
+        await drawWindow();
         // The sidebar the window draws then asks for its own, once.
         expect(asked('project.sidebar')).toBe(1);
         expect([asked('session.list'), asked('chat.list')]).toEqual([2, 2]);
     });
 
     test('a socket that comes back is asked for each list once, whoever listens on it', async () => {
-        page = mount();
-        await page.renderApp();
-        await quiet();
+        await drawWindow();
         machine.sent.length = 0;
 
         await act(async () => machine.drop());

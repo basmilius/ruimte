@@ -186,7 +186,7 @@ export function startKeepAwakeMove(): () => void {
         moving = true;
         const send = isOff(move) ? Promise.resolve() : saveOnMachine(move);
         void fireAndForget(
-            'send.then',
+            'saveOnMachine',
             send.then(() => useSettings.getState().update(OFF))
         ).finally(() => {
             moving = false;

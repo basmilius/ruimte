@@ -1,16 +1,19 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
-import { dropEndpoint, endpointKey, patchIn } from '@/state/keys';
+import { dropEndpoint, endpointKey, isOfEndpoint, patchIn, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import type { Transport } from '@/transport-api/transport';
+import { isConnectionError, readOnEveryOpen, TransportError, type Transport } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
+import { windowWorkspace } from '@/workspace/window';
 
 /* What one node shows of the view it points at. `snapshot` is null until the file has been read. */
 interface ViewMirror<TSnapshot> {
     snapshot: TSnapshot | null;
     /* The view this node points at is not a view of this project any more. */
     gone: boolean;
+    /* The last read failed, which says nothing about whether the view still exists. */
+    failed: boolean;
     loading: boolean;
 }
 
@@ -27,6 +30,8 @@ interface ViewMirrorKind<TSnapshot> {
     subscribeSnapshots(listener: (viewId: string, snapshot: TSnapshot) => void): () => void;
     /* What the editor of this view holds right now, with its unsaved edits, or null when none has it. */
     liveSnapshot(viewId: string): TSnapshot | null;
+    /* The code the machine refuses `open` with when the project has no such view. */
+    notFound: string;
     open(link: Transport, projectId: string, viewId: string): Promise<TSnapshot>;
     /* The writes of an agent, another client or an editor on disk. */
     onChanged(link: Transport, listener: (viewId: string, snapshot: TSnapshot) => void): void;
@@ -43,7 +48,7 @@ interface ViewMirrorHook<TSnapshot> {
  */
 export function createViewMirror<TSnapshot>(kind: ViewMirrorKind<TSnapshot>): ViewMirrorHook<TSnapshot> {
     const useMirrors = create<MirrorState<TSnapshot>>(() => ({ byKey: {} }));
-    const empty: ViewMirror<TSnapshot> = { snapshot: null, gone: false, loading: false };
+    const empty: ViewMirror<TSnapshot> = { snapshot: null, gone: false, failed: false, loading: false };
 
     const put = (key: string, patch: Partial<ViewMirror<TSnapshot>>): void => {
         useMirrors.setState((state) => ({ byKey: patchIn(state.byKey, key, empty, patch) }));
@@ -52,7 +57,7 @@ export function createViewMirror<TSnapshot>(kind: ViewMirrorKind<TSnapshot>): Vi
     const watchers = new Map<string, number>();
     const refresh = (key: string, snapshot: TSnapshot): void => {
         if (watchers.has(key)) {
-            put(key, { snapshot, gone: false, loading: false });
+            put(key, { snapshot, gone: false, failed: false, loading: false });
         }
     };
     /* The socket each machine's change listener sits on; a socket that was replaced needs a new one. */
@@ -81,6 +86,11 @@ export function createViewMirror<TSnapshot>(kind: ViewMirrorKind<TSnapshot>): Vi
         }
         wired.set(endpointId, link);
         kind.onChanged(link, (viewId, snapshot) => refresh(endpointKey(endpointId, viewId), snapshot));
+        readOnEveryOpen(link, () => {
+            if ([...watchers.keys()].some((key) => isOfEndpoint(key, endpointId))) {
+                void reload(endpointId);
+            }
+        });
     };
 
     const load = (endpointId: string, viewId: string): void => {
@@ -93,14 +103,40 @@ export function createViewMirror<TSnapshot>(kind: ViewMirrorKind<TSnapshot>): Vi
         // A view already open in a cell is in that editor, with the edits it has not saved yet.
         const editor = kind.liveSnapshot(viewId);
         if (editor !== null) {
-            put(key, { snapshot: editor, gone: false, loading: false });
+            put(key, { snapshot: editor, gone: false, failed: false, loading: false });
             return;
         }
         put(key, { loading: true });
         void kind
             .open(link, projectId, viewId)
-            .then((snapshot) => put(key, { snapshot, gone: false, loading: false }))
-            .catch(() => put(key, { snapshot: null, gone: true, loading: false }));
+            .then((snapshot) => put(key, { snapshot, gone: false, failed: false, loading: false }))
+            .catch((error: unknown) => {
+                // Still loading then, since the link reads again once it is back.
+                if (isConnectionError(error)) {
+                    return;
+                }
+
+                if (error instanceof TransportError && error.code === kind.notFound) {
+                    put(key, { snapshot: null, gone: true, failed: false, loading: false });
+                } else {
+                    put(key, { failed: true, loading: false });
+                }
+            });
+    };
+
+    const reload = async (endpointId: string): Promise<void> => {
+        const connection = windowWorkspace()?.connection;
+
+        // A machine that restarted has no project open until the workspace opened it there again.
+        if (connection?.endpointId === endpointId) {
+            await connection.projects.whenOpen();
+        }
+
+        for (const key of watchers.keys()) {
+            if (isOfEndpoint(key, endpointId)) {
+                load(endpointId, splitKey(key).id);
+            }
+        }
     };
 
     /* What one node shows, kept while the node is on screen. Nothing is closed: the editor owns that. */
@@ -114,8 +150,10 @@ export function createViewMirror<TSnapshot>(kind: ViewMirrorKind<TSnapshot>): Vi
             }
             wireStores();
             wireEndpoint(endpointId);
-            watchers.set(key, (watchers.get(key) ?? 0) + 1);
-            if (!useMirrors.getState().byKey[key]) {
+            const others = watchers.get(key) ?? 0;
+            watchers.set(key, others + 1);
+            // A row nobody watched missed every change since.
+            if (others === 0 || !useMirrors.getState().byKey[key]) {
                 load(endpointId, viewId);
             }
             return () => {

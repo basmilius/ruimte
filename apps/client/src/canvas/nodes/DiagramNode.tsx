@@ -44,7 +44,7 @@ export function DiagramNode({ id }: { id: string }) {
             {/* No "being written" state: the daemon cannot know an agent is about to write one. */}
             {!mirror?.gone && !drawn && !mirror?.loading && (
                 <EmptyState icon={Workflow} className="h-full">
-                    {t('diagram.empty')}
+                    {t(mirror?.failed ? 'diagram.failed' : 'diagram.empty')}
                 </EmptyState>
             )}
             {drawn && box && (

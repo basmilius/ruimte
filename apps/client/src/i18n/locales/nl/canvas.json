@@ -209,10 +209,12 @@
     },
     "drawing": {
         "gone": "Deze tekening is verwijderd.",
+        "failed": "Deze tekening kon niet worden gelezen.",
         "empty": "Nog niets getekend. Dubbelklik om te tekenen."
     },
     "diagram": {
         "gone": "Dit diagram is verwijderd.",
+        "failed": "Dit diagram kon niet worden gelezen.",
         "empty": "Leeg diagram. Dubbelklik om te openen.",
         "label": "Diagram"
     },

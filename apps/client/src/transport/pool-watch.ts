@@ -77,7 +77,7 @@ export function snapshotWatch<Q extends BareRequest, E extends EventType>(
     return {
         onOpen: () => {
             if (when()) {
-                void fireAndForget('link.request', link.request(request, {} as ReadRequestMap[Q]['payload']).then(apply));
+                void fireAndForget(request, link.request(request, {} as ReadRequestMap[Q]['payload']).then(apply));
             }
         },
         subscriptions: [link.on(event, apply)]

@@ -519,6 +519,10 @@ function NoteEditor({ initial, onDone }: { initial: string; onDone: (text: strin
         }
     };
     const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+
         if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
             end(text.trim());

@@ -25,18 +25,20 @@ let loading: Promise<Highlight> | null = null;
    folder holds Go, Rust and TOML as readily as it holds TypeScript, and a grammar is fetched only
    when a file asks for it. */
 function loadHighlighter(): Promise<Highlight> {
-    loading ??= Promise.all([import('shiki'), import('@adecore/editor/shiki')]).then(
-        ([{ bundledLanguages }, { documentLanguageOf, loadGrammar }]) =>
-            async (code, language, theme, document) => {
-                const grammar = document ? documentLanguageOf(language) : language;
-                const known = grammar in bundledLanguages || grammar !== language;
-                // The editor's own loader, so a file reads the same in both and embedded languages come with it.
-                const highlighter = await codeHighlighter();
-                const lang = known && (await loadGrammar(highlighter, grammar, code)) ? grammar : 'text';
-                await withTheme(highlighter, theme);
-                return highlighter.codeToHtml(code, { lang, theme, transformers: [DROP_LINE_BREAKS] });
-            }
-    );
+    loading ??= Promise.all([import('shiki'), import('@adecore/editor/shiki')])
+        .then(([{ bundledLanguages }, { documentLanguageOf, loadGrammar }]): Highlight => async (code, language, theme, document) => {
+            const grammar = document ? documentLanguageOf(language) : language;
+            const known = grammar in bundledLanguages || grammar !== language;
+            // The editor's own loader, so a file reads the same in both and embedded languages come with it.
+            const highlighter = await codeHighlighter();
+            const lang = known && (await loadGrammar(highlighter, grammar, code)) ? grammar : 'text';
+            await withTheme(highlighter, theme);
+            return highlighter.codeToHtml(code, { lang, theme, transformers: [DROP_LINE_BREAKS] });
+        })
+        .catch((error: unknown) => {
+            loading = null;
+            throw error;
+        });
     return loading;
 }
 

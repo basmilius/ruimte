@@ -209,10 +209,12 @@
     },
     "drawing": {
         "gone": "This drawing was removed.",
+        "failed": "This drawing could not be read.",
         "empty": "Nothing drawn yet. Double-click to draw."
     },
     "diagram": {
         "gone": "This diagram was removed.",
+        "failed": "This diagram could not be read.",
         "empty": "Empty diagram. Double-click to open.",
         "label": "Diagram"
     },

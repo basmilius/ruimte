@@ -32,6 +32,7 @@ export function NewCredentialDialog({
     const [onHostname, setOnHostname] = useState(false);
     const [secret, setSecret] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
+    // The dialog stays until the machine answered, since the answer holds the secret and no other place shows it.
     const [busy, setBusy] = useState(false);
 
     const close = (): void => onOpenChange(false);
@@ -70,7 +71,7 @@ export function NewCredentialDialog({
     };
 
     return (
-        <Dialog.Root open={open} onOpenChange={onOpenChange} onOpenChangeComplete={reset}>
+        <Dialog.Root open={open} onOpenChange={(next) => (next || !busy) && onOpenChange(next)} onOpenChangeComplete={reset}>
             <Dialog.Popup size="sm" className="flex max-h-[85vh] flex-col">
                 <Dialog.Title>{t('tunnels.bearer.title')}</Dialog.Title>
                 {secret === null ? (
@@ -91,7 +92,9 @@ export function NewCredentialDialog({
                             {failure !== null && <FormError>{failure}</FormError>}
                         </ScrollArea>
                         <Dialog.Footer>
-                            <Button onClick={close}>{t('common:action.cancel')}</Button>
+                            <Button disabled={busy} onClick={close}>
+                                {t('common:action.cancel')}
+                            </Button>
                             <Button variant="primary" disabled={busy || label.trim() === ''} onClick={() => void create()}>
                                 {t('tunnels.bearer.action')}
                             </Button>

@@ -59,8 +59,20 @@ function browserDevice(os: string | undefined, env: IdentityEnvironment): string
     return env.uaMobile === true ? 'phone' : 'desktop';
 }
 
-/* Only the phones and tablets write a true system version; the desktop browsers freeze theirs. */
+/* Chromium says Android 10 on a device named K whatever it runs on, and Safari 26 and later say iOS 18. */
+function isFrozenVersion(userAgent: string): boolean {
+    const safari = Number(/\bVersion\/(\d+)/.exec(userAgent)?.[1]);
+    const ios = Number(/\bOS (\d+)_/.exec(userAgent)?.[1]);
+
+    return /\bAndroid 10; K\b/.test(userAgent) || (safari >= 26 && ios < 26);
+}
+
+/* Only phones and tablets write a system version, and not every browser on them writes the true one; the desktop browsers freeze theirs. */
 function browserSystemVersion(os: string | undefined, userAgent: string): string | undefined {
+    if (isFrozenVersion(userAgent)) {
+        return undefined;
+    }
+
     const match =
         os === 'ios' || os === 'ipados' ? /\bOS (\d+)[_.](\d+)/.exec(userAgent) : os === 'android' ? /\bAndroid (\d+(?:\.\d+)?)/.exec(userAgent) : null;
 

@@ -11,7 +11,7 @@ import { provideViewHomes } from '@/state/view-homes';
 import { fireAndForget } from '@/transport-api/transport';
 import { postToWindow, projectKey, readWindowMessage, tellWindow } from './messages';
 import { awayViewsOf, followAuxViews, pruneAuxViews } from './registry';
-import { answerWindow, isGranted, isOfProject, resetWindows, ungrant } from './windows';
+import { answerWindow, isGranted, isOfProject, resetWindows, takeFromWindow, ungrant } from './windows';
 
 /* How long a closing project waits for its auxiliary windows to let go of it. */
 const LEAVE_WAIT_MS = 3000;
@@ -87,6 +87,10 @@ async function refresh(opened: boolean): Promise<void> {
 
     if (opened) {
         prune(project, alive);
+
+        for (const aux of alive) {
+            tellWindow(auxWindowKey(project, aux), { type: 'ready' });
+        }
     }
 
     recompute();
@@ -111,6 +115,8 @@ function follow(): void {
  * views can be shown here again. A project that is not on screen loses the record the next time it opens.
  */
 function forget(key: string): void {
+    held = held.filter(({ from }) => from !== key);
+
     const aux = splitAuxWindowKey(key);
 
     if (aux === null || aux.project !== state.project) {
@@ -123,7 +129,7 @@ function forget(key: string): void {
 }
 
 /* Messages for a project this window keeps as a tab in the back, until the window shows that project. */
-const held: { from: string; text: string }[] = [];
+let held: { from: string; text: string }[] = [];
 
 function take(from: string, text: string): void {
     if (!isOfProject(from)) {
@@ -136,20 +142,33 @@ function take(from: string, text: string): void {
 
     const message = readWindowMessage(text);
 
+    if (message?.type === 'give') {
+        takeFromWindow(from, message.items, message.place);
+
+        return;
+    }
+
     if (message === null || answerWindow(from, message)) {
         return;
     }
 
     if (message.type === 'run') {
+        tellWindow(from, { type: 'ran', command: message.command });
         runMenuCommand(message.command);
     }
 }
 
 function takeHeld(): void {
-    for (const { from, text } of held.splice(0)) {
-        if (isOfProject(from)) {
-            take(from, text);
-        }
+    const due = held.filter(({ from }) => isOfProject(from));
+
+    if (due.length === 0) {
+        return;
+    }
+
+    held = held.filter((message) => !due.includes(message));
+
+    for (const { from, text } of due) {
+        take(from, text);
     }
 }
 

@@ -73,7 +73,7 @@ export function letGo(ids: readonly string[]): void {
     }
 }
 
-function stands(id: string): boolean {
+export function stands(id: string): boolean {
     const { layout } = useDocument.getState();
 
     return layout !== null && locateView(layout, id) !== null;

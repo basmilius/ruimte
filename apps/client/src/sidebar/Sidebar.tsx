@@ -76,6 +76,7 @@ import {
     rowAfterArrow,
     rowOrder,
     withChats,
+    type NodePositions,
     type SidebarGroup,
     type SidebarNode,
     type SidebarProject,
@@ -179,7 +180,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
     const [projectDrag, setProjectDrag] = useState<string | null>(null);
     const [projectInsert, setProjectInsert] = useState<{ key: string; after: boolean } | null>(null);
     /* Where the node rows stood when the pointer came in; a picked order moves nothing under it until it leaves. */
-    const [heldPositions, setHeldPositions] = useState<ReadonlyMap<string, number> | null>(null);
+    const [heldPositions, setHeldPositions] = useState<NodePositions | null>(null);
 
     const project: SidebarProject = {
         activeViewId: source.activeViewId,

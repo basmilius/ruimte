@@ -110,7 +110,8 @@ export class ImageSaveSession {
         } catch (error) {
             this.state.setState({ pending: false, checkedPath: null, target: null });
             await this.check();
-            if (!this.state.getState().closed) {
+            // The person can pick another name while the check runs, and the error is not about that one.
+            if (!this.state.getState().closed && this.path() === path) {
                 this.state.setState({ error: messageOf(error) });
             }
         }
