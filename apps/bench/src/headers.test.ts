@@ -1,25 +1,17 @@
 import { describe, expect, test } from 'bun:test';
+import { directiveOf } from '@ruimte/csp/testing';
 import { CONTENT_SECURITY_POLICY, withSecurityHeaders } from './headers';
-
-function directive(name: string): string[] {
-    return (
-        CONTENT_SECURITY_POLICY.split(';')
-            .map((part) => part.trim().split(/\s+/))
-            .find((parts) => parts[0] === name)
-            ?.slice(1) ?? []
-    );
-}
 
 describe('the bench headers', () => {
     test('run no inline script and let nothing frame the page', () => {
-        expect(directive('script-src')).toEqual(["'self'"]);
-        expect(directive('frame-ancestors')).toEqual(["'none'"]);
-        expect(directive('frame-src')).toEqual(["'none'"]);
-        expect(directive('default-src')).toEqual(["'self'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'script-src')).toEqual(["'self'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'frame-ancestors')).toEqual(["'none'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'frame-src')).toEqual(["'none'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'default-src')).toEqual(["'self'"]);
     });
 
     test('connect to the address book only', () => {
-        expect(directive('connect-src')).toEqual(["'self'", 'https://pulsar.ruimte.app', 'https://ingest.bmnw.nl']);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'connect-src')).toEqual(["'self'", 'https://pulsar.ruimte.app', 'https://ingest.bmnw.nl']);
     });
 
     test('every answer carries the policy and HSTS, and hashed assets are cached for good', () => {

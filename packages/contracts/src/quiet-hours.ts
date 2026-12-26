@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { wallTimeOf, zonedTime } from './routine-schedule.ts';
+import { dayAfter, isoWeekdayOf, minutesOf, wallTimeOf, zonedTime } from './routine-schedule.ts';
 import { ClockTimeSchema, WeekdaySchema } from './routine.ts';
 
 /*
@@ -31,12 +31,6 @@ interface Window {
 const DAYS_BACK = 1;
 const DAYS_AHEAD = 14;
 
-function minutesOf(time: string): number {
-    const [hour, minute] = time.split(':').map(Number);
-
-    return (hour ?? 0) * 60 + (minute ?? 0);
-}
-
 function windowsOf(hours: QuietHours, now: number): Window[] {
     const today = wallTimeOf(now, hours.timeZone);
     const startsAt = minutesOf(hours.start);
@@ -44,26 +38,18 @@ function windowsOf(hours: QuietHours, now: number): Window[] {
     const windows: Window[] = [];
 
     for (let offset = -DAYS_BACK; offset <= DAYS_AHEAD; offset++) {
-        const date = new Date(Date.UTC(today.year, today.month - 1, today.day + offset));
-        const weekday = ((date.getUTCDay() + 6) % 7) + 1;
+        const start = dayAfter(today, offset);
 
-        if (!hours.days.includes(weekday)) {
+        if (!hours.days.includes(isoWeekdayOf(start.year, start.month, start.day))) {
             continue;
         }
 
-        const year = date.getUTCFullYear();
-        const month = date.getUTCMonth() + 1;
-        const day = date.getUTCDate();
-        const from = zonedTime(year, month, day, Math.floor(startsAt / 60), startsAt % 60, hours.timeZone);
-        let to = zonedTime(year, month, day, Math.floor(endsAt / 60), endsAt % 60, hours.timeZone);
+        const end = endsAt <= startsAt ? dayAfter(start, 1) : start;
 
-        if (endsAt <= startsAt) {
-            const next = new Date(Date.UTC(year, month - 1, day + 1));
-
-            to = zonedTime(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), Math.floor(endsAt / 60), endsAt % 60, hours.timeZone);
-        }
-
-        windows.push({ from, to });
+        windows.push({
+            from: zonedTime(start.year, start.month, start.day, Math.floor(startsAt / 60), startsAt % 60, hours.timeZone),
+            to: zonedTime(end.year, end.month, end.day, Math.floor(endsAt / 60), endsAt % 60, hours.timeZone)
+        });
     }
 
     return windows;

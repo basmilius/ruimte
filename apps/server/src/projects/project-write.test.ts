@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import type { ProjectContent } from '@ruimte/contracts';
-import { DiagramStore } from './diagram-store.ts';
-import { DrawingStore } from './drawing-store.ts';
+import type { DiagramStore } from './diagram-store.ts';
+import type { DrawingStore } from './drawing-store.ts';
 import { projectOverlays } from './overlays.ts';
-import { projectLinks } from './project-file-test-helpers.ts';
+import { projectLinks, viewFileStores } from './project-file-test-helpers.ts';
 import { documentPathInFolder, viewFilePathOf } from './project-files.ts';
 import { ProjectStore } from './project-store.ts';
 import { pendingWritePathOf, PROJECT_WRITE_IO, type ProjectWriteIO } from './project-write.ts';
@@ -55,10 +55,7 @@ beforeEach(async () => {
         write: (...args) => step(() => PROJECT_WRITE_IO.write(...args)),
         remove: (path) => step(() => PROJECT_WRITE_IO.remove(path))
     };
-    const watch = new FakeWatch();
-    projects = new ProjectStore(home, projectLinks({ viewFiles: () => [drawings, diagrams] }), projectOverlays(home), watch, io);
-    drawings = new DrawingStore(projects, watch);
-    diagrams = new DiagramStore(projects, watch);
+    ({ projects, drawings, diagrams } = viewFileStores(home, io));
     projectId = (await projects.openProject({ folder })).summary.projectId;
     await projects.save(projectId, 0, content);
     await drawings.open(projectId, 'sketch');

@@ -14,6 +14,7 @@ import {
     VISUAL_HOST_HEADERS,
     VISUAL_HOST_PATH
 } from './index.ts';
+import { directiveOf } from './testing.ts';
 
 const INDEX_HTML = join(import.meta.dir, '..', '..', '..', 'apps', 'client', 'index.html');
 
@@ -36,14 +37,6 @@ describe('the client policy', () => {
         expect(stricter.endsWith("manifest-src 'self'")).toBe(true);
     });
 });
-
-function directiveOf(policy: string, name: string): string[] | undefined {
-    return policy
-        .split(';')
-        .map((part) => part.trim().split(/\s+/))
-        .find((parts) => parts[0] === name)
-        ?.slice(1);
-}
 
 describe('the client policy and a chat map', () => {
     /*
