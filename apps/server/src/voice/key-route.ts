@@ -1,5 +1,7 @@
+import { CodedError } from '@adecore/agents';
 import { z } from 'zod';
 import { decideAccess, isOwner, type AccessOptions } from '../auth/access.ts';
+import { errorText } from '../error-text.ts';
 import type { VoiceKeyStore } from './key-store.ts';
 
 const VoiceKeyRequestSchema = z.object({ key: z.string() });
@@ -39,8 +41,14 @@ export async function handleVoiceKeyRequest(
     try {
         await keys.write(parsed.data.key);
     } catch (e) {
-        // The store says what is wrong without quoting the key.
-        return new Response(e instanceof Error ? e.message : 'The key could not be saved', { status: 400 });
+        // The store says what is wrong with the key without quoting it.
+        if (e instanceof CodedError) {
+            return new Response(e.message, { status: 400 });
+        }
+
+        console.error('The Voice key could not be saved:', errorText(e));
+
+        return new Response('The key could not be saved', { status: 500 });
     }
 
     return new Response(null, { status: 204 });

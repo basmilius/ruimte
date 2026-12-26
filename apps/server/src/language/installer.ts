@@ -113,7 +113,7 @@ interface InstallUpdate {
     rebuild?: true;
 }
 
-/* The commit of a checkout, and a hash of `git status` when something in it was changed, read with git and never changing it. */
+/* The commit of a checkout, and a hash of what was changed in it since, read with git and never changing it. */
 const gitRevision: CheckoutRevision = async (folder) => {
     const output = async (args: string[]): Promise<string | null> => {
         try {
@@ -124,12 +124,28 @@ const gitRevision: CheckoutRevision = async (folder) => {
             return null;
         }
     };
-    const [head, status] = await Promise.all([output(['rev-parse', 'HEAD']), output(['status', '--porcelain'])]);
-    if (head === null || status === null) {
+    const [head, diff, untracked] = await Promise.all([
+        output(['rev-parse', 'HEAD']),
+        output(['diff', '--no-ext-diff', '--no-textconv', 'HEAD']),
+        output(['ls-files', '--others', '--exclude-standard', '-z'])
+    ]);
+    if (head === null || diff === null || untracked === null) {
         return null;
     }
-    const changed = status.trim() === '' ? '' : `+${sha256(status).slice(0, 12)}`;
-    return `${head.trim()}${changed}`;
+    if (diff === '' && untracked === '') {
+        return head.trim();
+    }
+    // Git says nothing of what is in a file it does not track, so its size and time stand for that.
+    const files = await Promise.all(
+        untracked
+            .split('\0')
+            .filter((path) => path !== '')
+            .map(async (path) => {
+                const stats = await lstat(join(folder, path)).catch(() => null);
+                return `${path} ${stats?.size} ${stats?.mtimeMs}`;
+            })
+    );
+    return `${head.trim()}+${sha256([diff, ...files].join('\n')).slice(0, 12)}`;
 };
 
 /*

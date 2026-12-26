@@ -45,6 +45,8 @@ export class ProjectFileWatcher {
     private readonly recursive: boolean;
     private readonly stat: StatPath;
     private readonly watchers = new Map<string, DirectoryWatcher>();
+    /* Directories whose failed watch was opened again at once; one that fails after that waits for the next document. */
+    private readonly reopened = new Set<string>();
     /* The paths that moved in the burst, and whether the platform called one of its events a rename. */
     private readonly touched = new Map<string, boolean>();
     private readonly settle: Settled;
@@ -61,8 +63,11 @@ export class ProjectFileWatcher {
         this.watchDirectory(options.folder);
     }
 
-    /* On a platform that does not watch a tree, a directory whose files may change. */
+    /* The directory of an open document, watched on a platform that does not watch a tree. A watch that failed is tried again. */
     addDirectory(directory: string): void {
+        this.reopened.clear();
+        this.watchDirectory(this.options.folder);
+
         if (!this.recursive) {
             this.watchDirectory(directory);
         }
@@ -84,8 +89,20 @@ export class ProjectFileWatcher {
         }
         try {
             const watcher = this.seams.watch(directory, { recursive: this.recursive }, (event, filename) => this.heard(directory, event, filename));
-            watcher.on('error', () => undefined);
             this.watchers.set(directory, watcher);
+            watcher.on('error', () => {
+                if (this.watchers.get(directory) !== watcher) {
+                    return;
+                }
+
+                this.watchers.delete(directory);
+                watcher.close();
+
+                if (!this.reopened.has(directory)) {
+                    this.reopened.add(directory);
+                    this.watchDirectory(directory);
+                }
+            });
         } catch {
             // A folder that cannot be watched leaves its servers on what they read themselves.
         }

@@ -115,6 +115,17 @@ describe('package store', () => {
         expect(await readdir(join(root, 'packages')).catch(() => [])).toEqual([]);
     });
 
+    it.each(['', '{"fr'])('starts over from an adoption journal cut off at %p', async (text) => {
+        const store = storeOf(installing());
+        const journal = join(root, 'packages', '.journal');
+
+        await mkdir(journal, { recursive: true });
+        await writeFile(join(journal, `${store.setIdOf(dependencies)}.json`), text);
+        await store.recover();
+
+        expect(await readdir(journal)).toEqual([]);
+    });
+
     it('uses the set another run published first and discards its own staging', async () => {
         const id = storeOf(installing()).setIdOf(dependencies);
         const store = storeOf(async (spec, onLine) => {

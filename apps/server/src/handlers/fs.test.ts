@@ -642,6 +642,23 @@ describe('bytes within a project', () => {
         expect(left.filter((name) => name.endsWith('.part') || name === 'aborted.bin' || name === 'theirs.bin')).toEqual([]);
     });
 
+    test.each([
+        ['fs.writeStart', { path: 'left.txt', expectedMtime: 0, size: 1 }],
+        ['fs.writeBytesStart', { path: 'left.bin', size: 1 }]
+    ])('%s starts no upload for a client that closed while its target was judged', async (type, payload) => {
+        const frames: ServerFrame[] = [];
+        const client = { id: 'leaving', closed: false, send: (frame: ServerFrame) => void frames.push(frame) };
+        const handled = dispatcher.handle(
+            client,
+            JSON.stringify({ id: 'start', type, payload: { ...payload, path: join(project, payload.path), within: project } })
+        );
+
+        client.closed = true;
+        await handled;
+
+        expect(frames).toMatchObject([{ ok: false, error: { code: 'closed' } }]);
+    });
+
     test('ends the uploads of a client whose channel closed', async () => {
         const own = new Dispatcher();
         const area = fsArea({

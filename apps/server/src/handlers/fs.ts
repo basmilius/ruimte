@@ -25,6 +25,7 @@ import { narrowTo, writeTextFile, type WriteBoundary } from '../fs/write.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import type { FileMove, LanguageHost } from '../language/host.ts';
 import type { Timers } from '../timers.ts';
+import type { ClientConnection } from '../wire.ts';
 
 class UploadClosedError extends CodedError<'closed'> {}
 
@@ -76,6 +77,13 @@ export function fsArea(deps: FsDeps): Area {
             uploads.drop(clientId);
         }
     };
+}
+
+/* The socket may have closed while the target was judged, and its cleanup ran before the upload existed. */
+function refuseClosed(client: ClientConnection): void {
+    if (client.closed) {
+        throw new UploadClosedError('closed', 'The connection closed before the upload started');
+    }
 }
 
 function registerRequests(
@@ -168,6 +176,7 @@ function registerRequests(
 
     dispatcher.register('fs.writeStart', async (payload, client) => {
         await machineHome.refuse(payload.path);
+        refuseClosed(client);
 
         return { uploadId: uploads.start(client.id, payload.size, { kind: 'text', path: payload.path, expectedMtime: payload.expectedMtime }) };
     });
@@ -177,10 +186,7 @@ function registerRequests(
 
         const write = await planByteWrite(payload, await narrowTo(await boundaryOf(client.id), payload.within));
 
-        // The socket may have closed while the target was judged, and its cleanup ran before this upload existed.
-        if (client.closed) {
-            throw new UploadClosedError('closed', 'The connection closed before the upload started');
-        }
+        refuseClosed(client);
 
         return { uploadId: uploads.start(client.id, payload.size, { kind: 'bytes', write }) };
     });

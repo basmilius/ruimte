@@ -271,7 +271,7 @@ export class PackageStore {
     private async replay(setId: string): Promise<void> {
         const journal = join(this.directory, JOURNAL, `${setId}.json`);
         const set = this.folderOf(setId);
-        const { from } = JSON.parse(await readFile(journal, 'utf8').catch(() => '{}')) as { from?: string };
+        const from = await readJournal(journal);
         const folder = from === undefined ? null : join(this.options.root, from);
         const dependencies = folder === null ? null : await readDependencies(folder);
 
@@ -442,6 +442,15 @@ async function readDependencies(folder: string): Promise<Record<string, string> 
         return dependencies ?? null;
     } catch {
         return null;
+    }
+}
+
+/* The install a move started from. Undefined for a journal cut off while it was written, which is before the packages moved. */
+async function readJournal(journal: string): Promise<string | undefined> {
+    try {
+        return (JSON.parse(await readFile(journal, 'utf8')) as { from?: string }).from;
+    } catch {
+        return undefined;
     }
 }
 

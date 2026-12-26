@@ -921,6 +921,32 @@ describe('language servers of a person', () => {
         expect(kinds(events['client-1'], 'language.diagnostics').at(-1)).toMatchObject({ payload: { server: saved.id } });
     });
 
+    it('starts nothing for a project that closed while a saved server looked for its documents', async () => {
+        const reading = Promise.withResolvers<void>();
+        const looked = Promise.withResolvers<void>();
+        let hold = false;
+        const { host, spawner } = rig({
+            exists: async () => {
+                if (hold) {
+                    looked.resolve();
+                    await reading.promise;
+                }
+
+                return false;
+            }
+        });
+        await open(host);
+        hold = true;
+        const saving = host.customSave({ ...nim, languages: ['typescript'] });
+        await looked.promise;
+        await host.end('p1');
+        reading.resolve();
+        await saving;
+        await settle();
+
+        expect(spawner.of('nimlsp')).toEqual([]);
+    });
+
     it('serves by file pattern, and only the projects it was saved for', async () => {
         const { host } = rig();
         const byPattern = await host.customSave({ name: 'Templates', command: 'taplo', args: [], languages: [], patterns: ['*.tpl'] });
@@ -1598,6 +1624,17 @@ describe('files that move', () => {
         expect(server.paramsOf('workspace/didRenameFiles')).toEqual([{ files: [{ oldUri: uri('src/a.ts'), newUri: uri('src/c.ts') }] }]);
     });
 
+    it.each([null, 1])('writes a file only an agent reads to disk, when the server names version %p of it', async (version) => {
+        const other = line(join(WORK, 'src/b.ts'), './c');
+        const { host, written, calls, file } = await moveRig(() => ({ documentChanges: [{ ...other, textDocument: { ...other.textDocument, version } }] }));
+        const reading = { path: join(WORK, 'src/b.ts'), languageId: 'typescript', disk: 'import "./a";\n', owner: 'agent:chat-1' };
+
+        await host.forAgent('p1', reading, () => host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file));
+
+        expect(written).toEqual([{ path: join(WORK, 'src/b.ts'), text: 'import "./c";\n' }]);
+        expect(calls).toEqual(['write', 'move']);
+    });
+
     it('makes a file the server creates first, with the text the edit writes into it', async () => {
         const index = uri('src/index.ts');
         const { host, calls, written, file } = await moveRig(() => ({
@@ -1916,6 +1953,29 @@ describe('an agent asking about a file', () => {
         expect([...process!.server.documents.values()].map((document) => document.text)).toEqual(['let edited = 2;\n']);
     });
 
+    it('keeps the file open until the last of two calls of one agent ended', async () => {
+        const { host, spawner } = await installed(['typescript']);
+        const file = { path: join(WORK, 'src/a.ts'), languageId: 'typescript', disk: 'let a = 1;\n', owner: 'agent:chat-1' };
+        const slow = Promise.withResolvers<void>();
+        const first = host.forAgent('p1', file, async (document) => {
+            await slow.promise;
+
+            return document.request('textDocument/hover', { position: { line: 0, character: 4 } });
+        });
+        await ready(host);
+        const [process] = spawner.of('typescript');
+        process!.server.handle('textDocument/hover', () => hover);
+        await host.forAgent('p1', file, async () => undefined);
+
+        expect(process!.server.paramsOf('textDocument/didClose')).toEqual([]);
+
+        slow.resolve();
+
+        expect((await first).result).toEqual(hover);
+        await settle();
+        expect(process!.server.paramsOf('textDocument/didClose')).toHaveLength(1);
+    });
+
     it('waits for the first report of a server that pushes what it finds', async () => {
         const { host, spawner } = await installed(['yaml']);
         const asked = host.forAgent('p1', { path: join(WORK, 'a.yaml'), languageId: 'yaml', disk: 'a: [', owner: 'agent:chat-1' }, (document) =>
@@ -2198,6 +2258,19 @@ describe('the problems of the whole project', () => {
             { projectId: 'p1', path: 'src/b.ts', server: 'typescript', diagnostics: [problem('bad')] }
         ]);
         expect(reportsOf(events['client-2'])).toEqual([]);
+    });
+
+    it('takes the problems of a file nobody has open away when the server restarts', async () => {
+        const { host, fake, events } = await pull();
+        fake.handle('workspace/diagnostic', () => ({ items: [{ kind: 'full', uri: uri('src/b.ts'), version: null, items: [problem('bad')] }] }));
+        await host.workspaceProblems(null, 'p1');
+        await host.restart('p1', 'typescript');
+
+        expect(
+            reportsOf(events['client-1'])
+                .filter((report) => report.path === 'src/b.ts')
+                .map((report) => report.diagnostics)
+        ).toEqual([[problem('bad')], []]);
     });
 
     it('reads the cached reports without asking the server, and says whether a pull ran', async () => {

@@ -324,6 +324,21 @@ describe('sweepPhpCache', () => {
         expect(await readdir(setup.cache)).toEqual(['project-a.bin.tmp']);
     });
 
+    it('keeps what it saw of a vanished checkout when it is aborted before it looked again', async () => {
+        const setup = await rig();
+        await setup.manifest('a', '/work/gone');
+        const abort = new AbortController();
+        await sweepPhpCache(options(setup, { '/work/gone': 'missing' }), 0, abort.signal);
+        const probe = async (): Promise<Probe> => {
+            abort.abort();
+
+            return 'missing';
+        };
+        await sweepPhpCache(options(setup, {}, { probe }), 4 * DAY, abort.signal);
+
+        expect(JSON.parse(await readFile(setup.sightingsFile, 'utf8')).roots['/work/gone'].count).toBe(1);
+    });
+
     it('evicts over the budget but never the cache of a live folder', async () => {
         const setup = await rig({ folders: ['/work/live'], any: true });
         await setup.manifest('a', '/work/live');

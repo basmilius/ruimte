@@ -209,8 +209,9 @@ export class GitHubProvider implements HostProvider {
                 'all',
                 '--json',
                 'number,state,headRefOid,headRepositoryOwner',
+                // `--head` takes no owner, so pull requests from forks with a branch of this name fill the list too.
                 '--limit',
-                '10'
+                '100'
             ],
             repo.path
         );

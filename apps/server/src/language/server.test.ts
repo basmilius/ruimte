@@ -24,7 +24,8 @@ function document(path: string, languageId: string, text: string): SharedDocumen
         languageId,
         mirror: new TextMirror(text),
         version: 1,
-        clients: new Set(['client-1'])
+        clients: new Set(['client-1']),
+        agents: new Set()
     };
 }
 
@@ -155,6 +156,27 @@ describe('a language server of one kind in one project', () => {
         await settle();
         expect(sent.spawner.processes[0]!.spec.command).toStartWith(normalize('/home/language-servers/typescript/node_modules/'));
         await sent.server.stop();
+    });
+
+    it('gives the sidecar the pinned TypeScript in a folder another machine sent, never the one that came along', async () => {
+        const own = normalize('/work/node_modules/typescript/lib/tsserver.js');
+        const spawner = fakeSpawner({
+            typescript: { textDocumentSync: 2, codeActionProvider: true },
+            'typescript-actions': { textDocumentSync: 2, codeActionProvider: true }
+        });
+        const { server } = rig('typescript', spawner, { exists: async (path) => path === own, ownTypescript: false });
+        const main = document('/work/src/a.ts', 'typescript', 'let a = 1;');
+        server.attach(main);
+        await settle();
+        spawner.processes[0]!.server.handle('textDocument/codeAction', () => []);
+        await server.request(main, 'textDocument/codeAction', {
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+            context: { diagnostics: [] }
+        });
+        const [sidecar] = spawner.of('typescript-actions');
+        const { initializationOptions } = sidecar!.server.paramsOf('initialize')[0] as { initializationOptions: { tsserver: { path: string } } };
+        expect(normalize(initializationOptions.tsserver.path)).toStartWith(normalize('/home/language-servers/typescript/node_modules/'));
+        await server.stop();
     });
 
     it('starts nothing while the kind is not installed, and starts once it is', async () => {
@@ -387,6 +409,20 @@ describe('a language server of one kind in one project', () => {
         expect(clock.pending).toBe(0);
     });
 
+    it('kills a process that never answered its handshake and does not go when asked', async () => {
+        const { server, spawner, clock } = rig('typescript', fakeSpawner({}, ['typescript']));
+        server.attach(document('/work/a.ts', 'typescript', 'x'));
+        await settle();
+        spawner.processes[0]!.stubborn = true;
+        clock.fire();
+        await settle();
+        expect(server.live).toBe(true);
+        clock.fire();
+        await settle();
+        expect(spawner.processes[0]!.kills).toEqual(['SIGTERM', 'SIGKILL']);
+        expect(server.live).toBe(false);
+    });
+
     it('marks itself crashed when the process dies before the handshake is done', async () => {
         const spawner = fakeSpawner();
         const spawn = spawner.spawn;
@@ -577,6 +613,23 @@ describe('the native TypeScript server and its diagnostics', () => {
         expect(diagnostics.filter((report) => report.params.diagnostics.length > 0)).toEqual([
             { path: 'src/b.ts', component: 'typescript', params: { uri: 'file:///work/src/b.ts', version: 1, diagnostics: [item] } }
         ]);
+    });
+
+    it('knows an open document by the uri a server writes on Windows, whatever its drive letter looks like', async () => {
+        const { server, spawner } = rig(
+            'typescript',
+            fakeSpawner({ typescript: { ...NATIVE.typescript, diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: true } } })
+        );
+        const main = { ...document('C:\\work\\a.ts', 'typescript', 'a'), uri: 'file:///C:/work/a.ts', storedPath: 'a.ts' };
+        server.attach(main);
+        await settle();
+        spawner.processes[0].server.handle('workspace/diagnostic', () => ({
+            items: [
+                { kind: 'full', uri: 'file:///c%3A/work/a.ts', version: null, items: [item] },
+                { kind: 'full', uri: 'file:///c%3A/work/b.ts', version: null, items: [item] }
+            ]
+        }));
+        expect((await server.workspaceProblems()).reports.map((report) => report.uri)).toEqual(['file:///c%3A/work/b.ts']);
     });
 });
 

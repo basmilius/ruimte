@@ -146,6 +146,11 @@ function catalogKindOf(kind: LanguageServerKind): CatalogKind {
 
 const HELD_MESSAGE = 'Its command was changed outside Ruimte. Open it and save it again to start it.';
 
+/* Whether the project still holds the document, which a client or the project going may have ended during an await. */
+function isOpenIn(project: ProjectLanguage, document: SharedDocument): boolean {
+    return project.documents.get(document.absolutePath) === document;
+}
+
 function runsFor(server: CustomLanguageServer, folder: string): boolean {
     return server.projects === undefined || server.projects.includes(folder);
 }
@@ -329,6 +334,7 @@ export class LanguageHost {
     private readonly phpGate = new StorageGate();
     private readonly edits = new Map<string, PendingEdit>();
     private editCounter = 0;
+    private agentCalls = 0;
     private readonly messages = new Map<string, PendingMessage>();
     private messageCounter = 0;
     /* What an agent's call waits on: a server that comes up or a report that comes in. */
@@ -635,11 +641,10 @@ export class LanguageHost {
     }
 
     async open(clientId: string, payload: LanguageDocumentOpenPayload): Promise<LanguageDocumentOpenResult> {
-        return await this.openFor(clientId, payload, () => this.sinks.clientIds().includes(clientId));
+        return await this.openFor('clients', clientId, payload);
     }
 
-    /* `holding` says whether the client is still there once the paths are read; an agent's owner always is. */
-    private async openFor(clientId: string, payload: LanguageDocumentOpenPayload, holding: () => boolean): Promise<LanguageDocumentOpenResult> {
+    private async openFor(as: 'clients' | 'agents', holder: string, payload: LanguageDocumentOpenPayload): Promise<LanguageDocumentOpenResult> {
         const project = this.projectFor(payload.projectId);
         const absolutePath = await this.pathOf(project, payload.path);
         const storedPath = storedPathOf(project.folder, absolutePath);
@@ -648,12 +653,12 @@ export class LanguageHost {
         if (this.projects.get(payload.projectId) !== project) {
             throw new LanguageError(LANGUAGE_ERROR_CODES.projectNotFound, `No project ${payload.projectId}`);
         }
-        if (!holding()) {
+        if (as === 'clients' && !this.sinks.clientIds().includes(holder)) {
             throw new LanguageError(LANGUAGE_ERROR_CODES.unavailable, 'The client went away');
         }
         let document = project.documents.get(absolutePath);
         if (document) {
-            document.clients.add(clientId);
+            document[as].add(holder);
             if (document.mirror.text !== payload.text) {
                 // Two clients with different text take turns: whoever opens last sets what the servers see.
                 const changes = [{ text: payload.text }];
@@ -671,8 +676,10 @@ export class LanguageHost {
                 languageId: documentLanguageId(payload.languageId, storedPath),
                 mirror: new TextMirror(payload.text),
                 version: 1,
-                clients: new Set([clientId])
+                clients: new Set(),
+                agents: new Set()
             };
+            document[as].add(holder);
             project.documents.set(absolutePath, document);
             project.watcher?.addDirectory(dirname(absolutePath));
             for (const kind of kinds) {
@@ -903,11 +910,13 @@ export class LanguageHost {
         const project = this.projectFor(projectId);
         const absolutePath = await this.pathOf(project, request.path);
         const storedPath = storedPathOf(project.folder, absolutePath);
+        // One agent may ask twice about a file at the same time, and the first call to end must not close it under the other.
+        const call = `${request.owner}:${++this.agentCalls}`;
         let document = project.documents.get(absolutePath);
         if (document) {
-            document.clients.add(request.owner);
+            document.agents.add(call);
         } else {
-            await this.openFor(request.owner, { projectId, path: storedPath, languageId: request.languageId, text: request.disk }, () => true);
+            await this.openFor('agents', call, { projectId, path: storedPath, languageId: request.languageId, text: request.disk });
             document = project.documents.get(absolutePath)!;
         }
         const held = document;
@@ -948,7 +957,7 @@ export class LanguageHost {
                 diagnostics: () => this.diagnosticsFor(project, held)
             });
         } finally {
-            await bestEffort('release', this.release(project, held, request.owner));
+            await bestEffort('release', this.release(project, held, call));
         }
     }
 
@@ -1179,6 +1188,10 @@ export class LanguageHost {
         const moved = [...project.documents.values()].filter((document) => document.kinds.includes('typescript'));
         for (const document of moved) {
             await typescript?.detach(document);
+            // Closed meanwhile, and a server started for it now would have nobody to stop it.
+            if (!isOpenIn(project, document)) {
+                continue;
+            }
             document.kinds = document.kinds.map((kind) => (kind === 'typescript' ? 'vue' : kind));
             this.ensureServer(project, 'vue').attach(document);
         }
@@ -1271,10 +1284,11 @@ export class LanguageHost {
         return server;
     }
 
-    /* One client lets go of a document and the last one closes it. The server stays, so switching between files never starts it again. */
-    private async release(project: ProjectLanguage, document: SharedDocument, clientId: string): Promise<void> {
-        document.clients.delete(clientId);
-        if (document.clients.size > 0) {
+    /* A client or an agent's call lets go of a document and the last one closes it. The server stays, so switching between files never starts it again. */
+    private async release(project: ProjectLanguage, document: SharedDocument, holder: string): Promise<void> {
+        document.clients.delete(holder);
+        document.agents.delete(holder);
+        if (document.clients.size > 0 || document.agents.size > 0) {
             return;
         }
         project.documents.delete(document.absolutePath);
@@ -1767,12 +1781,14 @@ export class LanguageHost {
         return edited;
     }
 
+    /* The document an editor holds open; one only an agent reads is edited on disk like a closed file. */
     private heldDocument(project: ProjectLanguage, uri: string): SharedDocument | undefined {
         const path = fileUriToPath(uri);
         const document = path === null ? undefined : project.documents.get(path);
         return document !== undefined && document.clients.size > 0 ? document : undefined;
     }
 
+    /* Whether an editor holds the path or a file below it open. */
     private holdsUnder(project: ProjectLanguage, path: string): boolean {
         return [...project.documents.values()].some(
             (document) => document.clients.size > 0 && (document.absolutePath === path || isPathBelow(path, document.absolutePath))
@@ -1794,6 +1810,11 @@ export class LanguageHost {
                 }
                 await this.options.machineHome.refuse(path);
                 const text = await this.readText(path);
+                const read = project.documents.get(path);
+                // A server puts a version in its edit of a file an agent reads, which says something only while the disk has that text.
+                if (read !== undefined && read.mirror.text === text) {
+                    return { text, version: read.version, open: true };
+                }
                 return text === null ? null : { text, version: null, open: false };
             },
             exists: (uri) => this.askOfPath(uri, this.exists),
@@ -1955,11 +1976,17 @@ export class LanguageHost {
     /* Gives a document the servers it has now, after a server of a person's own came or went or the machine chose another. */
     private async reroute(project: ProjectLanguage, document: SharedDocument): Promise<void> {
         const { kinds: next, held } = await this.kindsFor(project, document.languageId, document.storedPath);
+        if (!isOpenIn(project, document)) {
+            return;
+        }
         const added = next.filter((kind) => !document.kinds.includes(kind));
         const removed = document.kinds.filter((kind) => !next.includes(kind));
         for (const kind of removed) {
             await project.servers.get(kind)?.detach(document);
             this.clearDiagnostics(project, document, kind);
+        }
+        if (!isOpenIn(project, document)) {
+            return;
         }
         document.kinds = next;
         document.buildHeld = held.length > 0 ? held : undefined;

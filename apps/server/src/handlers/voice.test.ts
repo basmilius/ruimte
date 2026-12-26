@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ServerFrame } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
@@ -125,6 +126,18 @@ describe('the voice requests', () => {
             expect(reply).toMatchObject({ ok: false, error: { code: 'invalid-key' } });
             expect(JSON.stringify(reply)).not.toContain(KEY);
             expect(JSON.stringify(error.mock.calls)).not.toContain(KEY);
+        } finally {
+            error.mockRestore();
+        }
+    });
+
+    test('a key that could not be written is not called invalid, and the answer names no path', async () => {
+        await writeFile(join(root, 'voice'), 'a file where the folder goes');
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const reply = await ask(voiceDispatcher(), connection('owner', OWNER), 'voice.setKey', { key: KEY });
+            expect(reply).toMatchObject({ ok: false, error: { code: 'internal' } });
+            expect(JSON.stringify(reply)).not.toContain(root);
         } finally {
             error.mockRestore();
         }

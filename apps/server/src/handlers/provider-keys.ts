@@ -16,14 +16,16 @@ export function providerKeysArea({ nanogpt, claudeApi }: ProviderKeysDeps): Area
             dispatcher.register(
                 'nanogpt.configure',
                 async ({ apiKey, settings }) => {
-                    if (settings !== undefined) {
-                        const saved = await nanogpt.setSettings(settings);
-                        // Only settings changed: the key and the models stay as they are.
-                        if (apiKey === undefined) {
-                            return saved;
-                        }
+                    if (settings === undefined) {
+                        return await nanogpt.configure(apiKey);
                     }
-                    return await nanogpt.configure(apiKey);
+
+                    // The key first, so a rejected one changes nothing.
+                    if (apiKey !== undefined) {
+                        await nanogpt.configure(apiKey);
+                    }
+
+                    return await nanogpt.setSettings(settings);
                 },
                 { owner: true }
             );

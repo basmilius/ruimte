@@ -393,6 +393,11 @@ export async function sweepPhpCache(options: PhpCacheSweepOptions, now: number, 
     return cache.hold(async () => {
         const listing = await listCache(folder, signal);
 
+        // A listing cut short misses owners, whose sightings would be forgotten and start over.
+        if (signal.aborted) {
+            return reclaimed;
+        }
+
         const plan = planEviction({
             ...listing,
             live: { folders: cache.liveFolders(), stubsDirs: cache.liveStubsDirs(), anyProcess: cache.anyLive() },

@@ -103,6 +103,8 @@ export interface SharedDocument {
     readonly mirror: TextMirror;
     version: number;
     readonly clients: Set<string>;
+    /* The calls of agents reading it now, which keep it open and take no edit. */
+    readonly agents: Set<string>;
     /* What each process last reported for it, by the name of the process, which an agent reads back. */
     reported?: Map<string, Diagnostic[]>;
     /* The kinds that would serve it but stay off it because its file lies in a worktree whose build code a person has not allowed. */
@@ -230,6 +232,13 @@ function requestOf(open: LspDocument, method: string, params: object): Promise<u
 }
 
 const LEVELS = ['error', 'warning', 'info', 'log', 'debug'] as const;
+
+/* What tells a file apart: a server may escape more of the uri than the daemon does, and write a drive letter in either case. */
+function fileKey(uri: string): string {
+    const path = fileUriToPath(uri);
+
+    return path === null ? uri : `${path.charAt(0).toUpperCase()}${path.slice(1)}`;
+}
 
 /* The name of an LSP `MessageType`, 1 to 5. */
 export function levelOf(type: number): string {
@@ -613,6 +622,11 @@ export class LanguageServer {
         const touched = new Map<string, 'full' | 'unchanged'>();
         const name = component.profile.name;
         const handle = (item: WorkspaceDocumentDiagnosticReport): void => {
+            // A process that is being stopped may still stream reports, after its problems were taken back.
+            if (!this.components.includes(component)) {
+                return;
+            }
+
             const document = this.documentByUri(item.uri);
 
             // A document of the process has its own push or pull, which is newer.
@@ -919,6 +933,7 @@ export class LanguageServer {
         this.components = [];
         this.phase = 'stopped';
         for (const component of components) {
+            this.clearWorkspaceReports(component);
             component.documents.clear();
         }
         this.options.hooks.watching(this);
@@ -1059,12 +1074,15 @@ export class LanguageServer {
         if (this.phase !== 'ready' || this.sidecarFailure !== undefined) {
             return null;
         }
-        const { folder, exists } = this.options;
+        const { folder, exists, ownTypescript } = this.options;
         const installDirectory = this.options.installDirectory();
         const context: LaunchContext = {
             installDirectory,
             projectFolder: folder,
-            typescriptLib: await resolveTypescriptLib(folder, installDirectory, exists, profile.sdkPackage),
+            typescriptLib:
+                ownTypescript === false
+                    ? pinnedTypescriptLib(installDirectory, profile.sdkPackage)
+                    : await resolveTypescriptLib(folder, installDirectory, exists, profile.sdkPackage),
             typescriptExecutable: ''
         };
         if (generation !== this.generation) {
@@ -1100,7 +1118,7 @@ export class LanguageServer {
         this.components = this.components.filter((candidate) => candidate !== component);
         component.documents.clear();
         this.release(component);
-        component.child.kill('SIGTERM');
+        void this.end(component);
         this.sidecarFailure = message;
         this.log.push('host', message);
         this.notify();
@@ -1224,8 +1242,9 @@ export class LanguageServer {
     }
 
     private documentByUri(uri: string): SharedDocument | undefined {
+        const key = fileKey(uri);
         for (const document of this.documents.values()) {
-            if (document.uri === uri) {
+            if (fileKey(document.uri) === key) {
                 return document;
             }
         }
@@ -1372,7 +1391,7 @@ export class LanguageServer {
             this.clearReports(component);
             component.documents.clear();
             this.release(component);
-            component.child.kill('SIGTERM');
+            void this.end(component);
         }
         this.options.hooks.watching(this);
         for (const document of this.documents.values()) {
@@ -1380,8 +1399,20 @@ export class LanguageServer {
         }
     }
 
-    /* What a process reported goes with it, so a crashed or stopped server leaves no problems behind in the clients. */
+    /* What a process reported goes with it, so a crashed server leaves no problems behind in the clients. */
     private clearReports(component: Component): void {
+        this.clearWorkspaceReports(component);
+
+        for (const path of component.documents.keys()) {
+            const document = this.documents.get(path);
+            if (document) {
+                this.options.hooks.diagnostics(document, component.profile.name, { uri: document.uri, diagnostics: [] });
+            }
+        }
+    }
+
+    /* The problems of a whole-project pull, in files nobody has open; closing a session clears only those of open documents. */
+    private clearWorkspaceReports(component: Component): void {
         for (const [uri, entry] of component.workspace) {
             if (entry.diagnostics.length > 0) {
                 this.options.hooks.workspaceReport(this, component.profile.name, uri, []);
@@ -1390,13 +1421,6 @@ export class LanguageServer {
 
         component.workspace.clear();
         component.workspacePulled = false;
-
-        for (const path of component.documents.keys()) {
-            const document = this.documents.get(path);
-            if (document) {
-                this.options.hooks.diagnostics(document, component.profile.name, { uri: document.uri, diagnostics: [] });
-            }
-        }
     }
 
     private release(component: Component): void {
@@ -1413,6 +1437,11 @@ export class LanguageServer {
     private async shutdown(component: Component): Promise<void> {
         await component.session.shutdown().catch((error) => this.log.push('host', errorText(error)));
         this.release(component);
+        await this.end(component);
+    }
+
+    /* Asks the process to go, and kills it when it is still there after the grace. */
+    private async end(component: Component): Promise<void> {
         component.child.kill('SIGTERM');
         await new Promise<void>((resolve) => {
             const cancel = this.clock.set(() => {
