@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import type { ChatItem } from '@ruimte/contracts';
 import { act } from 'react';
 import { textDrafts } from '@/state/text-drafts';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { forgetInlineSessions } from './inline-edit-session';
 
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 const VIEW = { kind: 'file', id: 'greet-view', name: 'greet.ts', path: 'greet.ts' };
 const TEXT = 'export function greet(name) {\n    return "hi " + name;\n}\n';
 const CHAT_ID = 'inline-chat';
@@ -46,15 +45,6 @@ async function askAboutEverything(): Promise<void> {
     await pressKey(input()!, 'a', MOD);
     await pressKey(input()!, 'i', MOD);
     await until(() => question() !== null);
-}
-
-async function typeQuestion(text: string): Promise<void> {
-    await act(async () => {
-        const field = question()!;
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-        setter.call(field, text);
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
 }
 
 function emitItem(item: ChatItem, seq: number): Promise<void> {
@@ -117,7 +107,7 @@ describe('an inline edit', () => {
 
     test('runs the question in a hidden chat and applies the proposal to the lines only on Apply', async () => {
         await askAboutEverything();
-        await typeQuestion('greet with hello');
+        await typeInto(question()!, 'greet with hello');
         await pressKey(question()!, 'Enter');
         await until(() => machine.requests('chat.send').length > 0);
 
@@ -140,7 +130,7 @@ describe('an inline edit', () => {
 
     test('Discard leaves the file as it was and takes the chat away', async () => {
         await askAboutEverything();
-        await typeQuestion('greet with hello');
+        await typeInto(question()!, 'greet with hello');
         await pressKey(question()!, 'Enter');
         await until(() => machine.requests('chat.send').length > 0);
         await answer('export function greet(name) {\n    return "hello " + name;\n}');

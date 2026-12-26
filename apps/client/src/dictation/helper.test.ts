@@ -1,23 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpeechBridge, SpeechEvent } from '@ruimte/desktop-bridge';
+import { settleAll } from '../../testing/settle';
 import { HelperSession, type Capture } from './helper';
 
-function deferred<T>() {
-    let resolve!: (value: T) => void;
-    let reject!: (error: Error) => void;
-    const promise = new Promise<T>((yes, no) => {
-        resolve = yes;
-        reject = no;
-    });
-    return { promise, resolve, reject };
-}
-async function flush(): Promise<void> {
-    for (let i = 0; i < 20; i++) {
-        await Promise.resolve();
-    }
-}
 function fixture(allowed = true) {
-    const ready = deferred<void>();
+    const ready = Promise.withResolvers<void>();
     const calls: string[] = [];
     let id = '';
     let listener: ((event: SpeechEvent) => void) | null = null;
@@ -59,7 +46,7 @@ function fixture(allowed = true) {
         }
     } as unknown as SpeechBridge;
     const session = new HelperSession(
-        { language: 'nl-NL' },
+        { language: 'nl-NL', deviceId: 'desk-microphone' },
         {
             onAccess: () => calls.push('granted'),
             onReady: () => calls.push('ready'),
@@ -73,7 +60,8 @@ function fixture(allowed = true) {
                 calls.push('access');
                 return allowed;
             },
-            openMicrophone: async () => {
+            openMicrophone: async (deviceId) => {
+                expect(deviceId).toBe('desk-microphone');
                 calls.push('microphone');
                 return stream;
             },
@@ -94,16 +82,16 @@ function fixture(allowed = true) {
 describe('dictation lifecycle', () => {
     test('asks for the microphone, then waits for the loaded model before opening it', async () => {
         const run = fixture();
-        await flush();
+        await settleAll();
         expect(run.calls).toEqual(['access', 'granted', 'start']);
         run.ready.resolve();
-        await flush();
+        await settleAll();
         expect(run.calls).toEqual(['access', 'granted', 'start', 'microphone', 'capture', 'ready']);
         run.session.cancel();
     });
     test('a refused microphone never starts the helper', async () => {
         const run = fixture(false);
-        await flush();
+        await settleAll();
         expect(run.calls).not.toContain('start');
         expect(run.calls).not.toContain('granted');
         expect(run.calls).toContain('error');
@@ -111,19 +99,19 @@ describe('dictation lifecycle', () => {
     });
     test('canceling a load never opens a microphone later', async () => {
         const run = fixture();
-        await flush();
+        await settleAll();
         run.session.cancel();
         run.ready.resolve();
-        await flush();
+        await settleAll();
         expect(run.calls).not.toContain('microphone');
         expect(run.calls.filter((call) => call === 'end')).toHaveLength(1);
     });
     test('stopping drains the final audio before telling the helper to finish', async () => {
         const run = fixture();
         run.ready.resolve();
-        await flush();
+        await settleAll();
         run.session.stop();
-        await flush();
+        await settleAll();
         expect(run.calls.indexOf('track-stop')).toBeLessThan(run.calls.indexOf('flush'));
         expect(run.calls.indexOf('samples')).toBeLessThan(run.calls.indexOf('stop'));
         expect(run.calls).not.toContain('unsubscribe');
@@ -135,7 +123,7 @@ describe('dictation lifecycle', () => {
     test('a crash closes the microphone and releases listeners', async () => {
         const run = fixture();
         run.ready.resolve();
-        await flush();
+        await settleAll();
         run.emit({ type: 'failed', message: 'crash' } as SpeechEvent);
         expect(run.calls).toContain('error');
         expect(run.calls).toContain('track-stop');
@@ -145,7 +133,7 @@ describe('dictation lifecycle', () => {
     test('ignores another session and all events after cancellation', async () => {
         const run = fixture();
         run.ready.resolve();
-        await flush();
+        await settleAll();
         run.emit({ type: 'transcript', sessionId: 'old-session', text: 'wrong', final: true } as SpeechEvent);
         run.session.cancel();
         run.emit({ type: 'transcript', text: 'late', final: true } as SpeechEvent);

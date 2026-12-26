@@ -4,9 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles } from '../agent-files/files.ts';
-import { ArtifactStore } from '../artifacts/artifact-store.ts';
-import { Artifacts } from '../artifacts/artifacts.ts';
-import { MemoryArtifactFs } from '../artifacts/memory-artifact-fs.ts';
+import { Artifacts, MAX_OPEN_UPLOADS } from '../artifacts/artifacts.ts';
+import { memoryArtifactStore } from '../artifacts/memory-artifact-fs.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 import type { ToolCaller } from './tool.ts';
 
@@ -15,13 +14,10 @@ let host: AgentHost;
 let folder: string;
 
 beforeEach(async () => {
-    let next = 0;
     folder = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-artifact-tools-')));
-    const store = new ArtifactStore({ root: '/home/artifacts', fs: new MemoryArtifactFs(), now: () => 0, newId: () => `id${String(++next).padStart(8, '0')}` });
-    await store.load();
     const projectOf = (id: string): string | null => (id === 'chat-other' ? 'p2' : id.startsWith('chat-') ? 'p1' : null);
     artifacts = new Artifacts({
-        store,
+        store: await memoryArtifactStore({ now: 0 }),
         home: '/home',
         machineId: 'machine-1',
         projects: {
@@ -33,7 +29,8 @@ beforeEach(async () => {
         },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: { refuse: async () => undefined },
-        provenanceOf: async (caller) => ({ maker: 'agent', machineId: 'machine-1', chatId: caller, nodeId: caller })
+        provenanceOf: async (caller) => ({ maker: 'agent', machineId: 'machine-1', chatId: caller, nodeId: caller }),
+        pinned: () => new Set()
     });
     host = {
         projects: {
@@ -84,6 +81,21 @@ describe('artifact tools', () => {
         const again = await answer('artifact_publish', input);
         expect(again[0]).toBe(first[0]);
         expect(again[1]).toStartWith('note\tAn earlier call with this request id saved this version');
+    });
+
+    test('refused publishes without a request id never use up the uploads of a session', async () => {
+        await writeFile(join(folder, 'a.txt'), 'one');
+        for (let i = 0; i <= MAX_OPEN_UPLOADS; i++) {
+            expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'My Report' }))[0]).not.toContain('too-many-uploads');
+        }
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'my-report' }))[0]).toStartWith('artifact\t');
+    });
+
+    test('a refused publish under a request id keeps what it sent for the retry', async () => {
+        await writeFile(join(folder, 'a.txt'), 'one');
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'My Report', request_id: 'up-1' }))[0]).toStartWith('refused\t');
+        expect((await artifacts.uploadState('chat-1', 'up-1', 'up-1')).sizes).toEqual([3]);
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'my-report', request_id: 'up-1' }))[0]).toStartWith('artifact\t');
     });
 
     test('a publish without paths is refused', async () => {

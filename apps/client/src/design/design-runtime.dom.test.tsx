@@ -1,38 +1,61 @@
-import { expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { DESIGN_METHODS } from './design-protocol';
 import { DESIGN_RUNTIME } from './design-runtime';
 
-test('a press anywhere in a page tells the stage before the page can stop it', () => {
-    const posted: { method: string }[] = [];
-    const stand = { parent: { postMessage: (message: { method: string }) => posted.push(message) } };
-    const capturing: Record<string, () => void> = {};
+interface Posted {
+    method: string;
+    params?: { element?: { selector: string }; [name: string]: unknown };
+}
 
-    new Function('window', 'addEventListener', DESIGN_RUNTIME)(stand, (type: string, listener: () => void, capture?: boolean) => {
-        if (capture === true) {
-            capturing[type] = listener;
+type Listener = (event: object) => void;
+
+const CANVAS = '<meta name="ruimte-design" content="canvas">';
+
+/*
+ * Runs the runtime on a page of `head` and `body`. What it listens to stays here, since on the window it would be
+ * every later test's; capture listeners stand apart, as a page can stop an event before the others hear it.
+ */
+function runRuntime(head = '', body = '') {
+    const posted: Posted[] = [];
+    const parent = { postMessage: (message: Posted) => posted.push(message) };
+    const listeners: { type: string; listener: Listener; capture: boolean }[] = [];
+
+    const fire = (type: string, event: object, capture = true): void => {
+        for (const entry of listeners.filter((each) => each.type === type && each.capture === capture)) {
+            entry.listener(event);
         }
-    });
+    };
+
+    document.head.innerHTML = head;
+    document.body.innerHTML = body;
+    new Function('window', 'addEventListener', 'removeEventListener', DESIGN_RUNTIME)(
+        { parent },
+        (type: string, listener: Listener, options?: unknown) => listeners.push({ type, listener, capture: options === true }),
+        () => undefined
+    );
+
+    return {
+        posted,
+        fire,
+        tell: (method: string, params: object): void => fire('message', { source: parent, data: { jsonrpc: '2.0', method, params } }, false)
+    };
+}
+
+afterEach(() => {
     document.head.innerHTML = '';
     document.body.innerHTML = '';
+});
 
-    capturing.pointerdown();
+test('a press anywhere in a page tells the stage before the page can stop it', () => {
+    const { posted, fire } = runRuntime();
+
+    fire('pointerdown', {});
 
     expect(posted.map((message) => message.method)).toContain(DESIGN_METHODS.press);
 });
 
 test('Escape in a page goes to the stage, except while Edit changes text in place, which it ends', () => {
-    const posted: { method: string }[] = [];
-    const stand = { parent: { postMessage: (message: { method: string }) => posted.push(message) } };
-    const listeners: Record<string, (event: object) => void> = {};
-
-    new Function('window', 'addEventListener', DESIGN_RUNTIME)(stand, (type: string, listener: (event: object) => void, capture?: boolean) => {
-        if (capture === true || type === 'message') {
-            listeners[type] = listener;
-        }
-    });
-    document.head.innerHTML = '';
-    document.body.innerHTML = '';
-
+    const { posted, fire, tell } = runRuntime();
     let blurred = 0;
     const key = (target: object): object => ({
         key: 'Escape',
@@ -44,64 +67,37 @@ test('Escape in a page goes to the stage, except while Edit changes text in plac
         preventDefault: () => undefined
     });
 
-    listeners.keydown(key({ isContentEditable: false }));
-    listeners.message({ source: stand.parent, data: { jsonrpc: '2.0', method: DESIGN_METHODS.tool, params: { tool: 'edit' } } });
-    listeners.keydown(key({ isContentEditable: true, blur: () => blurred++ }));
+    fire('keydown', key({ isContentEditable: false }));
+    tell(DESIGN_METHODS.tool, { tool: 'edit' });
+    fire('keydown', key({ isContentEditable: true, blur: () => blurred++ }));
 
     expect(posted.filter((message) => message.method === DESIGN_METHODS.escape)).toHaveLength(1);
     expect(blurred).toBe(1);
 });
 
 test('a canvas page opens at its top left at 100%, and tells the stage only that it is ready', () => {
-    const posted: { method: string }[] = [];
-    const stand = { parent: { postMessage: (message: { method: string }) => posted.push(message) } };
+    const { posted } = runRuntime(CANVAS, '<div id="1a"></div>');
 
-    document.head.innerHTML = '<meta name="ruimte-design" content="canvas">';
-    document.body.innerHTML = '<div id="1a"></div>';
-
-    // The runtime takes the wheel and clicks of its window, which here would be every later test's.
-    new Function('window', 'addEventListener', DESIGN_RUNTIME)(stand, () => {});
-
-    const transform = document.getElementById('ruimte-design-world')?.style.transform;
-
-    document.head.innerHTML = '';
-    document.body.innerHTML = '';
-
-    expect(transform).toBe('translate(48px, 48px) scale(1)');
+    expect(document.getElementById('ruimte-design-world')?.style.transform).toBe('translate(48px, 48px) scale(1)');
     expect(posted.map((message) => message.method)).toEqual([DESIGN_METHODS.ready]);
 });
 
 test('a board hands its wheel and a middle drag to the stage, and grabs while it pans', () => {
-    const posted: { method: string; params?: unknown }[] = [];
-    const stand = { parent: { postMessage: (message: { method: string; params?: unknown }) => posted.push(message) } };
-    const listeners: Record<string, (event: object) => void> = {};
-
-    document.head.innerHTML = '<meta name="ruimte-design" content="canvas">';
-    document.body.innerHTML = '<div id="1a"></div>';
-    new Function('window', 'addEventListener', 'removeEventListener', DESIGN_RUNTIME)(
-        stand,
-        (type: string, listener: (event: object) => void) => {
-            listeners[type] = listener;
-        },
-        () => undefined
-    );
-
+    const { posted, fire } = runRuntime(CANVAS, '<div id="1a"></div>');
+    const grabbing = (): boolean => document.documentElement.classList.contains('ruimte-design-grabbing');
     let prevented = 0;
     const preventDefault = (): void => {
         prevented++;
     };
 
-    listeners.wheel({ deltaX: 3, deltaY: -40, deltaMode: 0, ctrlKey: true, metaKey: false, timeStamp: 7, clientX: 100, clientY: 60, preventDefault });
-    listeners.pointerdown({ button: 1, pointerId: 4, clientX: 10, clientY: 10, target: document.getElementById('1a') });
-    const grabbing = document.documentElement.classList.contains('ruimte-design-grabbing');
-    listeners.mousedown({ button: 1, preventDefault });
-    listeners.pointermove({ pointerId: 4, clientX: 25, clientY: 4 });
-    listeners.pointerup({ pointerId: 4 });
-    const released = !document.documentElement.classList.contains('ruimte-design-grabbing');
+    fire('wheel', { deltaX: 3, deltaY: -40, deltaMode: 0, ctrlKey: true, metaKey: false, timeStamp: 7, clientX: 100, clientY: 60, preventDefault }, false);
+    fire('pointerdown', { button: 1, pointerId: 4, clientX: 10, clientY: 10, target: document.getElementById('1a') });
+    expect(grabbing()).toBe(true);
+    fire('mousedown', { button: 1, preventDefault });
+    fire('pointermove', { pointerId: 4, clientX: 25, clientY: 4 });
+    fire('pointerup', { pointerId: 4 });
 
-    document.head.innerHTML = '';
-    document.body.innerHTML = '';
-
+    expect(grabbing()).toBe(false);
     expect(posted.find((message) => message.method === DESIGN_METHODS.wheel)?.params).toEqual({
         deltaX: 3,
         deltaY: -40,
@@ -114,6 +110,28 @@ test('a board hands its wheel and a middle drag to the stage, and grabs while it
     });
     expect(posted.find((message) => message.method === DESIGN_METHODS.pan)?.params).toEqual({ dx: 15, dy: -6 });
     expect(prevented).toBe(2);
-    expect(grabbing).toBe(true);
-    expect(released).toBe(true);
+});
+
+test('a pick on a board names the element as the file has it, and an edit under that name still lands in the world of the board', () => {
+    const body = '<h1>Pricing</h1><div id="1a"></div><div>Notes</div>';
+    const edits = 'body > h1:nth-of-type(1) { color: red !important; }\nbody > #ruimte-design-world > div:nth-of-type(2) { color: blue !important; }';
+    const { posted, fire, tell } = runRuntime(`${CANVAS}<style id="ruimte-edits">${edits}</style>`, body);
+    const world = document.getElementById('ruimte-design-world')!;
+    const notes = world.lastElementChild as HTMLElement;
+
+    tell(DESIGN_METHODS.tool, { tool: 'edit' });
+    fire('click', { target: notes, preventDefault: () => undefined, stopPropagation: () => undefined });
+
+    const selector = posted.find((message) => message.method === DESIGN_METHODS.pick)?.params?.element?.selector;
+
+    tell(DESIGN_METHODS.style, { selector, styles: { 'font-size': '20px' } });
+
+    const file = new DOMParser().parseFromString(`<html><body>${body}</body></html>`, 'text/html');
+
+    expect(selector).toBe('body > div:nth-of-type(2)');
+    expect(file.querySelector(selector!)?.textContent).toBe('Notes');
+    expect([world.style.fontSize, notes.style.fontSize]).toEqual(['', '20px']);
+    expect(document.getElementById('ruimte-edits')!.textContent).toBe(
+        'body > #ruimte-design-world > h1:nth-of-type(1) { color: red !important; }\nbody > #ruimte-design-world > div:nth-of-type(2) { color: blue !important; }'
+    );
 });

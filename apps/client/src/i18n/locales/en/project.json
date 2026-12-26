@@ -6,10 +6,15 @@
         "couldNotOpen": "Could not open that",
         "projectNotSaved": "Could not save the project",
         "reopenFailed": "Could not reopen the project",
-        "idsTaken": "This canvas is already open from another checkout. Close that project first, or both share terminals and chats."
+        "idsTaken": "This canvas is already open from another checkout. Close that project first, or both share terminals and chats.",
+        "noCheckout": "This node does not work in a git checkout.",
+        "noCanvas": "There is no canvas to put the node on.",
+        "transferChanged": "The transfer changed while it was being sent. Try again.",
+        "transferLost": "The other machine lost part of the transfer. Try again."
     },
     "close": {
         "idle": "Nothing is running. It moves to Recent as you left it.",
+        "unknown": "The machine did not say what is running. Closing ends every running session: terminals lose scrollback and agents stop.",
         "ending_one": "Closing ends its running session. Terminals lose scrollback and agents stop.",
         "ending_other": "Closing ends its {{count}} running sessions. Terminals lose scrollback and agents stop.",
         "held_one": "This project is still open on another device, so nothing stops. It moves to Recent here only.",

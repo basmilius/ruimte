@@ -1,27 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { ProjectSummary } from '@ruimte/contracts';
 import { act } from 'react';
 import type { BackgroundServiceState } from '@/desktop/bridge';
 import { useMachineUpdateAgain } from '@/machine-ui/machine-update';
-import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { useProjectList } from '@/state/project-list';
-import { dropMachine, enterWorkspace, showStart } from '@/workspace/connections';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
-import { FakeMachine, connectFakeMachine } from '../../testing/fake-machine';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { machineBridge } from '../../testing/machine-bridge';
-
-const PROJECT: ProjectSummary = {
-    projectId: 'project-atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/work/atlas',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
 
 const MARK = 'Ruimte was updated. This machine still runs the old version and restarts once idle.';
 
@@ -29,8 +14,7 @@ function serviceState(pendingRestart: BackgroundServiceState['pendingRestart']):
     return { support: 'supported', keepRunning: true, owner: 'service', failure: null, linger: null, pendingRestart };
 }
 
-let machine: FakeMachine;
-let disconnect: () => void;
+let workspace: FakeWorkspace;
 let page: Mounted;
 let restarts: number;
 let current: BackgroundServiceState;
@@ -71,15 +55,7 @@ function installShell(pendingRestart: BackgroundServiceState['pendingRestart'], 
 }
 
 async function openWorkspace(): Promise<void> {
-    machine = new FakeMachine();
-    machine.answer('project.open', () => ({
-        summary: PROJECT,
-        document: { version: 3, rev: 1, name: 'Atlas', color: '#000', views: [], shared: [] } as never,
-        local: { activeViewId: null, views: {} } as never
-    }));
-    machine.answer('project.list', () => ({ projects: [PROJECT] }) as never);
-    disconnect = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
-    await enterWorkspace(LOCAL_ENDPOINT_ID, { projectId: PROJECT.projectId });
+    workspace = await openFakeWorkspace(new FakeMachine(), { views: [] }, { activeViewId: null, views: {} }, {}, { thisMachine: true });
     page = mount();
     await page.renderApp();
     await until(() => document.querySelector('[aria-label="Search"]') !== null);
@@ -91,11 +67,7 @@ function mark(): HTMLButtonElement | null {
 
 afterEach(async () => {
     await page.unmount();
-    showStart();
-    dropMachine(LOCAL_ENDPOINT_ID);
-    disconnect();
-    useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
-    useProjectList.getState().forgetProjects(LOCAL_ENDPOINT_ID);
+    workspace.close();
     useMachineUpdateAgain.setState({ again: null });
     removeDesktop();
 });

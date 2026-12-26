@@ -1,12 +1,11 @@
 import { Button } from '@adecore/ui';
-import { storedPathOf } from '@ruimte/contracts';
+import { isPathBelow, storedPathOf } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useWorktreeOf, useWorktreeSets } from '@/controllers/worktrees';
 import { commentsMessage, NO_COMMENTS, sendable, useDiffReviews, type DiffComment } from '@/files/diff-comments';
 import { chooserChats, type ChooserChat } from '@/language/chat-chooser';
 import { offerSelection, sendOffer, type SelectionOffer } from '@/language/selection-to-chat';
-import { isUnderFolder } from '@/paths/file-path';
 import { useProjectSource } from '@/project/project-source';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
@@ -64,7 +63,7 @@ function useWorktreeChat(cwd: string): ChooserChat | null {
  */
 function useNewChatFolder(cwd: string, folder: string | null): string {
     const connection = useOptionalConnection();
-    const inProject = folder === null || cwd === folder || isUnderFolder(cwd, folder);
+    const inProject = folder === null || cwd === folder || isPathBelow(folder, cwd);
     const worktree = useWorktreeOf(cwd);
     const sets = useWorktreeSets(inProject ? null : (connection?.transport ?? null), useEndpointId(), folder);
 

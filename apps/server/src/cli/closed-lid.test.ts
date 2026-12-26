@@ -69,7 +69,7 @@ describe('ruimte closed-lid', () => {
             }
         });
         expect(code).toBe(0);
-        expect(ran[0]?.[3]).toBe(`/usr/bin/pmset -a disablesleep 0\n/bin/rm -f '/etc/sudoers.d/ruimte-closed-lid-501'`);
+        expect(ran[0]?.[3]).toBe('/usr/bin/pmset -a disablesleep 0\n/bin/rm -f /etc/sudoers.d/ruimte-closed-lid-501');
         expect(out.at(-1)).toBe('Removed /etc/sudoers.d/ruimte-closed-lid-501. A closed lid sleeps this Mac again.');
         expect(asked).toBe(1);
     });

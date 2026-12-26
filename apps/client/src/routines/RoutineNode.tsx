@@ -2,7 +2,7 @@ import { runtimeModeLabel } from '@adecore/agents-react/chat';
 import { AgentModelLabel } from '@adecore/agents-react/providers';
 import { ButtonGroup, Icon, IconButton, Pill, ScrollArea, Separator, Switch, Tooltip, useNow } from '@adecore/ui';
 import { formatCountdown, formatDateTime } from '@adecore/ui/format';
-import type { RoutineEntry, RoutineRun } from '@ruimte/contracts';
+import { isDeclined, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { CalendarClock, CircleAlert, CirclePause, Clock, Folder, Hand, Play, Rocket, WifiOff } from 'lucide-react';
 import { useState } from 'react';
@@ -72,7 +72,7 @@ function RoutineOnCanvas({ endpointId, entry, timeZone }: { endpointId: string; 
         <ScrollArea className={clsx('h-full w-full', paused && 'opacity-70')} viewportClassName="flex flex-col gap-3 p-3 *:shrink-0">
             <NodeHeaderControls>
                 <Switch
-                    checked={!paused && entry.local.declined !== entry.digest}
+                    checked={!paused && !isDeclined(entry)}
                     label={paused ? t('node.resume') : t('node.pause')}
                     disabled={!entry.approved}
                     onCheckedChange={(runs) => setRoutinePaused(endpointId, entry, !runs)}

@@ -44,12 +44,33 @@ function signed(changes: Partial<PushEnvelope> = {}): PushEnvelope {
     return push;
 }
 
+/* The collapse id of a machine's own activity, the one a device that opted in for all of them gets. */
+function collapse(machineId: string): string {
+    return createHash('sha256').update(pushCollapseIdMessage(machineId, MACHINE_ACTIVITY_NODE)).digest('base64url');
+}
+
+function apnsKeyPem(): string {
+    return generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+}
+
+function insertSession(id: string, accessToken: string): void {
+    sqlite
+        .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(
+            id,
+            'account',
+            createHash('sha256').update(accessToken).digest('base64url'),
+            Number.MAX_SAFE_INTEGER,
+            `refresh-${id}`,
+            Number.MAX_SAFE_INTEGER,
+            NOW
+        );
+}
+
 beforeEach(() => {
     sqlite = migratedDatabase();
     sqlite.query('INSERT INTO account (id, provider, subject, created_at) VALUES (?, ?, ?, ?)').run('account', 'github', 'subject', NOW);
-    sqlite
-        .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run('session', 'account', createHash('sha256').update(access).digest('base64url'), Number.MAX_SAFE_INTEGER, 'refresh', Number.MAX_SAFE_INTEGER, NOW);
+    insertSession('session', access);
     sqlite
         .query('INSERT INTO machine (account_id, id, name, public_key, created_at) VALUES (?, ?, ?, ?, ?)')
         .run('account', 'machine', 'Computer', machinePublicKey, NOW);
@@ -95,17 +116,7 @@ describe('push authorization and routing', () => {
         expect((await changePushDevice(request({ token: 'ab'.repeat(32), machineId: 'machine', collapseId }, 'PUT'), env, handle, 'start')).status).toBe(204);
         expect(sqlite.query('SELECT token FROM push_activity').get()).toEqual({ token: 'ef'.repeat(32) });
         const otherAccess = 'b'.repeat(43);
-        sqlite
-            .query('INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(
-                'other',
-                'account',
-                createHash('sha256').update(otherAccess).digest('base64url'),
-                Number.MAX_SAFE_INTEGER,
-                'refresh-other',
-                Number.MAX_SAFE_INTEGER,
-                NOW
-            );
+        insertSession('other', otherAccess);
         expect(
             (await changePushDevice(request({ machineId: 'machine', collapseId, token: 'aa'.repeat(32) }, 'PUT', otherAccess), env, handle, 'update')).status
         ).toBe(404);
@@ -158,11 +169,7 @@ describe('push authorization and routing', () => {
             if (index === 0) {
                 continue;
             }
-            sqlite
-                .query(
-                    'INSERT INTO session (id, account_id, access_hash, access_expires_at, refresh_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-                )
-                .run(`session-${index}`, 'account', `access-${index}`, Number.MAX_SAFE_INTEGER, `refresh-${index}`, Number.MAX_SAFE_INTEGER, NOW);
+            insertSession(`session-${index}`, `access-${index}`);
             sqlite
                 .query('INSERT INTO push_device (handle, account_id, session_id, token, environment, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
                 .run(deviceHandle, 'account', `session-${index}`, 'ab'.repeat(32), 'sandbox', NOW);
@@ -215,13 +222,11 @@ describe('push authorization and routing', () => {
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
         const token = 'ef'.repeat(32);
         expect((await changePushDevice(request({ token, machineId: 'machine', collapseId: 'c'.repeat(43) }, 'PUT'), env, handle, 'start')).status).toBe(204);
-        expect(
-            (await sendPush(request(signed({ pushType: 'liveactivity', activity, collapseId: 'x'.repeat(43) } as Partial<PushEnvelope>)), env, seams)).status
-        ).toBe(404);
-        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams)).status).toBe(204);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity, collapseId: 'x'.repeat(43) })), env, seams)).status).toBe(404);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams)).status).toBe(204);
         await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token }, 'PUT'), env, handle, 'update');
         await changePushDevice(request({ token: null }, 'PUT'), env, handle, 'start');
-        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams)).status).toBe(404);
+        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams)).status).toBe(404);
         expect((await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token }, 'PUT'), env, handle, 'update')).status).toBe(404);
         expect(delivered.length).toBe(1);
     });
@@ -233,7 +238,7 @@ describe('push authorization and routing', () => {
         expect(await first.json()).toEqual({ reserved: true });
         expect(await (await changePushDevice(request(body, 'PUT'), env, handle, 'update', seams)).json()).toEqual({ reserved: false });
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
-        const push = () => signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>);
+        const push = () => signed({ pushType: 'liveactivity', activity });
         await sendPush(request(push()), env, seams);
         expect(delivered.length).toBe(0);
         await changePushDevice(request({ ...body, reserve: false, release: true }, 'PUT'), env, handle, 'update', seams);
@@ -247,15 +252,15 @@ describe('push authorization and routing', () => {
         ).toBe(404);
         sqlite.query('UPDATE push_device SET start_token = ?').run('ef'.repeat(32));
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
-        await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams);
-        await sendPush(request(signed({ pushType: 'liveactivity', activity: { ...activity, phase: 'done' } } as Partial<PushEnvelope>)), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity: { ...activity, phase: 'done' } })), env, seams);
         expect(delivered.length).toBe(1);
         expect(sqlite.query('SELECT pending_push FROM push_activity_start').get()).not.toBeNull();
         await changePushDevice(request({ machineId: 'machine', collapseId: 'c'.repeat(43), token: 'ab'.repeat(32) }, 'PUT'), env, handle, 'update', seams);
         expect(delivered.at(-1)).toMatchObject({ activity: { phase: 'done' } });
         expect(sqlite.query('SELECT * FROM push_activity_start').all()).toEqual([]);
         expect(sqlite.query('SELECT * FROM push_activity').all()).toEqual([]);
-        await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams);
+        await sendPush(request(signed({ pushType: 'liveactivity', activity })), env, seams);
         expect(delivered.length).toBe(3);
     });
 
@@ -270,7 +275,7 @@ describe('push authorization and routing', () => {
             machineId: 'other-machine',
             pushType: 'liveactivity',
             activity: { title: 'Wrong machine', phase: 'running', startedAt: NOW }
-        } as Partial<PushEnvelope>);
+        });
         expect((await sendPush(request(push), env, seams)).status).toBe(404);
         expect(delivered).toEqual([]);
     });
@@ -279,7 +284,7 @@ describe('push authorization and routing', () => {
         sqlite
             .query('INSERT INTO push_activity (handle, collapse_id, token, updated_at, machine_id) VALUES (?, ?, ?, ?, ?)')
             .run(handle, 'c'.repeat(43), 'ef'.repeat(32), NOW, 'machine');
-        const push = signed({ pushType: 'liveactivity', activity: { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 } } as Partial<PushEnvelope>);
+        const push = signed({ pushType: 'liveactivity', activity: { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 } });
         let selected: unknown;
         expect(
             (
@@ -293,14 +298,14 @@ describe('push authorization and routing', () => {
             ).status
         ).toBe(204);
         expect(selected).toEqual({ token: 'ef'.repeat(32), environment: 'sandbox', startsActivity: false });
-        expect(apnsPayload(push, false)).toMatchObject({
+        expect(apnsPayload(push, false, NOW)).toMatchObject({
             aps: { event: 'end', 'content-state': { title: 'Build app', phase: 'done', startedAt: NOW - 10_000 }, 'dismissal-date': NOW / 1000 + 900 }
         });
     });
 });
 
 test('APNs provider signs with the configured topic and environment, and enforces the 4 KB payload', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const apnsEnv = { ...env, APNS_SANDBOX_KEY: key };
     let called: { url: string; headers: Headers; body: string } | null = null;
     const send = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -390,7 +395,7 @@ describe('the shared APNs provider token', () => {
     };
     const withNewKey = (): Env => ({
         ...env,
-        APNS_SANDBOX_KEY: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+        APNS_SANDBOX_KEY: apnsKeyPem()
     });
     const insert = (issuedAt: number, token: string) =>
         sqlite
@@ -426,7 +431,6 @@ describe('the shared APNs provider token', () => {
 });
 
 describe('automatic activity routing', () => {
-    const collapse = (machineId: string) => createHash('sha256').update(pushCollapseIdMessage(machineId, MACHINE_ACTIVITY_NODE)).digest('base64url');
     const activity = { title: 'Computer', phase: 'running' as const, startedAt: NOW, runningCount: 2, attentionCount: 0 };
 
     test('device opts in once and accepts a machine summary without selecting a conversation', async () => {
@@ -465,12 +469,12 @@ describe('automatic activity routing', () => {
         await changePushDevice(request({ token: null }, 'PUT'), env, handle, 'start');
         const push = signed({ pushType: 'liveactivity', collapseId: collapse('machine'), activity });
         expect((await sendPush(request(push), env, seams)).status).toBe(404);
-        expect(apnsPayload(push, true)).toMatchObject({ aps: { event: 'start', 'content-state': activity } });
+        expect(apnsPayload(push, true, NOW)).toMatchObject({ aps: { event: 'start', 'content-state': activity } });
     });
 });
 
 test('the latest count is retained while an automatic activity waits for its update token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     for (const runningCount of [1, 2, 3]) {
         await sendPush(
@@ -497,7 +501,7 @@ test('read synchronization uses a silent, low-priority device push and a separat
     const push = signed({ pushType: 'background' });
     expect((await sendPush(request(push), env, seams)).status).toBe(204);
     expect(delivered).toEqual([push]);
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const send = (async (_url: string | URL | Request, init?: RequestInit) => {
         const headers = new Headers(init?.headers);
         expect(headers.get('apns-push-type')).toBe('background');
@@ -513,7 +517,7 @@ test('read synchronization uses a silent, low-priority device push and a separat
 });
 
 test('an unconfirmed legacy activity start cannot block a new run or flush its old end', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const oldEnd = signed({ pushType: 'liveactivity', collapseId, activity: { title: 'Computer', phase: 'done', startedAt: NOW - 60_000 } });
     sqlite
@@ -530,7 +534,7 @@ test('an unconfirmed legacy activity start cannot block a new run or flush its o
 });
 
 test('an undelivered start can retry after its APNs delivery window', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const activity = { title: 'Computer', phase: 'running' as const, startedAt: NOW };
     await sendPush(request(signed({ pushType: 'liveactivity', collapseId, activity })), env, seams);
@@ -543,7 +547,7 @@ test('an undelivered start can retry after its APNs delivery window', async () =
 });
 
 describe('an automatic activity whose update token does not come', () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     const MINUTE = 60_000;
     let starts: number[];
     let updates: PushEnvelope[];
@@ -791,7 +795,7 @@ describe('an automatic activity whose update token does not come', () => {
 });
 
 test('a verified pending activity can end after its original delivery window', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const later = NOW + 600_000;
     const push = signed({ pushType: 'liveactivity', activity: { title: 'Computer', phase: 'done', startedAt: NOW - 1000 } });
     const send = (async (_url: string | URL | Request, init?: RequestInit) => {
@@ -808,7 +812,7 @@ test('a verified pending activity can end after its original delivery window', a
 });
 
 test('an expired activity token starts a replacement instead of blocking every later run', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     sqlite
         .query('INSERT INTO push_activity (handle, machine_id, collapse_id, token, updated_at) VALUES (?, ?, ?, ?, ?)')
@@ -831,7 +835,7 @@ test('an expired activity token starts a replacement instead of blocking every l
 });
 
 describe('an update-only activity push', () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     const refresh = (changes: Partial<PushEnvelope> = {}) =>
         signed({
             pushType: 'liveactivity',
@@ -907,7 +911,7 @@ test('a provider failure retains the activity token and never starts a duplicate
 });
 
 test('APNs rejection reasons reach the token recovery decision', async () => {
-    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const key = apnsKeyPem();
     const send = (async () => Response.json({ reason: 'BadDeviceToken' }, { status: 400 })) as unknown as typeof fetch;
     const result = await deliverApns(
         { ...env, APNS_SANDBOX_KEY: key },
@@ -920,7 +924,7 @@ test('APNs rejection reasons reach the token recovery decision', async () => {
 });
 
 test('a new machine work round replaces a token even when APNs would accept the old token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const round = (startedAt: number, phase: 'running' | 'done' = 'running') =>
         signed({
@@ -957,7 +961,7 @@ test('a new machine work round replaces a token even when APNs would accept the 
 });
 
 test('an old round cannot queue its end or register while the new round waits for a token', async () => {
-    const collapseId = createHash('sha256').update(pushCollapseIdMessage('machine', MACHINE_ACTIVITY_NODE)).digest('base64url');
+    const collapseId = collapse('machine');
     sqlite.query("UPDATE push_device SET activity_scope = 'machines', start_token = ?").run('cd'.repeat(32));
     const round = (startedAt: number, phase: 'running' | 'done') =>
         signed({ pushType: 'liveactivity', collapseId, activity: { title: 'Computer', phase, startedAt } });
@@ -992,7 +996,7 @@ test('activity cards deliver signed agent rows and reject a substituted session 
         }
     });
     expect((await sendPush(request(push), env, seams)).status).toBe(204);
-    expect(apnsPayload(delivered[0]!, true)).toMatchObject({
+    expect(apnsPayload(delivered[0]!, true, NOW)).toMatchObject({
         aps: { 'content-state': { agents: push.pushType === 'liveactivity' ? push.activity.agents : [] } }
     });
     if (push.pushType !== 'liveactivity') {

@@ -15,6 +15,7 @@ export const useDiagramMirror = createViewMirror<DiagramContent>({
         const editor = liveDiagram(viewId);
         return editor !== null && editor.viewId === viewId ? editor.content : null;
     },
+    notFound: 'diagram-not-found',
     open: (link, projectId, viewId) => link.request('diagram.open', { projectId, viewId }).then(({ document }) => contentOf(document)),
     onChanged: (link, listener) => link.on('diagram.changed', ({ viewId, document }) => listener(viewId, contentOf(document)))
 });

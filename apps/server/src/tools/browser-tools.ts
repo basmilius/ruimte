@@ -1,13 +1,11 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
-import { field, yesNo } from '../agent-calls/host.ts';
+import { field, requiredField, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit, VIEW_INPUT } from './tool.ts';
 
-const NEEDS_ID = 'id needs the id of a browser node';
-
-const ID_INPUT = z.string({ error: NEEDS_ID }).min(1, NEEDS_ID);
+const ID_INPUT = requiredField('id needs the id of a browser node');
 
 const HISTORY_ACTIONS = ['back', 'forward', 'reload', 'stop'] as const;
 

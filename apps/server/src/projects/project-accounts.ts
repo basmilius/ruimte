@@ -1,5 +1,6 @@
 import { chooseAccount, type AccountUnusable, type ChosenAccount, type ProviderAccountsService } from '@adecore/agents/providers';
 import type { AgentKind, ProjectAccounts, ProjectSetAccountsPayload, UsageLimitsSnapshot } from '@ruimte/contracts';
+import { limitsOfAccount } from '../usage/account-limits.ts';
 import { ProjectError } from './project-error.ts';
 import type { ProjectStore } from './project-store.ts';
 
@@ -61,8 +62,7 @@ export function unusableReason(snapshot: ProviderAccounts, limits: UsageLimitsSn
         return 'not available on this machine';
     }
 
-    const kind = snapshot.accounts[id]?.kind ?? id;
-    const read = limits?.providers.find((entry) => entry.kind === kind && (entry.account?.id ?? entry.kind) === id);
+    const read = limits === null ? null : limitsOfAccount(limits, snapshot.accounts[id]?.kind ?? id, id);
     const spent = read?.windows.some((window) => window.used >= 1 && (window.resetsAt === null || window.resetsAt > now)) ?? false;
 
     return spent ? 'at its usage limit' : null;

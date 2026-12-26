@@ -6,14 +6,8 @@ import { PROJECT_DIR, type GitRepo, type GitReposResult } from '@ruimte/contract
 import { parseSharedFile, PROJECT_FILE } from '../projects/project-files.ts';
 import { readIdeaName } from '../projects/project-identity.ts';
 import { ignoredPaths } from './ignore.ts';
-import { git, repositoryRoot, rootAsAsked } from './run.ts';
-
-/*
- * How deep the scan looks for a repository beside the project's own. One level covers a folder full of
- * checkouts, which is what this is for; a second costs a readdir per folder on this one and only pays
- * off for a `packages/*` layout. Submodules never go through the scan, so their depth is git's.
- */
-const REPO_SCAN_DEPTH = 1;
+import { repositoryRoot, rootAsAsked } from './run.ts';
+import { initializedSubmodules } from './worktree-submodules.ts';
 
 // Past this the panel draws more sections than anybody reads, and every one of them costs a status run.
 export const MAX_REPOS = 24;
@@ -68,25 +62,6 @@ export function repoLabel(folder: string, path: string, platform: NodeJS.Platfor
         : within.split(paths.sep).join('/');
 }
 
-/*
- * `submodule status --recursive` writes a line per submodule: a state character, the commit, the path
- * relative to the repository it ran in, and what that commit describes as. A `-` in front means the
- * submodule was never initialized, so there is no checkout to read.
- */
-export function parseSubmodulePaths(output: string): string[] {
-    const paths: string[] = [];
-    for (const line of output.split('\n')) {
-        if (line === '' || line.startsWith('-')) {
-            continue;
-        }
-        const match = /^.[0-9a-f]+ (.+?)(?: \([^)]*\))?$/.exec(line);
-        if (match?.[1]) {
-            paths.push(match[1]);
-        }
-    }
-    return paths;
-}
-
 /* The name a checkout declares: the name of the Ruimte project in it, else its `.idea/.name`. */
 async function declaredName(path: string): Promise<string | undefined> {
     try {
@@ -116,31 +91,24 @@ function isCheckout(dir: string): Promise<boolean> {
     return fileExists(join(dir, '.git'));
 }
 
-/*
- * The repositories sitting in a folder, however the folder itself is arranged. A folder that is a
- * checkout is not walked into: what lies inside it is that repository's own business, and its
- * submodules come from git rather than from a scan.
- */
-async function scan(folder: string, dir: string, depth: number, found: Set<string>): Promise<void> {
+/* The checkouts directly in a folder. A second level would cost a readdir per folder and only pays off for a `packages/*` layout. */
+async function scan(folder: string): Promise<string[]> {
     let entries;
     try {
-        entries = await readdir(dir, { withFileTypes: true });
+        entries = await readdir(folder, { withFileTypes: true });
     } catch {
-        return;
+        return [];
     }
-    const candidates = entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)).map((entry) => join(dir, entry.name));
+    const candidates = entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)).map((entry) => join(folder, entry.name));
     // Outside a repository nothing is ignored, which is the answer `check-ignore` gives there anyway.
     const ignored = await ignoredPaths(candidates, folder);
+    const found: string[] = [];
     for (const path of candidates) {
-        if (ignored.has(path)) {
-            continue;
-        }
-        if (await isCheckout(path)) {
-            found.add(path);
-        } else if (depth > 1) {
-            await scan(folder, path, depth - 1, found);
+        if (!ignored.has(path) && (await isCheckout(path))) {
+            found.push(path);
         }
     }
+    return found;
 }
 
 /*
@@ -148,18 +116,10 @@ async function scan(folder: string, dir: string, depth: number, found: Set<strin
  * runs, because a submodule is a checkout the scan would find too and only git can say it is one.
  */
 async function addSubmodules(folder: string, checkouts: readonly string[], add: (path: string, kind: GitRepo['kind']) => void): Promise<void> {
-    const lists = await Promise.all(
-        checkouts.map(async (checkout) => {
-            // `git submodule` is a shell script, hundreds of milliseconds on Windows, once for every checkout in the folder.
-            if (!(await fileExists(join(checkout, '.gitmodules')))) {
-                return [];
-            }
-            const output = await git(['submodule', 'status', '--recursive'], checkout);
-            return parseSubmodulePaths(output ?? '').map((path) => join(checkout, path));
-        })
-    );
+    const lists = await Promise.all(checkouts.map(async (checkout) => (await initializedSubmodules(checkout)).map((path) => join(checkout, path))));
+
     for (const path of lists.flat()) {
-        if (isBelow(folder, path) && (await isCheckout(path))) {
+        if (isBelow(folder, path)) {
             add(path, 'submodule');
         }
     }
@@ -190,9 +150,7 @@ export async function listRepos(folder: string, outside: readonly string[] = [])
         await addSubmodules(folder, [root], add);
     }
 
-    const scanned = new Set<string>();
-    await scan(folder, folder, REPO_SCAN_DEPTH, scanned);
-    const nested = [...scanned].filter((path) => !known.has(path));
+    const nested = (await scan(folder)).filter((path) => !known.has(path));
     for (const path of nested) {
         add(path, 'nested');
     }

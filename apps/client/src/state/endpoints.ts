@@ -80,15 +80,10 @@ interface EndpointsStore {
     add(endpoint: Endpoint): void;
     remove(id: string): void;
     setActive(id: string): void;
-    /*
-     * Reads the rows another window wrote. The active one stays this window's own, and follows its
-     * row onto the daemon's id when the other window moved it there.
-     */
+    /* Reads the rows another window wrote. The active one stays this window's own. */
     reload(): void;
     setLabel(id: string, label: string): void;
     learnDaemonId(id: string, daemonId: string): void;
-    /* Moves a row onto the id its daemon answers with, over a row already under that id; rows of storage version 1 were keyed on an address. */
-    rekeyEndpoint(oldId: string, newId: string): void;
     noteMismatch(id: string, daemonId: string): void;
     setDirect(id: string, direct: boolean): void;
     learnBrokerUrl(id: string, brokerUrl: string | null): void;
@@ -224,9 +219,8 @@ export const useEndpoints = create<EndpointsStore>((set, get) => {
                 const { direct: _direct, ...local } = ownLocal;
                 return endpoint.direct === true ? { ...local, direct: true } : local;
             });
-            const known = (id: string | null | undefined): id is string => typeof id === 'string' && endpoints.some((endpoint) => endpoint.id === id);
-            const movedTo = before.endpoints.find((endpoint) => endpoint.id === before.activeId)?.daemonId;
-            const activeId = known(before.activeId) ? before.activeId : known(movedTo) ? movedTo : LOCAL_ENDPOINT_ID;
+            const known = (id: string): boolean => endpoints.some((endpoint) => endpoint.id === id);
+            const activeId = known(before.activeId) ? before.activeId : LOCAL_ENDPOINT_ID;
             const mismatched = Object.fromEntries(Object.entries(before.mismatched).filter(([id]) => known(id)));
             set({ endpoints, activeId, mismatched });
         },
@@ -235,25 +229,6 @@ export const useEndpoints = create<EndpointsStore>((set, get) => {
         },
         learnDaemonId(id, daemonId) {
             patchRow(id, { daemonId });
-        },
-        rekeyEndpoint(oldId, newId) {
-            if (oldId === newId || oldId === LOCAL_ENDPOINT_ID || !get().endpoints.some((entry) => entry.id === oldId)) {
-                return;
-            }
-            // The row that just answered carries the address that works, so it wins from an older row under that id.
-            const replaced = get().endpoints.find((entry) => entry.id === newId);
-            const endpoints = get()
-                .endpoints.filter((entry) => entry.id !== newId)
-                .map((entry) =>
-                    entry.id === oldId
-                        ? // Trust on first use is about the daemon, not about the row, so the key the older row pinned outlives it.
-                          { ...entry, id: newId, daemonId: newId, daemonPublicKey: entry.daemonPublicKey ?? replaced?.daemonPublicKey ?? null }
-                        : entry
-                );
-            const activeId = get().activeId === oldId ? newId : get().activeId;
-            const { [oldId]: _gone, ...mismatched } = get().mismatched;
-            set({ endpoints, activeId, mismatched });
-            persist({ endpoints, activeId });
         },
         noteMismatch(id, daemonId) {
             set({ mismatched: { ...get().mismatched, [id]: daemonId } });
@@ -314,6 +289,10 @@ export function endpointIdOfMachine(machineId: string): string {
 /* The same row for a render, which follows the list when a row learns its daemon id. */
 export function useEndpointIdOfMachine(machineId: string): string {
     return useEndpoints((state) => endpointIdIn(state.endpoints, machineId));
+}
+
+export function useEndpointLabel(id: string): string | null {
+    return useEndpoints((state) => state.endpoints.find((entry) => entry.id === id)?.label ?? null);
 }
 
 export function endpointIdIn(endpoints: readonly Endpoint[], machineId: string): string {

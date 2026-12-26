@@ -80,6 +80,10 @@ async function write(path: string, text: string): Promise<void> {
     await writeFile(join(folder, path), text);
 }
 
+async function suggested(name: string) {
+    return (await detectLaunches(folder, [])).find((suggestion) => suggestion.launch.name === name);
+}
+
 const newHome = tempHomes('ruimte-detect-');
 
 beforeEach(async () => {
@@ -175,6 +179,35 @@ describe('run configurations', () => {
         });
     });
 
+    test('an environment value that names a path keeps the launch on this machine', async () => {
+        await write('.run/dev.run.xml', npmDev.replace('name="PORT" value="3000"', 'name="CONFIG" value="$PROJECT_DIR$/config/dev.json"'));
+        expect(await suggested('dev')).toMatchObject({ private: true, launch: { env: { CONFIG: `${folder}/config/dev.json` } } });
+    });
+
+    test('a script without an interpreter runs from its folder, not from the PATH', async () => {
+        const deploy = shellScript.replace('dev/seed.sh', 'deploy.sh').replace('value="/bin/bash"', 'value=""');
+        await write('.run/deploy.run.xml', deploy);
+        expect(await suggested('Seed')).toMatchObject({ private: false, launch: { command: './deploy.sh --fresh' } });
+    });
+
+    test('an inline script gets its paths filled in and keeps its lines', async () => {
+        const inline = shellScript
+            .replace('name="EXECUTE_SCRIPT_FILE" value="true"', 'name="EXECUTE_SCRIPT_FILE" value="false"')
+            .replace('name="SCRIPT_TEXT" value=""', 'name="SCRIPT_TEXT" value="cd dev&#10;$PROJECT_DIR$/dev/seed.sh  --fresh"');
+        await write('.run/inline.run.xml', inline);
+        expect(await suggested('Seed')).toMatchObject({ private: true, launch: { command: `cd dev\n${folder}/dev/seed.sh  --fresh` } });
+    });
+
+    test('npm start is a service, as the start script is', async () => {
+        await write('.run/dev.run.xml', npmDev.replace('<command value="run" />', '<command value="start" />').replace('<script value="dev" />', ''));
+        expect((await suggested('dev'))?.launch).toMatchObject({ kind: 'service', command: 'npm start' });
+    });
+
+    test('a character reference outside Unicode stays as it is written', async () => {
+        await write('.run/dev.run.xml', npmDev.replace('name="dev"', 'name="&#x110000;"'));
+        expect(await suggested('&#x110000;')).toBeDefined();
+    });
+
     test('a backup copy and hidden tooling folders are left alone', async () => {
         await write('~backup/backend/dev/run/Run server.run.xml', runServer);
         await write('.cache/Run server.run.xml', runServer);
@@ -195,6 +228,7 @@ describe('package scripts', () => {
                     postinstall: 'touch vite.config.ts',
                     'dev:port': 'vite --port 3001',
                     'dev:next': 'next dev',
+                    'start:next': 'next start -p 3002',
                     'serve:build': 'vite build',
                     'serve:node': 'node server.js'
                 }
@@ -207,6 +241,7 @@ describe('package scripts', () => {
             ['preview', 'service', 'bun run preview', 'http://localhost:4173'],
             ['dev-port', 'service', 'bun run dev:port', 'http://localhost:3001'],
             ['dev-next', 'service', 'bun run dev:next', 'http://localhost:3000'],
+            ['start-next', 'service', 'bun run start:next', 'http://localhost:3002'],
             ['serve-build', 'service', 'bun run serve:build', undefined],
             ['serve-node', 'service', 'bun run serve:node', undefined]
         ]);

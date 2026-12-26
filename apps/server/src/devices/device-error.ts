@@ -1,7 +1,7 @@
 import { CodedError } from '@adecore/agents';
 
 /* Every code a device failure reaches a client with, the helper's own among them. */
-export const DEVICE_ERROR_CODES = [
+const DEVICE_ERROR_CODES = [
     'device-action-unavailable',
     'device-capture-failed',
     'device-capture-unavailable',

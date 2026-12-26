@@ -1,6 +1,5 @@
 import Foundation
 import RuimtePulsar
-import RuimteTransport
 import Testing
 
 @testable import Ruimte
@@ -28,15 +27,8 @@ import Testing
         ])
     }
 
-    @Test func aSimulatorThatAnnouncesNoToolsHasTheOldSixteenAndAPhoneNone() {
-        #expect(
-            DeviceTools.tools(Self.device().deviceInfo) == [
-                "openUrl", "launchApp", "terminateApp", "appearance", "textSize", "liquidGlass", "colorFilter",
-                "reduceMotion",
-                "increaseContrast", "reduceTransparency", "showBorders", "voiceOver", "location", "clearLocation",
-                "permissions", "push",
-            ])
-        #expect(DeviceTools.tools(Self.device(kind: "physical").deviceInfo).isEmpty)
+    @Test func aDeviceHasTheToolsItAnnouncesAndNoneWithoutAList() {
+        #expect(DeviceTools.tools(Self.device().deviceInfo).isEmpty)
         #expect(DeviceTools.tools(Self.device(tools: ["capture", "keyboard"]).deviceInfo) == ["capture", "keyboard"])
     }
 
@@ -48,7 +40,9 @@ import Testing
                 "faceid",
             ])
         #expect(
-            DeviceTools.permissions(Self.device(permissions: ["photos", "camera", "teleport"]).deviceInfo) == ["camera", "photos"])
+            DeviceTools.permissions(Self.device(permissions: ["photos", "camera", "teleport"]).deviceInfo) == [
+                "camera", "photos",
+            ])
     }
 
     @Test func onlyASimulatorOrEmulatorThatAnnouncesEraseCanBeErased() {
@@ -89,93 +83,85 @@ import Testing
     }
 
     @Test func aChangeGoesOutAsAnActionAndTheAnswerIsTheNewSettings() async {
-        let machine = ToolsMachine(devices: [Self.device(tools: ["appearance"])])
+        func detail(appearance: JSONValue?) -> JSONValue {
+            .object([
+                "deviceId": .string("UDID-1"), "backendId": .string("simctl"), "platform": .string("ios"),
+                "settings": .object(["appearance": appearance ?? .null]),
+            ])
+        }
+        let machine = ScriptedMachine([
+            .deviceDetail: { _ in detail(appearance: .string("light")) },
+            .deviceAction: { detail(appearance: $0["value"]) },
+        ])
         let model = DeviceToolsModel(client: machine, device: Self.device(tools: ["appearance"]).deviceInfo)
         await model.load()
         #expect(model.settings?.appearance == .light)
 
         #expect(await model.act("setAppearance", ["value": .string("dark")]))
         #expect(model.settings?.appearance == .dark)
-        #expect(machine.requests.last?.1["action"] == .string("setAppearance"))
+        #expect(machine.sent.last?.payload["action"] == .string("setAppearance"))
 
-        machine.refusal = "device-action-unavailable"
+        machine.refusals[.deviceAction] = "device-action-unavailable"
         #expect(!(await model.act("setAppearance", ["value": .string("light")])))
         #expect(model.problem != nil)
     }
 
+    @Test func aClipboardActionThatWorksClearsTheErrorBeforeIt() async {
+        let machine = ScriptedMachine([.deviceClipboard: { _ in .object(["text": .string("")]) }])
+        machine.refusals[.deviceAction] = "device-action-unavailable"
+        let model = DeviceToolsModel(client: machine, device: Self.device(tools: ["clipboard"]).deviceInfo)
+        await model.act("setAppearance", ["value": .string("dark")])
+        #expect(model.problem != nil)
+        await model.copyClipboard()
+        #expect(model.problem == nil)
+    }
+
+    @Test func aRefusedShakeSaysWhyUntilTheNextPress() async {
+        let machine = ScriptedMachine.streaming(Self.device(tools: ["shake"]))
+        machine.refusals[.deviceAction] = "device-action-unavailable"
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        model.start()
+        await waitForNativeState { model.phase == .streaming }
+
+        await model.act("shake")
+        #expect(model.problem != nil)
+        model.press("home")
+        #expect(model.problem == nil)
+        model.stop()
+    }
+
     @Test func eraseStopsARunningSimulatorErasesItAndStartsItAgain() async {
-        let machine = ToolsMachine(devices: [Self.device(tools: ["erase"])])
+        let machine = ScriptedMachine.streaming(Self.device(tools: ["erase"]))
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
         await model.refresh()
         #expect(model.canErase)
 
         await model.erase()
 
-        let steps = machine.requests.map(\.0).filter {
-            [.deviceShutdown, .deviceAction, .deviceBoot].contains($0)
-        }
+        let steps = machine.requests.filter { [.deviceShutdown, .deviceAction, .deviceBoot].contains($0) }
         #expect(steps == [.deviceShutdown, .deviceAction, .deviceBoot])
-        #expect(machine.requests.first { $0.0 == .deviceAction }?.1["action"] == .string("erase"))
+        #expect(machine.sent.first { $0.type == .deviceAction }?.payload["action"] == .string("erase"))
     }
 
     @Test func keysGoOutOnlyToADeviceThatAnnouncesTheKeyboard() async {
-        let machine = ToolsMachine(devices: [Self.device(tools: ["keyboard"])])
+        let machine = ScriptedMachine.streaming(Self.device(tools: ["keyboard"]))
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
         await model.refresh()
         #expect(model.takesKeys)
         model.key("down", usage: 0x04)
-        await machine.waitForInput()
+        await machine.waitForRequest(.deviceInput)
         #expect(
-            machine.requests.first { $0.0 == .deviceInput }?.1["input"]
+            machine.sent.first { $0.type == .deviceInput }?.payload["input"]
                 == .object(["kind": .string("key"), "phase": .string("down"), "usage": .number(4)]))
 
-        let unsupported = ToolsMachine(devices: [Self.device()])
+        let unsupported = ScriptedMachine.streaming(Self.device())
         let plain = DeviceViewModel(client: unsupported, reference: Self.reference.deviceReference)
         await plain.refresh()
         #expect(!plain.takesKeys)
         let unsupportedInput = NativeTaskDrain { plain.key("down", usage: 0x04) }
         await unsupportedInput.finish()
         model.key("up", usage: 0x04)
-        await machine.waitForInput(count: 2)
-        #expect(!unsupported.requests.contains { $0.0 == .deviceInput })
+        await machine.waitForRequest(.deviceInput, count: 2)
+        #expect(!unsupported.requests.contains(.deviceInput))
     }
-}
-
-@MainActor private final class ToolsMachine: MachineRequesting {
-    var devices: [JSONValue]
-    var refusal: String?
-    var requests: [(WireRequest, JSONValue)] = []
-    private var settings: [String: JSONValue] = ["appearance": .string("light")]
-    private let inputArrival = NativeArrival()
-
-    func waitForInput(count: Int = 1) async {
-        await inputArrival.wait(for: count)
-    }
-
-    private func detail() -> JSONValue {
-        .object([
-            "deviceId": .string("UDID-1"), "backendId": .string("simctl"), "platform": .string("ios"),
-            "settings": .object(settings),
-        ])
-    }
-
-    init(devices: [JSONValue]) { self.devices = devices }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if type == .deviceInput { inputArrival.record() }
-        if let refusal, type == .deviceAction { throw MachineClientError.server(code: refusal, message: refusal) }
-        switch type {
-        case .deviceList: return .object(["devices": .array(devices)])
-        case .deviceOpen: return (devices.first ?? .object([:])).setting("streamId", .string("device:1"))
-        case .deviceDetail: return detail()
-        case .deviceAction:
-            if payload.text("action") == "setAppearance" { settings["appearance"] = payload["value"] }
-            return detail()
-        case .deviceShutdown, .deviceBoot: return devices.first ?? .object([:])
-        default: return .object([:])
-        }
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

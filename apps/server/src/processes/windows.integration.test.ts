@@ -137,9 +137,9 @@ describe.skipIf(process.platform !== 'win32')('the Windows listener probe', () =
     test('finds a listener of this process, and only that port when asked', async () => {
         const { WindowsListenerProbe } = await import('./windows.ts');
         const probe = new WindowsListenerProbe();
-        const all = await probe.read([process.pid], new AbortController().signal);
+        const all = await probe.read(new AbortController().signal);
         expect(all).toContainEqual({ pid: process.pid, port, host: '127.0.0.1', bindAddress: '127.0.0.1' });
-        const one = await probe.read([process.pid], new AbortController().signal, port);
+        const one = await probe.read(new AbortController().signal, port);
         expect(one.map((entry) => entry.port)).toEqual([port]);
     });
 });

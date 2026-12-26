@@ -1,16 +1,14 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
-import type { Transport, TransportStatus } from '../transport-api/transport';
+import { EventLink } from '../../testing/event-link';
+import { settleAll } from '../../testing/settle';
 import { SidebarWatch, type SidebarWatchOptions } from './sidebar-watch';
 
 const USAGE = { turns: 0 };
 
-class FakeTransport implements Transport {
-    status: TransportStatus = 'open';
+class FakeTransport extends EventLink {
     calls: string[] = [];
     payloads: Array<[string, unknown]> = [];
-    handlers = new Map<string, Set<(value: never) => void>>();
-    statusListeners = new Set<(status: TransportStatus) => void>();
     answer: (type: RequestType) => unknown = (type) =>
         type === 'project.sidebar' ? { projects: [] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
     async request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
@@ -18,24 +16,9 @@ class FakeTransport implements Transport {
         this.payloads.push([type, payload]);
         return (await this.answer(type)) as RequestMap[T]['result'];
     }
-    on<E extends EventType>(event: E, handler: (value: EventMap[E]) => void): () => void {
-        const handlers = this.handlers.get(event) ?? new Set();
-        handlers.add(handler as (value: never) => void);
-        this.handlers.set(event, handlers);
-        return () => {
-            handlers.delete(handler as (value: never) => void);
-        };
-    }
-    subscribeStatus(listener: (status: TransportStatus) => void): () => void {
-        this.statusListeners.add(listener);
-        return () => this.statusListeners.delete(listener);
-    }
-    emit(event: string, value: unknown) {
-        this.handlers.get(event)?.forEach((handler) => handler(value as never));
-    }
-    setStatus(status: TransportStatus) {
-        this.status = status;
-        this.statusListeners.forEach((handler) => handler(status));
+    /* Takes a part of the payload, only what the sidebar reads. */
+    override emit(event: EventType, value: unknown): void {
+        super.emit(event, value as EventMap[EventType]);
     }
     /* Dropped and on its first try back (`attempts` 1), or with that try failed too (2), as `LinkTransport` counts them. */
     drop(attempts: number) {
@@ -48,16 +31,16 @@ function summary(projectId: string) {
     return { projectId, name: projectId, color: 'blue', folder: `/${projectId}`, lastOpenedAt: 0, closedAt: null, available: true };
 }
 
+/* A machine that lists the project `p1` without views, sessions or chats. */
+function listsOneProject(type: RequestType): unknown {
+    return type === 'project.sidebar' ? { projects: [{ summary: summary('p1'), views: [] }] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
+}
+
 const watchers: SidebarWatch[] = [];
 function watch(transport: FakeTransport, options: SidebarWatchOptions = {}) {
     const watcher = new SidebarWatch(transport, { polls: () => true, ...options });
     watchers.push(watcher);
     return watcher;
-}
-async function settle() {
-    for (let turn = 0; turn < 15; turn++) {
-        await Promise.resolve();
-    }
 }
 afterEach(() => {
     watchers.splice(0).forEach((watcher) => watcher.dispose());
@@ -75,11 +58,11 @@ describe('background sidebar updates', () => {
                   ? { chats: [{ chatId: 'chat', usage: USAGE, status: 'needs-you', requests: [{ createdAt: 80 }, { createdAt: 40 }] }] }
                   : { projects: [] };
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().waitingSince).toEqual({ 'terminal:terminal': 100, 'chat:chat': 40 });
         updatedAt = 200;
         watcher.refresh();
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().waitingSince['terminal:terminal']).toBe(100);
         transport.emit('session.status', { sessionId: 'terminal', agent: { status: 'needs-you', updatedAt: 300, requests: [{ createdAt: 50 }] } });
         expect(watcher.getSnapshot().waitingSince['terminal:terminal']).toBe(50);
@@ -95,7 +78,7 @@ describe('background sidebar updates', () => {
     ])('a newer $status event wins over a pending list for the date as well as status', async ({ status, expected }) => {
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status: 'needs-you', requests: [{ createdAt: 10 }] } });
         let reply: (value: unknown) => void = () => {};
         transport.answer = (type) =>
@@ -109,7 +92,7 @@ describe('background sidebar updates', () => {
         watcher.refresh();
         transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status, requests: [{ createdAt: 30 }] } });
         reply({ chats: [{ chatId: 'chat', usage: USAGE, status: 'needs-you', requests: [{ createdAt: 20 }] }] });
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().statuses['chat:chat']).toBe(status);
         expect<number | undefined>(watcher.getSnapshot().waitingSince['chat:chat']).toBe(expected);
     });
@@ -123,7 +106,7 @@ describe('background sidebar updates', () => {
                   ? { sessions: [{ sessionId: 'terminal', exited: false, agent: { live: true, status: 'needs-you' } }] }
                   : { chats: [{ chatId: 'chat', usage: USAGE, status: 'running' }] };
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().state).toBe('ready');
         expect(watcher.getSnapshot().statuses).toEqual({ 'terminal:terminal': 'needs-you', 'chat:chat': 'running' });
         expect(transport.calls).toEqual(['project.sidebar', 'session.list', 'chat.list']);
@@ -146,7 +129,7 @@ describe('background sidebar updates', () => {
                   ? { projects: [] }
                   : { sessions: [] };
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         expect(transport.payloads).toContainEqual(['chat.list', { omitCommands: true }]);
         expect(watcher.getSnapshot().statuses['chat:chat']).toBe('needs-you');
         expect(watcher.getSnapshot().waitingSince['chat:chat']).toBe(40);
@@ -166,11 +149,11 @@ describe('background sidebar updates', () => {
         const watcher = watch(transport);
         transport.setStatus('closed');
         reply({ projects: [] });
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().state).toBe('offline');
         transport.answer = (type) => (type === 'project.sidebar' ? { projects: [] } : type === 'chat.list' ? { chats: [] } : { sessions: [] });
         transport.setStatus('open');
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().state).toBe('ready');
     });
 
@@ -178,7 +161,7 @@ describe('background sidebar updates', () => {
         jest.useFakeTimers();
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         const states: string[] = [];
         watcher.subscribe(() => states.push(watcher.getSnapshot().state));
 
@@ -186,7 +169,7 @@ describe('background sidebar updates', () => {
         jest.advanceTimersByTime(2_999);
         transport.calls = [];
         transport.setStatus('open');
-        await settle();
+        await settleAll();
         jest.advanceTimersByTime(10_000);
 
         expect(watcher.getSnapshot().state).toBe('ready');
@@ -198,7 +181,7 @@ describe('background sidebar updates', () => {
         jest.useFakeTimers();
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
 
         transport.drop(1);
         jest.advanceTimersByTime(2_999);
@@ -212,7 +195,7 @@ describe('background sidebar updates', () => {
         jest.useFakeTimers();
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
 
         transport.drop(1);
         transport.drop(2);
@@ -223,7 +206,7 @@ describe('background sidebar updates', () => {
     test('a fresh socket is asked in the turn it opens, so the lists ride on what other clients ask then', async () => {
         const transport = new FakeTransport();
         watch(transport);
-        await settle();
+        await settleAll();
         transport.setStatus('closed');
         transport.calls = [];
         transport.setStatus('open');
@@ -232,16 +215,15 @@ describe('background sidebar updates', () => {
 
     test('a change to a listed project takes its rows from the document without asking', async () => {
         const transport = new FakeTransport();
-        transport.answer = (type) =>
-            type === 'project.sidebar' ? { projects: [{ summary: summary('p1'), views: [] }] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
+        transport.answer = listsOneProject;
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         const before = transport.calls.length;
         transport.emit('project.changed', {
             projectId: 'p1',
             document: { views: [{ id: 'chat', kind: 'chat', name: 'Discussion', node: { provider: 'claude' } }], shared: ['chat'], flags: { chat: 'red' } }
         });
-        await settle();
+        await settleAll();
         expect(transport.calls).toHaveLength(before);
         expect(watcher.getSnapshot().projects[0]?.views).toEqual([
             expect.objectContaining({ id: 'chat', name: 'Discussion', shared: true, flag: 'red', self: expect.objectContaining({ id: 'chat', kind: 'chat' }) })
@@ -251,38 +233,36 @@ describe('background sidebar updates', () => {
     test('a project the sidebar does not list yet asks for the projects alone', async () => {
         const transport = new FakeTransport();
         watch(transport);
-        await settle();
+        await settleAll();
         transport.calls = [];
         transport.emit('project.changed', { projectId: 'new', document: { views: [], shared: [] } });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['project.sidebar']);
         transport.emit('project.summary', { summary: summary('other') });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['project.sidebar', 'project.sidebar']);
     });
 
     test('a new summary of a listed project is taken as it comes, and a closed one asks again', async () => {
         const transport = new FakeTransport();
-        transport.answer = (type) =>
-            type === 'project.sidebar' ? { projects: [{ summary: summary('p1'), views: [] }] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
+        transport.answer = listsOneProject;
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         transport.calls = [];
         transport.emit('project.summary', { summary: { ...summary('p1'), name: 'Renamed' } });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual([]);
         expect(watcher.getSnapshot().projects[0]?.summary.name).toBe('Renamed');
         transport.emit('project.summary', { summary: { ...summary('p1'), closedAt: 1 } });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['project.sidebar']);
     });
 
     test('a client that does not hold a listed project takes its new rows from the summary without asking', async () => {
         const transport = new FakeTransport();
-        transport.answer = (type) =>
-            type === 'project.sidebar' ? { projects: [{ summary: summary('p1'), views: [] }] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
+        transport.answer = listsOneProject;
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         transport.calls = [];
         const row = {
             id: 'chat',
@@ -296,31 +276,31 @@ describe('background sidebar updates', () => {
             self: null
         };
         transport.emit('project.summary', { summary: summary('p1'), views: [row] });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual([]);
         expect(watcher.getSnapshot().projects[0]?.views).toEqual([row]);
         transport.emit('project.summary', { summary: { ...summary('p1'), name: 'Renamed' } });
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().projects[0]).toMatchObject({ summary: { name: 'Renamed' }, views: [row] });
     });
 
     test('a changed list of sessions asks for the sessions alone, and a burst waits for the round that is out', async () => {
         const transport = new FakeTransport();
         watch(transport);
-        await settle();
+        await settleAll();
         transport.calls = [];
         transport.emit('session.list-changed', {});
         transport.emit('session.list-changed', {});
         transport.emit('session.list-changed', {});
         expect(transport.calls).toEqual(['session.list']);
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['session.list', 'session.list']);
     });
 
     test('a status an event set while the list was out stays, and the list replaces only its own kind', async () => {
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         transport.emit('chat.status', { chatId: 'chat', info: { usage: USAGE, status: 'needs-you' } });
         let reply: (value: unknown) => void = () => {};
         transport.answer = () =>
@@ -328,7 +308,7 @@ describe('background sidebar updates', () => {
                 reply = resolve;
             });
         transport.emit('session.list-changed', {});
-        await settle();
+        await settleAll();
         transport.emit('session.status', { sessionId: 'fresh', agent: { status: 'idle' } });
         reply({
             sessions: [
@@ -336,14 +316,14 @@ describe('background sidebar updates', () => {
                 { sessionId: 'other', exited: true }
             ]
         });
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().statuses).toEqual({ 'chat:chat': 'needs-you', 'terminal:fresh': 'idle', 'terminal:other': 'error' });
     });
 
     test('an unchanged status still wins over a list that was already in flight', async () => {
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         transport.emit('session.status', { sessionId: 'fresh', agent: { status: 'idle' } });
         const snapshot = watcher.getSnapshot();
         let notifications = 0;
@@ -357,17 +337,16 @@ describe('background sidebar updates', () => {
         transport.emit('session.status', { sessionId: 'fresh', agent: { status: 'idle' } });
         expect(watcher.getSnapshot()).toBe(snapshot);
         reply({ sessions: [{ sessionId: 'fresh', exited: false, agent: { live: true, status: 'running' } }] });
-        await settle();
+        await settleAll();
         expect(watcher.getSnapshot().statuses['terminal:fresh']).toBe('idle');
         expect(notifications).toBe(0);
     });
 
     test('equal summary rows keep the snapshot while a changed name reaches listeners', async () => {
         const transport = new FakeTransport();
-        transport.answer = (type) =>
-            type === 'project.sidebar' ? { projects: [{ summary: summary('p1'), views: [] }] } : type === 'session.list' ? { sessions: [] } : { chats: [] };
+        transport.answer = listsOneProject;
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         const snapshot = watcher.getSnapshot();
         let notifications = 0;
         watcher.subscribe(() => notifications++);
@@ -384,14 +363,14 @@ describe('background sidebar updates', () => {
         let polls = false;
         const transport = new FakeTransport();
         watch(transport, { polls: () => polls });
-        await settle();
+        await settleAll();
         transport.calls = [];
         jest.advanceTimersByTime(15_000);
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual([]);
         polls = true;
         jest.advanceTimersByTime(15_000);
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['project.sidebar']);
     });
 
@@ -400,21 +379,21 @@ describe('background sidebar updates', () => {
         const transport = new FakeTransport();
         Object.assign(transport, { connection: { features: ['project.watch'] } });
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         expect(transport.calls).toContain('project.watch');
 
         transport.calls = [];
         jest.advanceTimersByTime(60_000);
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual([]);
 
         transport.emit('project.listChanged', { projectId: 'p1' });
-        await settle();
+        await settleAll();
         expect(transport.calls).toEqual(['project.sidebar']);
 
         transport.setStatus('closed');
         transport.setStatus('open');
-        await settle();
+        await settleAll();
         expect(transport.calls.filter((call) => call === 'project.watch')).toHaveLength(1);
 
         transport.calls = [];
@@ -426,14 +405,13 @@ describe('background sidebar updates', () => {
         jest.useFakeTimers();
         const transport = new FakeTransport();
         const watcher = watch(transport);
-        await settle();
+        await settleAll();
         watcher.dispose();
         const count = transport.calls.length;
         jest.advanceTimersByTime(30_000);
         transport.emit('session.list-changed', {});
-        await settle();
+        await settleAll();
         expect(transport.calls).toHaveLength(count);
-        expect(transport.statusListeners.size).toBe(0);
-        expect([...transport.handlers.values()].every((handlers) => handlers.size === 0)).toBe(true);
+        expect(transport.listening).toBe(0);
     });
 });

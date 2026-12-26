@@ -5,14 +5,6 @@ public enum Request: Equatable, Sendable {
     case start(sessionId: String, language: String)
     case samples(sessionId: String, audio: String)
     case stop(sessionId: String)
-    case cancel(sessionId: String)
-
-    public var sessionId: String {
-        switch self {
-        case .start(let sessionId, _), .samples(let sessionId, _), .stop(let sessionId), .cancel(let sessionId):
-            return sessionId
-        }
-    }
 }
 
 public enum RequestError: Error, Equatable, CustomStringConvertible {
@@ -55,8 +47,6 @@ public func parseRequest(_ line: String) throws -> Request {
         return .samples(sessionId: decoded.sessionId, audio: audio)
     case ("stop", _, _):
         return .stop(sessionId: decoded.sessionId)
-    case ("cancel", _, _):
-        return .cancel(sessionId: decoded.sessionId)
     default:
         throw RequestError.invalid
     }

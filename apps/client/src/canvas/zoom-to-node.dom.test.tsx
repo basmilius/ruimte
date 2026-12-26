@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { liveCanvas } from '@/state/canvas';
-import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
+import { frameOf, menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, openSubmenu, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
@@ -14,16 +14,12 @@ const DRAWING = { kind: 'drawing', id: 'drawing-sketch', name: 'Sketch' } as unk
 
 let canvas: CanvasPage;
 
-function frameOf(id: string): HTMLElement {
-    return canvas.page.host.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
-}
-
 function zoom(): number {
     return liveCanvas('main')!.camera.zoom;
 }
 
 function titleOf(id: string): HTMLElement {
-    return [...frameOf(id).querySelectorAll<HTMLElement>('header span')].findLast((span) => span.textContent === liveCanvas('main')!.nodes[id]!.title)!;
+    return [...frameOf(canvas, id).querySelectorAll<HTMLElement>('header span')].findLast((span) => span.textContent === liveCanvas('main')!.nodes[id]!.title)!;
 }
 
 function surface(): HTMLElement {
@@ -31,7 +27,7 @@ function surface(): HTMLElement {
 }
 
 function bodyOf(id: string): HTMLElement {
-    return frameOf(id).querySelector<HTMLElement>('[data-node-body]')!;
+    return frameOf(canvas, id).querySelector<HTMLElement>('[data-node-body]')!;
 }
 
 /* The events Chromium sends for a double-click: two presses, each a pointerdown and a mousedown that counts
@@ -64,20 +60,20 @@ afterEach(() => canvas.close());
 
 describe('zoom to node', () => {
     test('the button in the title bar zooms a small node in as far as the canvas goes and selects it', async () => {
-        await clickOn(frameOf(SMALL.id).querySelector('header button[aria-label="Zoom to node"]'));
+        await clickOn(frameOf(canvas, SMALL.id).querySelector('header button[aria-label="Zoom to node"]'));
         expect(zoom()).toBe(4);
         expect(liveCanvas('main')!.selection).toEqual([SMALL.id]);
     });
 
     test('the node menu zooms a large node out until it fits', async () => {
-        await openContextMenu(frameOf(LARGE.id));
+        await openContextMenu(frameOf(canvas, LARGE.id));
         await openSubmenu('Size and position');
         await clickOn(menuItem('Zoom to node'));
         expect(zoom()).toBeCloseTo((1280 - 96) / 1800);
     });
 
     test('a double-click on the header of a node without the keyboard zooms until it fills the view', async () => {
-        await doubleClickAsChromium(frameOf(LARGE.id).querySelector('[data-header-space]')!);
+        await doubleClickAsChromium(frameOf(canvas, LARGE.id).querySelector('[data-header-space]')!);
         expect(zoom()).toBeCloseTo((1280 - 96) / 1800);
         expect(liveCanvas('main')!.selection).toEqual([LARGE.id]);
     });
@@ -89,7 +85,7 @@ describe('zoom to node', () => {
     });
 
     test('a double-click on a header the browser sends to the canvas zooms and places no text behind the node', async () => {
-        await doubleClickAsChromium(frameOf(SMALL.id).querySelector('[data-header-space]')!, surface());
+        await doubleClickAsChromium(frameOf(canvas, SMALL.id).querySelector('[data-header-space]')!, surface());
         expect(zoom()).toBe(4);
         expect(Object.keys(liveCanvas('main')!.texts)).toEqual([]);
     });
@@ -97,7 +93,7 @@ describe('zoom to node', () => {
     test('a double-click on the title of a node without the keyboard zooms too', async () => {
         await doubleClickAsChromium(titleOf(SMALL.id));
         expect(zoom()).toBe(4);
-        expect(frameOf(SMALL.id).querySelector('header input')).toBeNull();
+        expect(frameOf(canvas, SMALL.id).querySelector('header input')).toBeNull();
     });
 
     test('a double-click in the node that has the keyboard stays its own, and one on its title renames', async () => {
@@ -107,7 +103,7 @@ describe('zoom to node', () => {
 
         await doubleClickAsChromium(titleOf(LARGE.id));
         expect(zoom()).toBe(0.3);
-        expect(frameOf(LARGE.id).querySelector('header input')).not.toBeNull();
+        expect(frameOf(canvas, LARGE.id).querySelector('header input')).not.toBeNull();
     });
 
     test('a title that arrives while its field in the header is open survives leaving the field', async () => {
@@ -115,7 +111,7 @@ describe('zoom to node', () => {
         await act(async () => liveCanvas('main')!.activateNode(LARGE.id));
         await doubleClickAsChromium(titleOf(LARGE.id));
         await act(async () => liveCanvas('main')!.renameNode(LARGE.id, 'Automatic title', null));
-        await act(async () => frameOf(LARGE.id).querySelector<HTMLInputElement>('header input')!.blur());
+        await act(async () => frameOf(canvas, LARGE.id).querySelector<HTMLInputElement>('header input')!.blur());
         expect(node().title).toBe('Automatic title');
         expect(node().titleSource).toBeUndefined();
     });
@@ -129,7 +125,7 @@ describe('zoom to node', () => {
         await doubleClickAsChromium(bodyOf(SKETCH.id).querySelector('[data-opens-view]')!);
         // The drawing's own dock is up in place of the canvas.
         await until(() => canvas.page.host.querySelector('[data-drawing-chrome]') !== null);
-        expect(frameOf(SKETCH.id)).toBeNull();
+        expect(frameOf(canvas, SKETCH.id)).toBeNull();
     });
 
     test('a double-click on the empty canvas still places a text', async () => {

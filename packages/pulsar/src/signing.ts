@@ -33,6 +33,7 @@ export const SIGNING_PURPOSES = {
     peerStatement: 'pulsar-peer-statement-v1',
     // The extension store's own key signs `index.json` whole.
     extensionStore: 'ruimte-extension-store-v1',
+    // Nothing signs under these two any more; released keys did, so the prefixes stay taken.
     daemonChallenge: 'ruimte-daemon-v1',
     clientAuth: 'ruimte-client-v1',
     daemonChannel: 'ruimte-daemon-channel-v1',
@@ -40,7 +41,7 @@ export const SIGNING_PURPOSES = {
     localChannel: 'ruimte-local-channel-v1',
     machineProof: 'ruimte machine proof v1'
 } as const;
-export type SigningPurpose = (typeof SIGNING_PURPOSES)[keyof typeof SIGNING_PURPOSES];
+type SigningPurpose = (typeof SIGNING_PURPOSES)[keyof typeof SIGNING_PURPOSES];
 
 // The salt a push's key is derived with, from the shared secret and `pushEncryptionInfo`.
 export const PUSH_HKDF_SALT = SIGNING_PURPOSES.pushEncryption;
@@ -58,21 +59,9 @@ function signedLines(purpose: SigningPurpose, fields: readonly (string | number)
 }
 
 /*
- * The daemon id in each message keeps a signature from proving anything to another machine, and the
- * client's key in its own keeps an answer for one key from being handed in under another.
- */
-export function daemonChallengeMessage(daemonId: string, challenge: string): string {
-    return signedLines(SIGNING_PURPOSES.daemonChallenge, [daemonId, challenge]);
-}
-
-export function clientAuthMessage(daemonId: string, challenge: string, publicKey: string): string {
-    return signedLines(SIGNING_PURPOSES.clientAuth, [daemonId, challenge, publicKey]);
-}
-
-/*
- * The bytes signed on a channel. Prefixes of their own, so a signature over the HTTP handshake's
- * challenge never verifies as one over a channel's, and the binding last, since it is JSON and the
- * fields before it never hold a newline.
+ * The bytes signed on a channel. The daemon id keeps a signature from proving anything to another machine, and
+ * the client's key in its own keeps an answer for one key from being handed in under another. The binding comes
+ * last, since it is JSON and the fields before it never hold a newline.
  */
 export function daemonChannelMessage(daemonId: string, challenge: string, binding: string): string {
     return signedLines(SIGNING_PURPOSES.daemonChannel, [daemonId, challenge, binding]);

@@ -6,8 +6,8 @@ import RuimtePulsar
 /// What the pages behind a project's pills and menus read, as the design draws them: the folder of three repositories
 /// with a merge waiting in ADE CORE, Ruimte's branches and worktrees, a file's diff and a commit.
 @MainActor enum DesignPagesSample {
-    static let ruimte = "/Users/bas/Development/Projects/ruimte"
-    static let workspace = "/Users/bas/Development/Projects/workspace"
+    static let ruimte = DesignSample.ruimteFolder
+    static let workspace = "\(DesignSample.projectsFolder)/workspace"
     static let adecore = "\(workspace)/adecore"
     private static let now = Date.now.timeIntervalSince1970
 
@@ -258,10 +258,13 @@ import RuimtePulsar
         ])
     }
 
-    /// What a simulator announces, the screenshot and clipboard of a newer machine included.
-    static let simulatorTools = WireVocabulary.iosSimulatorTools + ["capture", "clipboard"]
+    static let simulatorTools = [
+        "openUrl", "launchApp", "terminateApp", "appearance", "textSize", "liquidGlass", "colorFilter", "reduceMotion",
+        "increaseContrast", "reduceTransparency", "showBorders", "voiceOver", "location", "clearLocation",
+        "permissions", "push", "capture", "clipboard",
+    ]
 
-    private static let devices: [JSONValue] = [
+    static let devices: [JSONValue] = [
         device("iphone-17", "iPhone 17", platform: "ios", kind: "simulator", runtime: "iOS 27", booted: true),
         device("ipad-air", "iPad Air 11\"", platform: "ios", kind: "simulator", runtime: "iPadOS 27", booted: false),
         device("iphone-bas", "iPhone van Bas", platform: "ios", kind: "physical", runtime: "iOS 27", booted: true),

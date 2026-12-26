@@ -4,7 +4,9 @@ import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { CodedError } from '@adecore/agents';
 import { EXTENSION_API_VERSION, EXTENSION_PACK_MAX_UNPACKED_BYTES } from '@ruimte/contracts';
+import { NO_MACHINE } from '../testing/extensions.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { ExtensionStore, isDamaged } from './store.ts';
 
@@ -126,6 +128,8 @@ describe('ExtensionStore', () => {
         writeFileSync(join(home, 'extensions', 'dev-links.json'), '{ "acme.linked": 1 }');
 
         await expect(store.install(packOf('acme.new'))).rejects.toMatchObject({ code: 'store-damaged' });
+        // A coded error is the only one the dispatcher passes on to a person in its own words.
+        await expect(store.remove('acme.kept')).rejects.toBeInstanceOf(CodedError);
         await expect(store.remove('acme.kept')).rejects.toMatchObject({ code: 'store-damaged' });
         await expect(store.link(folder)).rejects.toMatchObject({ code: 'store-damaged' });
         expect(readFileSync(join(home, 'extensions', 'installed.json'), 'utf8')).toBe('["acme.kept", ');
@@ -150,7 +154,7 @@ describe('ExtensionStore', () => {
     test('lists the others beside one it cannot read, which a person sees with why, can remove, and which never runs', async () => {
         const home = join(root, 'damaged-list');
         const store = new ExtensionStore(home);
-        const host = new ExtensionHost({ store });
+        const host = new ExtensionHost({ ...NO_MACHINE, store });
 
         await store.install(packOf('acme.kept'));
         await store.install(packOf('acme.broken'));
@@ -173,7 +177,7 @@ describe('ExtensionStore', () => {
         const store = new ExtensionStore(home);
         const removed: string[] = [];
         const hostOf = (owners: string[]): ExtensionHost =>
-            new ExtensionHost({ store, languageServerOwners: () => owners, removeLanguageServers: async (id) => void removed.push(id) });
+            new ExtensionHost({ ...NO_MACHINE, store, languageServerOwners: () => owners, removeLanguageServers: async (id) => void removed.push(id) });
 
         await store.install(packOf('acme.broken'));
         writeFileSync(join(home, 'extensions', 'acme.broken', 'versions', (await store.get('acme.broken'))?.hash ?? '', 'manifest.json'), '{ "id": ');
@@ -243,7 +247,7 @@ describe('ExtensionStore', () => {
 
                 await writeFile(path, text);
             });
-            const host = new ExtensionHost({ store });
+            const host = new ExtensionHost({ ...NO_MACHINE, store });
             const heard: unknown[] = [];
 
             await host.linked(first, 'run-a');
@@ -278,38 +282,6 @@ describe('ExtensionStore', () => {
             expect(await store.get(id)).toBeNull();
             expect(heard).toEqual([{ event: 'extension.changed', payload: {} }]);
         }
-    });
-
-    test('reads owners in the shape of one token per extension as links no run owns, which a link takes over and a person unlinks or removes', async () => {
-        const home = join(root, 'owners-token-shape');
-        const ownersFile = join(home, 'extensions', 'dev-link-owners.json');
-        const ids = ['acme.removed', 'acme.taken', 'acme.unlinked'];
-        const folderOf = (id: string): string => join(root, 'projects', `token-shape-${id}`);
-
-        for (const id of ids) {
-            mkdirSync(folderOf(id), { recursive: true });
-            writeFileSync(join(folderOf(id), 'manifest.json'), manifestOf(id));
-        }
-
-        const before = new ExtensionStore(home);
-
-        await Promise.all(ids.map((id) => before.link(folderOf(id))));
-        writeFileSync(ownersFile, JSON.stringify(Object.fromEntries(ids.map((id) => [id, 'run-old']))));
-
-        const store = new ExtensionStore(home);
-
-        expect(await store.unlink('acme.taken', 'run-old')).toBe(false);
-        expect(await idsIn(store)).toEqual(ids);
-
-        await store.link(folderOf('acme.taken'), 'run-new');
-
-        expect(await store.unlink('acme.unlinked')).toBe(true);
-
-        await store.remove('acme.removed');
-
-        expect(await idsIn(store)).toEqual(['acme.taken']);
-        expect(await store.unlink('acme.taken', 'run-new')).toBe(true);
-        expect(await idsIn(store)).toEqual([]);
     });
 
     test('a removal after an install takes it away, also while the install still unpacks', async () => {

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { useChatHost } from '@adecore/agents-react';
 import { useThemeScope } from '@adecore/ui';
 import type { FsReadBytesPayload } from '@ruimte/contracts';
 import { act } from 'react';
-import { RenderError, type StageRequest, type RenderTarget } from '@/render-port/render-port';
+import { RenderError, type StageRequest, type RenderTarget, type SceneNodePart } from '@/render-port/render-port';
 import { renderOnStage } from '@/render/jobs';
 import { RenderStage } from '@/render/stage';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
@@ -209,6 +209,52 @@ describe('the render stage', () => {
 
         expect(staged.error).toMatchObject({ code: 'failed', message: 'A diagram could not be drawn' });
         expect(stages()).toBe(0);
+    });
+
+    test('draws a node of a canvas with a broken diagram or picture as its frame, and the nodes beside it', async () => {
+        files['/work/a/broken.md'] = markdown('# Broken\n\n```mermaid\nflowchart LR\n  A -->\n  ][ nonsense\n```\n');
+        files['/work/a/photo.png'] = { mime: 'image/png', bytes: PNG };
+        files['/work/a/kept.md'] = markdown('Still drawn.');
+
+        const node = (id: string, file: string): SceneNodePart => ({
+            id,
+            kind: 'file',
+            title: file,
+            x: 0,
+            y: 0,
+            w: 200,
+            h: 200,
+            body: { kind: 'document', target: { kind: 'file', path: `/work/a/${file}` } }
+        });
+        const decode = spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(async function (this: HTMLImageElement) {
+            if (this.alt === 'photo.png') {
+                throw new DOMException('The source image cannot be decoded.', 'EncodingError');
+            }
+        });
+
+        try {
+            const staged = await render({
+                kind: 'scene',
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 200,
+                nodes: [node('diagram', 'broken.md'), node('photo', 'photo.png'), node('kept', 'kept.md')],
+                edges: [],
+                marks: [],
+                texts: []
+            });
+
+            await until(() => staged.done);
+
+            expect(staged.error).toBeNull();
+            expect(staged.value?.html).toMatch(/data-scene-node="diagram"(?:(?!data-scene-node=).)*data-render-omitted="failed"/s);
+            expect(staged.value?.html).toMatch(/data-scene-node="photo"(?:(?!data-scene-node=).)*data-render-omitted="failed"/s);
+            expect(staged.value?.images).toEqual([]);
+            expect(staged.value?.text).toContain('Still drawn.');
+        } finally {
+            decode.mockRestore();
+        }
     });
 
     test('draws in the theme asked for, code and all, while the window keeps its own', async () => {

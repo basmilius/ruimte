@@ -6,7 +6,7 @@ import type { DrawingElement } from '@ruimte/contracts';
  * SVG under a heading of its own. A `tail` counts the reading order alone, since the last lines of an
  * SVG are markup and not an answer.
  */
-export function renderDrawing(elements: readonly DrawingElement[], tail: number | null = null): string {
+export function renderDrawing(elements: readonly DrawingElement[], tail: number | null): string {
     const lines = readingOrder(elements);
     const list = lines.length > 0 ? lines : ['This drawing has no text in it.'];
     if (tail !== null) {

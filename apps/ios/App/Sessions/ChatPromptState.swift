@@ -85,7 +85,7 @@ final class ChatPromptState {
         set { if let activeSubject { drafts.drafts[draftKey(activeSubject)] = newValue } }
     }
 
-    init(machineID: String = "local", chatID: String = "", drafts: ChatPromptDrafts = ChatPromptDrafts()) {
+    init(machineID: String, chatID: String, drafts: ChatPromptDrafts) {
         self.machineID = machineID
         self.chatID = chatID
         self.drafts = drafts

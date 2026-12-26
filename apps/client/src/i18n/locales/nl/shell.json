@@ -41,6 +41,8 @@
         "action": "Snoozen",
         "unsnooze": "Snooze opheffen",
         "until": "Gesnoozed tot {{time}}",
+        "failed": "Kon niet snoozen",
+        "unsnoozeFailed": "Kon de snooze niet opheffen",
         "choices": {
             "ten-minutes": "10 minuten",
             "hour": "1 uur",
@@ -122,6 +124,7 @@
         "ends_other": "Dat beëindigt {{count}} draaiende terminals en agents.",
         "pendingLine": "Ruimte is bijgewerkt. Deze machine draait nog de oude versie en herstart zodra hij vrij is.",
         "restartNow": "Nu herstarten",
+        "restartFailed": "Kon deze machine niet herstarten",
         "whenIdle": "Zodra het stil is"
     },
     "breakReminder": {
@@ -172,6 +175,7 @@
         "built": "Meetscène staat klaar",
         "recording": "Meet tot de volgende kopie",
         "copied": "Metingen als JSON gekopieerd",
+        "copyFailed": "Kon de metingen niet kopiëren. Ze staan in de ontwikkelaarsconsole.",
         "failed": "Kon de meetscène niet bouwen",
         "noMachine": "Dit venster heeft geen machine om hem op te bouwen"
     },
@@ -332,6 +336,7 @@
         "noFolder": "Een design heeft de map van het project op deze machine nodig.",
         "failed": "Het design kon niet worden getoond.",
         "failedAction": "Het design kon dat niet doen",
+        "addFailed": "Het design kon niet worden toegevoegd",
         "listFailed": "De pagina's konden niet worden gelezen. {{reason}}",
         "pageTooLarge": "Het bestand is {{size}}, en een pagina mag hooguit {{limit}} zijn.",
         "pageNotText": "{{name}} is geen tekstbestand.",
@@ -556,6 +561,7 @@
             "suggested": "Voorgesteld",
             "suggestedNote": "Mappen die een workspace-bestand van dit project noemt.",
             "failed": "Kon de repositories van dit project niet wijzigen",
+            "unread": "Kon de repositories van dit project niet lezen",
             "unsupported": "Werk Ruimte op deze machine bij om repositories toe te voegen."
         }
     },
@@ -641,6 +647,7 @@
         "lookingAtFolder": "De map bekijken…",
         "sharedNote": "De bestanden blijven zoals ze nu zijn. De agent weet dat ze na deze turn zijn veranderd.",
         "noRepository": "Deze map is geen git-repository, dus de fork werkt in dezelfde map.",
+        "folderUnread": "Kon de map niet bekijken, dus de fork werkt in dezelfde map. {{reason}}",
         "useWorktree": "In een git-worktree werken",
         "branch": "Branch",
         "takeFiles": "Niet-gecommitte bestanden meenemen",
@@ -1033,6 +1040,7 @@
         "externalSessions": "Buiten Ruimte begonnen",
         "externalCount_one": "{{count}} sessie buiten Ruimte gestart",
         "externalCount_other": "{{count}} sessies buiten Ruimte gestart",
+        "externalFailed": "Kon de sessies van buiten Ruimte niet ophalen",
         "authorPerson": "Jij",
         "authorAgent": "Agent",
         "untitledChat": "Chat zonder titel",
@@ -1386,7 +1394,6 @@
             "link": "Link, niet gekopieerd",
             "too-large": "Groter dan 1 MB, niet gekopieerd",
             "binary": "Geen tekst, niet gekopieerd",
-            "private": "Privé, niet gekopieerd naar een oudere machine",
             "failed": "Kon niet kopiëren"
         },
         "done": "{{machine}} heeft het project in {{path}}.",
@@ -1500,6 +1507,9 @@
         "saved": "{{name}} opgeslagen",
         "showIn": "Toon in {{app}}",
         "newView": "Nieuwe {{name}}-weergave",
+        "addNode": "{{name}} toevoegen",
+        "showSlots": "Extensieslots tonen",
+        "hideSlots": "Extensieslots verbergen",
         "nodeNeeds": "Hiervoor is een extensie nodig",
         "removeNodes": {
             "title_one": "{{count}} node verwijderen?",
@@ -1517,6 +1527,10 @@
             "stop": "Opname stoppen",
             "unsaved": "Opname niet opgeslagen",
             "recording": "Opname van {{label}}, {{time}}"
+        },
+        "controls": {
+            "nearLimit": "Stopt zo",
+            "fallingBehind": "Kan haperen"
         },
         "picker": {
             "label": "Kies wat je vastlegt",
@@ -1548,7 +1562,6 @@
             "discard": "Weggooien",
             "screenshotFailed": "Screenshot maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
-            "saveFailed": "Opname opslaan lukte niet",
             "saveAsFailed": "Kopie opslaan lukte niet",
             "showFailed": "Bestand tonen lukte niet",
             "endedBecause": "Opname gestopt: {{reason}}",
@@ -1570,7 +1583,6 @@
             "sourceEnded": "wat werd opgenomen gaf geen beeld meer",
             "sourceGone": "wat werd opgenomen is gesloten",
             "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
-            "saveFailed": "Ruimte kon het bestand niet opslaan.",
             "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
             "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
             "notDrawn": "Het venster was niet getekend. Haal het naar voren en probeer het opnieuw.",

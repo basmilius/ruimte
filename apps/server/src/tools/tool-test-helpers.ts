@@ -21,6 +21,18 @@ export function toolCall(caller: string, host: AgentHost): ToolCaller {
     return { caller, host, actions: serverActions, files: () => Promise.reject(new Error('This test hands the tool no files')) };
 }
 
+/* A host with nothing but two open projects, `p1` and `p2`, for the tools only a client elsewhere has. */
+export const TWO_PROJECTS_HOST = {
+    reach: {
+        enabled: () => false,
+        open: async () => [
+            { projectId: 'p1', name: 'repo', folder: '/nowhere/repo' },
+            { projectId: 'p2', name: 'other', folder: '/nowhere/other' }
+        ],
+        recent: async () => []
+    }
+} as unknown as AgentHost;
+
 /* A call of a client elsewhere whose credential has this mode ceiling, in the project that credential reached. */
 export function externalToolCall(host: AgentHost, reached: IndexedPlace, ceiling: RuntimeMode): ToolCaller {
     const external: ExternalCaller = {

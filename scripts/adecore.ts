@@ -12,7 +12,7 @@ const REGISTRY = 'https://registry.npmjs.org';
 const REGISTRY_TRIES = 60;
 const REGISTRY_PAUSE_MS = 10_000;
 
-export interface Manifest {
+interface Manifest {
     name: string;
     version?: string;
     workspaces?: string[] | { packages: string[]; catalog?: Record<string, string> };
@@ -34,7 +34,7 @@ interface Dependency {
     path: string;
 }
 
-export interface PackageStatus {
+interface PackageStatus {
     workspace: string;
     name: string;
     version: string;
@@ -50,7 +50,7 @@ export interface Registry {
 export type RunCommand = (cwd: string, args: string[]) => Promise<void>;
 export type LinkPackage = (path: string, target: string) => void;
 
-export function adecorePath(root: string): string {
+function adecorePath(root: string): string {
     return resolve(root, process.env.ADECORE_PATH ?? '../adecore');
 }
 
@@ -70,7 +70,7 @@ function dependenciesOf(manifest: Manifest, peers = false): Record<string, strin
     return { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.optionalDependencies, ...(peers ? manifest.peerDependencies : {}) };
 }
 
-export function catalogOf(manifest: Manifest): Record<string, string> {
+function catalogOf(manifest: Manifest): Record<string, string> {
     const workspaces = manifest.workspaces;
 
     return Array.isArray(workspaces) ? {} : (workspaces?.catalog ?? {});
@@ -81,8 +81,7 @@ function consumersIn(root: string): Dependency[] {
     const catalog = catalogOf(packages[0].manifest);
 
     return packages.flatMap((consumer) =>
-        Object.entries(dependenciesOf(consumer.manifest))
-            .filter(([name]) => name.startsWith('@adecore/'))
+        adecoreEntries(dependenciesOf(consumer.manifest))
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([name, version]) => ({
                 consumer,
@@ -91,6 +90,11 @@ function consumersIn(root: string): Dependency[] {
                 path: join(consumer.folder, 'node_modules', name)
             }))
     );
+}
+
+/* Forward slashes on every platform, so a message reads the same on Windows. */
+function slashedRelative(root: string, path: string): string {
+    return relative(root, path).split(sep).join('/');
 }
 
 function isInside(root: string, path: string): boolean {
@@ -180,7 +184,7 @@ export function packageStatus(root: string, adecore: string): PackageStatus[] {
         const manifest = target !== null && isInstalled(root, target) ? readPackage(target).manifest : null;
         const npm = manifest?.name === dep.name && (!EXACT_VERSION.test(dep.version) || manifest.version === dep.version);
         const mode = target === null ? 'missing' : isInside(local, target) ? 'local' : npm ? 'npm' : 'other';
-        return { workspace: relative(root, dep.consumer.folder).split(sep).join('/') || '.', name: dep.name, version: dep.version, target, mode };
+        return { workspace: slashedRelative(root, dep.consumer.folder) || '.', name: dep.name, version: dep.version, target, mode };
     });
 }
 
@@ -267,8 +271,7 @@ export function catalogProblems(root: string): string[] {
         .map(([name, version]) => `package.json: the catalog entry ${name} is "${version}", not an exact version`);
 
     for (const pkg of packages) {
-        // Forward slashes on every platform, so a problem reads the same on Windows.
-        const file = `${relative(root, pkg.folder).split(sep).join('/') || '.'}/package.json`;
+        const file = `${slashedRelative(root, pkg.folder) || '.'}/package.json`;
 
         for (const section of DEPENDENCY_SECTIONS) {
             for (const [name, version] of adecoreEntries(pkg.manifest[section])) {
@@ -436,16 +439,14 @@ export async function bumpPackages(
     const lockfile = join(root, 'bun.lock');
     const manifests = [join(root, 'package.json'), join(root, DOCKER_MANIFEST)].filter((file) => existsSync(file));
     const before = new Map([lockfile, ...manifests].map((file) => [file, readFileSync(file, 'utf8')]));
-    const bumped = manifests.map((file) => ({ file, ...bumpCatalog(before.get(file)!, version, relative(root, file).split(sep).join('/')) }));
+    const bumped = manifests.map((file) => ({ file, ...bumpCatalog(before.get(file)!, version, slashedRelative(root, file)) }));
     if (bumped[0].names.length === 0) {
         throw new Error('The catalog in package.json holds no ADE CORE package.');
     }
     // The image installs from its own manifest, so it has to end on the same catalog as the root.
     const drift = bumped.slice(1).filter((entry) => !Bun.deepEquals(catalogOf(JSON.parse(entry.text)), catalogOf(JSON.parse(bumped[0].text))));
     if (drift.length > 0) {
-        throw new Error(
-            `${relative(root, drift[0].file).split(sep).join('/')} does not list the same ADE CORE packages as the root catalog. No file was changed.`
-        );
+        throw new Error(`${slashedRelative(root, drift[0].file)} does not list the same ADE CORE packages as the root catalog. No file was changed.`);
     }
     // Before any write: a release still propagating would otherwise leave a half-installed node_modules. A package
     // the catalog does not name (editor-core under editor) is released with the rest and installed all the same.

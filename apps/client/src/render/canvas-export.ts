@@ -1,3 +1,4 @@
+import { escapeXml } from '@adecore/drawing';
 import {
     absoluteOf,
     EXTENSION_CHAT_DOCUMENT_MAX_TAIL,
@@ -11,6 +12,7 @@ import {
 } from '@ruimte/contracts';
 import { accentColor, notePaperFill } from '@/canvas-model/accents';
 import { inTheme, readCanvasColors, readFontStacks, type CanvasColors } from '@/canvas-model/drawing-palette';
+import { textDecorationOf } from '@/canvas-model/text-decoration';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { basenameOf } from '@/paths/file-path';
 import { assertImageFits, exportKindRegistry, type KindExportRequest } from '@/registry/export-kinds';
@@ -20,7 +22,7 @@ import { canvasEdges, canvasMarks } from '@/surface/canvas-members';
 import { extensionOf, isHtmlName } from '@/surface/panels/file-kind';
 import { chatRunsElsewhere, readChatDocument } from './chat-document';
 import { omitsMember } from './member-failure';
-import { escapeXml, nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
+import { nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
 import { failureOf } from './sources';
 
 /*
@@ -130,16 +132,14 @@ function textSvg(text: ProjectText, colors: CanvasColors, fonts: Record<DrawingF
     const box = textRect(text);
     const align = text.align ?? 'left';
     const x = align === 'center' ? box.x + box.w / 2 : align === 'right' ? box.x + box.w - 4 : box.x + 4;
-    const decoration = [text.underline === true ? 'underline' : null, text.strikethrough === true ? 'line-through' : null]
-        .filter((part) => part !== null)
-        .join(' ');
+    const decoration = textDecorationOf(text);
     const spans = textLines(text).map((line, i) => `<tspan x="${x}" y="${text.y + 2 + text.size * (1.25 * i + 0.95)}">${escapeXml(line)}</tspan>`);
     const attributes = [
         `font-family="${escapeXml(fonts[text.font ?? 'sans'])}"`,
         `font-size="${text.size}"`,
         `font-weight="${text.bold === true ? 700 : 500}"`,
         ...(text.italic === true ? ['font-style="italic"'] : []),
-        ...(decoration === '' ? [] : [`text-decoration="${decoration}"`]),
+        ...(decoration === 'none' ? [] : [`text-decoration="${decoration}"`]),
         `text-anchor="${align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start'}"`,
         `fill="${escapeXml(accentColor(text.color) ?? colors.text)}"`
     ];

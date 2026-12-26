@@ -47,6 +47,21 @@ export interface AccountRow {
     displayName: string | null;
 }
 
+/* What an account is shown as, under the names `accountColumnsSql` selects it by. */
+export interface AccountColumns {
+    provider: ProviderId;
+    login: string | null;
+    display_name: string | null;
+}
+
+export function accountColumnsSql(ref: string): string {
+    return `${accountProviderSql(ref)} AS provider, ${accountLoginSql(ref)} AS login, ${accountDisplayNameSql(ref)} AS display_name`;
+}
+
+export function accountOf(id: string, row: AccountColumns): AccountRow {
+    return { id, provider: row.provider, login: row.login, displayName: row.display_name };
+}
+
 export interface SessionContext {
     id: string;
     account: AccountRow;
@@ -83,27 +98,22 @@ async function rotationOf(spent: string, salt: string): Promise<{ accessToken: s
     return { accessToken: await derive('access'), refreshToken: await derive('refresh') };
 }
 
-interface SessionRow {
+interface SessionRow extends AccountColumns {
     id: string;
     session_key: string | null;
     current: number;
-    refresh_hash: string;
     access_expires_at: number;
     expires_at: number;
     rotated_at: number | null;
     rotation_salt: string | null;
     account_id: string;
-    provider: ProviderId;
-    login: string | null;
-    display_name: string | null;
 }
 
 function sessionOf(db: D1Database, hash: string, now: number): Promise<SessionRow | null> {
     return db
         .prepare(
-            `SELECT id, session_key, refresh_hash = ?1 AS current, refresh_hash, access_expires_at, expires_at, rotated_at, rotation_salt,
-                 account_id, ${accountProviderSql('session.account_id')} AS provider, ${accountLoginSql('session.account_id')} AS login,
-                 ${accountDisplayNameSql('session.account_id')} AS display_name
+            `SELECT id, session_key, refresh_hash = ?1 AS current, access_expires_at, expires_at, rotated_at, rotation_salt,
+                 account_id, ${accountColumnsSql('session.account_id')}
              FROM session
              WHERE (refresh_hash = ?1 OR previous_refresh_hash = ?1) AND revoked_at IS NULL AND expires_at > ?2`
         )
@@ -111,21 +121,16 @@ function sessionOf(db: D1Database, hash: string, now: number): Promise<SessionRo
         .first<SessionRow>();
 }
 
-/* The rotation that spent this token once more, while it is fresh and still the one the row holds; null otherwise. */
+/* The rotation that spent this token once more, while it is fresh; null otherwise. */
 async function replayed(session: SessionRow, spent: string, now: number): Promise<SessionResult | null> {
     if (session.rotated_at === null || session.rotation_salt === null || now - session.rotated_at > ROTATION_GRACE_MS) {
         return null;
     }
-    const again = await rotationOf(spent, session.rotation_salt);
-    // A Worker from before the salt rotates without one, which leaves the salt of an earlier rotation behind.
-    if ((await sha256(again.refreshToken)) !== session.refresh_hash) {
-        return null;
-    }
     return {
-        ...again,
+        ...(await rotationOf(spent, session.rotation_salt)),
         accessExpiresAt: session.access_expires_at,
         expiresAt: session.expires_at,
-        account: { id: session.account_id, provider: session.provider, login: session.login, displayName: session.display_name }
+        account: accountOf(session.account_id, session)
     };
 }
 
@@ -183,7 +188,7 @@ export async function rotateSession(db: D1Database, payload: SessionRefreshPaylo
         accessExpiresAt,
         refreshToken: nextRefreshToken,
         expiresAt: row.expires_at,
-        account: { id: session.account_id, provider: session.provider, login: session.login, displayName: session.display_name }
+        account: accountOf(session.account_id, session)
     };
 }
 
@@ -195,17 +200,16 @@ export async function authenticate(request: Request, db: D1Database): Promise<Se
     const now = Date.now();
     const row = await db
         .prepare(
-            `SELECT session.id, session.label, account.id AS account_id, ${accountProviderSql('account.id')} AS provider, ${accountLoginSql('account.id')} AS login,
-                 ${accountDisplayNameSql('account.id')} AS display_name
+            `SELECT session.id, session.label, account.id AS account_id, ${accountColumnsSql('account.id')}
              FROM session JOIN account ON account.id = session.account_id
              WHERE session.access_hash = ?1 AND session.revoked_at IS NULL AND session.access_expires_at > ?2 AND session.expires_at > ?2`
         )
         .bind(await sha256(match[1]), now)
-        .first<{ id: string; label: string | null; account_id: string; provider: ProviderId; login: string | null; display_name: string | null }>();
+        .first<AccountColumns & { id: string; label: string | null; account_id: string }>();
     if (!row) {
         return null;
     }
-    return { id: row.id, label: row.label, account: { id: row.account_id, provider: row.provider, login: row.login, displayName: row.display_name } };
+    return { id: row.id, label: row.label, account: accountOf(row.account_id, row) };
 }
 
 export async function revokeSession(db: D1Database, sessionId: string): Promise<void> {

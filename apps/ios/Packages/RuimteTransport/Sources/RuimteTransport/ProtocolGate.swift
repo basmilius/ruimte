@@ -34,7 +34,7 @@ import RuimtePulsar
             "id": .string(Self.requestID), "type": .string(WireRequest.endpointInfo.rawValue),
             "payload": identity.payload,
         ])
-        do { try send(String(decoding: try frame.encoded(), as: UTF8.self)) } catch { refuse(error) }
+        do { try send(wireText(frame)) } catch { refuse(error) }
     }
 
     public func receive(_ text: String) {

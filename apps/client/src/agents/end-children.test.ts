@@ -12,7 +12,7 @@ function machine(children: Record<string, string[]>, failing = false) {
     return {
         request: async (_type: string, payload: { nodeId: string }) => {
             if (failing) {
-                throw new Error('unknown request');
+                throw new Error('The machine failed');
             }
             return { nodeIds: children[payload.nodeId] ?? [] };
         }
@@ -27,7 +27,7 @@ test('counts every agent once, and leaves out the nodes that are going anyway', 
     const transport = machine({ lead: ['child-a', 'child-b', 'helper'], helper: ['child-b'] }) as never;
     expect(await agentsEndedWith(transport, ['lead', 'helper'])).toBe(2);
     expect(await agentsEndedWith(transport, ['nobody'])).toBe(0);
-    // A machine from before the question counts none, and so does no machine at all.
+    // A request that fails counts none, and so does no machine at all.
     expect(await agentsEndedWith(machine({}, true) as never, ['lead'])).toBe(0);
     expect(await agentsEndedWith(null, ['lead'])).toBe(0);
 });

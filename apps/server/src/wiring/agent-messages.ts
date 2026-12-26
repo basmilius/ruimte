@@ -18,7 +18,7 @@ interface AgentMessageDeps {
     /* The node whose open task this chat works on; its messages correct that task. */
     giverOf(chatId: string): string | null;
     /* The person's "Send to a working agent right away", which holds for a message of an agent as well. */
-    steerMessages?(): boolean;
+    steerMessages(): boolean;
 }
 
 /*
@@ -90,7 +90,7 @@ export function agentMessages(deps: AgentMessageDeps): MessageHost {
             if (delivery.wake) {
                 await deps.enqueue(notice.projectId, notice.targetId, { kind: 'deliver-message', payload: { from: notice.from } });
             }
-            const steerAll = deps.steerMessages?.() === true;
+            const steerAll = deps.steerMessages();
 
             if (delivery.inTurn === true && (steerAll || correction)) {
                 /* With the switch off only the correction joins: heard after the turn, the work it corrects is already done. */

@@ -7,9 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { indicatorLook, useNodeComputerSession } from '@/computer/indicator';
 import { useEndpointId } from '@/state/current-endpoint';
-import { localEndpointLabel, useEndpoints } from '@/state/endpoints';
+import { localEndpointLabel, useEndpointLabel } from '@/state/endpoints';
 import { useToasts } from '@/state/toasts';
-import { transportFor } from '@/transport';
 
 const ACTION_ICONS: Record<ComputerControlAction, LucideIcon> = {
     pause: Pause,
@@ -30,9 +29,6 @@ function CursorMark() {
 }
 
 function press(endpointId: string, action: ComputerControlAction): void {
-    if (!transportFor(endpointId)) {
-        return;
-    }
     perform('computer.control', { endpointId, action }).catch((error: unknown) => {
         useToasts.getState().show({
             kind: 'error',
@@ -47,7 +43,7 @@ export function ComputerIndicator({ nodeId }: { nodeId: string }) {
     const { t } = useTranslation('computer');
     const endpointId = useEndpointId();
     const mode = useNodeComputerSession(endpointId, nodeId);
-    const machine = useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? localEndpointLabel());
+    const machine = useEndpointLabel(endpointId) ?? localEndpointLabel();
     if (mode === null) {
         return null;
     }

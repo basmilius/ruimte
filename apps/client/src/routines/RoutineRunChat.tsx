@@ -25,12 +25,12 @@ function keepProvider(): Promise<void> {
  */
 export function RoutineRunChat({
     chatId,
-    revision = '',
+    revision,
     composer = true,
     onContentHeight
 }: {
     chatId: string;
-    revision?: string;
+    revision: string;
     composer?: boolean;
     /* The thread's rows and padding once laid out, for a card that sizes itself to them. */
     onContentHeight?: (height: number) => void;

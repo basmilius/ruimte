@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import { EditorView } from '@codemirror/view';
 import type { ChatInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
+import { composerOf, typeInComposer } from '../../testing/chat-page';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -41,21 +42,8 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 let seq = 0;
 
-function composer(viewId: string): EditorView | null {
-    const content = page.host.querySelector(`[data-split-cell][data-view-id="${viewId}"] .cm-content`);
-    return content === null ? null : EditorView.findFromDOM(content as HTMLElement);
-}
-
 function text(viewId: string): string {
-    return composer(viewId)!.state.doc.toString();
-}
-
-/* What the editor gets when a person types, without the layout a browser would measure first. */
-async function type(viewId: string, words: string): Promise<void> {
-    await act(async () => {
-        const view = composer(viewId)!;
-        view.dispatch(view.state.replaceSelection(words), { userEvent: 'input.type' });
-    });
+    return composerOf(viewId)!.state.doc.toString();
 }
 
 function button(label: string): Element | null {
@@ -64,7 +52,7 @@ function button(label: string): Element | null {
 
 async function showView(viewId: string): Promise<void> {
     await act(async () => useDocument.getState().setActiveView(viewId));
-    await until(() => composer(viewId) !== null);
+    await until(() => composerOf(viewId) !== null);
 }
 
 function tell(chatId: string, patch: Partial<ChatInfo>): void {
@@ -89,7 +77,7 @@ beforeEach(async () => {
     workspace = await openFakeWorkspace(machine, { views: chats } as never, { activeViewId: first, views: {} });
     page = mount();
     await page.renderApp();
-    await until(() => composer(first) !== null);
+    await until(() => composerOf(first) !== null);
 });
 
 afterEach(async () => {
@@ -99,8 +87,8 @@ afterEach(async () => {
 
 describe('a chat view', () => {
     test('Enter sends what was typed to the machine and empties the box', async () => {
-        await type(first, 'Look at the failing test');
-        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await typeInComposer(first, 'Look at the failing test');
+        await pressKey(composerOf(first)!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, text: 'Look at the failing test', delivery: 'queue' });
         expect(text(first)).toBe('');
@@ -110,18 +98,24 @@ describe('a chat view', () => {
         machine.answer('chat.send', () => {
             throw new TransportError('chat-busy', 'The chat is busy');
         });
-        await type(first, 'Look at the failing test');
-        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await typeInComposer(first, 'Look at the failing test');
+        await pressKey(composerOf(first)!.contentDOM, 'Enter');
         await until(() => text(first) === 'Look at the failing test');
         expect(machine.requests('chat.send')).toHaveLength(1);
+        expect(page.host.textContent).toContain('The chat is busy');
+
+        machine.answer('chat.send', () => ({ queued: false, turnId: 'turn-1' }));
+        await pressKey(composerOf(first)!.contentDOM, 'Enter');
+        await until(() => machine.requests('chat.send').length === 2);
+        expect(page.host.textContent).not.toContain('The chat is busy');
     });
 
     test('a message the machine never answered waits beside the box, since it may have arrived', async () => {
         machine.answer('chat.send', () => {
             throw new TransportError('timeout', 'The machine did not answer');
         });
-        await type(first, 'Look at the failing test');
-        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await typeInComposer(first, 'Look at the failing test');
+        await pressKey(composerOf(first)!.contentDOM, 'Enter');
         await until(() => page.host.textContent?.includes('this message may have been sent') === true);
         expect(text(first)).toBe('');
         expect(machine.requests('chat.send')).toHaveLength(1);
@@ -130,7 +124,7 @@ describe('a chat view', () => {
     test('a message typed during a turn waits in the queue, and Send now sends it ahead', async () => {
         machine.answer('chat.send', () => ({ queued: true }));
         tell(first, { status: 'running', running: true, activeTurnId: 'turn-1' });
-        await type(first, 'Also check the docs');
+        await typeInComposer(first, 'Also check the docs');
         await clickOn(button('Queue'));
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, text: 'Also check the docs', delivery: 'queue' });
@@ -149,7 +143,7 @@ describe('a chat view', () => {
     });
 
     test('a draft stays in its chat while another view is on screen, and goes nowhere', async () => {
-        await type(first, 'Half a thought');
+        await typeInComposer(first, 'Half a thought');
         await showView(second);
         expect(text(second)).toBe('');
         await showView(first);
@@ -159,7 +153,7 @@ describe('a chat view', () => {
 });
 
 async function attachChat(viewId: string, title: string): Promise<void> {
-    await type(viewId, `#${title.slice(0, 3)}`);
+    await typeInComposer(viewId, `#${title.slice(0, 3)}`);
     await until(() => option(viewId, title) !== null);
     await clickOn(option(viewId, title));
 }
@@ -176,7 +170,7 @@ function chipOf(viewId: string, title: string): Element | null {
 
 async function toggleStash(viewId: string): Promise<void> {
     const apple = isApplePlatform();
-    await pressKey(composer(viewId)!.contentDOM, 's', { metaKey: apple, ctrlKey: !apple });
+    await pressKey(composerOf(viewId)!.contentDOM, 's', { metaKey: apple, ctrlKey: !apple });
 }
 
 function notice(viewId: string): string | null {
@@ -216,7 +210,7 @@ describe('a thread of a newer machine', () => {
 describe('a stashed prompt', () => {
     test('keeps the chats attached to it and gives them back in another chat of the project', async () => {
         await attachChat(first, 'Third');
-        await type(first, 'Compare these');
+        await typeInComposer(first, 'Compare these');
         await toggleStash(first);
         await until(() => text(first) === '');
         await showView(second);
@@ -224,7 +218,7 @@ describe('a stashed prompt', () => {
         await until(() => chipOf(second, 'Third') !== null);
         expect(text(second)).toBe('#Third Compare these');
         expect(notice(second)).toBeNull();
-        await pressKey(composer(second)!.contentDOM, 'Enter');
+        await pressKey(composerOf(second)!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: second, text: '#Third Compare these', chats: [third] });
     });
@@ -232,7 +226,7 @@ describe('a stashed prompt', () => {
     test('leaves out the chats another project does not have and says so', async () => {
         await attachChat(first, 'Second');
         await attachChat(first, 'Third');
-        await type(first, 'Compare these');
+        await typeInComposer(first, 'Compare these');
         await toggleStash(first);
         await until(() => text(first) === '');
 
@@ -250,13 +244,13 @@ describe('a stashed prompt', () => {
         );
         page = mount();
         await page.renderApp();
-        await until(() => composer(first) !== null);
+        await until(() => composerOf(first) !== null);
 
         await toggleStash(first);
         await until(() => chipOf(first, 'Third') !== null);
         expect(chipOf(first, 'Second')).toBeNull();
         expect(notice(first)).toBe('Left out 1 chat from another project');
-        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await pressKey(composerOf(first)!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, chats: [third] });
     });
@@ -273,8 +267,7 @@ function settle(chatId: string, items: object[], patch: Partial<ChatInfo> = {}):
 }
 
 function continueButton(viewId: string): Element | null {
-    const buttons = page.host.querySelectorAll(`[data-split-cell][data-view-id="${viewId}"] button`);
-    return Array.from(buttons).find((candidate) => candidate.textContent?.trim() === 'Continue') ?? null;
+    return buttonWithText('Continue', page.host.querySelector(`[data-split-cell][data-view-id="${viewId}"]`)!);
 }
 
 describe('Continue after a stop', () => {

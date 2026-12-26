@@ -1,18 +1,18 @@
-import { chatNameOf, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import { chatNameOf, type ProjectView } from '@ruimte/contracts';
 import i18next from 'i18next';
-import type { NodesOfView } from '@/state/view-nodes';
+import { nodesOfView } from '@/state/view-nodes';
 
 /*
  * What to call the caller, out of the document this client already has: the title of its node, or
  * the name of the view when it is a session of its own. The event carries an id and never a title,
  * so this is the client's own lookup and it answers null for an id it has not heard of yet.
  */
-export function callerName(views: readonly ProjectView[], nodesOf: NodesOfView<Pick<ProjectNode, 'id' | 'title'>>, by: string): string | null {
+export function callerName(views: readonly ProjectView[], by: string): string | null {
     for (const view of views) {
         if (view.id === by) {
             return view.name ?? null;
         }
-        const node = nodesOf(view).find((candidate) => candidate.id === by);
+        const node = nodesOfView(view).find((candidate) => candidate.id === by);
         if (node) {
             return node.title;
         }
@@ -27,7 +27,7 @@ interface ShowViewNotice {
 }
 
 /*
- * What an agent's `view open` says, always in a toast, whether the view moved or
+ * What an agent's `view_open` says, always in a toast, whether the view moved or
  * not. `alreadyThere` is asked before anything moves, since a way back to where the person stands
  * reads as a bug.
  */

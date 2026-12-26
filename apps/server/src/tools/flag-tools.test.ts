@@ -50,8 +50,6 @@ describe('flag', () => {
 });
 
 describe('several at once', () => {
-    const tooMany = (prefix: string): string[] => Array.from({ length: 101 }, (_, i) => `${prefix}-${i}`);
-
     test('flag puts one color on every id it names in one write, and none when one is no view or node', async () => {
         const { rev, changed } = await fx.watchWrites();
         expect((await fx.invoke('flag', { id: ['board', 'note-1', 'board'], color: 'red' })).lines).toEqual([
@@ -69,7 +67,7 @@ describe('several at once', () => {
             'flagged\tnote-1\tnode\tnull'
         ]);
         expect((await fx.onDisk()).flags ?? {}).toEqual({});
-        expect((await fx.invoke('flag', { id: tooMany('view').join(',').split(','), color: 'red' })).lines[0]).toBe(
+        expect((await fx.invoke('flag', { id: Array.from({ length: 101 }, (_, i) => `view-${i}`), color: 'red' })).lines[0]).toBe(
             'refused\tbad-arguments\tid takes at most 100 ids at once; split the rest over another call'
         );
     });

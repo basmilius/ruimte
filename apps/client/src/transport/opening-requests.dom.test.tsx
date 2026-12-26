@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { GitRepo, GitStatus, ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
-import { until } from '../../testing/dom';
+import { quiet, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const FOLDER = '/work/atlas';
@@ -41,17 +41,6 @@ let canvas: CanvasPage;
 let answerRepos: () => void;
 let answerConnections: () => void;
 
-/* Until the machine hears nothing new for a while, counted in turns of the event loop rather than by a clock. */
-async function quiet(): Promise<void> {
-    let seen = -1;
-    for (let round = 0; round < 50 && seen !== machine.sent.length; round++) {
-        seen = machine.sent.length;
-        for (let i = 0; i < 5; i++) {
-            await until(() => true);
-        }
-    }
-}
-
 beforeEach(async () => {
     machine = new FakeMachine();
     const repos: Array<() => void> = [];
@@ -74,20 +63,20 @@ afterEach(async () => {
 describe('opening a project with three chats', () => {
     test('every view of the project folder rides on one ask for its repositories and one watch, whose status the chats take', async () => {
         await until(() => machine.requests('git.watch').length > 0);
-        await quiet();
+        await quiet(machine);
         expect(machine.requests('git.repos')).toEqual([{ folder: FOLDER }]);
         expect(machine.requests('git.watch')).toEqual([{ cwd: FOLDER, status: true }]);
         expect(machine.requests('git.status')).toEqual([]);
     });
 
     test('the launches of the project are read once', async () => {
-        await quiet();
+        await quiet(machine);
         expect(machine.requests('launches.read')).toEqual([{ projectId: 'project-atlas' }]);
     });
 
     test('which connections agents may use is asked beside the list, before it is answered', async () => {
         await until(() => machine.requests('database.connections').length > 0);
-        await quiet();
+        await quiet(machine);
         expect(machine.requests('database.agentAccess')).toEqual([{ projectId: 'project-atlas' }]);
         expect(machine.requests('database.passwords')).toEqual([]);
     });

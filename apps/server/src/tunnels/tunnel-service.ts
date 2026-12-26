@@ -1,5 +1,18 @@
 import { cancellableTimeout, Serializer } from '@adecore/utils/async';
-import type { TunnelExisting, TunnelNamed, TunnelOrigin, TunnelOtherRule, TunnelRow, TunnelRowKind, TunnelStage, TunnelState } from '@ruimte/contracts';
+import {
+    MAX_TUNNEL_HOSTNAME_LENGTH,
+    MAX_TUNNEL_OTHER_RULES,
+    MAX_TUNNEL_ROWS,
+    MAX_TUNNEL_TEXT_LENGTH,
+    type TunnelExisting,
+    type TunnelNamed,
+    type TunnelOrigin,
+    type TunnelOtherRule,
+    type TunnelRow,
+    type TunnelRowKind,
+    type TunnelStage,
+    type TunnelState
+} from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { JsonFileStore } from '../json-file-store.ts';
 import {
@@ -32,12 +45,10 @@ import {
 } from './tunnel-config.ts';
 import { EMPTY_TUNNELS, type StoredRow, type StoredTunnels } from './tunnel-store.ts';
 
-const MAX_MESSAGE = 500;
 const STOP_WAIT_MS = 10_000;
 const RECORD_MARK = 'Managed by Ruimte';
 const TUNNEL_TARGET = 'cfargotunnel.com';
 const TOKEN_MASK = '[token]';
-const MAX_OTHER_RULES = 200;
 
 /* The lines `cloudflared` printed, cut to the one a person can read: the last, without its clock and level. */
 function sentenceOf(lines: readonly string[], fallback: string): string {
@@ -52,19 +63,19 @@ function sentenceOf(lines: readonly string[], fallback: string): string {
         .replace(/^(error|Error)[: ]+/, '')
         .trim();
 
-    return plain.slice(0, MAX_MESSAGE);
+    return plain.slice(0, MAX_TUNNEL_TEXT_LENGTH);
 }
 
 function otherRuleOf(rule: CloudflareIngressRule): TunnelOtherRule {
     const text = (value: unknown, max: number): string | null => (typeof value === 'string' && value !== '' ? value.slice(0, max) : null);
 
     const originRequest = typeof rule.originRequest === 'object' && rule.originRequest !== null ? (rule.originRequest as Record<string, unknown>) : {};
-    const hostHeader = text(originRequest.httpHostHeader, 500);
+    const hostHeader = text(originRequest.httpHostHeader, MAX_TUNNEL_TEXT_LENGTH);
 
     return {
-        hostname: text(rule.hostname, 253),
-        path: text(rule.path, 500),
-        service: text(rule.service, 500) ?? '',
+        hostname: text(rule.hostname, MAX_TUNNEL_HOSTNAME_LENGTH),
+        path: text(rule.path, MAX_TUNNEL_TEXT_LENGTH),
+        service: text(rule.service, MAX_TUNNEL_TEXT_LENGTH) ?? '',
         ...(hostHeader === null ? {} : { hostHeader })
     };
 }
@@ -123,8 +134,6 @@ export interface TunnelPorts {
     changed(): void;
     random(bytes: number): string;
     log(line: string): void;
-    /* Waits for the child to end after a stop; a test resolves it at once. */
-    stopWaitMs?: number;
 }
 
 export interface AddInput {
@@ -189,7 +198,8 @@ export class TunnelService {
     private queued = 0;
     private failure: string | null = null;
     private installFailed = false;
-    private child: { process: CloudflaredProcess; lines: string[]; stopping: boolean } | null = null;
+    /* `overdue` once it was asked to stop and still ran when Ruimte gave up waiting. */
+    private child: { process: CloudflaredProcess; lines: string[]; stopping: boolean; overdue: boolean } | null = null;
     /*
      * A child stopped before it held a connection, so the next one goes over HTTP/2. Where UDP is blocked, the first
      * QUIC registration fails and `cloudflared` exits before its own fallback to HTTP/2 runs.
@@ -285,7 +295,7 @@ export class TunnelService {
             mcp: {
                 enabled: this.stored.mcp.enabled,
                 port: this.ports.listenerPort(),
-                ...(this.listenerFailure === null ? {} : { failure: this.listenerFailure.slice(0, MAX_MESSAGE) })
+                ...(this.listenerFailure === null ? {} : { failure: this.listenerFailure.slice(0, MAX_TUNNEL_TEXT_LENGTH) })
             },
             clients: this.ports.clients(),
             suggestedMcpLabel: this.stored.tunnel === null ? null : this.stored.mcp.label
@@ -310,7 +320,7 @@ export class TunnelService {
             enabled: meantOn(row) || served !== undefined,
             comeBack: row.comeBack,
             ...(origin === undefined ? {} : { origin }),
-            ...(reason === undefined ? {} : { reason: reason.slice(0, MAX_MESSAGE) })
+            ...(reason === undefined ? {} : { reason: reason.slice(0, MAX_TUNNEL_TEXT_LENGTH) })
         };
     }
 
@@ -514,6 +524,9 @@ export class TunnelService {
     async install(): Promise<TunnelState> {
         this.binary = await this.ports.installer.locate();
 
+        // A machine that lost its cloudflared has hostnames that are on already, which wait for a child.
+        const waiting = this.token !== null && this.stored.tunnel !== null;
+
         if (this.binary === null) {
             this.installFailed = false;
             this.start('installing', async () => {
@@ -524,7 +537,13 @@ export class TunnelService {
 
                     throw e;
                 }
+
+                if (waiting) {
+                    this.start('checking', () => this.refresh());
+                }
             });
+        } else if (waiting) {
+            this.start('checking', () => this.refresh());
         }
 
         return this.describe();
@@ -615,16 +634,17 @@ export class TunnelService {
 
             const created = await api.createTunnel(account.id, name);
 
-            this.stored = {
-                ...this.stored,
-                tunnel: { id: created.id, name: created.name, account, created: true },
-                mcp: { ...this.stored.mcp, label: `mcp-${this.ports.random(16)}` }
-            };
-            this.save();
-            await this.commit(this.stored.rows);
+            await this.adopt({ id: created.id, name: created.name, account, created: true });
         });
 
         return this.describe();
+    }
+
+    /* The label of the MCP row is a new one for each tunnel. */
+    private async adopt(tunnel: NonNullable<StoredTunnels['tunnel']>): Promise<void> {
+        this.stored = { ...this.stored, tunnel, mcp: { ...this.stored.mcp, label: `mcp-${this.ports.random(16)}` } };
+        this.save();
+        await this.commit(this.stored.rows);
     }
 
     /* The tunnels already on the account, each with whether Ruimte can add hostnames to it and whether something runs it. */
@@ -661,13 +681,7 @@ export class TunnelService {
             }
 
             this.runsElsewhere = isRunning(found);
-            this.stored = {
-                ...this.stored,
-                tunnel: { id: found.id, name: found.name, account, created: false },
-                mcp: { ...this.stored.mcp, label: `mcp-${this.ports.random(16)}` }
-            };
-            this.save();
-            await this.commit(this.stored.rows);
+            await this.adopt({ id: found.id, name: found.name, account, created: false });
         });
 
         return this.describe();
@@ -742,14 +756,11 @@ export class TunnelService {
             ))
         ) {
             const left = this.stored.rows.map((row) => row.hostname).join(', ');
-            const incomplete = new TunnelConfigError(
+
+            this.refuse(
                 'unlink-incomplete',
                 `Another change to ${tunnel.name} put back the rules of ${left}, so Ruimte has not finished unlinking it. Try again to take them off and finish.`
             );
-
-            this.noteFailure(incomplete, incomplete.message);
-
-            throw incomplete;
         }
 
         this.forget();
@@ -762,6 +773,10 @@ export class TunnelService {
 
         if (zone === undefined) {
             throw new TunnelConfigError('unknown-zone', 'That domain is not on the Cloudflare account of this tunnel. Pick one from the list.');
+        }
+
+        if (this.stored.rows.length >= MAX_TUNNEL_ROWS) {
+            throw new TunnelConfigError('too-many-hostnames', `Ruimte keeps at most ${MAX_TUNNEL_ROWS} hostnames on a tunnel. Remove one first.`);
         }
 
         const others = this.zones
@@ -946,10 +961,8 @@ export class TunnelService {
 
         normalizedOrigin(change.origin);
 
-        const port = change.port ?? row.port;
-
-        if (row.kind === 'dev' && (change.enabled === true || change.port !== undefined)) {
-            const reason = port === null ? 'A dev server needs a port' : deniedPortReason(port, this.ports.deniedPorts());
+        if (change.enabled === true || change.port !== undefined) {
+            const reason = this.portRefusal({ ...row, port: change.port ?? row.port });
 
             if (reason !== null) {
                 throw new TunnelConfigError('port-denied', reason);
@@ -1052,14 +1065,10 @@ export class TunnelService {
             return;
         }
 
-        const unheld = new TunnelConfigError(
+        this.refuse(
             'hostname-unheld',
             `Another change to ${tunnelName} kept taking away the rule that holds ${hostname}, so Ruimte made no DNS record for it and left it off. Try again, then turn it on.`
         );
-
-        this.noteFailure(unheld, unheld.message);
-
-        throw unheld;
     }
 
     /* A change resolves only once Cloudflare holds it, so a write another writer kept undoing is said rather than passed over. */
@@ -1068,14 +1077,19 @@ export class TunnelService {
             return;
         }
 
-        const unsettled = new TunnelConfigError(
+        this.refuse(
             'hostname-unsettled',
             `Another change to ${tunnelName} kept changing the hostnames Ruimte wrote, so ${hostname} may not be as you set it. Try again.`
         );
+    }
 
-        this.noteFailure(unsettled, unsettled.message);
+    /* Throws a refusal the screen keeps saying after the request. */
+    private refuse(code: string, message: string): never {
+        const refusal = new TunnelConfigError(code, message);
 
-        throw unsettled;
+        this.noteFailure(refusal, message);
+
+        throw refusal;
     }
 
     private refuseWhileUnlinking(): void {
@@ -1124,7 +1138,7 @@ export class TunnelService {
         throw e;
     }
 
-    /* Takes the rule out of Cloudflare, then deletes the DNS record, but only while it is still the one Ruimte made. */
+    /* Takes the hostname off: its 404, then every DNS record this machine made for it, then the rule (`finishLeaving`). */
     async remove(id: string): Promise<TunnelState> {
         if (!this.stored.rows.some((row) => row.id === id)) {
             throw new TunnelConfigError('unknown-row', 'That hostname is not on this tunnel');
@@ -1182,14 +1196,11 @@ export class TunnelService {
         }
 
         const hostnames = left.map((row) => row.hostname).join(', ');
-        const incomplete = new TunnelConfigError(
+
+        this.refuse(
             'remove-incomplete',
             `Another change to ${this.stored.tunnel?.name ?? 'the tunnel'} kept putting back the rule of ${hostnames}, so Ruimte has not finished removing ${hostnames}. Try again to finish.`
         );
-
-        this.noteFailure(incomplete, incomplete.message);
-
-        throw incomplete;
     }
 
     /* The external listener on or off. Its own switch, apart from any hostname: it also answers on loopback. */
@@ -1621,11 +1632,7 @@ export class TunnelService {
         }
 
         if (!held) {
-            await this.settle(rows, gone).catch((e: unknown) => {
-                this.noteFailure(e, 'Reading the hostnames back did not work');
-
-                throw e;
-            });
+            await this.settleNoted(rows, gone);
 
             return false;
         }
@@ -1653,11 +1660,17 @@ export class TunnelService {
 
     private async settleIfUnsure(): Promise<void> {
         if (this.unsure) {
-            await this.settle().catch((e: unknown) => {
-                this.noteFailure(e, 'Reading the hostnames back did not work');
+            await this.settleNoted();
+        }
+    }
 
-                throw e;
-            });
+    private async settleNoted(attempted?: readonly StoredRow[], gone?: readonly string[]): Promise<void> {
+        try {
+            await this.settle(attempted, gone);
+        } catch (e) {
+            this.noteFailure(e, 'Reading the hostnames back did not work');
+
+            throw e;
         }
     }
 
@@ -1824,7 +1837,7 @@ export class TunnelService {
         const isOurs = (rule: CloudflareIngressRule): boolean => typeof rule.hostname === 'string' && rule.path === undefined && managed.has(rule.hostname);
         const kept = current.ingress.filter((rule) => !isCatchAll(rule) && !isOurs(rule));
 
-        this.others = kept.slice(0, MAX_OTHER_RULES).map(otherRuleOf);
+        this.others = kept.slice(0, MAX_TUNNEL_OTHER_RULES).map(otherRuleOf);
         const catchAll = current.ingress.find((rule) => isCatchAll(rule)) ?? CATCH_ALL;
         // A row held on its own (no record, or a port that became Ruimte's) keeps its 404, so it blocks no other row.
         const serving = ingressRules({
@@ -1889,11 +1902,7 @@ export class TunnelService {
 
     /* Whether a row is meant on with its record or Cloudflare may serve it, which is what the child runs for. */
     private isLive(): boolean {
-        const listenerPort = this.stored.mcp.enabled ? this.ports.listenerPort() : null;
-
-        return this.stored.rows.some(
-            (row) => ((meantOn(row) && !this.blocked(row)) || this.serving.has(row.id)) && (row.kind === 'dev' || listenerPort !== null)
-        );
+        return this.stored.rows.some((row) => ((meantOn(row) && !this.blocked(row)) || this.serving.has(row.id)) && (row.kind === 'dev' || this.listening()));
     }
 
     /*
@@ -1946,7 +1955,7 @@ export class TunnelService {
             },
             { TUNNEL_TOKEN: runToken, ...(this.overHttp2 ? { TUNNEL_TRANSPORT_PROTOCOL: 'http2' } : {}) }
         );
-        const child = { process, lines, stopping: false };
+        const child = { process, lines, stopping: false, overdue: false };
         this.child = child;
 
         void process.exited.then((code) => {
@@ -1961,6 +1970,9 @@ export class TunnelService {
                 this.failure = sentenceOf(lines, `cloudflared stopped with code ${code}`);
                 this.ports.log(`Tunnels: ${this.failure}`);
                 this.announce();
+            } else if (child.overdue && this.isLive()) {
+                // A hostname turned on while this one was still going found it in the way and started nothing.
+                this.start('starting', () => this.reconcileChild());
             }
         });
     }
@@ -1973,10 +1985,11 @@ export class TunnelService {
         }
 
         child.stopping = true;
+        child.overdue = false;
         child.process.stop();
 
         const waited = await new Promise<boolean>((resolve) => {
-            const cancel = cancellableTimeout(this.ports.stopWaitMs ?? STOP_WAIT_MS, () => resolve(false));
+            const cancel = cancellableTimeout(STOP_WAIT_MS, () => resolve(false));
 
             void child.process.exited.then(() => {
                 cancel();
@@ -1986,6 +1999,8 @@ export class TunnelService {
 
         // A child that will not end gets a warning and no signal of ours, since another one would only be a guess.
         if (!waited) {
+            child.overdue = true;
+
             throw new Error('cloudflared did not stop when asked and is still running. End it yourself, then try again.');
         }
 

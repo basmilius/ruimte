@@ -4,12 +4,11 @@ import {
     shikiLanguageOf,
     shikiLanguageOfPath,
     TemplateRegistry,
-    type ProjectFiles,
     type RenameSuggestionsRequest
 } from '@adecore/editor-react';
 import { fileUriToPath, pathToFileUri, type Diagnostic } from '@adecore/lsp';
 import { isApplePlatform } from '@adecore/ui';
-import { isPathBelow, namesPrompt, parseNames } from '@ruimte/contracts';
+import { isPathBelow, namesPrompt, parseNames, storedPathOf } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { editorAssistClientFor } from '@/editor-assist/client';
@@ -22,7 +21,7 @@ import { currentEditorKeymap } from '@/surface/shortcut-overrides';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
-import { lspLanguageIdFor } from './language-ids-host';
+import { customLanguageIdOf, lspLanguageIdFor } from './language-ids-host';
 import { readPanelHeight, writePanelHeight } from './panel-height';
 import type { DraftProjectFiles } from './project-files';
 import { createSnippetTransformWorker } from './snippet-transform-worker';
@@ -47,7 +46,7 @@ export class RuimteProject {
         transport: Transport,
         projectId: string,
         folder: string,
-        files: ProjectFiles | DraftProjectFiles | null = null,
+        files: DraftProjectFiles,
         openFile: (folder: string, path: string, line: number) => void = (root, path, line) => void openFileLink(root, { path, line, directory: false })
     ) {
         const panelBodyHeight = readPanelHeight();
@@ -73,7 +72,7 @@ export class RuimteProject {
                 },
                 i18n: i18next,
                 folder,
-                ...(files === null ? {} : { files }),
+                files,
                 apple: isApplePlatform(),
                 // Read when an editor opens, so a key a person rebinds holds for the editors opened after it.
                 get keymap() {
@@ -123,7 +122,7 @@ export class RuimteProject {
         void fireAndForget('status.refresh', this.status.refresh());
         this.templateSync = new TemplatesTracker(transport, projectId, templates);
         void fireAndForget('templateSync.refresh', this.templateSync.refresh());
-        this.stopDrafts = files !== null && 'watchUnsaved' in files ? holdUnsavedTexts(this.language.service, folder, files) : () => undefined;
+        this.stopDrafts = holdUnsavedTexts(this.language.service, this.status, folder, files);
     }
 
     dispose(): void {
@@ -136,12 +135,24 @@ export class RuimteProject {
 }
 
 /* The servers read the unsaved text of every file of the project that a server serves, whether an editor shows it or not. */
-function holdUnsavedTexts(service: WireLanguageService, folder: string, files: DraftProjectFiles): () => void {
+function holdUnsavedTexts(service: WireLanguageService, status: LanguageStatusTracker, folder: string, files: DraftProjectFiles): () => void {
     let held = new Set<string>();
-    return files.watchUnsaved((texts) => {
+    let unsaved: ReadonlyMap<string, string> = new Map();
+
+    const languageIdOf = (path: string): string | null => {
+        if (!isPathBelow(folder, path)) {
+            return null;
+        }
+
+        const language = shikiLanguageOfPath(path);
+
+        return lspLanguageIdFor(language, path) ?? customLanguageIdOf(status.getSnapshot(), language, storedPathOf(folder, path));
+    };
+
+    const hold = (): void => {
         const holding = new Set<string>();
-        for (const [path, text] of texts) {
-            const languageId = isPathBelow(folder, path) ? lspLanguageIdFor(shikiLanguageOfPath(path), path) : null;
+        for (const [path, text] of unsaved) {
+            const languageId = languageIdOf(path);
             if (languageId !== null) {
                 const uri = pathToFileUri(path);
                 holding.add(uri);
@@ -154,7 +165,19 @@ function holdUnsavedTexts(service: WireLanguageService, folder: string, files: D
             }
         }
         held = holding;
+    };
+
+    const stopFiles = files.watchUnsaved((texts) => {
+        unsaved = texts;
+        hold();
     });
+    // Which files a server of a person's own serves is known once the machine has said so, and changes with its servers.
+    const stopStatus = status.subscribe(hold);
+
+    return () => {
+        stopFiles();
+        stopStatus();
+    };
 }
 
 async function suggestNames(transport: Transport, request: RenameSuggestionsRequest, signal: AbortSignal): Promise<readonly string[]> {
@@ -182,12 +205,7 @@ interface Entry {
 
 const entries = new WeakMap<Transport, Map<string, Entry>>();
 
-export function acquireProject(
-    transport: Transport,
-    projectId: string,
-    folder: string,
-    files: ProjectFiles | null = null
-): { project: RuimteProject; release(): void } {
+export function acquireProject(transport: Transport, projectId: string, folder: string, files: DraftProjectFiles): { project: RuimteProject; release(): void } {
     let projects = entries.get(transport);
     if (projects === undefined) {
         projects = new Map();

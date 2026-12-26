@@ -56,7 +56,7 @@ export function ShellRail() {
             {!scratch && <LaunchChip />}
             {hasPanelButtons && (
                 <>
-                    <WorkspaceRailSeparator />
+                    {!scratch && <WorkspaceRailSeparator />}
                     <PanelControls />
                 </>
             )}

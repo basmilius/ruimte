@@ -9,16 +9,15 @@ import { stampConsole } from './telemetry/log-time.ts';
 import { reportFatal, startTelemetry, telemetrySettings } from './telemetry/reporter.ts';
 import { startWatchdog } from './telemetry/watchdog.ts';
 
-/*
- * Without a listener Bun prints an uncaught error with a code frame of the bundle; this prints the
- * error the way every other daemon line does. A throw at the top level of this module lands here as well.
- */
 function fail(error: unknown): never {
     console.error(errorText(error));
     process.exit(1);
 }
 
-/* `fail` for what nothing caught: a release build reports it first, which never takes longer than two seconds. */
+/*
+ * For what nothing caught, a throw at the top level of this module too: without a listener Bun prints it
+ * with a code frame of the bundle. A release build reports it first, which never takes longer than two seconds.
+ */
 function crash(error: unknown): void {
     console.error(errorText(error));
     void reportFatal(error).finally(() => process.exit(1));

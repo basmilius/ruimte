@@ -72,7 +72,7 @@ enum Permissions {
                 "bundleId": Bundle.main.bundleIdentifier ?? "",
                 "pid": Int(ProcessInfo.processInfo.processIdentifier),
             ],
-            "accessibility": ["granted": accessibility, "neededFor": "state, click, type, key, set-value and the Esc stop"],
+            "accessibility": ["granted": accessibility, "neededFor": "state, click, type, key and set-value"],
             "screenRecording": ["granted": screenRecording, "neededFor": "the window screenshot in state and clicks by x/y"],
             "ready": accessibility && screenRecording,
         ]

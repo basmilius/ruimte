@@ -1,9 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { BrokerRole, IceServer } from '@ruimte/pulsar';
+import { IceServerSchema, type BrokerRole, type IceServer } from '@ruimte/pulsar';
 
 /* The servers a key may use and when their credentials stop working, epoch ms; null when nothing expires. */
-export interface IceGrant {
+interface IceGrant {
     servers: IceServer[];
     expiresAt: number | null;
 }
@@ -41,7 +41,7 @@ async function readSecretFile(path: string, read: ((path: string) => Promise<str
     return (await (read ?? ((file) => readFile(file, 'utf8')))(path)).trim();
 }
 
-export interface SharedSecretTurnOptions {
+interface SharedSecretTurnOptions {
     /* A file holding the secret coturn has as `static-auth-secret`; read on every request, so a rotation needs no restart. */
     secretFile: string;
     /* `turn:` and `turns:` URLs, handed out in this order. */
@@ -64,7 +64,7 @@ export function sharedSecretTurn(options: SharedSecretTurnOptions): TurnProvider
     };
 }
 
-export interface CloudflareTurnOptions {
+interface CloudflareTurnOptions {
     keyId: string;
     tokenFile: string;
     ttlSeconds: number;
@@ -75,10 +75,6 @@ export interface CloudflareTurnOptions {
 
 // A request to Cloudflare that hangs must not hold a peer's answer past its own connect timeout.
 const CLOUDFLARE_TIMEOUT_MS = 5_000;
-
-function isIceServer(value: unknown): value is IceServer {
-    return typeof value === 'object' && value !== null && (typeof (value as IceServer).urls === 'string' || Array.isArray((value as IceServer).urls));
-}
 
 /*
  * Cloudflare's TURN service. Its credentials are not bound to a key, so one set serves every peer
@@ -105,9 +101,9 @@ export function cloudflareTurn(options: CloudflareTurnOptions): TurnProvider {
             throw new Error(`Cloudflare answered ${response.status} for TURN credentials`);
         }
         const body = (await response.json()) as { iceServers?: unknown };
-        // The API answers a list, and an older route one object; both are read.
-        const listed = Array.isArray(body.iceServers) ? body.iceServers : [body.iceServers];
-        const servers = listed.filter(isIceServer).slice(0, 8);
+        const listed: unknown[] = Array.isArray(body.iceServers) ? body.iceServers : [];
+        // A peer skips the whole answer over one server it cannot read.
+        const servers = listed.flatMap((server) => IceServerSchema.safeParse(server).data ?? []).slice(0, 8);
         if (servers.length === 0) {
             throw new Error('Cloudflare answered without ICE servers');
         }

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./testing": "./src/testing.ts",
     "./visual-host": "./src/visual-host.ts"
   },
   "scripts": {

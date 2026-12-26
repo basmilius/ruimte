@@ -4,7 +4,7 @@ import { provideCaptureServices } from '@/capture/ports';
 import { ViewsPane } from '@/settings/panes/ViewsPane';
 import { useSettings } from '@/state/settings';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
-import { buttonWithText, everything, installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { buttonWithText, everything, installDesktop, removeDesktop, tabNamed } from '../../../testing/dom-helpers';
 import { fakeCapture, fakeCaptureShell } from '../../../testing/fake-capture';
 
 let page: Mounted;
@@ -36,9 +36,6 @@ describe('Settings > Views > Canvas > Order in the sidebar', () => {
 });
 
 describe('Settings > Views > Capture', () => {
-    const tabNamed = (label: string): HTMLElement | null =>
-        [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === label) ?? null;
-
     afterEach(async () => {
         provideCaptureServices(null);
         removeDesktop();
@@ -56,7 +53,7 @@ describe('Settings > Views > Capture', () => {
 
         await clickOn(tabNamed('Capture'));
         await until(() => everything().includes('Frames per second'));
-        expect(everything()).toContain('Show the pointer');
+        expect(everything()).toContain('Screen pixels');
         expect(everything()).toContain('Copy when done');
 
         await clickOn([...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === '30') ?? null);

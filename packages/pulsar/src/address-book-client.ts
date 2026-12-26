@@ -9,7 +9,6 @@ import {
     IdentityLinkStartResultSchema,
     MachineListResultSchema,
     ModelBenchmarksResultSchema,
-    ModelCatalogsResultSchema,
     ModelCatalogsV2ResultSchema,
     ProvidersResultSchema,
     RegisterMachineResultSchema,
@@ -28,7 +27,6 @@ import {
     type Machine,
     type MachineListResult,
     type ModelBenchmarksResult,
-    type ModelCatalogsResult,
     type ModelCatalogsV2Result,
     type RegisterMachinePayload,
     type SessionExchangePayload,
@@ -80,9 +78,9 @@ interface Call<T> {
 }
 
 /*
- * The address book's HTTP API as calls, for every side that talks to it: the desktop shell, the
- * client page and later the mobile app. No DOM and no storage in here; a caller decides where a token
- * lives. Every answer is checked against its schema, so a caller never holds a shape it did not expect.
+ * The address book's HTTP API as calls, for the desktop shell, the client page and the daemon; the
+ * iPhone app has its own in Swift. No DOM and no storage in here; a caller decides where a token lives.
+ * Every answer is checked against its schema, so a caller never holds a shape it did not expect.
  */
 export class AddressBookClient {
     readonly baseUrl: string;
@@ -123,10 +121,6 @@ export class AddressBookClient {
 
     modelBenchmarks(): Promise<ModelBenchmarksResult> {
         return this.call({ method: 'GET', path: '/v1/models/benchmarks', schema: ModelBenchmarksResultSchema });
-    }
-
-    modelCatalogs(): Promise<ModelCatalogsResult> {
-        return this.call({ method: 'GET', path: '/v1/models/catalog', schema: ModelCatalogsResultSchema });
     }
 
     modelCatalogsV2(): Promise<ModelCatalogsV2Result> {
@@ -210,9 +204,18 @@ export class AddressBookClient {
                 body: call.body === undefined ? undefined : JSON.stringify(call.body)
             });
         } catch (e) {
-            throw new AddressBookRequestError('network', 0, `The address book could not be reached: ${e instanceof Error ? e.message : String(e)}`);
+            throw unreachable(e);
         }
-        const text = await response.text().catch(() => '');
+
+        const text = await response.text().catch((e: unknown) => {
+            // A refusal still has its status to report, and a call that reads no answer has succeeded.
+            if (response.ok && call.schema !== null) {
+                throw unreachable(e);
+            }
+
+            return '';
+        });
+
         if (!response.ok) {
             const parsed = AddressBookErrorSchema.safeParse(safeJson(text));
             throw parsed.success
@@ -228,6 +231,10 @@ export class AddressBookClient {
         }
         return parsed.data;
     }
+}
+
+function unreachable(cause: unknown): AddressBookRequestError {
+    return new AddressBookRequestError('network', 0, `The address book could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`);
 }
 
 function safeJson(text: string): unknown {

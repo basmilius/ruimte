@@ -65,7 +65,7 @@ function useSetReading(request: WorktreeSetRequest | null, attempt = 0): Reading
  */
 export function MergeWorktreeSetDialog() {
     const { t } = useTranslation(['shell', 'common']);
-    const request = worktreeSetMergeDialog.useRequest((request) => request);
+    const request = worktreeSetMergeDialog.useRequest();
     const endpointId = useEndpointId();
     const transport = useTransport();
     const strategy = useSettings((s) => s.worktreeMergeStrategy);
@@ -180,7 +180,7 @@ export function MergeWorktreeSetDialog() {
  */
 export function RemoveWorktreeSetDialog() {
     const { t } = useTranslation(['shell', 'common']);
-    const request = worktreeSetRemovalDialog.useRequest((request) => request);
+    const request = worktreeSetRemovalDialog.useRequest();
     const endpointId = useEndpointId();
     const transport = useTransport();
     const nodes = worktreeSessionsOf(useProjectNodes());

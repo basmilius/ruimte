@@ -1,5 +1,5 @@
 import { imageForDisplay } from '@adecore/agents-react/images';
-import type { ByteResource, ProjectIcon, ProjectSummary } from '@ruimte/contracts';
+import { ICON_MAX_BYTES, type ByteResource, type ProjectIcon, type ProjectSummary } from '@ruimte/contracts';
 import { readPiece } from '@/transport-api/piece';
 import { readResource } from '@/transport/byte-transfer';
 import type { Transport } from '@/transport/index';
@@ -77,7 +77,7 @@ async function analyze(blob: Blob): Promise<IconAppearance> {
 }
 
 /* What the appearance of one image is read from: the bytes a machine serves for it, and a key that changes with them. */
-export interface IconImageSource {
+interface IconImageSource {
     resource: Extract<ByteResource, { kind: 'projectIcon' | 'viewIcon' }>;
     key: string;
 }
@@ -86,7 +86,7 @@ export interface IconImageSource {
  * The color and blackness of an image a machine serves, read once per transport and key, so a project's logo
  * and a view's image are judged the same way and a list of rows asks for each image once.
  */
-export function iconAppearance(transport: Transport, source: IconImageSource): Promise<IconAppearance> {
+function iconAppearance(transport: Transport, source: IconImageSource): Promise<IconAppearance> {
     let entries = cache.get(transport);
     if (!entries) {
         entries = new Map();
@@ -96,7 +96,7 @@ export function iconAppearance(transport: Transport, source: IconImageSource): P
     if (cached) {
         return cached;
     }
-    const result = readResource((payload) => readPiece(transport, payload), source.resource, { maxBytes: 256 * 1024 })
+    const result = readResource((payload) => readPiece(transport, payload), source.resource, { maxBytes: ICON_MAX_BYTES })
         .then(analyze)
         .catch(() => {
             entries.delete(source.key);
@@ -123,13 +123,10 @@ export function projectIconAppearance(
     });
 }
 
-/* A view's image by the digest of the variant shown, which is its version. */
-export function viewIconAppearance(
-    transport: Transport,
-    view: { projectId: string; viewId: string; theme: 'light' | 'dark'; version: string }
-): Promise<IconAppearance> {
+/* A view's light image by the digest of that variant, which is its version. */
+export function viewIconAppearance(transport: Transport, view: { projectId: string; viewId: string; version: string }): Promise<IconAppearance> {
     return iconAppearance(transport, {
-        resource: { kind: 'viewIcon', ...view },
-        key: JSON.stringify(['viewIcon', view.projectId, view.viewId, view.theme, view.version])
+        resource: { kind: 'viewIcon', theme: 'light', ...view },
+        key: JSON.stringify(['viewIcon', view.projectId, view.viewId, view.version])
     });
 }

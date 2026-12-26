@@ -45,6 +45,7 @@
         "resolveAll": "Mark {{count}} resolved"
     },
     "list": {
+        "loading": "Reading the conflicts…",
         "none": "No conflicts.",
         "pick": "Pick a file to resolve."
     },

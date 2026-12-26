@@ -7,7 +7,7 @@ import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { APPROVAL_WAIT_MS, CARD_MS } from './approvals.ts';
 import { chatInfo, computerSetup, SHELL_APP, terminalStatus, TEXT_EDIT, until, type ComputerSetup } from './computer-test-helpers.ts';
-import { agentWords, findInstalledApp, mapLimited, resolveApp, SESSION_POLL_MS } from './computer-use.ts';
+import { agentWords, findInstalledApp, resolveApp, SESSION_POLL_MS } from './computer-use.ts';
 import { ComputerUseStore } from './store.ts';
 
 const appsFolder = tempHomes('ruimte-apps-');
@@ -26,11 +26,11 @@ describe('computer use', () => {
     });
 
     test('starts the helper once it is turned on', async () => {
-        const { computer, helper, launches } = await computerSetup({ enabled: false });
+        const { computer, helper, launches, status } = await computerSetup({ enabled: false });
         helper.running = false;
         await computer.setEnabled(true, 'nl');
         expect(launches).toEqual(['/Applications/Ruimte Computer Use.app']);
-        expect(computer.status()).toMatchObject({ enabled: true, running: true, accessibility: true, screenRecording: true });
+        expect(status()).toMatchObject({ enabled: true, running: true, accessibility: true, screenRecording: true });
     });
 
     test('writes the overlay in the language it was turned on in, and in one a client switched to only while it is on', async () => {
@@ -48,14 +48,14 @@ describe('computer use', () => {
     });
 
     test('turning it off quits the helper and takes every card down', async () => {
-        const { computer, helper } = await computerSetup();
+        const { computer, helper, status } = await computerSetup();
         const call = codeOf(computer.operate('chat-1', 'state', 'TextEdit', {}));
         await until(() => computer.pendingApprovals().length === 1);
         await computer.setEnabled(false, undefined);
         expect(await call).toBe('declined');
         expect(computer.pendingApprovals()).toEqual([]);
         expect(helper.running).toBe(false);
-        expect(computer.status()).toMatchObject({ enabled: false, running: false });
+        expect(status()).toMatchObject({ enabled: false, running: false });
     });
 
     test('lists apps without asking anybody, with how the caller stands with each', async () => {
@@ -463,23 +463,6 @@ describe('naming an app', () => {
         expect(await findInstalledApp('Missing', sources)).toBeNull();
     });
 
-    test('reads the names of many bundles a few at a time, each answer in its place', async () => {
-        let running = 0;
-        let most = 0;
-        const answers = await mapLimited([1, 2, 3, 4, 5, 6, 7], 3, async (value) => {
-            running += 1;
-            most = Math.max(most, running);
-            await Promise.resolve();
-            running -= 1;
-
-            return value * 10;
-        });
-
-        expect(answers).toEqual([10, 20, 30, 40, 50, 60, 70]);
-        expect(most).toBe(3);
-        expect(await mapLimited([], 3, async () => 1)).toEqual([]);
-    });
-
     test('refuses an app that does not run, except for open, which finds it by bundle id or file name', async () => {
         const { computer, helper } = await computerSetup();
         expect(await codeOf(computer.operate('chat-1', 'state', 'Notes', {}))).toBe('unknown-app');
@@ -492,18 +475,27 @@ describe('naming an app', () => {
         expect(await codeOf(computer.operate('chat-1', 'open', 'Missing', {}))).toBe('unknown-app');
     });
 
+    test('takes a name with a dot for a bundle id only when no app is called that', async () => {
+        const { computer } = await computerSetup({
+            overrides: { findApp: async (name) => (name === 'zoom.us' ? { name: 'zoom.us', bundleId: 'us.zoom.xos' } : null) }
+        });
+        const waiting = ['zoom.us', 'com.example.notes'].map((query) => codeOf(computer.operate('chat-1', 'open', query, {})));
+        await until(() => computer.pendingApprovals().length === 2);
+        expect(computer.pendingApprovals().map(({ app }) => app.bundleId)).toEqual(['us.zoom.xos', 'com.example.notes']);
+        await computer.setEnabled(false, 'en');
+        await Promise.all(waiting);
+    });
+
     test('puts the helper words for its own command line in words for an agent', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
-        // For always: a stop takes back what was allowed this time.
         await letIn(setup);
         helper.error = 'element 3 is no longer at (1, 2); Run `cu state` again';
         expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 3 }))).toBe('app-refused');
-        helper.error = 'stopped by the user (Esc). Run `cu state <app>` to continue.';
-        expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 3 }))).toBe('stopped');
-        helper.error = 'stopped by the person (the stop button). Run `cu state <app>` to continue.';
-        expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 3 }))).toBe('stopped');
         expect(agentWords('Run `cu state` again')).toBe('Run `computer_state` again');
+        expect(agentWords('Accessibility is not granted to Ruimte Computer Use. Run `cu doctor` and follow its steps.')).toBe(
+            'Accessibility is not granted to Ruimte Computer Use. A person grants it to Ruimte Computer Use in System Settings.'
+        );
     });
 
     test('passes on a call only the front can do as needs-front, and never goes to the front itself', async () => {
@@ -558,7 +550,7 @@ describe('the presence at the cursor', () => {
         computer.turnEnded('chat-1', 'aborted');
         await until(() => helper.presences.length === 1);
         expect(helper.presences).toEqual(['end']);
-        await until(() => computer.status().session === null);
+        await until(() => setup.status().session === null);
 
         await computer.operate('term-1', 'state', 'TextEdit', {});
         computer.observe(terminalStatus('term-1', 'running'));
@@ -569,7 +561,7 @@ describe('the presence at the cursor', () => {
         computer.observe(terminalStatus('term-1', 'running'));
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(helper.presences).toHaveLength(shown);
-        expect(computer.status().session).toBeNull();
+        expect(setup.status().session).toBeNull();
     });
 
     test('keeps the session while the helper still acts for a turn that was interrupted, and ends it once it answered', async () => {
@@ -612,7 +604,7 @@ describe('the presence at the cursor', () => {
         await letIn(setup);
         await computer.control('pause');
         computer.turnEnded('chat-1', 'aborted');
-        await until(() => computer.status().session === null);
+        await until(() => setup.status().session === null);
         expect(helper.presences).toEqual(['end']);
         expect(helper.session.active).toBe(false);
     });
@@ -632,7 +624,7 @@ describe('the presence at the cursor', () => {
         const { computer, helper } = setup;
         await letIn(setup);
         computer.turnEnded('chat-1', 'error');
-        await until(() => computer.status().session === null);
+        await until(() => setup.status().session === null);
         expect(helper.presences).toEqual(['error: The agent stopped with an error']);
         expect(helper.requests.at(-1)).toMatchObject({ command: 'presence', state: 'error', ends: true });
         expect(helper.session.active).toBe(false);
@@ -647,14 +639,14 @@ describe('the person holding the Mac', () => {
         helper.hold('paused');
         const call = computer.operate('chat-1', 'click', 'TextEdit', { element: 1 });
         await until(() => timers.waitingFor(HOLD_MS) > 0);
-        expect(computer.status().session).toEqual({ mode: 'paused', nodeId: 'chat-1' });
+        expect(setup.status().session).toEqual({ mode: 'paused', nodeId: 'chat-1' });
         timers.advance(500);
         await until(() => timers.waitingFor(HOLD_MS) > 0);
         helper.hold('running');
         timers.advance(500);
         await call;
         expect(helper.acted.map((request) => request.command)).toEqual(['click']);
-        expect(computer.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
+        expect(setup.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
     });
 
     test('refuses with paused or taken-over once the hold is spent, and asks nothing of the app', async () => {
@@ -672,7 +664,7 @@ describe('the person holding the Mac', () => {
                 timers.advance(500);
             }
             expect(await call).toBe(code);
-            expect(computer.status().session?.mode).toBe(mode);
+            expect(setup.status().session?.mode).toBe(mode);
         }
         expect(helper.acted).toEqual([]);
     });
@@ -750,13 +742,13 @@ describe('a stop by the person', () => {
         helper.stop();
         expect(await codeOf(computer.operate('chat-1', 'state', 'TextEdit', {}))).toBe('stopped');
         expect(helper.session.stopped).toBe(false);
-        expect(computer.status().session).toBeNull();
+        expect(setup.status().session).toBeNull();
         // Nobody holds the session after a stop, so nothing is shown for the chat any more.
         computer.observe(chatInfo('chat-1', 'needs-you'));
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(helper.presences).toEqual([]);
         expect((await computer.operate('chat-1', 'state', 'TextEdit', {})).tree).toHaveLength(2);
-        expect(computer.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
+        expect(setup.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
     });
 
     test('from the button in Ruimte ends the session and takes back what was allowed this time', async () => {
@@ -781,8 +773,8 @@ function refusalOf(work: Promise<unknown>): Promise<{ code: string; message: str
 }
 
 /* Lets the call run until it stands in line for the Mac. */
-async function inLine(computer: ComputerSetup['computer'], count: number): Promise<void> {
-    await until(() => (computer.status().waiting ?? []).length === count);
+async function inLine(setup: ComputerSetup, count: number): Promise<void> {
+    await until(() => (setup.status().waiting ?? []).length === count);
 }
 
 describe('one agent at a time', () => {
@@ -799,26 +791,26 @@ describe('one agent at a time', () => {
         expect(helper.acted.map((request) => request.command)).toEqual(['click']);
     });
 
-    test("holds a call with --wait until the holder's turn ends, and refuses busy once the wait is spent", async () => {
+    test("holds a call with wait until the holder's turn ends, and refuses busy once the wait is spent", async () => {
         const setup = await computerSetup();
         const { computer, helper, timers } = setup;
         await letIn(setup);
         const spent = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 10_000));
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         timers.advance(10_000);
         expect(await spent).toBe('busy');
-        expect(computer.status().waiting).toBeUndefined();
+        expect(setup.status().waiting).toBeUndefined();
 
         const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
-        await inLine(computer, 1);
-        expect(computer.status().waiting).toEqual(['term-1']);
+        await inLine(setup, 1);
+        expect(setup.status().waiting).toEqual(['term-1']);
         timers.advance(30_000);
         expect(helper.acted).toEqual([]);
         computer.turnEnded('chat-1', 'done');
         await call;
         expect(helper.acted.map((request) => request.command)).toEqual(['click']);
         expect(computer.holder).toBe('term-1');
-        expect(computer.status().waiting).toBeUndefined();
+        expect(setup.status().waiting).toBeUndefined();
     });
 
     test('shows the card of an agent in line, whose answer does not hand it the Mac', async () => {
@@ -827,13 +819,13 @@ describe('one agent at a time', () => {
         await letIn(setup);
         helper.apps = [...helper.apps, NOTES];
         const call = computer.operate('term-1', 'state', 'Notes', {}, 60_000);
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         await until(() => computer.pendingApprovals().length === 1);
         expect(computer.pendingApprovals()[0]).toMatchObject({ nodeId: 'term-1', app: { name: 'Notes' } });
         await computer.answer(computer.pendingApprovals()[0]!.requestId, 'once');
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(computer.holder).toBe('chat-1');
-        expect(computer.status().waiting).toEqual(['term-1']);
+        expect(setup.status().waiting).toEqual(['term-1']);
         // The cursor still speaks for the holder: no permission for the agent in line.
         expect(helper.presences).toEqual([]);
         expect(helper.acted).toEqual([]);
@@ -857,12 +849,12 @@ describe('one agent at a time', () => {
         runs.set('chat-2', 'chat:c');
         await letIn(setup);
         const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         computer.nodeClosed('chat-1');
         await call;
         expect(computer.holder).toBe('term-1');
         const waiter = codeOf(computer.operate('chat-2', 'click', 'TextEdit', { element: 1 }, 60_000));
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         computer.nodeClosed('chat-2');
         expect(await waiter).toBe('not-in-session');
         expect(computer.holder).toBe('term-1');
@@ -873,7 +865,7 @@ describe('one agent at a time', () => {
         const { computer } = setup;
         await letIn(setup);
         const waiter = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000));
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         await computer.setEnabled(false, undefined);
         expect(await waiter).toBe('computer-use-off');
         expect(computer.holder).toBeNull();
@@ -921,10 +913,10 @@ describe('a stop by the person, for every agent', () => {
         const { computer } = setup;
         await letIn(setup);
         const waiter = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000));
-        await inLine(computer, 1);
+        await inLine(setup, 1);
         await computer.control('stop');
         expect(await waiter).toBe('stopped');
-        expect(computer.status().waiting).toBeUndefined();
+        expect(setup.status().waiting).toBeUndefined();
         await computer.operate('term-1', 'state', 'TextEdit', {});
         expect(computer.holder).toBe('term-1');
     });
@@ -936,15 +928,15 @@ describe('the status of the session', () => {
         const { computer, helper } = setup;
         const events: SessionEvent[] = [];
         computer.subscribe('client-1', (event) => events.push(event));
-        expect(computer.status().session).toBeNull();
+        expect(setup.status().session).toBeNull();
         await letIn(setup);
-        expect(computer.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
+        expect(setup.status().session).toEqual({ mode: 'running', nodeId: 'chat-1' });
         helper.hold('paused');
         await computer.refreshStatus();
-        expect(computer.status().session).toEqual({ mode: 'paused', nodeId: 'chat-1' });
+        expect(setup.status().session).toEqual({ mode: 'paused', nodeId: 'chat-1' });
         helper.hold('running');
         computer.turnEnded('chat-1', 'done');
-        await until(() => computer.status().session === null);
+        await until(() => setup.status().session === null);
         const sessions = events.flatMap((event) => (event.event === 'computer.status' ? [event.payload.session] : []));
         expect(sessions).toContainEqual({ mode: 'paused', nodeId: 'chat-1' });
         expect(sessions.at(-1)).toBeNull();
@@ -954,19 +946,19 @@ describe('the status of the session', () => {
 describe('watching a session that runs', () => {
     test('shows a pause, a stop or the helper ending it by itself without a call, and stops asking once none runs', async () => {
         const setup = await computerSetup();
-        const { computer, helper, timers } = setup;
+        const { helper, timers } = setup;
         await letIn(setup);
         expect(timers.waitingFor(SESSION_POLL_MS)).toBe(1);
         helper.hold('paused');
         timers.advance(SESSION_POLL_MS);
-        await until(() => computer.status().session?.mode === 'paused');
+        await until(() => setup.status().session?.mode === 'paused');
         helper.hold('running');
         timers.advance(SESSION_POLL_MS);
-        await until(() => computer.status().session?.mode === 'running');
+        await until(() => setup.status().session?.mode === 'running');
         // The helper's own end after two quiet minutes.
         helper.session = { active: false, mode: 'running', stopped: false };
         timers.advance(SESSION_POLL_MS);
-        await until(() => computer.status().session === null);
+        await until(() => setup.status().session === null);
         expect(timers.waitingFor(SESSION_POLL_MS)).toBe(0);
         const asked = helper.requests.length;
         timers.advance(SESSION_POLL_MS * 3);
@@ -979,23 +971,23 @@ describe('watching a session that runs', () => {
         await letIn(setup);
         helper.stop();
         timers.advance(SESSION_POLL_MS);
-        await until(() => computer.status().session === null && !helper.session.stopped);
+        await until(() => setup.status().session === null && !helper.session.stopped);
         expect(await codeOf(computer.operate('chat-1', 'state', 'TextEdit', {}))).toBe('stopped');
     });
 });
 
 describe('a fresh helper for a new grant', () => {
     test('quits the helper, waits until it stops answering, and starts one that reads the grants anew', async () => {
-        const { computer, helper, launches } = await computerSetup();
+        const { computer, helper, launches, status } = await computerSetup();
         helper.screenRecording = false;
         await computer.refreshStatus();
-        expect(computer.status().screenRecording).toBe(false);
+        expect(status().screenRecording).toBe(false);
         helper.lingerAfterQuit = 2;
         helper.screenRecording = true;
         const before = launches.length;
-        const status = await computer.restart();
+        const restarted = await computer.restart();
         expect(launches.length).toBe(before + 1);
-        expect(status).toMatchObject({ enabled: true, running: true, screenRecording: true });
+        expect(restarted).toMatchObject({ enabled: true, running: true, screenRecording: true });
         expect(helper.requests.map((request) => request.command).indexOf('quit')).toBeGreaterThanOrEqual(0);
     });
 

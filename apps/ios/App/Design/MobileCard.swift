@@ -1,5 +1,3 @@
-import RuimtePulsar
-import RuimteShared
 import SwiftUI
 
 /// The one card of the app: a group of content straight on the page, without a ground or an edge, held apart by the
@@ -14,8 +12,7 @@ struct MobileCardSurface: ViewModifier {
             content
                 .padding(padding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-                .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+                .cardPanel()
                 .padding(.horizontal, MobileSpacing.cardPadding)
                 .listRowSeparator(.hidden)
         } else {
@@ -32,16 +29,11 @@ extension View {
     func mobileCard(padding: CGFloat = MobileSpacing.cardPadding, filled: Bool = false) -> some View {
         modifier(MobileCardSurface(padding: padding, filled: filled))
     }
-}
 
-/// Stacked content in a card, with the design's gap between its parts.
-struct MobileCard<Content: View>: View {
-    var spacing: CGFloat = MobileSpacing.medium
-    var filled = false
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: spacing) { content }.mobileCard(filled: filled)
+    /// The ground and edge of a filled card, for a view that lays out its own margins.
+    func cardPanel() -> some View {
+        background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
     }
 }
 
@@ -81,121 +73,37 @@ struct MobileRowGroup<Item: Identifiable, Row: View>: View {
     }
 }
 
-/// A row of a card: the status glyph on the title's line, a title with a muted second line, and a trailing value or
-/// control. At least `MobileMetrics.rowHeight` high, and taller once Dynamic Type asks for it.
-struct MobileStatusRow<Trailing: View>: View {
-    let tone: MobileTone
-    var symbol: String?
-    let title: String
-    var subtitle: String?
-    @ViewBuilder var trailing: Trailing
-
-    var body: some View {
-        MobileCardRow {
-            MobileStatusGlyph(tone: tone, symbol: symbol).centeredOnFirstLine(of: .subheadline)
-        } text: {
-            MobileRowText(title: title, subtitle: subtitle)
-        } trailing: {
-            trailing
-        }
-    }
-}
-
-/// The frame of a card row: a glyph and a text block on the first baseline, then a trailing part, at least
-/// `MobileMetrics.rowHeight` high.
-struct MobileCardRow<Glyph: View, Text: View, Trailing: View>: View {
-    @ViewBuilder var glyph: Glyph
-    @ViewBuilder var text: Text
-    @ViewBuilder var trailing: Trailing
-    @ScaledMetric(relativeTo: .subheadline) private var height = MobileMetrics.rowHeight
-
-    var body: some View {
-        HStack(spacing: MobileSpacing.medium) {
-            HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-                glyph
-                text
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            trailing
-        }
-        .padding(.horizontal, MobileSpacing.cardPadding)
-        .padding(.vertical, MobileSpacing.small)
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension MobileStatusRow where Trailing == MobileRowValue {
-    /// A row whose trailing part is a value such as a time or a duration, in tabular digits.
-    init(tone: MobileTone, symbol: String? = nil, title: String, subtitle: String? = nil, value: String) {
-        self.init(tone: tone, symbol: symbol, title: title, subtitle: subtitle) { MobileRowValue(text: value) }
-    }
-}
-
-extension MobileStatusRow where Trailing == EmptyView {
-    init(tone: MobileTone, symbol: String? = nil, title: String, subtitle: String? = nil) {
-        self.init(tone: tone, symbol: symbol, title: title, subtitle: subtitle) { EmptyView() }
-    }
-}
-
-/// The glyph, title and second line of a `MobileStatusRow` for a row in a list that pads and sizes its rows itself.
+/// The glyph, title and muted second line of a row in a list that pads and sizes its rows itself, each line kept to one.
 /// The glyph is the subject's and says no state, so it stays out of what VoiceOver reads.
 struct MobileGlyphLabel: View {
-    var tone = MobileTone.idle
     let title: String
     let subtitle: String
     let symbol: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-            MobileStatusGlyph(tone: tone, symbol: symbol).centeredOnFirstLine(of: .subheadline)
+            MobileStatusGlyph(tone: .idle, symbol: symbol).centeredOnFirstLine(of: .subheadline)
                 .accessibilityHidden(true)
-            MobileRowText(title: title, subtitle: subtitle, subtitleTruncation: .middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: title).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(verbatim: subtitle).font(.caption).foregroundStyle(MobileStyle.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// A row's title over its muted second line, each kept to one line.
-private struct MobileRowText: View {
-    let title: String
-    let subtitle: String?
-    var subtitleTruncation = Text.TruncationMode.tail
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: title).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(1)
-            if let subtitle, !subtitle.isEmpty {
-                Text(verbatim: subtitle).font(.caption).foregroundStyle(MobileStyle.muted)
-                    .lineLimit(1).truncationMode(subtitleTruncation)
-            }
-        }
-    }
-}
-
-/// The trailing value of a row: muted, small, and in digits that keep their width while they count.
-struct MobileRowValue: View {
-    let text: String
-
-    var body: some View {
-        Text(verbatim: text).font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted).lineLimit(1)
-    }
-}
-
-/// The title of a group with how many it holds, as in "Needs you 2".
+/// The title of a group of rows.
 struct MobileSectionHeader: View {
     let title: String
-    var count: Int?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.small) {
             Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
-            if let count {
-                Text(verbatim: Format.number(Double(count))).font(.subheadline).monospacedDigit().foregroundStyle(
-                    MobileStyle.muted)
-            }
             Spacer(minLength: 0)
         }
         .textCase(nil)

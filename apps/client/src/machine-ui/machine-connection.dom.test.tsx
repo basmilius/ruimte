@@ -71,7 +71,7 @@ describe('a machine that does not answer', () => {
     });
 
     test('a switch whose machine never answered shows the machine, and Go back returns', async () => {
-        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website', name: null };
+        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website' };
         await act(async () => {
             await projectSwitch.start(target, () => failingRun('No network path to the machine', false));
         });
@@ -87,7 +87,7 @@ describe('a machine that does not answer', () => {
     });
 
     test('a switch whose project would not open while its machine answered keeps the project card', async () => {
-        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website', name: null };
+        const target: SwitchTarget = { endpointId: MACHINE, summary: null, folder: '/work/website' };
         await act(async () => {
             await projectSwitch.start(target, () => failingRun('The project folder is no longer there.', true));
         });

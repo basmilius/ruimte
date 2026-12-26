@@ -3,17 +3,16 @@ import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { liveCanvas } from '@/state/canvas';
 import { windowWorkspace } from '@/workspace/window';
+import { openCanvasPage, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider, fakeProvider } from '../../testing/fake-provider';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] };
 
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
-let mounted: Mounted;
+let canvas: CanvasPage;
 
 beforeEach(async () => {
     localStorage.clear();
@@ -23,43 +22,32 @@ beforeEach(async () => {
         () => ({ providers: [claudeProvider(), fakeProvider('codex', 'Codex', { capabilities: { chat: true, terminal: false } } as never)] }) as never
     );
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [], seq: 0 }) as never);
-    machine.answer('project.save', ({ baseRev }) => ({ rev: baseRev + 1 }) as never);
-    workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
-    mounted = mount();
-    await mounted.renderApp();
-    await until(() => liveCanvas('main') !== null);
+    canvas = await openCanvasPage(machine, [MAIN], () => liveCanvas('main') !== null);
     await act(async () => liveCanvas('main')!.setViewport({ w: 1280, h: 800 }));
     await until(() => ghost('Chat') !== null && button('Codex') !== null);
 });
 
-afterEach(async () => {
-    await mounted.unmount();
-    workspace.close();
-});
+afterEach(() => canvas.close());
 
 function ghost(title: string): HTMLElement | null {
-    return mounted.host.querySelector<HTMLElement>(`[data-ghost] > button[aria-label="${title}"]`);
+    return canvas.page.host.querySelector<HTMLElement>(`[data-ghost] > button[aria-label="${title}"]`);
 }
 
 function button(label: string): HTMLElement | null {
-    return mounted.host.querySelector<HTMLElement>(`[data-ghost] button[aria-label="${label}"]`);
+    return canvas.page.host.querySelector<HTMLElement>(`[data-ghost] button[aria-label="${label}"]`);
 }
 
 async function savedNode(): Promise<ProjectNode | undefined> {
     await until(() => Object.keys(liveCanvas('main')!.nodes).length === 1);
     await act(async () => windowWorkspace()!.connection.projects.flush());
     await until(() => machine.requests('project.save').length > 0);
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === 'main');
-    return view?.kind === 'canvas' ? view.nodes[0] : undefined;
+    return savedNodes(machine)[0];
 }
 
 describe('an empty canvas', () => {
     test('shows a ghost of a chat, a terminal, a browser and a note, each with the key that adds it', async () => {
-        const titles = [...mounted.host.querySelectorAll('[data-ghost]')].map((each) => each.querySelector('.font-medium')?.textContent);
-        const keys = [...mounted.host.querySelectorAll('[data-ghost] kbd')].map((key) => key.textContent);
+        const titles = [...canvas.page.host.querySelectorAll('[data-ghost]')].map((each) => each.querySelector('.font-medium')?.textContent);
+        const keys = [...canvas.page.host.querySelectorAll('[data-ghost] kbd')].map((key) => key.textContent);
 
         expect(titles).toEqual(['Chat', 'Terminal', 'Browser', 'Note']);
         expect(keys).toHaveLength(4);
@@ -75,17 +63,17 @@ describe('an empty canvas', () => {
             button('Codex')!.focus();
         });
 
-        expect(mounted.host.textContent).toContain('Codex Model');
-        expect(mounted.host.textContent).not.toContain('Pick an agent to start');
+        expect(canvas.page.host.textContent).toContain('Codex Model');
+        expect(canvas.page.host.textContent).not.toContain('Pick an agent to start');
     });
 
     test('adds a chat with the agent a person picks, ready to be typed in, and the ghosts go', async () => {
         await clickOn(button('Codex'));
 
         expect(await savedNode()).toMatchObject({ kind: 'chat', provider: 'codex' });
-        await until(() => mounted.host.querySelector('[data-node-active]') !== null);
+        await until(() => canvas.page.host.querySelector('[data-node-active]') !== null);
         await until(() => document.activeElement?.closest('[data-node-active] .composer-input') != null);
-        await until(() => mounted.host.querySelector('[data-ghost]') === null);
+        await until(() => canvas.page.host.querySelector('[data-ghost]') === null);
     });
 
     test("adds the terminal agent a person picks from the terminal's ghost", async () => {

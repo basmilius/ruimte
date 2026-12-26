@@ -13,19 +13,17 @@ export interface ScrubContext {
     /* Values that never leave as they are, such as the local secret or a project's name and folder. Read at every scrub, so the list may grow. */
     readonly redactions?: () => Iterable<string>;
     /* The tag keys that go out; every other tag is dropped. */
-    readonly tags?: readonly string[];
+    readonly tags: readonly string[];
     /* The extra keys that go out; every other extra is dropped. */
     readonly extras?: readonly string[];
-    /* The breadcrumb categories that go out; every other breadcrumb is dropped. */
+    /* The breadcrumb categories that go out; every other breadcrumb is dropped, and without this all of them. */
     readonly breadcrumbs?: readonly string[];
-    /* Hosts a URL keeps, with their subdomains; any other host becomes `<host>`. */
-    readonly hosts?: readonly string[];
 }
 
-export const DEFAULT_TAGS: readonly string[] = ['launcher', 'helper', 'language_server', 'hang', 'process', 'surface'];
 export const DEFAULT_EXTRAS: readonly string[] = ['exit_code', 'signal', 'stderr', 'blocked_ms'];
-export const DEFAULT_BREADCRUMBS: readonly string[] = ['navigation', 'ui.click', 'sentry.event', 'app.lifecycle'];
-export const DEFAULT_HOSTS: readonly string[] = ['ruimte.app', 'github.com', 'githubusercontent.com', 'sentry.io', 'npmjs.org'];
+
+// Hosts a URL keeps, with their subdomains; any other host becomes `<host>`.
+const KEPT_HOSTS: readonly string[] = ['ruimte.app', 'github.com', 'githubusercontent.com', 'sentry.io', 'npmjs.org'];
 
 const MAX_MESSAGE = 300;
 const MAX_TAG = 200;
@@ -74,25 +72,21 @@ export function blankQuoted(text: string): string {
 export interface Scrubber {
     /* A string with paths, secrets, addresses, people and SQL taken out. */
     scrubText(text: string): string;
-    /* A file name of a stack frame: only the person is taken out, so the frame still resolves. */
-    scrubPath(path: string): string;
     /* An event rebuilt from the allow-list; null for anything that is not an error event. */
     scrubEvent<T extends object>(event: T): T | null;
-    scrubBreadcrumb<T extends object>(breadcrumb: T): T | null;
     /* A log line of a service: its first line scrubbed, and only scalar attributes, scrubbed, without the host or a person. */
     scrubLog<T extends { message: unknown; attributes?: Record<string, unknown> }>(log: T): ScrubbedLog<T>;
 }
 
-export type ScrubbedLog<T> = Omit<T, 'message' | 'attributes'> & { message: string; attributes: Record<string, string | number | boolean> };
+type ScrubbedLog<T> = Omit<T, 'message' | 'attributes'> & { message: string; attributes: Record<string, string | number | boolean> };
 
 // The SDK names the host and, when it knows one, the person; a log line of a service carries neither.
 const DROPPED_LOG_ATTRIBUTE = /^(?:server\.address|user\.|client\.address)/;
 
-export function createScrubber(context: ScrubContext = {}): Scrubber {
-    const allowedTags = new Set(context.tags ?? DEFAULT_TAGS);
+export function createScrubber(context: ScrubContext): Scrubber {
+    const allowedTags = new Set(context.tags);
     const allowedExtras = new Set(context.extras ?? DEFAULT_EXTRAS);
-    const allowedBreadcrumbs = new Set(context.breadcrumbs ?? DEFAULT_BREADCRUMBS);
-    const hosts = context.hosts ?? DEFAULT_HOSTS;
+    const allowedBreadcrumbs = new Set(context.breadcrumbs);
 
     const literals = (): string[] => {
         const values = [...(context.redactions?.() ?? [])].filter((value) => value.length >= MIN_REDACTION);
@@ -138,7 +132,7 @@ export function createScrubber(context: ScrubContext = {}): Scrubber {
         const portMatch = /:(\d+)$/.exec(hostPort);
         const host = portMatch ? hostPort.slice(0, portMatch.index) : hostPort;
         const port = portMatch ? portMatch[0] : '';
-        const shownHost = host === '' || isLoopback(host) || hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`)) ? host : '<host>';
+        const shownHost = host === '' || isLoopback(host) || KEPT_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`)) ? host : '<host>';
         const path = remainder === '' || remainder === '/' ? remainder : '/<path>';
         return `${scheme.toLowerCase()}://${shownHost}${port}${path}`;
     };
@@ -164,6 +158,7 @@ export function createScrubber(context: ScrubContext = {}): Scrubber {
     // Only the first line: what follows is often the output of a process or the text that failed to parse.
     const scrubMessage = (text: string): string => truncate(scrubText(text.split(/\r?\n/, 1)[0] ?? ''), MAX_MESSAGE);
 
+    // Only the person and the query are taken out of a file name, so the frame still resolves.
     const scrubPath = (path: string): string => removePerson(path.replace(/[?#].*$/, ''));
 
     // The app's own source names no project, and a project named like one of its folders would break symbolication and grouping.
@@ -237,8 +232,7 @@ export function createScrubber(context: ScrubContext = {}): Scrubber {
         return result;
     };
 
-    const scrubBreadcrumb = <T extends object>(breadcrumb: T): T | null => {
-        const source = breadcrumb as Record<string, unknown>;
+    const scrubBreadcrumb = (source: Record<string, unknown>): Record<string, unknown> | null => {
         if (typeof source.category !== 'string' || !allowedBreadcrumbs.has(source.category)) {
             return null;
         }
@@ -247,11 +241,7 @@ export function createScrubber(context: ScrubContext = {}): Scrubber {
         if (typeof source.message === 'string') {
             result.message = scrubMessage(source.message);
         }
-        const data = pickRecord(source.data, new Set(['from', 'to']), MAX_TAG);
-        if (data !== undefined && Object.keys(data).length > 0) {
-            result.data = data;
-        }
-        return result as T;
+        return result;
     };
 
     const scrubEvent = <T extends object>(event: T): T | null => {
@@ -335,7 +325,7 @@ export function createScrubber(context: ScrubContext = {}): Scrubber {
         return { ...log, message: scrubMessage(String(log.message)), attributes };
     };
 
-    return { scrubText, scrubPath, scrubEvent, scrubBreadcrumb, scrubLog };
+    return { scrubText, scrubEvent, scrubLog };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

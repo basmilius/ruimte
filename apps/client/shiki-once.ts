@@ -29,14 +29,18 @@ export function shippedFiles(names: readonly string[]): string[] {
     return names.filter((name) => name.endsWith('.mjs') && name !== 'index.mjs');
 }
 
+function shippedFolder(version: string): string {
+    return `assets/shiki-${version}`;
+}
+
 /* Where a build points an import of shiki's: `null` for one it bundles as usual. */
 export function shippedPath(source: string, version: string): string | null {
     if (source === '@shikijs/engine-oniguruma/wasm-inlined') {
-        return `assets/shiki-${version}/wasm.mjs`;
+        return `${shippedFolder(version)}/wasm.mjs`;
     }
 
     const match = SHIPPED_ONCE.exec(source);
-    return match === null ? null : `assets/shiki-${version}/${match[1]}/${match[2]}.mjs`;
+    return match === null ? null : `${shippedFolder(version)}/${match[1]}/${match[2]}.mjs`;
 }
 
 /*
@@ -62,11 +66,11 @@ export function shikiOnce({ folders, version, wasm }: ShikiModules, emit: boolea
             if (!emit) {
                 return;
             }
-            this.emitFile({ type: 'asset', fileName: `assets/shiki-${version}/wasm.mjs`, source: readFileSync(wasm) });
+            this.emitFile({ type: 'asset', fileName: `${shippedFolder(version)}/wasm.mjs`, source: readFileSync(wasm) });
 
             for (const [kind, folder] of Object.entries(folders)) {
                 for (const name of shippedFiles(readdirSync(folder))) {
-                    this.emitFile({ type: 'asset', fileName: `assets/shiki-${version}/${kind}/${name}`, source: readFileSync(join(folder, name)) });
+                    this.emitFile({ type: 'asset', fileName: `${shippedFolder(version)}/${kind}/${name}`, source: readFileSync(join(folder, name)) });
                 }
             }
         }

@@ -3,6 +3,7 @@ import { narrowerMode } from '@adecore/agents/providers';
 import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { AgentKindSchema, type AgentKind, type RuntimeMode } from '@ruimte/contracts';
 import { z } from 'zod';
+import { escapeRegExp } from '../escape-reg-exp.ts';
 import { DEFAULT_RUNTIME_MODE } from '../providers/launch.ts';
 import { shippedProviders, tableKinds } from '../providers/table.ts';
 import type { AgentStartHost, AgentHost, AgentCall } from './host.ts';
@@ -46,9 +47,7 @@ const ACCOUNT_TOKEN =
 
 /* The label of an account as a whole phrase in any case, so "Claude Two" names it and "Claude Twofold" does not. */
 function labelPattern(label: string): RegExp {
-    const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(label.trim())}(?![\\p{L}\\p{N}_])`, 'iu');
 }
 
 /* The id of the account a call means: its id as given, else the one account of the child's CLI with that label in any case. */
@@ -140,7 +139,7 @@ export function terminalMode(call: AgentCall, requested: RuntimeMode | undefined
 
 /*
  * A kind this machine's registry does not know is refused before anything else is judged, also for a start on
- * another machine, in the words the tool's input check used: `cli` for one agent, the role's index for a team.
+ * another machine. The refusal names `cli` for one agent and the role's index for a team.
  */
 export function requireOfferedKind(starts: Pick<AgentStartHost, 'offeredKinds'>, kind: AgentKind, role?: number): void {
     const offered = starts.offeredKinds();

@@ -16,7 +16,7 @@ beforeEach(async () => {
     before = useSettings.getState();
     useSettings.setState({ breakReminderOn: true, breakReminderMinutes: 50, quietHoursOn: false });
     // A stretch that began 55 minutes ago and was seen a moment ago.
-    localStorage.setItem('ruimte.break-reminder', JSON.stringify({ startedAt: NOW - 55 * 60_000, seenAt: NOW - 1_000, extraMs: 0, stage: 'waiting' }));
+    localStorage.setItem('ruimte.break-reminder', JSON.stringify({ startedAt: NOW - 55 * 60_000, seenAt: NOW - 1_000, stage: 'waiting' }));
     page = mount();
     await page.renderApp();
 });

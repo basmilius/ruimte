@@ -1,12 +1,13 @@
 import { basename } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
-import type { GitDiffResult, GitRepo, Worktree, WorktreeMergePayload, WorktreeMergeResult } from '@ruimte/contracts';
+import type { GitDiffResult, GitRepo, Worktree, WorktreeMergePayload, WorktreeMergeResult, WorktreeSet } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
 import { diffCheckout } from './diff.ts';
 import type { MergeProposalAnswer, MergeProposals } from './merge-proposals.ts';
+import { GitError } from './run.ts';
 import { mergeBaseWith } from './status.ts';
 import type { PlannedHooks, WorktreeMerge } from './worktree-merge.ts';
-import type { WorktreeSet, WorktreeSets, WorktreeSetWant } from './worktree-sets.ts';
+import type { WorktreeSets, WorktreeSetWant } from './worktree-sets.ts';
 import type { Worktrees } from './worktrees.ts';
 
 let merges = 0;
@@ -110,9 +111,9 @@ export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge, proposa
 export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): CheckoutHost {
     return {
         paths: (folder) => madeWorktreePaths(worktrees, folder).catch(() => []),
-        branches: (folder) => worktrees.branches(folder).catch(() => null),
+        branches: (folder) => nullOutsideRepository(worktrees.branches(folder)),
         repos: (folder) => worktrees.repos(folder),
-        checkoutOf: (folder) => worktrees.checkoutOf(folder).catch(() => null),
+        checkoutOf: (folder) => nullOutsideRepository(worktrees.checkoutOf(folder)),
         add: (folder, want, projectId) => addWanted(worktrees, folder, want, projectId),
         claim: (folder, path, nodeId) => worktrees.claim(folder, path, nodeId),
         remove: (folder, path) => worktrees.remove(folder, path),
@@ -121,6 +122,19 @@ export function checkoutHost(worktrees: Worktrees, sets: WorktreeSets): Checkout
         removeSet: (folder, path) => sets.remove(folder, path, { force: true }),
         setOf: (path) => sets.holding(path)
     };
+}
+
+/* Null for a folder in no repository; a git that failed for another reason still throws, or its folder would read as one. */
+async function nullOutsideRepository<T>(answer: Promise<T>): Promise<T | null> {
+    try {
+        return await answer;
+    } catch (e) {
+        if (e instanceof GitError && e.code === 'not-a-repo') {
+            return null;
+        }
+
+        throw e;
+    }
 }
 
 async function everyWorktree(worktrees: Worktrees, folder: string): Promise<RepoWorktree[]> {

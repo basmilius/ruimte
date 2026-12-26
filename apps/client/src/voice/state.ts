@@ -5,9 +5,9 @@ import { desktop, type OpenAiCredentialStatus } from '@/desktop/bridge';
 import { useShownPanel, useUi } from '@/state/ui';
 import { voiceOnMachine } from '@/voice/route';
 
-export type VoicePhase = 'idle' | 'connecting' | 'listening' | 'closing' | 'error';
+export type VoicePhase = 'idle' | 'connecting' | 'listening' | 'error';
 export type { VoiceActionKind };
-type VoiceActionStatus = 'running' | 'completed' | 'undone' | 'failed';
+type VoiceActionStatus = 'completed' | 'undone';
 
 export interface VoiceUtterance {
     id: string;

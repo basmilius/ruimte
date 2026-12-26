@@ -25,7 +25,7 @@ import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
-import { canvasPrompts, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { canvasPrompts, idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
 import { useHeldChat } from '@/attention/held-chat';
 import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
@@ -53,10 +53,6 @@ const NO_TUNNEL_PROPOSALS: readonly TunnelProposal[] = [];
 const NO_MERGE_PROPOSALS: readonly MergeProposal[] = [];
 const NO_LAUNCH_APPROVALS: readonly LaunchApproval[] = [];
 
-function idOf(prompt: CanvasPrompt): string {
-    return prompt.id;
-}
-
 function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeIndex: number, preferredKind?: WaitDetails['kind']): CanvasPrompt | null {
     if (!waiting.some((prompt) => prompt.id === activeId)) {
         const preferred = waiting.find((prompt) => (prompt.subject.kind === 'chat' ? prompt.subject.item.kind : prompt.subject.prompt.asks) === preferredKind);
@@ -66,8 +62,7 @@ function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeI
         }
     }
 
-    const id = stackFront(waiting.map(idOf), activeId, activeIndex);
-    return waiting.find((prompt) => prompt.id === id) ?? null;
+    return stackFront(waiting, activeId, activeIndex);
 }
 
 /* The workspace's actions only reach the machine it runs on, so a chat on another machine is answered on that machine's own link. */
@@ -151,12 +146,12 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
     const heldChat = useHeldChat(held ? key : null);
     // The machine's cards are only answered through the workspace's own actions.
     const computer = useComputer((state) => (local ? (state.approvals[endpointId] ?? NO_APPROVALS) : NO_APPROVALS));
-    const secrets = useSecrets((state) => state.requests[endpointId] ?? NO_SECRETS);
+    const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
     // Review opens the dialog of this window, so only the machine it works on is reviewed here.
     const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
-    const launchApprovals = useLaunchApprovals((state) => state.approvals[endpointId] ?? NO_LAUNCH_APPROVALS);
+    const launchApprovals = useLaunchApprovals((state) => state.proposals[endpointId] ?? NO_LAUNCH_APPROVALS);
     const [read, setRead] = useState<{ chat: ChatState | null; failed: boolean } | null>(null);
     const [revision, setRevision] = useState(0);
 
@@ -266,7 +261,7 @@ export function WaitingPrompt({
     const providers = useProviders((row) => row.providers);
     const session = usePromptSession({
         prompts: prompts ?? [],
-        idOf,
+        idOf: idOfPrompt,
         pick: (waiting, activeId, activeIndex) => pick(waiting, activeId, activeIndex, preferredKind),
         disabled
     });

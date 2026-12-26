@@ -19,11 +19,28 @@ struct GitDiffTarget: Hashable, Identifiable {
     var id: String {
         "\(cwd)\u{0}\(path ?? "")\u{0}\(commit ?? "")\u{0}\(staged)\u{0}\(base ?? "")\u{0}\(againstBase)"
     }
+    /// The patch against the repository's base branch leaves `base` out, so the machine picks that branch.
+    func request(showWhitespace: Bool) -> [String: JSONValue] {
+        var fields: [String: JSONValue] = [
+            "cwd": .string(cwd), "scope": .string(scope), "staged": .bool(staged),
+        ]
+        if let path { fields["path"] = .string(path) }
+        if let commit { fields["commit"] = .string(commit) }
+        if let base, !againstBase { fields["base"] = .string(base) }
+        if !showWhitespace { fields["ignoreWhitespace"] = .bool(true) }
+        return fields
+    }
     var scope: String { commit != nil ? "commit" : path == nil || base != nil || againstBase ? "base" : "worktree" }
     var title: String {
         if let path { return (path as NSString).lastPathComponent }
         if let commit { return String(commit.prefix(7)) }
-        return (cwd as NSString).lastPathComponent
+        return MachinePath(inferring: cwd).name(cwd)
+    }
+    /// What the patch is measured against, in words.
+    var comparison: String {
+        if let commit { return String(localized: "Commit \(String(commit.prefix(7)))") }
+        if path == nil || againstBase { return String(localized: "Against the base branch") }
+        return staged ? String(localized: "Staged") : String(localized: "Against the working tree")
     }
     /// The same file of the same checkout, whatever it is compared against.
     var file: String { "\(cwd)\u{0}\(path ?? "")" }
@@ -127,18 +144,7 @@ struct GitDiffPage: View {
 
     /// What the patch is measured against, and how much it changes.
     private var subtitle: String {
-        var parts: [String] = []
-        if let commit = target.commit {
-            parts.append(String(localized: "Commit \(String(commit.prefix(7)))"))
-        } else if target.path == nil {
-            parts.append(String(localized: "Against the base branch"))
-        } else if target.againstBase || target.base != nil {
-            parts.append(String(localized: "Against the base branch"))
-        } else if target.staged {
-            parts.append(String(localized: "Staged"))
-        } else {
-            parts.append(String(localized: "Against the working tree"))
-        }
+        var parts = [target.comparison]
         if let diff, target.path != nil {
             parts.append("+\(diff.added) \u{2212}\(diff.deleted)")
         }
@@ -176,7 +182,9 @@ struct GitDiffPage: View {
             if canStage {
                 Button(
                     target.staged ? String(localized: "Unstage file") : String(localized: "Stage file"),
-                    lucideIcon: target.staged ? "minus" : "plus", action: stage)
+                    lucideIcon: target.staged ? "minus" : "plus", action: stage
+                )
+                .disabled(repositories?.busy == true)
             }
             Button(String(localized: "Open file"), lucideIcon: "file") { openFile = true }
         } label: {
@@ -220,11 +228,11 @@ struct GitDiffPage: View {
 
     private func stage() {
         guard let repositories, let path = target.path else { return }
-        let staged = target.staged
+        let shown = target
         Task {
-            await repositories.stage(client: client, cwd: target.cwd, paths: [path], staged: !staged)
-            if repositories.problem == nil {
-                target = GitDiffTarget(cwd: target.cwd, path: path, staged: !staged, commit: nil)
+            let done = await repositories.stage(client: client, cwd: shown.cwd, paths: [path], staged: !shown.staged)
+            if done, target == shown {
+                target = GitDiffTarget(cwd: shown.cwd, path: path, staged: !shown.staged, commit: nil)
             }
         }
     }
@@ -242,14 +250,9 @@ struct GitDiffPage: View {
     private func load() async {
         let target = target
         await state.read(loaded: diff != nil) { stillTheLatest in
-            var fields: [String: JSONValue] = [
-                "cwd": .string(target.cwd), "scope": .string(target.scope), "staged": .bool(target.staged),
-            ]
-            if let path = target.path { fields["path"] = .string(path) }
-            if let commit = target.commit { fields["commit"] = .string(commit) }
-            if let base = target.base { fields["base"] = .string(base) }
-            if !showWhitespace { fields["ignoreWhitespace"] = .bool(true) }
-            let result = try await client.request(.gitDiff, payload: .object(fields)).decoded(as: GitDiffResult.self)
+            let result = try await client.request(
+                .gitDiff, payload: .object(target.request(showWhitespace: showWhitespace))
+            ).decoded(as: GitDiffResult.self)
             try stillTheLatest()
             diff = result
         }
@@ -264,12 +267,4 @@ private struct GitDiffBar<Bar: View>: ViewModifier {
     func body(content: Content) -> some View {
         if show { content.pageBottomBar { bar } } else { content }
     }
-}
-
-func gitDiffColor(_ line: String) -> Color {
-    if line.hasPrefix("+++") || line.hasPrefix("---") { return MobileStyle.muted }
-    if line.hasPrefix("+") { return MobileStyle.positive }
-    if line.hasPrefix("-") { return MobileStyle.statusError }
-    if line.hasPrefix("@@") { return MobileStyle.accent }
-    return MobileStyle.text
 }

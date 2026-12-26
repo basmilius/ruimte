@@ -1,17 +1,4 @@
-import {
-    Button,
-    ContextMenu,
-    EmptyState,
-    ErrorBoundary,
-    FileTree,
-    Icon,
-    IconButton,
-    Menu,
-    PromptDialog,
-    ScrollArea,
-    useFileTree,
-    messageOf
-} from '@adecore/ui';
+import { Button, ContextMenu, EmptyState, ErrorBoundary, FileTree, Icon, IconButton, Menu, PromptDialog, useFileTree, messageOf } from '@adecore/ui';
 import { formatBytes, formatNumber } from '@adecore/ui/format';
 import type { FileTreeVisibleRow } from '@pierre/trees';
 import { absoluteOf, type ArchiveEntry, type ArchiveFormat, type ArchiveListResult, type FsReadBinary } from '@ruimte/contracts';
@@ -21,14 +8,16 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { saveBlob } from '@/download';
-import { archiveTotals, archiveTreePaths, entryPathOf, extractFolderName, freeFolderName, isFolderName, isFolderRow } from '@/files/archive-tree';
+import { archiveTotals, archiveTreePaths, entryPathOf, extractFolderName, isFolderName } from '@/files/archive-tree';
 import { ArchiveEntryItems, ArchiveEntryPreview, type ArchiveVersion } from '@/files/ArchiveEntryPreview';
-import { FileTextMenu, FileToolbar } from '@/files/FileToolbar';
+import { FileMessage, FileToolbar } from '@/files/FileToolbar';
 import { TreeSplit } from '@/files/TreeSplit';
 import { basenameOf, dirnameOf } from '@/paths/file-path';
+import { freeName } from '@/state/free-name';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { FILE_FOOTER } from '@/surface/panels/classes';
+import { isDirectoryPath } from '@/surface/panels/files-tree';
 import { readPiece } from '@/transport-api/piece';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget } from '@/transport-api/transport';
@@ -79,7 +68,7 @@ function ArchiveTree({
         initialExpansion: entries.length <= OPEN_TREE_ENTRIES ? 'open' : 'closed',
         onSelectionChange: (paths) => {
             const path = paths.length === 1 ? paths[0]! : null;
-            onPickRef.current(path === null || isFolderRow(path) ? null : path);
+            onPickRef.current(path === null || isDirectoryPath(path) ? null : path);
         }
     });
 
@@ -98,7 +87,7 @@ function ArchiveTree({
         );
     };
 
-    const menuEntry = menuPath === null || isFolderRow(menuPath) ? undefined : byPath.get(menuPath);
+    const menuEntry = menuPath === null || isDirectoryPath(menuPath) ? undefined : byPath.get(menuPath);
     return (
         <ContextMenu.Root>
             <ContextMenu.Trigger
@@ -116,7 +105,7 @@ function ArchiveTree({
                 <FileTree.Root model={model} className="min-h-0 grow overflow-hidden" label={label} renderDecoration={decorate} />
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
-                {menuPath !== null && isFolderRow(menuPath) && (
+                {menuPath !== null && isDirectoryPath(menuPath) && (
                     <Menu.Item onClick={() => onExtract({ entries: [entryPathOf(menuPath)], label: basenameOf(entryPathOf(menuPath)) })}>
                         <Icon icon={PackageOpen} size={14} /> {t('file.archive.menu.extractFolder')}
                     </Menu.Item>
@@ -155,7 +144,7 @@ function ExtractDialog({ path, target, onClose }: { path: string; target: Extrac
             'fs.list',
             transport.request('fs.list', { path: folder, hidden: true }).then((listed) => {
                 if (!cancelled) {
-                    setFree({ folder, name: freeFolderName(named, new Set(listed.entries.map((entry) => entry.name))) });
+                    setFree({ folder, name: freeName(named, new Set(listed.entries.map((entry) => entry.name))) });
                 }
             })
         );
@@ -253,36 +242,38 @@ export function ArchiveFile({ path, name, read }: { path: string; name: string; 
         setAttempt((count) => count + 1);
     };
 
-    const centered = (content: ReactNode): ReactNode => (
-        <FileTextMenu className="flex min-h-0 grow flex-col">
-            <ScrollArea className="grow" viewportClassName="grid place-items-center">
-                {content}
-            </ScrollArea>
-        </FileTextMenu>
-    );
-
     const body = (): ReactNode => {
         if (listing.status === 'loading') {
-            return centered(<EmptyState busy>{t('file.archive.listing', { name })}</EmptyState>);
+            return (
+                <FileMessage>
+                    <EmptyState busy>{t('file.archive.listing', { name })}</EmptyState>
+                </FileMessage>
+            );
         }
         if (listing.status === 'failed') {
-            return centered(
-                <EmptyState
-                    className="select-text"
-                    icon={FileWarning}
-                    action={
-                        <Button variant="secondary" size="sm" onClick={retry}>
-                            {t('common:action.retry')}
-                        </Button>
-                    }
-                >
-                    {t('file.archive.failed', { name, reason: listing.message })}
-                </EmptyState>
+            return (
+                <FileMessage>
+                    <EmptyState
+                        className="select-text"
+                        icon={FileWarning}
+                        action={
+                            <Button variant="secondary" size="sm" onClick={retry}>
+                                {t('common:action.retry')}
+                            </Button>
+                        }
+                    >
+                        {t('file.archive.failed', { name, reason: listing.message })}
+                    </EmptyState>
+                </FileMessage>
             );
         }
         const list = listing.list;
         if (list.entries.length === 0) {
-            return centered(<EmptyState icon={FileArchive}>{t('file.archive.empty', { name })}</EmptyState>);
+            return (
+                <FileMessage>
+                    <EmptyState icon={FileArchive}>{t('file.archive.empty', { name })}</EmptyState>
+                </FileMessage>
+            );
         }
         return (
             <>
@@ -311,7 +302,9 @@ export function ArchiveFile({ path, name, read }: { path: string; name: string; 
                 >
                     <div className="flex min-h-0 min-w-0 grow flex-col">
                         {selected === undefined ? (
-                            centered(<EmptyState icon={MousePointerClick}>{t('file.archive.pick')}</EmptyState>)
+                            <FileMessage>
+                                <EmptyState icon={MousePointerClick}>{t('file.archive.pick')}</EmptyState>
+                            </FileMessage>
                         ) : (
                             <ErrorBoundary label={t('file.archive.crashed')} resetKeys={[selected.path]} className="min-h-0 grow">
                                 <ArchiveEntryPreview

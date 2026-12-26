@@ -1,9 +1,10 @@
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
-import { writeAtomic } from '@adecore/utils/fs';
+import { entryExists, writeAtomic } from '@adecore/utils/fs';
 import { isRecord } from '@adecore/utils/record';
-import { designFolderOf, designPlaces, isSharedDesign, type DesignPlace, type ProjectView } from '@ruimte/contracts';
+import { designFolderOf, designPlaces, isSharedDesign, type DesignPlace } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import type { ViewSides } from './project-files.ts';
 
 /*
  * The moves this daemon started and has not settled yet, under `private` so git never sees it. Only a
@@ -11,15 +12,6 @@ import { bestEffort } from '../best-effort.ts';
  * stays theirs.
  */
 const JOURNAL = join('.ruimte', 'private', 'design-moves.json');
-
-async function exists(path: string): Promise<boolean> {
-    return (await lstat(path).catch(() => null)) !== null;
-}
-
-export interface DesignSides {
-    views: readonly ProjectView[];
-    shared: readonly string[];
-}
 
 /* A design whose folder goes from one side to the other, both relative to the project folder. */
 interface DesignMove {
@@ -74,11 +66,11 @@ async function writeJournal(projectFolder: string, moves: readonly JournaledMove
 }
 
 /* The designs whose folder lies under `.ruimte` and so follows their side; a folder of the project a design named itself never moves. */
-function movableOf({ views }: DesignSides): DesignPlace[] {
+function movableOf({ views }: ViewSides): DesignPlace[] {
     return designPlaces(views).filter((design) => !design.path.includes('/'));
 }
 
-function movesOf(before: DesignSides, after: DesignSides): DesignMove[] {
+function movesOf(before: ViewSides, after: ViewSides): DesignMove[] {
     const was = new Map(movableOf(before).map((design) => [design.id, designFolderOf(design, isSharedDesign(design, before.shared))]));
 
     return movableOf(after).flatMap((design) => {
@@ -93,11 +85,11 @@ function movesOf(before: DesignSides, after: DesignSides): DesignMove[] {
  * The designs a write would move onto a folder that is already there, such as one a teammate shared
  * under the same name. Asked before the write, so two designs never end up on one folder.
  */
-export async function takenDesignFolders(projectFolder: string, before: DesignSides, after: DesignSides): Promise<DesignMove[]> {
+export async function takenDesignFolders(projectFolder: string, before: ViewSides, after: ViewSides): Promise<DesignMove[]> {
     const taken: DesignMove[] = [];
 
     for (const move of movesOf(before, after)) {
-        if (await exists(join(projectFolder, move.to))) {
+        if (await entryExists(join(projectFolder, move.to))) {
             taken.push(move);
         }
     }
@@ -115,7 +107,7 @@ export async function takenDesignFolders(projectFolder: string, before: DesignSi
  * journaled while a chat of the design is at work, since its CLI writes to the old folder until its
  * next turn (`settleDesignFolders`). Answers the designs it could not move.
  */
-export async function moveDesignFolders(projectFolder: string, before: DesignSides, after: DesignSides, atWork = NOTHING_AT_WORK): Promise<string[]> {
+export async function moveDesignFolders(projectFolder: string, before: ViewSides, after: ViewSides, atWork = NOTHING_AT_WORK): Promise<string[]> {
     const designs = new Map(movableOf(after).map((design) => [design.id, design]));
     const stuck: string[] = [];
     let journal = await readJournal(projectFolder);
@@ -124,11 +116,11 @@ export async function moveDesignFolders(projectFolder: string, before: DesignSid
         const from = join(projectFolder, move.from);
         const to = join(projectFolder, move.to);
 
-        if (!(await exists(from))) {
+        if (!(await entryExists(from))) {
             continue;
         }
 
-        if (await exists(to)) {
+        if (await entryExists(to)) {
             stuck.push(move.id);
             continue;
         }
@@ -158,7 +150,7 @@ async function leftBehindName(folder: string, name: string): Promise<string> {
     for (let i = 1; ; i++) {
         const candidate = join(folder, `${stem} (left behind${i === 1 ? '' : ` ${i}`})${extension}`);
 
-        if (!(await exists(candidate))) {
+        if (!(await entryExists(candidate))) {
             return candidate;
         }
     }
@@ -182,7 +174,7 @@ async function sameBytes(left: string, right: string): Promise<boolean> {
  * thrown away. `from` goes once it is empty.
  */
 async function mergeFolder(from: string, to: string): Promise<void> {
-    if (!(await exists(to))) {
+    if (!(await entryExists(to))) {
         await mkdir(dirname(to), { recursive: true });
         await rename(from, to);
         return;
@@ -215,7 +207,7 @@ async function mergeFolder(from: string, to: string): Promise<void> {
  * not or its design is gone. A folder no move of this daemon left is never taken, however it got there.
  * Answers the designs it took a folder in for.
  */
-export async function settleDesignFolders(projectFolder: string, sides: DesignSides, atWork = NOTHING_AT_WORK): Promise<string[]> {
+export async function settleDesignFolders(projectFolder: string, sides: ViewSides, atWork = NOTHING_AT_WORK): Promise<string[]> {
     const journal = await readJournal(projectFolder);
 
     if (journal.length === 0) {
@@ -243,7 +235,7 @@ export async function settleDesignFolders(projectFolder: string, sides: DesignSi
             continue;
         }
 
-        if (!claimed.has(left) && (await exists(join(projectFolder, left)))) {
+        if (!claimed.has(left) && (await entryExists(join(projectFolder, left)))) {
             await mergeFolder(join(projectFolder, left), join(projectFolder, expected));
             settled.push(design.id);
         }

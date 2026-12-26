@@ -19,7 +19,7 @@ const StoredSchema = z.object({ fetchedAt: z.number(), catalogs: z.record(z.stri
 
 interface ModelCatalogFeedOptions {
     home: string;
-    catalogs: Partial<Record<AgentKind, ModelCatalog>>;
+    catalogs: Record<AgentKind, ModelCatalog>;
     // Off keeps every catalog on what the app shipped with and what is on disk.
     allowFetch: boolean;
     fetchCatalogs?: () => Promise<ModelCatalogsV2Result>;
@@ -123,9 +123,6 @@ export class ModelCatalogFeed {
     private apply(catalogs: Record<string, unknown>): boolean {
         let changed = false;
         for (const [kind, catalog] of Object.entries(this.options.catalogs)) {
-            if (catalog === undefined) {
-                continue;
-            }
             const data = ModelCatalogDataSchema.safeParse(catalogs[kind]);
             if (data.success && catalog.replace(data.data)) {
                 changed = true;

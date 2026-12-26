@@ -19,8 +19,6 @@ interface MoveTranscriptOptions {
     sessionId: string;
     fromCwd: string;
     toCwd: string;
-    /* Moves one path without replacing anything; the file system's `renameNoReplace` unless a test injects one. */
-    rename?: (from: string, to: string) => Promise<void>;
 }
 
 /*
@@ -30,7 +28,7 @@ interface MoveTranscriptOptions {
  * The file is looked up by session id, since a slug the CLI wrote differently sits elsewhere.
  */
 export async function moveClaudeTranscript(options: MoveTranscriptOptions): Promise<MovedTranscript> {
-    const { projectsDir, sessionId, fromCwd, toCwd, rename = renameNoReplace } = options;
+    const { projectsDir, sessionId, fromCwd, toCwd } = options;
     if (!isPathSegment(sessionId)) {
         throw new ChatError('move-failed', 'Could not move the conversation');
     }
@@ -53,7 +51,7 @@ export async function moveClaudeTranscript(options: MoveTranscriptOptions): Prom
         let failure: unknown = null;
         for (const step of moved.toReversed()) {
             try {
-                await rename(step.to, step.from);
+                await renameNoReplace(step.to, step.from);
             } catch (e) {
                 failure ??= e;
             }
@@ -74,7 +72,7 @@ export async function moveClaudeTranscript(options: MoveTranscriptOptions): Prom
             parts.push({ from: sessionFolder, to: join(targetDir, sessionId) });
         }
         for (const part of parts) {
-            await rename(part.from, part.to);
+            await renameNoReplace(part.from, part.to);
             moved.push(part);
         }
     } catch (e) {

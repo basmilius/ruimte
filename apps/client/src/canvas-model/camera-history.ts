@@ -27,7 +27,7 @@ export function emptyCameraHistory(): CameraHistory {
 }
 
 export function samePlace(a: Camera, b: Camera): boolean {
-    const pixels = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(a.zoom, 1e-6);
+    const pixels = Math.hypot(a.x - b.x, a.y - b.y) / a.zoom;
     return pixels < SAME_PLACE_PIXELS && Math.abs(a.zoom / b.zoom - 1) <= SAME_PLACE_ZOOM;
 }
 

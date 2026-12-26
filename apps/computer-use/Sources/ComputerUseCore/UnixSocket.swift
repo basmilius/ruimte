@@ -36,7 +36,7 @@ public enum UnixSocket {
         }
     }
 
-    /// Returns nil when nobody listens; `errno` then says why.
+    /// Returns nil when nobody listens.
     public static func connect(to path: String) -> Int32? {
         let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
         guard descriptor >= 0 else {
@@ -44,9 +44,7 @@ public enum UnixSocket {
         }
         let result = (try? withAddress(path) { Darwin.connect(descriptor, $0, $1) }) ?? -1
         guard result == 0 else {
-            let saved = errno
             close(descriptor)
-            errno = saved
             return nil
         }
         disableSigpipe(descriptor)
@@ -97,7 +95,7 @@ public enum UnixSocket {
             if errno == EINTR {
                 continue
             }
-            return errno == EAGAIN || errno == EWOULDBLOCK ? .timedOut : .failed
+            return .failed
         }
     }
 
@@ -110,7 +108,7 @@ public enum UnixSocket {
             }
             var offset = 0
             while offset < raw.count {
-                if let deadline, !setTimeout(descriptor, SO_SNDTIMEO, until: deadline) {
+                if let deadline, !setSendTimeout(descriptor, until: deadline) {
                     return false
                 }
                 // `offset` stays below `raw.count`, so the range written stays inside the buffer.
@@ -127,8 +125,8 @@ public enum UnixSocket {
         }
     }
 
-    /// Sets the socket's timeout to what is left until `deadline`; false once nothing is left.
-    private static func setTimeout(_ descriptor: Int32, _ option: Int32, until deadline: ContinuousClock.Instant) -> Bool {
+    /// Gives a write what is left until `deadline`; false once nothing is left.
+    private static func setSendTimeout(_ descriptor: Int32, until deadline: ContinuousClock.Instant) -> Bool {
         let left = ContinuousClock.now.duration(to: deadline)
         guard left > .zero else {
             return false
@@ -136,7 +134,7 @@ public enum UnixSocket {
         // A zero timeval means no timeout at all, so the last moments round up to a millisecond.
         let microseconds = max(left.components.seconds * 1_000_000 + left.components.attoseconds / 1_000_000_000_000, 1_000)
         var timeout = timeval(tv_sec: Int(microseconds / 1_000_000), tv_usec: Int32(microseconds % 1_000_000))
-        return setsockopt(descriptor, SOL_SOCKET, option, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0
+        return setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size)) == 0
     }
 
     public static func disableSigpipe(_ descriptor: Int32) {

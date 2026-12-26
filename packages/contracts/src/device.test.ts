@@ -28,12 +28,10 @@ describe('device contracts', () => {
         expect(devicePermissions(emulator)).toEqual(['camera']);
     });
 
-    test('gives a device from an older daemon the buttons and tools that daemon had', () => {
+    test('gives a device without lists the buttons of an iPhone and no tools', () => {
         const capabilities = { boot: true, shutdown: true, stream: true, input: true, screenshot: true };
         expect(deviceButtons({ capabilities })).toEqual(['home', 'swipeHome', 'appSwitcher', 'lock', 'siri']);
-        expect(deviceTools({ capabilities, platform: 'ios', kind: 'simulator' })).toContain('push');
-        expect(deviceTools({ capabilities, platform: 'ios', kind: 'simulator' })).not.toContain('capture');
-        expect(deviceTools({ capabilities, platform: 'ios', kind: 'physical' })).toEqual([]);
+        expect(deviceTools({ capabilities })).toEqual([]);
     });
 
     test('names the format of a stream by its content type', () => {

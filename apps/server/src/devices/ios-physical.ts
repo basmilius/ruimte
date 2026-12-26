@@ -5,13 +5,7 @@ import { collect, runCommand, type CommandResult } from './command.ts';
 import { DeviceError } from './device-error.ts';
 import { requireExtension } from './device-paths.ts';
 import { type DeviceBackend, type DeviceSource } from './manager.ts';
-import {
-    capturePhysicalFrame,
-    capturePhysicalScreenshot,
-    PhysicalScreenshotSource,
-    type PhysicalFrameCapture,
-    type PhysicalScreenshot
-} from './physical-screenshot-source.ts';
+import { capturePhysicalFrame, capturePhysicalScreenshot, PhysicalScreenshotSource, type PhysicalFrameCapture } from './physical-screenshot-source.ts';
 import type { PhysicalStreamSourceFactory } from './physical-stream-source.ts';
 
 type DevicectlRunner = (arguments_: string[]) => Promise<CommandResult>;
@@ -87,7 +81,6 @@ export class IosPhysicalBackend implements DeviceBackend {
     readonly kinds = ['physical'] as const;
     private readonly captureFrame: PhysicalFrameCapture;
     private readonly createLiveSource: PhysicalStreamSourceFactory | null;
-    private readonly photograph: PhysicalScreenshot;
     private readonly udids = new Map<string, string>();
     private readonly run: DevicectlRunner;
     private readonly readBattery: PhysicalBatteryReader | null;
@@ -96,13 +89,11 @@ export class IosPhysicalBackend implements DeviceBackend {
         run: DevicectlRunner = defaultRunner,
         capture: PhysicalFrameCapture = capturePhysicalFrame,
         createLiveSource: PhysicalStreamSourceFactory | null = null,
-        photograph: PhysicalScreenshot = capturePhysicalScreenshot,
         readBattery: PhysicalBatteryReader | null = null
     ) {
         this.run = run;
         this.captureFrame = capture;
         this.createLiveSource = createLiveSource;
-        this.photograph = photograph;
         this.readBattery = readBattery;
     }
 
@@ -177,7 +168,7 @@ export class IosPhysicalBackend implements DeviceBackend {
     }
 
     screenshot(deviceId: string): Promise<Uint8Array> {
-        return this.photograph(deviceId);
+        return capturePhysicalScreenshot(deviceId);
     }
 
     /* A phone has no settings Ruimte reads; its tools only act. */

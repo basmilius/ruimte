@@ -41,8 +41,11 @@ export async function issuePeerStatement(request: Request, env: Env): Promise<Re
         verifySignature(peerPublicKey, message, peerSignature),
         verifySignature(peerMachine.public_key, message, machineSignature)
     ]);
-    if (!peerSigned || !machineSigned) {
-        return failure('bad-signature', 'The request is signed by neither the peer key nor the machine key it names');
+    if (!peerSigned) {
+        return failure('bad-signature', 'The peer key did not sign this request');
+    }
+    if (!machineSigned) {
+        return failure('bad-signature', 'The machine did not sign this request with the key this account has for it');
     }
     if (peerMachineId === machineId) {
         return failure('bad-request', 'A machine cannot work in itself');

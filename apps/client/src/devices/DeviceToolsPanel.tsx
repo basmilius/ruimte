@@ -286,6 +286,21 @@ function noteRecording(endpointId: string, device: DeviceInfo, { recording, reco
     }
 }
 
+/* Runs one step at a time for a row of buttons and says which one is busy. */
+function useStep<Step extends string>(onError: (message: string | null) => void) {
+    const [busy, setBusy] = useState<Step | null>(null);
+
+    const run = (step: Step, work: () => Promise<unknown>, failure: string): void => {
+        setBusy(step);
+        onError(null);
+        void work()
+            .catch((cause: unknown) => onError(messageOf(cause, failure)))
+            .finally(() => setBusy(null));
+    };
+
+    return { busy, run };
+}
+
 function CaptureTools({
     device,
     canCapture,
@@ -299,17 +314,10 @@ function CaptureTools({
 }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const [busy, setBusy] = useState<'copy' | 'save' | 'place' | 'record' | null>(null);
+    const { busy, run } = useStep<'copy' | 'save' | 'place' | 'record'>(onError);
     const since = useRecordingSince(endpointId, device);
     const ended = useRecordingEnded(endpointId, device);
     const now = useNow(1_000, since !== null && !ended);
-    const run = (step: Exclude<typeof busy, null>, work: () => Promise<unknown>, failure: string): void => {
-        setBusy(step);
-        onError(null);
-        void work()
-            .catch((cause: unknown) => onError(messageOf(cause, failure)))
-            .finally(() => setBusy(null));
-    };
     const place = async (): Promise<void> => {
         if (!(await placeScreenshotOnCanvas(endpointId, device))) {
             onError(t('device.tools.capture.noCanvas'));
@@ -394,14 +402,7 @@ function CaptureTools({
 function ClipboardTools({ device, onError }: { device: DeviceInfo; onError: (message: string | null) => void }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const [busy, setBusy] = useState<'send' | 'copy' | null>(null);
-    const run = (step: 'send' | 'copy', work: () => Promise<unknown>): void => {
-        setBusy(step);
-        onError(null);
-        void work()
-            .catch((cause: unknown) => onError(messageOf(cause, t('device.tools.clipboard.failed'))))
-            .finally(() => setBusy(null));
-    };
+    const { busy, run } = useStep<'send' | 'copy'>(onError);
     const send = async (): Promise<void> => {
         const text = await navigator.clipboard.readText();
         await deviceClientFor(endpointId)?.clipboard(device, text);
@@ -415,11 +416,11 @@ function ClipboardTools({ device, onError }: { device: DeviceInfo; onError: (mes
     return (
         <ToolSection title={t('device.tools.clipboard.title')}>
             <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => run('send', send)}>
+                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => run('send', send, t('device.tools.clipboard.failed'))}>
                     <Icon icon={busy === 'send' ? LoaderCircle : ClipboardPaste} size={12} className={busy === 'send' ? 'animate-spin' : undefined} />{' '}
                     {t('device.tools.clipboard.send')}
                 </Button>
-                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => run('copy', copy)}>
+                <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => run('copy', copy, t('device.tools.clipboard.failed'))}>
                     <Icon icon={busy === 'copy' ? LoaderCircle : ClipboardCopy} size={12} className={busy === 'copy' ? 'animate-spin' : undefined} />{' '}
                     {t('device.tools.clipboard.copy')}
                 </Button>
@@ -593,11 +594,29 @@ function BiometricTools({ device, settings, disabled, act }: { device: DeviceInf
     );
 }
 
+/* The project's folder on the machine the project is on, null on any other, where that path need not exist. */
+function useProjectFolderOn(endpointId: string): string | null {
+    return useProject((state) => (state.currentEndpointId === endpointId ? (state.current?.folder ?? null) : null));
+}
+
+function AppIdInput({ value, placeholder, disabled, onChange }: { value: string; placeholder: string; disabled: boolean; onChange: (value: string) => void }) {
+    return (
+        <Input
+            size="sm"
+            className="min-w-0 disabled:opacity-50"
+            value={value}
+            disabled={disabled}
+            placeholder={placeholder}
+            onChange={(event) => onChange(event.target.value)}
+        />
+    );
+}
+
 /* What one app sees through the simulator's camera: a test pattern or a picture or video from the machine. */
 function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: string; disabled: boolean; act: Act }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const folder = useProject((state) => state.current?.folder ?? null);
+    const folder = useProjectFolderOn(endpointId);
     const [appId, setAppId] = useState('');
     const [source, setSource] = useState<'off' | 'placeholder' | 'file'>('off');
     const [file, setFile] = useState<string | null>(null);
@@ -616,14 +635,7 @@ function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: st
     };
     return (
         <ToolSection title={t('device.tools.camera.title')}>
-            <Input
-                size="sm"
-                className="min-w-0 disabled:opacity-50"
-                value={appId}
-                disabled={disabled}
-                placeholder={appIdPlaceholder}
-                onChange={(event) => setAppId(event.target.value)}
-            />
+            <AppIdInput value={appId} disabled={disabled} placeholder={appIdPlaceholder} onChange={setAppId} />
             <ToolRow label={t('device.tools.camera.source')}>
                 <Segmented
                     label={t('device.tools.camera.source')}
@@ -640,10 +652,8 @@ function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: st
             {picking && (
                 <MachineFilePicker
                     endpointId={endpointId}
-                    start={folder ?? '/'}
+                    start={folder}
                     pickable={isMedia}
-                    multiple={false}
-                    confirmLabel={t('device.tools.camera.pickFile')}
                     onPick={(paths) => {
                         setPicking(false);
                         const path = paths[0]!;
@@ -683,13 +693,13 @@ function InstallTools({
 }) {
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
-    const folder = useProject((state) => state.current?.folder ?? null);
+    const folder = useProjectFolderOn(endpointId);
     const [picking, setPicking] = useState<'app' | 'media' | null>(null);
     if (picking !== null) {
         return (
             <MachineFilePicker
                 endpointId={endpointId}
-                start={folder ?? '/'}
+                start={folder}
                 pickable={picking === 'app' ? (path) => isInstallable(device, path) : isMedia}
                 multiple={picking === 'media'}
                 confirmLabel={t('device.tools.files.add')}
@@ -769,7 +779,7 @@ function TextAction({
     placeholder: string;
     label: string;
     disabled: boolean;
-    onSubmit: (value: string) => Promise<unknown>;
+    onSubmit: (value: string) => Promise<boolean>;
 }) {
     const [value, setValue] = useState('');
     const submit = (event: FormEvent): void => {
@@ -778,7 +788,11 @@ function TextAction({
         if (!trimmed) {
             return;
         }
-        void onSubmit(trimmed).then(() => setValue(''));
+        void onSubmit(trimmed).then((taken) => {
+            if (taken) {
+                setValue('');
+            }
+        });
     };
     return (
         <form className="flex gap-1.5" onSubmit={submit}>
@@ -918,14 +932,7 @@ function PermissionTools({
     );
     return (
         <ToolSection title={t('device.tools.permissions.title')}>
-            <Input
-                size="sm"
-                className="min-w-0 disabled:opacity-50"
-                value={appId}
-                disabled={disabled}
-                placeholder={appIdPlaceholder}
-                onChange={(event) => setAppId(event.target.value)}
-            />
+            <AppIdInput value={appId} disabled={disabled} placeholder={appIdPlaceholder} onChange={setAppId} />
             {row(false)}
             {row(true)}
         </ToolSection>
@@ -939,19 +946,16 @@ function PushAction({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: str
     const submit = (event: FormEvent): void => {
         event.preventDefault();
         if (appId.trim() && payload.trim()) {
-            void act({ action: 'sendPush', appId: appId.trim(), payload: payload.trim() }).then(() => setPayload(''));
+            void act({ action: 'sendPush', appId: appId.trim(), payload: payload.trim() }).then((taken) => {
+                if (taken) {
+                    setPayload('');
+                }
+            });
         }
     };
     return (
         <form className="flex flex-col gap-1.5" onSubmit={submit}>
-            <Input
-                size="sm"
-                className="min-w-0 disabled:opacity-50"
-                value={appId}
-                disabled={disabled}
-                placeholder={appIdPlaceholder}
-                onChange={(event) => setAppId(event.target.value)}
-            />
+            <AppIdInput value={appId} disabled={disabled} placeholder={appIdPlaceholder} onChange={setAppId} />
             <div className="flex gap-1.5">
                 <Input
                     size="sm"

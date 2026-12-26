@@ -1,15 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { ArtifactProvenance } from '@ruimte/contracts';
-import { ArtifactStore, DISK_MARGIN_BYTES, type CommitInput } from './artifact-store.ts';
-import { diskFull, MemoryArtifactFs } from './memory-artifact-fs.ts';
+import { DISK_MARGIN_BYTES, type ArtifactStore, type CommitInput } from './artifact-store.ts';
+import { diskFull, memoryArtifactStore, MemoryArtifactFs, stagingLeft } from './memory-artifact-fs.ts';
 
 const ROOT = '/home/artifacts';
 const PROVENANCE: ArtifactProvenance = { maker: 'agent', machineId: 'machine-1', chatId: 'chat-1', nodeId: 'chat-1' };
-
-function storeOver(fs: MemoryArtifactFs, clock = { now: 1_000 }): ArtifactStore {
-    let next = 0;
-    return new ArtifactStore({ root: ROOT, fs, now: () => clock.now, newId: () => `id${String(++next).padStart(8, '0')}` });
-}
 
 function input(overrides: Partial<CommitInput> = {}): CommitInput {
     return {
@@ -31,14 +26,8 @@ async function staged(store: ArtifactStore, ...contents: string[]): Promise<stri
     return stagingId;
 }
 
-async function loaded(fs: MemoryArtifactFs): Promise<ArtifactStore> {
-    const store = storeOver(fs);
-    await store.load();
-    return store;
-}
-
-function stagingLeft(fs: MemoryArtifactFs): string[] {
-    return [...fs.folders, ...fs.files.keys()].filter((path) => path.startsWith(`${ROOT}/.staging/`));
+function loaded(fs: MemoryArtifactFs): Promise<ArtifactStore> {
+    return memoryArtifactStore({ fs });
 }
 
 describe('ArtifactStore', () => {

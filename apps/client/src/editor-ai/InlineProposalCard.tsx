@@ -1,5 +1,4 @@
 import { AgentIcon, hasProviderLogo, ProviderLogo } from '@adecore/agents-react/providers';
-import { useProviders } from '@adecore/agents-react/state';
 import { diffSegments, emphasisOf } from '@adecore/editor-react/models';
 import { Button, Icon, IconButton, Input, Kbd, Spinner, shortcut } from '@adecore/ui';
 import { formatDuration } from '@adecore/ui/format';
@@ -11,6 +10,7 @@ import { useStore } from 'zustand';
 import type { EditorLanguage as RuimteEditorLanguage } from '@/language/ruimte-editor-language';
 import { isShortcut } from '@/language/shortcut-keys';
 import type { ApplyOutcome, InlineEditSession, InlineEditState } from './inline-edit-session';
+import { useProviderName } from './use-chat-identity';
 
 type EditorLanguage = Pick<RuimteEditorLanguage, 'editor' | 'app'>;
 
@@ -105,14 +105,13 @@ const keyboardTaken = new WeakMap<InlineEditSession, number>();
 export function InlineProposalCard({ language, session }: { language: EditorLanguage; session: InlineEditSession }) {
     const { t } = useTranslation('inline-edit');
     const state = useStore(session.store, (current) => current);
-    const providers = useProviders((row) => row.providers);
+    const name = useProviderName(state.provider);
     const [followUp, setFollowUp] = useState('');
     const [refused, setRefused] = useState<ApplyOutcome | null>(null);
     const root = useRef<HTMLDivElement>(null);
     const field = useRef<HTMLInputElement>(null);
-    const name = providers.find((provider) => provider.kind === state.provider)?.name ?? state.provider;
     const running = state.phase === 'running';
-    const canApply = state.phase === 'proposal' && !state.stale && refused !== 'readonly';
+    const canApply = state.phase === 'proposal' && !state.stale;
     const canAsk = state.phase !== 'running';
 
     // A request for the card (it was just shown) takes the keyboard once, wherever it was.
@@ -140,6 +139,7 @@ export function InlineProposalCard({ language, session }: { language: EditorLang
     }
 
     function send(): void {
+        setRefused(null);
         void session.followUp(followUp);
         setFollowUp('');
     }

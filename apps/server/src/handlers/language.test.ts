@@ -10,7 +10,7 @@ import { LanguageHost } from '../language/host.ts';
 import { fakeSpawner } from '../language/test-fakes.ts';
 import type { ClientAccess } from '../wire.ts';
 import { languageArea } from './language.ts';
-import { askOnce } from './test-helpers.ts';
+import { askOnce, GUEST, OWNER } from './test-helpers.ts';
 
 let root: string;
 let dispatcher: Dispatcher;
@@ -42,9 +42,6 @@ beforeEach(async () => {
 afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
-
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
 
 function call(type: string, payload: unknown, access?: ClientAccess): Promise<ServerFrame> {
     return askOnce(dispatcher, { id: 'client-1', access }, type, payload);

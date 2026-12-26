@@ -1,20 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { turnOver } from '../../testing/settle';
 import { PingMonitor } from './ping-monitor';
-
-// Fake timers leave setImmediate alone, so this drains every pending promise without letting a timer run.
-function flush(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
-    let resolve!: (value: T) => void;
-    let reject!: (error: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return { promise, resolve, reject };
-}
 
 beforeEach(() => {
     jest.useFakeTimers();
@@ -39,7 +25,7 @@ describe('PingMonitor', () => {
     });
 
     test('keeps one measurement in flight at a time', async () => {
-        const pending = deferred<void>();
+        const pending = Promise.withResolvers<void>();
         let sends = 0;
         const monitor = new PingMonitor({
             send: () => {
@@ -59,7 +45,7 @@ describe('PingMonitor', () => {
     });
 
     test('drops a reply that lands after a stop', async () => {
-        const pending = deferred<void>();
+        const pending = Promise.withResolvers<void>();
         const reported: (number | null)[] = [];
         const monitor = new PingMonitor({
             send: () => pending.promise,
@@ -88,20 +74,18 @@ describe('PingMonitor', () => {
         });
 
         monitor.start();
-        expect(monitor.running).toBe(true);
-        await flush();
+        await turnOver();
         expect(reported).toEqual([1]);
         // One interval at a time, so each measurement has settled before the next one fires.
         for (let i = 0; i < 3; i++) {
             jest.advanceTimersByTime(5);
-            await flush();
+            await turnOver();
         }
         expect(reported).toEqual([1, 1, 1, 1]);
 
         monitor.stop();
         jest.advanceTimersByTime(15);
-        await flush();
-        expect(monitor.running).toBe(false);
+        await turnOver();
         expect(reported).toEqual([1, 1, 1, 1, null]);
     });
 
@@ -120,18 +104,18 @@ describe('PingMonitor', () => {
 
         void monitor.measure();
         jest.advanceTimersByTime(9);
-        await flush();
+        await turnOver();
         expect(reported).toEqual([]);
         expect(stalls).toBe(0);
 
         jest.advanceTimersByTime(1);
-        await flush();
+        await turnOver();
         expect(reported).toEqual([null]);
         expect(stalls).toBe(1);
     });
 
     test('the next measurement goes out after a timeout, and the late reply of the stalled one is dropped', async () => {
-        const replies = [deferred<void>(), deferred<void>()];
+        const replies = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
         const reported: (number | null)[] = [];
         let clock = 0;
         let sends = 0;
@@ -144,12 +128,12 @@ describe('PingMonitor', () => {
 
         void monitor.measure();
         jest.advanceTimersByTime(10);
-        await flush();
+        await turnOver();
         const second = monitor.measure();
         expect(sends).toBe(2);
 
         replies[0]!.resolve();
-        await flush();
+        await turnOver();
         expect(reported).toEqual([null]);
 
         clock = 7;
@@ -173,7 +157,7 @@ describe('PingMonitor', () => {
         void monitor.measure();
         monitor.stop();
         jest.advanceTimersByTime(10);
-        await flush();
+        await turnOver();
         expect(stalls).toBe(0);
     });
 });

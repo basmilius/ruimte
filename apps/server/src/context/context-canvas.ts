@@ -1,4 +1,5 @@
 import { escapeXml } from '@adecore/drawing';
+import { centerOf, unionOf, type Rect } from '@adecore/utils/geometry';
 import { groupMemberIds, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
 
 function firstLine(text: string): string {
@@ -45,30 +46,8 @@ export function renderCanvas(canvas: ProjectCanvasView): string {
 const MARGIN = 32;
 const TEXT_SIZE = 14;
 
-interface Box {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-function boundsOf(boxes: readonly Box[]): Box {
-    if (boxes.length === 0) {
-        return { x: 0, y: 0, w: 1, h: 1 };
-    }
-    const left = Math.min(...boxes.map((box) => box.x));
-    const top = Math.min(...boxes.map((box) => box.y));
-    const right = Math.max(...boxes.map((box) => box.x + box.w));
-    const bottom = Math.max(...boxes.map((box) => box.y + box.h));
-    return { x: left, y: top, w: right - left, h: bottom - top };
-}
-
-function centerOf(box: Box): { x: number; y: number } {
-    return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
-}
-
 /* A text on the canvas takes about this much room; the picture only has to place it, not set it. */
-function textBox(text: ProjectCanvasView['texts'][number]): Box {
+function textBox(text: ProjectCanvasView['texts'][number]): Rect {
     const words = firstLine(text.text);
     return { x: text.x, y: text.y, w: Math.max(words.length, 1) * text.size * 0.55, h: text.size * 1.3 };
 }
@@ -79,11 +58,11 @@ function textBox(text: ProjectCanvasView['texts'][number]): Box {
  * a terminal or a page shows, which nothing on the daemon can draw.
  */
 export function canvasSvg(canvas: ProjectCanvasView): string {
-    const boxes = new Map<string, Box>([
+    const boxes = new Map<string, Rect>([
         ...canvas.nodes.map((node) => [node.id, node] as const),
         ...canvas.texts.map((text) => [text.id, textBox(text)] as const)
     ]);
-    const bounds = boundsOf([...boxes.values()]);
+    const bounds = unionOf([...boxes.values()]) ?? { x: 0, y: 0, w: 1, h: 1 };
     const x = Math.round(bounds.x - MARGIN);
     const y = Math.round(bounds.y - MARGIN);
     const w = Math.round(bounds.w + MARGIN * 2);

@@ -33,11 +33,8 @@ function browserSources(): PresenceSources {
 }
 
 /* Tells the machine whether a person is here, so it holds the pushes to their phone while they are. */
-export function reportPresence(
-    transport: Pick<Transport, 'request' | 'status' | 'subscribeStatus'>,
-    answers: () => boolean,
-    sources: PresenceSources = browserSources()
-): () => void {
+export function reportPresence(transport: Pick<Transport, 'request' | 'status' | 'subscribeStatus'>, answers: () => boolean): () => void {
+    const sources = browserSources();
     let reported: boolean | null = null;
     let stopped = false;
     const report = async (): Promise<void> => {

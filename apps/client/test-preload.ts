@@ -17,6 +17,7 @@ import { defaultDrawings } from './src/state/drawing';
 import { useEndpoints } from './src/state/endpoints';
 import { FALLBACK_LANGUAGE } from './src/state/languages';
 import { useRoutineFailures } from './src/state/routine-failures';
+import { useServers } from './src/state/server';
 import { useToasts } from './src/state/toasts';
 import { useUi } from './src/state/ui';
 import { usePromptFront } from './src/surface/canvas/prompt-stack';
@@ -73,6 +74,7 @@ const sharedStores: { getState(): object; setState(state: object, replace: true)
     useEndpoints,
     usePromptFront,
     useRoutineFailures,
+    useServers,
     useToasts,
     useUi,
     focusedCanvasStore

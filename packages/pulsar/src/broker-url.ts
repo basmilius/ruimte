@@ -8,7 +8,7 @@ export const DEFAULT_BROKER_URL = 'wss://broker.ruimte.app';
    direct connection can reach it on without asking a third party, with or without a broker. */
 export const DEFAULT_STUN_SERVER = 'stun:turn.ruimte.app:3478';
 
-const BROKER_URL_MAX = 512;
+export const BROKER_URL_MAX = 512;
 
 function isPrivateIpv4(host: string): boolean {
     const parts = host.split('.').map(Number);

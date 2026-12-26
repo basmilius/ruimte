@@ -268,7 +268,6 @@ function DesktopWebviewParking() {
                         zoom: canvas!.camera.zoom,
                         distance,
                         maximized: maximized === nodeId,
-                        onCanvas: true,
                         active: isNodeActive(canvas!.bodyFocusId, nodeId),
                         recording: pageSnapshots.recording(key, view.viewId, inSight),
                         gesturing: canvas!.gesturing || canvas!.panning,

@@ -34,5 +34,4 @@ const uiCatalog = defineTool('ui', {
     run: async (input) => groupLines(input.group)
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const uiToolkit = defineToolkit('ui', [uiCatalog]);

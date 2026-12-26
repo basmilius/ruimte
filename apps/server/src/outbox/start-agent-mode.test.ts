@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
+import { ChatStore } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ProjectContent, ProjectNode, RuntimeMode } from '@ruimte/contracts';
-import { sayAndSettle } from '../chat/lead-chat-test-helpers.ts';
+import type { RuntimeMode } from '@ruimte/contracts';
+import { sayAndSettle, writeTranscript } from '../chat/lead-chat-test-helpers.ts';
 import type { WorktreeHost } from '../git/worktree-host.ts';
-import { handleMcpRequest } from '../mcp/mcp-route.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { CHAT_TOKEN_VARIABLE } from '../ruimte-mcp.ts';
-import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { canvasContent, chatNode } from '../testing/canvas-content.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import type { StartAgentEntry } from './outbox.ts';
 
 /*
@@ -18,27 +17,7 @@ import type { StartAgentEntry } from './outbox.ts';
  * was in, the same as while it was loaded, never wider than the ceiling its own opener gave it.
  */
 
-function chatNode(id: string, title: string, x: number): ProjectNode {
-    return { id, kind: 'chat', title, x, y: 0, w: 560, h: 640, provider: 'claude', providerFixed: true };
-}
-
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [chatNode('chat-boss', 'Boss', -600), chatNode('chat-lead', 'Lead', 0), chatNode('chat-kid', 'Lexer', 600)],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([chatNode('chat-boss', 'Boss', -600), chatNode('chat-lead', 'Lead', 0), chatNode('chat-kid', 'Lexer', 600)]);
 
 let root: string;
 let home: string;
@@ -50,19 +29,13 @@ let running: TestDaemon[];
 let daemon: TestDaemon;
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-start-agent-mode-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-start-agent-mode-', CONTENT));
     clock = new ManualClock();
     running = [];
     daemon = await boot();
 });
 
-afterEach(async () => {
-    for (const each of running) {
-        await each.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(): Promise<TestDaemon> {
     const booted = await bootTestDaemon({ home, store, clock });
@@ -111,15 +84,7 @@ function lastStart(on: TestDaemon): StartAgentEntry['payload'] | undefined {
 async function kidWithTranscript(): Promise<void> {
     await daemon.lineage.put({ projectId, nodeId: 'chat-kid', openedBy: 'chat-lead', depth: 1, agent: true, ceiling: 'full-access' });
     await chatWithTurn(daemon, 'chat-kid', 'full-access');
-    const sessionId = daemon.chats.get('chat-kid')!.info.agentSessionId!;
-    const [turn] = turnsOf(daemon, 'chat-kid');
-    const lines = [
-        { type: 'user', uuid: 'prompt-0', isSidechain: false, sessionId, message: { role: 'user', content: 'alpha' } },
-        { type: 'assistant', uuid: turn!.native!.lastUuid, isSidechain: false, sessionId, message: { content: [{ type: 'text', text: 'echo' }] } }
-    ];
-    const dir = join(daemon.chats.claudeProjectsDir, claudeProjectSlug(folder));
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, `${sessionId}.jsonl`), lines.map((entry) => JSON.stringify(entry)).join('\n'));
+    await writeTranscript(daemon, folder, turnsOf(daemon, 'chat-kid'), { chatId: 'chat-kid' });
 }
 
 describe('a chat that left memory', () => {
@@ -132,6 +97,22 @@ describe('a chat that left memory', () => {
         expect(daemon.chats.list().find((info) => info.chatId === 'chat-lead')?.runtimeMode).toBe('full-access');
         expect(daemon.chatManager.chatIdForToken(token)).toBe('chat-lead');
         expect(daemon.bundles.agents.targetForToken(token)).toBe('chat-lead');
+    });
+
+    test('gets a new token when it loads again, and none is left once its record is deleted', async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'full-access');
+        const first = tokenOf(daemon, 'chat-lead');
+
+        await unload(daemon, 'chat-lead');
+        await daemon.chats.create({ chatId: 'chat-lead' });
+        await sayAndSettle(daemon, 'chat-lead', 'bravo');
+        const second = tokenOf(daemon, 'chat-lead');
+        expect(second).not.toBe(first);
+        expect(daemon.chatManager.chatIdForToken(first)).toBeNull();
+
+        await unload(daemon, 'chat-lead');
+        expect(await daemon.chatManager.dropStored('chat-lead')).toBe(true);
+        expect(daemon.chatManager.chatIdForToken(second)).toBeNull();
     });
 
     test('while loaded, a full-access chat starts a child in full access (the baseline the unloaded chat must match)', async () => {
@@ -308,7 +289,7 @@ describe('a chat that left memory', () => {
         expect(daemon.host.starts.accountOf!('chat-lead')).toBeNull();
     });
 
-    test('whose record was deleted keeps a valid token but no info, and falls back to supervised', async () => {
+    test('whose record was deleted keeps no token and no info, and falls back to supervised', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         const token = tokenOf(daemon, 'chat-lead');
         await unload(daemon, 'chat-lead');
@@ -316,7 +297,7 @@ describe('a chat that left memory', () => {
         expect(await daemon.chats.deleteRecord('chat-lead')).toBe(true);
 
         expect(daemon.chats.list().find((info) => info.chatId === 'chat-lead')).toBeUndefined();
-        expect(daemon.chatManager.chatIdForToken(token)).toBe('chat-lead');
+        expect(daemon.chatManager.chatIdForToken(token)).toBeNull();
         expect(daemon.host.starts.modeOf('chat-lead')).toBe('supervised');
         expect((await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', mode: 'full-access' }))[0]).toStartWith('refused\tmode-above-parent\t');
     });
@@ -341,7 +322,7 @@ describe('after a restart of the machine', () => {
         expect(after.outbox.owed('start-agent', 'chat-lead')).toBeUndefined();
     });
 
-    test('a finished chat is only on disk, and its old token names nobody and gets 401 from the MCP route', async () => {
+    test('a finished chat is only on disk, and its old token names nobody', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         const token = tokenOf(daemon, 'chat-lead');
         await daemon.chats.persisted('chat-lead');
@@ -353,23 +334,6 @@ describe('after a restart of the machine', () => {
         expect(after.chats.get('chat-lead')).toBeUndefined();
         expect(await after.chats.hasStored('chat-lead')).toBe(true);
         expect(after.bundles.agents.targetForToken(token)).toBeNull();
-        const request = new Request('http://127.0.0.1:4210/mcp', {
-            method: 'POST',
-            headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: 1,
-                method: 'initialize',
-                params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }
-            })
-        });
-        const answer = await handleMcpRequest(request, {
-            targetForToken: after.bundles.agents.targetForToken,
-            host: after.host,
-            actions: after.bundles.actions,
-            tools: []
-        });
-        expect(answer.status).toBe(401);
         // Nothing can call as this chat now; a direct read of its mode stays the narrowest.
         expect(after.host.starts.modeOf('chat-lead')).toBe('supervised');
     });
@@ -394,10 +358,6 @@ describe('after a restart of the machine', () => {
         expect(after.outbox.owed('start-agent', child)).toBeUndefined();
         expect(after.chats.get('chat-lead')).toBeUndefined();
     });
-});
-
-test('a node with no chat, no session and no lineage runs in supervised', () => {
-    expect(daemon.host.starts.modeOf('chat-nobody')).toBe('supervised');
 });
 
 describe('every reader of the mode reads a chat that left memory as the mode it stored', () => {

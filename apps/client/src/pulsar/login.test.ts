@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import type { LoginCallback } from '@ruimte/desktop-bridge';
 import { LoginStartQuerySchema, type SessionLoginCode } from '@ruimte/pulsar';
 import { linkIdentity, signIn, type LoginRedirect } from './login';
-import type { LoginCallback } from './pkce';
 import type { SessionKeeper, SessionView } from './session';
 
 const REDIRECT = 'http://127.0.0.1:53682/pulsar/callback';
@@ -38,7 +38,13 @@ function fakeRoute(answer: (state: string) => LoginCallback) {
 describe('signIn', () => {
     test('opens the start URL with a challenge and trades the code with the verifier that belongs to it', async () => {
         const route = fakeRoute((state) => ({ code: 'the-code', state, error: null }));
-        const view = await signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', label: 'Ruimte on macOS' });
+        const view = await signIn({
+            redirect: route.redirect,
+            keeper: route.keeper,
+            addressBookUrl: 'https://pulsar.ruimte.app',
+            provider: 'github',
+            label: 'Ruimte on macOS'
+        });
         expect(view.account).toEqual(account);
         const start = new URL(route.opened[0]!);
         expect(start.pathname).toBe('/auth/github/start');
@@ -50,9 +56,9 @@ describe('signIn', () => {
 
     test('a redirect with another state trades nothing', async () => {
         const route = fakeRoute(() => ({ code: 'stolen', state: 'someone-elses', error: null }));
-        await expect(signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', label: 'x' })).rejects.toThrow(
-            'does not belong'
-        );
+        await expect(
+            signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', provider: 'github', label: 'x' })
+        ).rejects.toThrow('does not belong');
         expect(route.exchanged).toEqual([]);
     });
 
@@ -61,9 +67,9 @@ describe('signIn', () => {
         route.redirect.open = async () => {
             throw new Error('no browser');
         };
-        await expect(signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', label: 'x' })).rejects.toThrow(
-            'no browser'
-        );
+        await expect(
+            signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', provider: 'github', label: 'x' })
+        ).rejects.toThrow('no browser');
         expect(route.cancelled()).toBe(1);
     });
 });

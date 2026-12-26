@@ -17,7 +17,7 @@ interface ComputerPresenceOptions {
     /* Whether the chat or terminal still runs; one that went without a word is closed. */
     alive: (nodeId: string) => boolean;
     onHolder?: (nodeId: string | null) => void;
-    onLine?: (waiting: readonly string[]) => void;
+    onLine?: () => void;
     log?: (message: string) => void;
 }
 
@@ -88,7 +88,8 @@ export class ComputerPresence {
     /* Whether this agent holds the Mac, taking it when nobody does. */
     take(nodeId: string): boolean {
         if (this.holderId === null && this.line.length === 0) {
-            this.claim(nodeId);
+            this.ending = null;
+            this.setHolder(nodeId);
         }
         return this.holderId === nodeId;
     }
@@ -204,14 +205,6 @@ export class ComputerPresence {
         }
     }
 
-    private claim(nodeId: string): void {
-        if (this.holderId === nodeId) {
-            return;
-        }
-        this.ending = null;
-        this.setHolder(nodeId);
-    }
-
     private failure(): PresenceShow {
         return { state: 'error', label: this.options.words().agentError, ends: true };
     }
@@ -257,7 +250,7 @@ export class ComputerPresence {
     }
 
     private lineChanged(): void {
-        this.options.onLine?.(this.waiting);
+        this.options.onLine?.();
     }
 
     private setHolder(nodeId: string | null): void {

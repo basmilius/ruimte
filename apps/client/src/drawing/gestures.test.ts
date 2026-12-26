@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { elementAt, scaleElement } from '@adecore/drawing';
 import { DrawingElementSchema } from '@ruimte/contracts';
 import { DEFAULT_STYLE } from '@/state/drawing';
-import { constrainAngle, lineElement, settleStroke, shapeElement, shapeRect, snapPoint } from './gestures';
+import { constrainAngle, lineElement, settleStroke, shapeElement, shapeRect, snapPoint, textElement, uprightElement } from './gestures';
 
 describe('drawing a shape', () => {
     test('a drag in any direction gives a box with positive sides', () => {
@@ -30,7 +31,28 @@ describe('drawing a shape', () => {
     });
 });
 
+describe('a shape turned inside out by a resize', () => {
+    const rect = shapeElement('rect', { x: 0, y: 0, w: 200, h: 100 }, { ...DEFAULT_STYLE, fill: 'solid' }, 'el-1', 1)!;
+
+    test('lands on its positive sides, where a click still finds it', () => {
+        const turned = uprightElement(scaleElement(rect, rect, { x: 0, y: 0, w: -100, h: 100 }));
+
+        expect(turned).toMatchObject({ x: -100, y: 0, w: 100, h: 100 });
+        expect(elementAt([turned], { x: -50, y: 50 }, 1)?.id).toBe('el-1');
+    });
+
+    test('leaves a line alone, whose points run the way its sides do', () => {
+        const line = lineElement('arrow', { x: 100, y: 0 }, { x: 40, y: 20 }, DEFAULT_STYLE, 'el-2', 1);
+
+        expect(uprightElement(line)).toBe(line);
+    });
+});
+
 describe('lines and text', () => {
+    test('a text is aligned the way the style says', () => {
+        expect(textElement({ x: 0, y: 0 }, { ...DEFAULT_STYLE, align: 'center' }, 'el-1', 1)).toMatchObject({ align: 'center' });
+    });
+
     test('only the arrow tool puts a head on the line', () => {
         expect(lineElement('arrow', { x: 0, y: 0 }, { x: 10, y: 0 }, DEFAULT_STYLE, 'el-1', 1)).toMatchObject({ arrowEnd: true });
         expect(lineElement('line', { x: 0, y: 0 }, { x: 10, y: 0 }, DEFAULT_STYLE, 'el-1', 1)).not.toHaveProperty('arrowEnd');

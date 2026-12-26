@@ -58,9 +58,7 @@ export function adjacentTurn(turns: readonly string[], current: string | null, d
 }
 
 function scrollerOf(chatId: string): HTMLElement | null {
-    const id = CSS.escape(chatId);
-
-    return document.querySelector<HTMLElement>(`[data-node-id="${id}"] .chat-scroll, [data-split-cell][data-view-id="${id}"] .chat-scroll`);
+    return document.querySelector<HTMLElement>(`[data-chat-body="${CSS.escape(chatId)}"] .chat-scroll`);
 }
 
 /* Scrolls the thread to the prompt of the turn before or after the one at its top; false when there is none that way. */

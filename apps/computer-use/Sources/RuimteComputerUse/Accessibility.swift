@@ -141,6 +141,11 @@ enum AX {
         return (nil, sheet)
     }
 
+    /// Where the tree and the picture start: a sheet is its own AX element and its own window on screen, so for one this is its parent.
+    static func rootWindow(of key: AXUIElement) -> AXUIElement {
+        container(of: key).window ?? key
+    }
+
     static func isSameOrDescendant(_ candidate: AXUIElement, of element: AXUIElement) -> Bool {
         if CFEqual(candidate, element) {
             return true
@@ -171,6 +176,15 @@ enum AX {
             result["sheet"] = sheetLabel(sheet)
         }
         return result
+    }
+
+    /// How an error message names an element, from its `summary`.
+    static func roleAndLabel(_ summary: [String: Any]) -> String {
+        let role = summary["role"] as? String ?? "an element"
+        guard let label = summary["label"] as? String else {
+            return role
+        }
+        return "\(role) \"\(label)\""
     }
 
     static func sheetLabel(_ sheet: AXUIElement) -> String {
@@ -378,10 +392,11 @@ struct TreeWalker {
     /// AXColumn repeats the cells its table already lists under rows; scroll bars only add noise.
     static let skippedRoles: Set<String> = ["AXColumn", "AXScrollBar", "AXGrowArea", "AXMatte"]
 
+    static let maxVisits = 8000
+
     let maxDepth: Int
     let maxElements: Int
     let maxText: Int
-    let maxVisits: Int
     let previous: HandleTable
 
     private(set) var lines: [String] = []
@@ -401,11 +416,10 @@ struct TreeWalker {
     private var hitElementLimit = false
     private var hitVisitLimit = false
 
-    init(maxDepth: Int, maxElements: Int, maxText: Int, previous: HandleTable, maxVisits: Int = 8000) {
+    init(maxDepth: Int, maxElements: Int, maxText: Int, previous: HandleTable) {
         self.maxDepth = maxDepth
         self.maxElements = maxElements
         self.maxText = maxText
-        self.maxVisits = maxVisits
         self.previous = previous
         self.handles = HandleTable(startingAt: previous.nextIndex)
     }
@@ -416,7 +430,7 @@ struct TreeWalker {
             reasons.append("stopped at \(maxElements) elements (raise with max_elements)")
         }
         if hitVisitLimit {
-            reasons.append("stopped after visiting \(maxVisits) accessibility nodes")
+            reasons.append("stopped after visiting \(Self.maxVisits) accessibility nodes")
         }
         if offscreenLeftOut > 0 {
             reasons.append("\(offscreenLeftOut) elements out of view left out after \(Clipping.offscreenLines(of: maxElements)) (raise with max_elements, or find them with find)")
@@ -441,7 +455,7 @@ struct TreeWalker {
             hitElementLimit = true
             return
         }
-        if visits >= maxVisits {
+        if visits >= Self.maxVisits {
             hitVisitLimit = true
             return
         }

@@ -43,7 +43,7 @@ struct NeedsYouSheet: View {
             List {
                 Group {
                     ForEach(ordered(board)) { entry in
-                        card(entry).listRowInsets(NowSections.cardInsets).pageListLoose()
+                        card(entry).listRowInsets(MobileSpacing.cardInsets).pageListLoose()
                     }
                     working(board)
                 }
@@ -72,10 +72,7 @@ struct NeedsYouSheet: View {
 
     private func card(_ entry: ProjectViewEntry) -> some View {
         NowCard(
-            now: now, entry: entry,
-            subtitle: NowCard.subtitle(entry),
-            connected: now.connected(entry.target.machineID), task: now.task(for: entry.target),
-            answerField: true, highlighted: entry.target.itemID == focus
+            now: now, entry: entry, answerField: true, highlighted: entry.target.itemID == focus
         ) {
             go(entry.target)
         }
@@ -89,9 +86,7 @@ struct NeedsYouSheet: View {
                         go(entry.target)
                     } label: {
                         PageRow(title: entry.title) {
-                            ViewGlyph(
-                                kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider,
-                                artwork: entry.artwork)
+                            ViewGlyph(entry: entry)
                         } trailing: {
                             HStack(spacing: MobileSpacing.small) {
                                 Text(verbatim: entry.projectName)

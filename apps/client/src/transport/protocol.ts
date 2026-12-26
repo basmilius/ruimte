@@ -1,4 +1,5 @@
 import {
+    PROTOCOL_PARAM,
     PROTOCOL_VERSION,
     REQUEST_SCHEMAS,
     protocolMismatch,
@@ -85,5 +86,5 @@ export function protocolGate(events: ProtocolGateEvents, client: number = PROTOC
 }
 
 export function withProtocol(url: string, client: number = PROTOCOL_VERSION): string {
-    return `${url}${url.includes('?') ? '&' : '?'}protocol=${client}`;
+    return `${url}${url.includes('?') ? '&' : '?'}${PROTOCOL_PARAM}=${client}`;
 }

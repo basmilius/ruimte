@@ -9,26 +9,27 @@ import XCTest
 
 @testable import Ruimte
 
-@MainActor final class VoiceMachine: MachineRequesting, MachineFeatures {
+@MainActor final class VoiceMachine: MachineEvents, MachineRequesting, MachineFeatures {
     var features: Set<WireRequest> = [
         .voiceStart, .voiceStop, .voiceConfirm, .voiceKeyStatus, .voicePreferences, .voiceSetPreferences,
     ]
     var requests: [(WireRequest, JSONValue)] = []
     var keyPresent = true
+    /// What `voice.keyStatus` throws instead of an answer.
+    var keyFailure: (any Error)?
     /// What the machine stores of how Voice talks; null for none.
     var preferences: JSONValue = .null
     var supportsSpeechEagerness = true
     var refuseSet = false
+    var holdSet = false
     /// False for a confirmation the machine no longer holds.
     var acceptConfirm = true
     var holdStart = false
-    /// What `observeConnection` answers at once, as `MachineClient` does with where its link stands.
-    var connected = true
     private var heldStart: CheckedContinuation<JSONValue, Error>?
     private let startArrival = NativeArrival()
+    private var heldSets: [CheckedContinuation<Void, Never>] = []
+    private let setArrivals = NativeArrival()
     private var heldScene = ""
-    private var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
-    private var connection: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
 
     var stops: [JSONValue] { requests.filter { $0.0 == .voiceStop }.map(\.1) }
 
@@ -39,7 +40,9 @@ import XCTest
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         requests.append((type, payload))
         switch type {
-        case .voiceKeyStatus: return .object(["present": .bool(keyPresent)])
+        case .voiceKeyStatus:
+            if let keyFailure { throw keyFailure }
+            return .object(["present": .bool(keyPresent)])
         case .voiceStart:
             let scene = payload.text("sceneId")
             guard holdStart else { return Self.answer(scene: scene) }
@@ -55,6 +58,12 @@ import XCTest
             if supportsSpeechEagerness { state["supportsSpeechEagerness"] = .bool(true) }
             return .object(state)
         case .voiceSetPreferences:
+            if holdSet {
+                await withCheckedContinuation {
+                    heldSets.append($0)
+                    setArrivals.record()
+                }
+            }
             guard !refuseSet else { throw MachineClientError.invalid(type.rawValue) }
             preferences = payload
             return .object(["preferences": payload])
@@ -70,6 +79,11 @@ import XCTest
 
     func waitForStart() async { await startArrival.wait() }
 
+    /// Lets the set that waits longest go on.
+    func answerSet() { heldSets.removeFirst().resume() }
+
+    func waitForSets(_ count: Int) async { await setArrivals.wait(for: count) }
+
     private static func answer(scene: String) -> JSONValue {
         .object([
             "sessionId": .string("session-1"), "sdp": .string("answer-sdp"),
@@ -79,29 +93,6 @@ import XCTest
             ]),
         ])
     }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        let id = UUID()
-        handlers[event, default: [:]][id] = handler
-        return { [weak self] in self?.handlers[event]?.removeValue(forKey: id) }
-    }
-
-    func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
-        let id = UUID()
-        connection[id] = handler
-        handler(connected)
-        return { [weak self] in self?.connection.removeValue(forKey: id) }
-    }
-
-    func emit(_ event: WireEvent, _ payload: JSONValue) {
-        for handler in Array(handlers[event]?.values ?? [:].values) { handler(payload) }
-    }
-
-    func drop() {
-        for handler in Array(connection.values) { handler(false) }
-    }
-
-    var listeners: Int { handlers.values.reduce(0) { $0 + $1.count } + connection.count }
 }
 
 @MainActor final class FakeMedia: VoiceMedia {
@@ -142,6 +133,7 @@ import XCTest
     var permission = MicrophonePermission.granted
     var onChange: (@MainActor (VoiceAudioChange) -> Void)?
     var owner: String?
+    var route: String?
     var grants = true
     var activations: [String] = []
 

@@ -1,7 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ruimteHome } from '@ruimte/service/runtime';
 
 /*
  * What the language servers take on disk, read-only: logical bytes (the sizes of every file), allocated
@@ -23,7 +23,7 @@ interface Totals {
     files: number;
 }
 
-const root = resolve(positionals[0] ?? join(process.env.RUIMTE_HOME ?? join(homedir(), '.ruimte'), 'language-servers'));
+const root = resolve(positionals[0] ?? join(ruimteHome(), 'language-servers'));
 const seen = new Set<string>();
 
 function mebibytes(bytes: number): string {

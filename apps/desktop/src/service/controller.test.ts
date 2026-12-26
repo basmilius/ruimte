@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchAgentPlist, type ServiceManager } from '@adecore/service';
@@ -160,6 +160,7 @@ function setup(options: {
             child = null;
             onChildExit?.();
         },
+        settleDaemon: async () => undefined,
         now: () => clock.now,
         after: (ms, run) => void clock.timers.push({ at: clock.now + ms, run }),
         publish: (state) => void published.push(state),
@@ -837,6 +838,66 @@ describe("the app's own daemon", () => {
         expect(reports).toEqual([{ kind: 'daemon-gave-up', ends: 6 }]);
     });
 
+    test('that does not come up when it is started again is reported, and every window hears why', async () => {
+        const { controller, deps, published, crash, advance, reports } = setup({ support: 'dev' });
+        await controller.start();
+        crash();
+        const told = Promise.withResolvers<void>();
+        deps.waitForHealth = async () => {
+            throw new Error('Nothing answered');
+        };
+        deps.publish = (state) => {
+            published.push(state);
+            told.resolve();
+        };
+        await advance(1000);
+        await told.promise;
+        expect(published.at(-1)).toMatchObject({ owner: 'app', failure: 'Nothing answered' });
+        expect(reports).toEqual([{ kind: 'daemon-start-failed', reason: 'Nothing answered' }]);
+    });
+
+    test('that comes up after a failed start says only why the service does not run again', async () => {
+        const { controller, deps, published, crash, advance } = setup({ fake: fakeManager({ refuseStart: 'Bootstrap failed: 5' }) });
+        await controller.start();
+        const { waitForHealth } = deps;
+        deps.waitForHealth = async () => {
+            throw new Error('Nothing answered');
+        };
+        crash();
+        await advance(1000);
+        await Bun.sleep(0);
+        expect(controller.state().failure).toBe('Nothing answered');
+
+        deps.waitForHealth = waitForHealth;
+        crash();
+        await advance(2000);
+        await Bun.sleep(0);
+        expect(controller.state().failure).toBe('Bootstrap failed: 5');
+        expect(published.at(-1)?.failure).toBe('Bootstrap failed: 5');
+    });
+
+    test('that ends or is quit while it comes up again reports no failed start on top', async () => {
+        for (const ends of ['crash', 'quit'] as const) {
+            const { controller, deps, crash, advance, reports } = setup({ support: 'dev' });
+            await controller.start();
+            crash();
+            const health = Promise.withResolvers<void>();
+            deps.waitForHealth = () => health.promise;
+            await advance(1000);
+
+            if (ends === 'crash') {
+                crash();
+            } else {
+                await controller.quit(false);
+            }
+
+            health.reject(new Error('Nothing answered'));
+            await Bun.sleep(0);
+            expect(controller.state().failure).toBeNull();
+            expect(reports).toEqual([]);
+        }
+    });
+
     test('that a quit ends is not started again', async () => {
         const { controller, events, clock } = setup({ support: 'dev' });
         await controller.start();
@@ -954,6 +1015,33 @@ describe('the setting', () => {
         expect(controller.setKeepRunning(true)).toMatchObject({ keepRunning: true, owner: 'app', failure: 'Bootstrap failed: 5' });
     });
 
+    test('lingering changes nothing about why the service failed, and says its own failure only in its answer', async () => {
+        const fake = fakeManager({ refuseStart: 'Bootstrap failed: 5' });
+        let lingering = false;
+        let refused: string | null = 'Not allowed';
+
+        fake.manager.linger = {
+            enabled: () => lingering,
+            enable: () => {
+                if (refused !== null) {
+                    throw new Error(refused);
+                }
+
+                lingering = true;
+            }
+        };
+
+        const { controller } = setup({ fake });
+
+        await controller.start();
+
+        expect(controller.enableLinger()).toMatchObject({ owner: 'app', failure: 'Not allowed', linger: false });
+
+        refused = null;
+
+        expect(controller.enableLinger()).toMatchObject({ owner: 'app', failure: 'Bootstrap failed: 5', linger: true });
+    });
+
     test('on while the service runs: quitting leaves it running', async () => {
         const { controller, fake } = setup({ fake: fakeManager({ installed: true, running: EXPECTED }) });
         await controller.start();
@@ -1002,12 +1090,29 @@ describe('keepRunningSetting', () => {
         expect(setting.read()).toBe(false);
     });
 
+    test('on for a file that cannot be read, which is logged once, and never for one that is not there', () => {
+        dir = mkdtempSync(join(tmpdir(), 'ruimte-service-'));
+        const path = join(dir, 'background-service.json');
+        const setting = keepRunningSetting(path, 'supported');
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            expect(setting.read()).toBe(true);
+            expect(logged).not.toHaveBeenCalled();
+            writeFileSync(path, '{ "keepRunning": fal');
+            expect([setting.read(), setting.read()]).toEqual([true, true]);
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
+    });
+
     test('always off where there is no service', () => {
         dir = mkdtempSync(join(tmpdir(), 'ruimte-service-'));
         const path = join(dir, 'background-service.json');
         keepRunningSetting(path, 'supported').write(true);
         expect(keepRunningSetting(path, 'dev').read()).toBe(false);
-        expect(keepRunningSetting(path, 'windows').read()).toBe(false);
+        expect(keepRunningSetting(path, 'appimage').read()).toBe(false);
     });
 });
 

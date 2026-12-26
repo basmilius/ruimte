@@ -1,8 +1,8 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ChatListResult, ProcessesAlerts, ProcessesSampleEvent, SessionListResult } from '@ruimte/contracts';
+import { ruimteHome } from '@ruimte/service/runtime';
 import { readLocalSecret } from '../src/auth/local-secret.ts';
 
 /*
@@ -14,7 +14,7 @@ const { values } = parseArgs({
     options: {
         port: { type: 'string', default: '4210' },
         minutes: { type: 'string', default: '60' },
-        home: { type: 'string', default: process.env.RUIMTE_HOME ?? join(homedir(), '.ruimte') }
+        home: { type: 'string', default: ruimteHome() }
     },
     strict: true
 });
@@ -23,18 +23,24 @@ const folder = join(values.home, 'processes');
 await mkdir(folder, { recursive: true });
 const file = join(folder, `calibration-${new Date().toISOString().replace(/[:.]/g, '-')}.jsonl`);
 
-const secret = (await readLocalSecret(values.home)) ?? '';
+const secret = await readLocalSecret(values.home);
+
+if (secret === null) {
+    console.error(`There is no local key in ${values.home}, so no daemon runs from that home`);
+    process.exit(1);
+}
+
 // The local secret goes in the Authorization header, the only place the daemon takes it from.
 const socketOptions: Bun.WebSocketOptions = { headers: { authorization: `Bearer ${secret}` } };
 const socket = new WebSocket(`ws://127.0.0.1:${values.port}/ws`, socketOptions as unknown as string[]);
-const pending = new Map<string, (result: unknown) => void>();
+const pending = new Map<string, { resolve(result: unknown): void; reject(reason: Error): void }>();
 let alerts: ProcessesAlerts['alerts'] = [];
 let lines = 0;
 
 function request<T>(type: string, payload: unknown): Promise<T> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const id = crypto.randomUUID();
-        pending.set(id, (result) => resolve(result as T));
+        pending.set(id, { resolve: (result) => resolve(result as T), reject });
         socket.send(JSON.stringify({ id, type, payload }));
     });
 }
@@ -60,10 +66,22 @@ async function record(sample: ProcessesSampleEvent): Promise<void> {
 }
 
 socket.onmessage = (message) => {
-    const frame = JSON.parse(String(message.data)) as { id?: string; ok?: boolean; result?: unknown; event?: string; payload?: unknown };
-    if (frame.id !== undefined && pending.has(frame.id)) {
-        pending.get(frame.id)!(frame.result);
-        pending.delete(frame.id);
+    const frame = JSON.parse(String(message.data)) as {
+        id?: string;
+        ok?: boolean;
+        result?: unknown;
+        error?: { message: string };
+        event?: string;
+        payload?: unknown;
+    };
+    const asked = frame.id === undefined ? undefined : pending.get(frame.id);
+    if (asked) {
+        pending.delete(frame.id!);
+        if (frame.ok) {
+            asked.resolve(frame.result);
+        } else {
+            asked.reject(new Error(frame.error?.message ?? 'The daemon refused a request without a reason'));
+        }
     } else if (frame.event === 'processes.sample') {
         void record(frame.payload as ProcessesSampleEvent);
     } else if (frame.event === 'processes.alerts') {

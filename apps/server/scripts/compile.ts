@@ -98,6 +98,14 @@ const nativeDir = join(outDir, 'native');
 // A removed helper must not survive an incremental build.
 await rm(nativeDir, { recursive: true, force: true });
 await mkdir(nativeDir, { recursive: true });
+
+/* Copies a helper the daemon starts into `native` under its own name. */
+async function placeExecutable(source: string): Promise<void> {
+    const placed = join(nativeDir, basename(source));
+    await copyFile(source, placed);
+    await chmod(placed, 0o755);
+}
+
 const rustTarget = `${values.arch === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darwin`;
 
 // The daemon and every native helper write to places of their own, so they build side by side.
@@ -119,17 +127,11 @@ if (values.os === 'mac') {
 
     const middleware = Bun.resolveSync('serve-sim/middleware', root);
     await copyFile(join(dirname(middleware), 'native', 'serve-sim-native.node'), join(nativeDir, 'serve-sim-native.node'));
-    const axHelper = join(nativeDir, 'serve-sim-ax-settings');
-    await copyFile(join(dirname(middleware), 'simax', 'serve-sim-ax-settings'), axHelper);
-    await chmod(axHelper, 0o755);
+    await placeExecutable(join(dirname(middleware), 'simax', 'serve-sim-ax-settings'));
     // Runs inside an iPhone Duo simulator for its hinge and buttons; the 3D preview beside it in the package is not used.
-    const duoHelper = join(nativeDir, 'serve-sim-duo-hid');
-    await copyFile(join(dirname(middleware), 'simduo', 'serve-sim-duo-hid'), duoHelper);
-    await chmod(duoHelper, 0o755);
+    await placeExecutable(join(dirname(middleware), 'simduo', 'serve-sim-duo-hid'));
     // The camera feed of a simulator: the helper writes the frames, and an app launched with the library reads them.
-    const cameraHelper = join(nativeDir, 'serve-sim-camera-helper');
-    await copyFile(join(dirname(middleware), 'simcam', 'serve-sim-camera-helper'), cameraHelper);
-    await chmod(cameraHelper, 0o755);
+    await placeExecutable(join(dirname(middleware), 'simcam', 'serve-sim-camera-helper'));
     await copyFile(join(dirname(middleware), 'simcam', 'libSimCameraInjector.dylib'), join(nativeDir, 'libSimCameraInjector.dylib'));
 
     // Apple Speech exists only on macOS, so a Linux or Windows build has no helper and reports Speech to Text as unavailable.
@@ -148,9 +150,7 @@ if (values.os === 'mac') {
             if (exitCode !== 0) {
                 return exitCode;
             }
-            const speechHelper = join(nativeDir, 'speech-bridge');
-            await copyFile(speechBuilt, speechHelper);
-            await chmod(speechHelper, 0o755);
+            await placeExecutable(speechBuilt);
             return 0;
         })
     );

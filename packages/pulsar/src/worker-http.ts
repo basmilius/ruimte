@@ -11,7 +11,7 @@
 export const DESKTOP_APP_SCHEME = 'app';
 export const DESKTOP_APP_ORIGIN = `${DESKTOP_APP_SCHEME}://ruimte`;
 
-export const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/;
+const LOOPBACK_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/;
 
 type ResponseHeaders = ConstructorParameters<typeof Headers>[0];
 
@@ -24,6 +24,17 @@ export function json(body: unknown, status = 200, headers: ResponseHeaders = {})
 /* The answer for an error code of one vocabulary, with the status that vocabulary gives that code. */
 export function failureOf<Code extends string>(statusOf: Readonly<Record<Code, number>>): (code: Code, message: string, headers?: ResponseHeaders) => Response {
     return (code, message, headers = {}) => json({ error: { code, message } }, statusOf[code], headers);
+}
+
+/* A copy, since the headers of a response that came from a fetch are fixed. */
+export function withHeaders(response: Response, added: Readonly<Record<string, string>>): Response {
+    const headers = new Headers(response.headers);
+
+    for (const [name, value] of Object.entries(added)) {
+        headers.set(name, value);
+    }
+
+    return new Response(response.body, { status: response.status, headers });
 }
 
 /*

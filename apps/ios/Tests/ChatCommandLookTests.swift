@@ -91,7 +91,7 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(
             RuimteCommandLook.detailParts(run, names: names),
             [
-                .text("read "), .name(lexer, word: "chat-ab12"), .text(" --view "), .name(werk, word: "main"),
+                .text("read "), .name(lexer), .text(" --view "), .name(werk),
                 .text(" note-x9 term-zz main"),
             ])
         XCTAssertEqual(RuimteCommandLook.detailParts(run, names: [:]), [.text(run.detail)])
@@ -113,36 +113,14 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(label[label.range(of: "Ruimte")!].inlinePresentationIntent, .stronglyEmphasized)
     }
 
-    func testAGroupReadsAsTheDesktopWritesIt() {
-        let edit = { (path: String) in self.tool("Edit", ["file_path": .string(path)]) }
-        XCTAssertEqual(ChatToolPresentation.groupLabel([edit("a"), edit("a"), edit("b")]).text, "Edited 2 files")
-        XCTAssertEqual(
-            ChatToolPresentation.groupLabel([tool("Write", [:]), tool("Write", [:])]).text, "Wrote 2 files")
-        XCTAssertEqual(
-            ChatToolPresentation.groupLabel([edit("a"), tool("Write", ["file_path": .string("b")])]).text,
-            "Edited 2 files")
-        XCTAssertEqual(ChatToolPresentation.groupLabel([tool("Skill", [:]), tool("Skill", [:])]).text, "Used 2 skills")
-        XCTAssertEqual(
-            ChatToolPresentation.groupLabel([tool("TodoWrite", [:]), tool("TodoWrite", [:])]).text, "Updated 2 plans")
-        XCTAssertEqual(
-            ChatToolPresentation.groupLabel([tool("mcp__x", [:]), tool("mcp__x", [:])]).text, "mcp__x 2 calls")
-        XCTAssertEqual(ChatToolPresentation.groupLabel([tool("Read", [:]), tool("Grep", [:])]).text, "2 tool calls")
-    }
-
-    func testPowerShellIsAShellInTheSentenceOfBash() {
-        let shell = { (name: String) in self.tool(name, ["command": .string("Get-ChildItem")]) }
-        XCTAssertEqual(ChatToolPresentation.icon("PowerShell"), "terminal")
+    func testAPowerShellCallReadsAsOneOfBash() {
         XCTAssertEqual(
             ChatToolPresentation.summary(
                 name: "PowerShell", input: .object(["command": .string("ls"), "description": .string("List files")])),
             "List files")
-        XCTAssertEqual(ChatToolBody.shellCommand(name: "PowerShell", input: shell("PowerShell").input), "Get-ChildItem")
         XCTAssertEqual(
-            ChatToolPresentation.groupLabel([shell("PowerShell"), shell("PowerShell")]).text, "Ran 2 commands")
-        XCTAssertEqual(ChatToolPresentation.groupLabel([shell("Bash"), shell("PowerShell")]).text, "2 tool calls")
-        XCTAssertEqual(
-            ChatToolPresentation.turnSummary([shell("Bash"), shell("PowerShell")]),
-            [ChatToolSentence(text: "Ran 2 commands")])
+            ChatToolBody.shellCommand(name: "PowerShell", input: .object(["command": .string("Get-ChildItem")])),
+            "Get-ChildItem")
     }
 
     func testAFoldedTurnCountsRuimteCallsByThePartTheyWorkOn() {
@@ -162,18 +140,9 @@ final class ChatCommandLookTests: XCTestCase {
             "· Read 1 file · Used Ruimte Canvas 2 times · Ran 2 commands · 1 other tool call")
     }
 
-    @MainActor func testEveryToolHasTheMarkTheDesktopGivesIt() {
-        let icons = [
-            "Read": "eye", "NotebookRead": "eye", "Edit": "square-pen", "MultiEdit": "square-pen",
-            "Write": "square-pen", "NotebookEdit": "square-pen", "ApplyPatch": "square-pen", "Bash": "terminal",
-            "Grep": "search", "Glob": "folder-search", "WebFetch": "globe", "WebSearch": "globe", "Task": "bot",
-            "Agent": "bot", "Skill": "zap", "TodoWrite": "list-todo", "Workflow": "workflow",
-            "ImageGeneration": "image", "mcp__github__issue": "hammer", "Unknown": "wrench",
-        ]
-        for (name, icon) in icons {
-            XCTAssertEqual(ChatToolPresentation.icon(name), icon, name)
-            XCTAssertNotNil(LucideIcon.icon(named: icon), icon)
-        }
+    @MainActor func testAGeneratedImageAndACallOfRuimteHaveMarksOfTheirOwn() {
+        XCTAssertEqual(ChatToolPresentation.icon("ImageGeneration"), "image")
+        XCTAssertNotNil(LucideNames.icon(named: "image"))
         XCTAssertEqual(ChatToolPresentation.mark(bash("ruimte-context node list")), .ruimte)
         XCTAssertEqual(ChatToolPresentation.mark(bash("ls")), .lucide("terminal"))
     }
@@ -200,10 +169,12 @@ final class ChatCommandLookTests: XCTestCase {
         let call = #"ruimte-context notify chat-b --text "first\nsecond""#
         XCTAssertEqual(
             notify(call, output: "notified\tchat-b\tnow\tdetail\tLead"),
-            ChatAgentSent(to: "chat-b", title: "Lead", hint: nil, text: "first\nsecond", state: .delivered, reason: nil))
+            ChatAgentSent(to: "chat-b", title: "Lead", hint: nil, text: "first\nsecond", state: .delivered, reason: nil)
+        )
         XCTAssertEqual(notify(call, output: "notified\tchat-b\twaiting\tdetail")?.state, .waiting)
         XCTAssertEqual(notify(call, output: nil, state: "running")?.state, .sending)
-        XCTAssertEqual(notify(call, output: "Exit code 3\nrefused\tnot-an-agent\tmessage", state: "error")?.state, .failed)
+        XCTAssertEqual(
+            notify(call, output: "Exit code 3\nrefused\tnot-an-agent\tmessage", state: "error")?.state, .failed)
         XCTAssertNotNil(notify(call, output: "Exit code 3\nrefused\tnot-an-agent\tmessage", state: "error")?.reason)
         XCTAssertNil(notify(call, output: "refused\tnew-code\tmessage", state: "error")?.reason)
         XCTAssertNil(notify(call, output: ""))
@@ -211,7 +182,8 @@ final class ChatCommandLookTests: XCTestCase {
 
     func testANotifyFedAHeredocSaysItsLinesUnlessTheShellFillsThemIn() {
         let answer = "notified\tchat-b\tnow\tdetail"
-        XCTAssertEqual(notify("ruimte-context notify chat-b --text - <<'EOF'\ncosts $5\nEOF", output: answer)?.text, "costs $5\n")
+        XCTAssertEqual(
+            notify("ruimte-context notify chat-b --text - <<'EOF'\ncosts $5\nEOF", output: answer)?.text, "costs $5\n")
         XCTAssertNil(notify("ruimte-context notify chat-b --text - <<EOF\ncosts $PRICE\nEOF", output: answer))
     }
 
@@ -219,7 +191,9 @@ final class ChatCommandLookTests: XCTestCase {
         let answer = "notified\tchat-b\tnow\tdetail"
         XCTAssertNil(notify(#"cd x && ruimte-context notify chat-b --text "hi""#, output: answer))
         XCTAssertNil(notify(#"ruimte-context notify chat-b --text "$MESSAGE""#, output: answer))
-        XCTAssertNil(notify(#"ruimte-context notify chat-b --text "a"; ruimte-context notify chat-c --text "b""#, output: answer))
+        XCTAssertNil(
+            notify(#"ruimte-context notify chat-b --text "a"; ruimte-context notify chat-c --text "b""#, output: answer)
+        )
         XCTAssertNil(notify("echo hi | ruimte-context notify chat-b --text -", output: answer))
         XCTAssertNil(notify(#"ruimte-context answer chat-b --text "hi""#, output: answer))
         XCTAssertEqual(notify("ruimte-context notify chat-b --text 'costs $5'", output: answer)?.text, "costs $5")
@@ -280,13 +254,15 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(ChatMcpCall.of(titled, servers: ["github", "ruimte"])?.server, "ruimte")
         let foreign = tool("mcp__other__node_list", ["description": .string("ruimte__node_list")])
         XCTAssertNil(ChatMcpCall.of(foreign, servers: ["ruimte"]))
-        XCTAssertNil(ChatMcpCall.of(tool("other/node_list", ["description": .string("ruimte__node_list")]), servers: ["ruimte"]))
+        XCTAssertNil(
+            ChatMcpCall.of(tool("other/node_list", ["description": .string("ruimte__node_list")]), servers: ["ruimte"]))
         let longer = ChatMcpCall.of(tool("mcp__ruimte__dev__node_list", [:]), servers: ["ruimte", "ruimte__dev"])
         XCTAssertEqual(longer.map { [$0.server, $0.tool] }, ["ruimte__dev", "node_list"])
         XCTAssertNil(ChatMcpCall.of(tool("Edit", ["description": .string("ruimte__node_list")]), servers: ["ruimte"]))
         XCTAssertNil(
             ChatMcpCall.of(
-                tool("Read", ["description": .string("ruimte__node_list"), "file_path": .string("/a")]), servers: ["ruimte"]))
+                tool("Read", ["description": .string("ruimte__node_list"), "file_path": .string("/a")]),
+                servers: ["ruimte"]))
     }
 
     func testGrokAnswersComeOutOfTheirEnvelopeWhateverTheOrderOfItsKeys() {
@@ -301,7 +277,8 @@ final class ChatCommandLookTests: XCTestCase {
             "input": .object([:]), "state": .string("done"),
             "output": .string(#"{"type":"Other","output":{"OkayOutput":"x"}}"#),
         ]).chatTool
-        XCTAssertEqual(ChatMcpCall.of(other, servers: ["ruimte"])?.output, #"{"type":"Other","output":{"OkayOutput":"x"}}"#)
+        XCTAssertEqual(
+            ChatMcpCall.of(other, servers: ["ruimte"])?.output, #"{"type":"Other","output":{"OkayOutput":"x"}}"#)
     }
 
     func testAnMcpResultShowsItsTextOnceWithoutItsMetadata() {
@@ -310,7 +287,8 @@ final class ChatCommandLookTests: XCTestCase {
             + #""structuredContent":{"n":1},"_meta":{"trace":"x"}}"#
         XCTAssertEqual(ChatToolPresentation.resultText(result), "one\ntwo")
         let structured = #"{"content":[],"structuredContent":{"a":"x","b":[1,0.5]}}"#
-        XCTAssertEqual(ChatToolPresentation.resultText(structured), "{\n  \"a\": \"x\",\n  \"b\": [\n    1,\n    0.5\n  ]\n}")
+        XCTAssertEqual(
+            ChatToolPresentation.resultText(structured), "{\n  \"a\": \"x\",\n  \"b\": [\n    1,\n    0.5\n  ]\n}")
         let other = [
             #"{"content":[{"type":"text","text":"a"}],"path":"notes.json"}"#, #"{"content":"plain"}"#,
             #"{"content":[]}"#, #"{"content":[1]}"#, "[1]", #"{"cut"#,
@@ -334,7 +312,7 @@ final class ChatCommandLookTests: XCTestCase {
         )
         let werk = ChatCommandName(name: "Werk", icon: "frame", view: true)
         XCTAssertEqual(
-            RuimteCommandLook.detailParts(run, names: ["main": werk]).last, .name(werk, word: "main"))
+            RuimteCommandLook.detailParts(run, names: ["main": werk]).last, .name(werk))
         let device = RuimteCommandLook.run(
             of: tool("ruimte/device_shot", ["device": .string("iphone"), "wait": .number(3)]))
         XCTAssertEqual(device.map { Line($0.label, $0.detail) }, Line("Device", "shot device=iphone wait=3"))

@@ -1,28 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
-import { BrokerPeer, BrokerServerFrameSchema, type BrokerRole, type BrokerServerFrame, type SignalEnvelope } from '@ruimte/pulsar';
+import { BrokerPeer, BrokerServerFrameSchema, type BrokerRole, type BrokerServerFrame } from '@ruimte/pulsar';
 import { DEFAULT_LIMITS, type BrokerLimits } from './config.ts';
 import { startBroker, type RunningBroker } from './server.ts';
+import { answer, newKey, offer, signWith, type TestKey } from './testing/peer-fixtures.ts';
 
 /*
  * Only what `startBroker` adds to `Broker`: the WebSocket handlers that feed it, the HTTP answers
  * around the upgrade and the health route. The rules themselves are tested without sockets in
  * `broker.test.ts`.
  */
-
-interface TestKey {
-    publicKey: string;
-    privateKey: KeyObject;
-}
-
-function newKey(): TestKey {
-    const pair = generateKeyPairSync('ed25519');
-    return { publicKey: (pair.publicKey.export({ format: 'jwk' }) as { x: string }).x, privateKey: pair.privateKey };
-}
-
-function signWith(key: TestKey, message: string): string {
-    return sign(null, Buffer.from(message), key.privateKey).toString('base64url');
-}
 
 async function waitUntil(label: string, ready: () => boolean, timeoutMs = 3_000): Promise<void> {
     const deadline = Date.now() + timeoutMs;
@@ -85,11 +71,12 @@ function connect(broker: RunningBroker, role: BrokerRole, key: TestKey) {
         state.frames.push(BrokerServerFrameSchema.parse(JSON.parse(String(message.data))));
         void peer.receive(String(message.data));
     };
-    return { peer, state, key };
+    return { socket, peer, state, key };
 }
 
-const offer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'offer', sdp: 'v=0\r\na=fingerprint:sha-256 AA' } };
-const answer: SignalEnvelope = { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0\r\na=fingerprint:sha-256 BB' } };
+async function healthOf(broker: RunningBroker): Promise<unknown> {
+    return (await fetch(`http://127.0.0.1:${broker.port}/health`)).json();
+}
 
 function relayedTo(state: { frames: BrokerServerFrame[] }) {
     return state.frames.filter((frame) => frame.type === 'relayed');
@@ -101,7 +88,7 @@ describe('the broker over real sockets', () => {
         const machine = connect(broker, 'machine', newKey());
         const client = connect(broker, 'client', newKey());
         await waitUntil('both peers to be ready', () => machine.state.ready && client.state.ready);
-        expect(broker.broker.counts).toEqual({ sockets: 2, machines: 1, clients: 1 });
+        expect(await healthOf(broker)).toEqual({ status: 'ok', sockets: 2, machines: 1, clients: 1 });
 
         await client.peer.relay(machine.key.publicKey, offer);
         await waitUntil('the offer to arrive', () => relayedTo(machine.state).length === 1);
@@ -110,6 +97,22 @@ describe('the broker over real sockets', () => {
         await machine.peer.relay(client.key.publicKey, answer);
         await waitUntil('the answer to arrive', () => relayedTo(client.state).length === 1);
         expect(relayedTo(client.state)[0]).toMatchObject({ from: machine.key.publicKey, envelope: answer });
+    });
+
+    test('a frame of the size cap is read, and one byte more closes the socket', async () => {
+        const broker = start({ maxMessageBytes: 2048 });
+        const { socket, state } = connect(broker, 'client', newKey());
+        await waitUntil('the client to be ready', () => state.ready);
+
+        const closed = new Promise<CloseEvent>((resolve) => {
+            socket.onclose = resolve;
+        });
+
+        socket.send('x'.repeat(2048));
+        await waitUntil('the frame to be refused', () => state.frames.some((frame) => frame.type === 'error' && frame.code === 'bad-frame'));
+        expect(socket.readyState).toBe(WebSocket.OPEN);
+        socket.send('x'.repeat(2049));
+        expect((await closed).code).toBe(1009);
     });
 
     test('an address over its limit is refused at the upgrade with a Retry-After', async () => {
@@ -125,8 +128,7 @@ describe('the broker over real sockets', () => {
         const broker = start();
         const machine = connect(broker, 'machine', newKey());
         await waitUntil('the machine to be ready', () => machine.state.ready);
-        const health = await fetch(`http://127.0.0.1:${broker.port}/health`);
-        expect(await health.json()).toEqual({ status: 'ok', sockets: 1, machines: 1, clients: 0 });
+        expect(await healthOf(broker)).toEqual({ status: 'ok', sockets: 1, machines: 1, clients: 0 });
         expect((await fetch(`http://127.0.0.1:${broker.port}/anything`)).status).toBe(404);
     });
 });

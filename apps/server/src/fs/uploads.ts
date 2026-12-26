@@ -15,7 +15,7 @@ class UploadError extends CodedError<UploadErrorCode> {}
 const MAX_UPLOADS_PER_CLIENT = 4;
 
 /* What one client's unfinished uploads of one pool may hold in memory together; a new one pushes out its oldest until it fits. */
-export const MAX_UPLOAD_BYTES_PER_CLIENT = 2 * FS_WRITE_MAX_BYTES;
+const MAX_UPLOAD_BYTES_PER_CLIENT = 2 * FS_WRITE_MAX_BYTES;
 
 /* An upload that heard nothing for this long is gone, so a client that stopped halfway costs nothing for long. */
 export const UPLOAD_IDLE_MS = 2 * 60_000;
@@ -61,13 +61,7 @@ export class Uploads<Target> {
         const upload = this.ownUpload(clientId, uploadId);
         const piece = Buffer.from(data, 'base64');
 
-        if (
-            !Number.isSafeInteger(offset) ||
-            offset < 0 ||
-            piece.byteLength === 0 ||
-            piece.byteLength > FS_WRITE_PIECE_BYTES ||
-            offset + piece.byteLength > upload.bytes.byteLength
-        ) {
+        if (piece.byteLength === 0 || piece.byteLength > FS_WRITE_PIECE_BYTES || offset + piece.byteLength > upload.bytes.byteLength) {
             throw new UploadError('upload-invalid', 'That piece does not fit the upload');
         }
 
@@ -116,19 +110,6 @@ export class Uploads<Target> {
                 this.forget(uploadId);
             }
         }
-    }
-
-    /* The bytes a client's unfinished uploads hold. */
-    heldBy(clientId: string): number {
-        let held = 0;
-
-        for (const upload of this.uploads.values()) {
-            if (upload.clientId === clientId) {
-                held += upload.bytes.byteLength;
-            }
-        }
-
-        return held;
     }
 
     private makeRoom(clientId: string, pool: string, size: number): void {

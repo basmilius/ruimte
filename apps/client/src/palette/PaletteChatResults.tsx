@@ -1,5 +1,5 @@
 import { CliMark } from '@adecore/agents-react/providers';
-import { CommandPalette, Icon, RelativeTime } from '@adecore/ui';
+import { CommandPalette, Icon, RelativeTime, Tooltip } from '@adecore/ui';
 import type { ChatExternalSession, ChatSearchHit } from '@ruimte/contracts';
 import { MessageSquare, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -67,5 +67,25 @@ export function ExternalLabel() {
             <Icon icon={Terminal} size={14} className="shrink-0" />
             <span>{t('palette.externalSessions')}</span>
         </span>
+    );
+}
+
+/* What could not be read, in the footer after what was, with each reason in the tooltip. */
+export function FooterFailures({ label, reasons }: { label: string; reasons: readonly string[] }) {
+    return (
+        <>
+            {' · '}
+            <Tooltip
+                label={
+                    <span className="flex flex-col gap-0.5">
+                        {reasons.map((reason, i) => (
+                            <span key={i}>{reason}</span>
+                        ))}
+                    </span>
+                }
+            >
+                <span className="text-status-error">{label}</span>
+            </Tooltip>
+        </>
     );
 }

@@ -1,5 +1,5 @@
 import type { UiMapSource } from '@adecore/agents-react';
-import { MAPS_URL, type MapsTicket } from '@ruimte/pulsar';
+import { MAPS_TICKET_LIFETIME_MS, MAPS_URL, type MapsTicket } from '@ruimte/pulsar';
 
 // A ticket is asked for again this long before it ends, so a map being panned never meets the end of one.
 const REFRESH_MARGIN_MS = 5 * 60_000;
@@ -7,14 +7,14 @@ const REFRESH_MARGIN_MS = 5 * 60_000;
 // The shortest wait before a renewal, so a ticket that arrives nearly over cannot start a loop.
 const MIN_RENEW_DELAY_MS = 30_000;
 
-// What a ticket lasts when the address book does not say when it issued it; the lifetime a client accepts is capped at twice that.
-const DEFAULT_LIFETIME_MS = 3_600_000;
+// The longest a ticket is taken to last, whatever it says.
+const MAX_LIFETIME_MS = 2 * MAPS_TICKET_LIFETIME_MS;
 
 // After a failed ask the next one waits this long, doubling with every failure in a row up to the cap, so a service that is down is not asked for with every tile.
 const RETRY_AFTER_FAILURE_MS = 60_000;
 const MAX_RETRY_MS = 10 * 60_000;
 
-type MapTicketState = { state: 'none' } | { state: 'ready'; ticket: MapsTicket } | { state: 'failed'; since: number };
+type MapTicketState = { state: 'none' } | { state: 'ready'; ticket: MapsTicket } | { state: 'failed' };
 
 interface MapTicketsOptions {
     /* One ask of the address book for a ticket, with the session of the person signed in. */
@@ -35,8 +35,7 @@ interface Held {
 
 /* A ticket as the client keeps it: its lifetime counted from its arrival, so a clock that is wrong in either direction changes nothing. */
 function held(ticket: MapsTicket, arrived: number): Held {
-    const stated = ticket.issuedAt === undefined ? DEFAULT_LIFETIME_MS : ticket.expiresAt - ticket.issuedAt;
-    const lifetime = Math.min(Math.max(stated, 2 * MIN_RENEW_DELAY_MS), 2 * DEFAULT_LIFETIME_MS);
+    const lifetime = Math.min(Math.max(ticket.expiresAt - ticket.issuedAt, 2 * MIN_RENEW_DELAY_MS), MAX_LIFETIME_MS);
     return { ticket, validUntil: arrived + lifetime, renewAt: arrived + Math.max(MIN_RENEW_DELAY_MS, lifetime - REFRESH_MARGIN_MS, lifetime / 2) };
 }
 
@@ -153,7 +152,7 @@ export class MapTickets {
         if (this.current !== null && this.current.validUntil > this.options.now()) {
             return { state: 'ready', ticket: this.current.ticket };
         }
-        return this.failedAt === null ? { state: 'none' } : { state: 'failed', since: this.failedAt };
+        return { state: this.failedAt === null ? 'none' : 'failed' };
     }
 
     private publish(): void {

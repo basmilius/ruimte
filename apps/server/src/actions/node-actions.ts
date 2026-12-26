@@ -1,7 +1,6 @@
 import { basename } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
-import { isWithin } from '@adecore/utils/path';
-import { ActionRefusal, type ActionHandlers, type ActionInput, type ActionName, type ActionOutput } from '@ruimte/actions';
+import { withLine, type ActionHandlers, type ActionInput, type ActionName, type ActionOutput } from '@ruimte/actions';
 import {
     DEFAULT_TITLES,
     NODE_ACCENT_NAMES,
@@ -20,6 +19,7 @@ import {
     joinGroupUnder,
     lineEndOf,
     nodeChats,
+    rectBeside,
     spellsOutMembers,
     storedPathOf,
     withMemberIds,
@@ -39,8 +39,8 @@ import { isChatView } from '../canvas/chat-view.ts';
 import { anchorOf, settled, sideSpot, sizeGiven } from '../canvas/layout.ts';
 import { ownEnd } from '../canvas/links.ts';
 import { EVERY_KIND_LINE, KIND_FIELDS, REQUIRED_FIELD, kindLine, type KindField } from '../canvas/node-kinds.ts';
-import { MAX_CANVAS_NODES, NEW_NODE, NOT_A_GROUP, canvasFull, nodeLines, nodesNamed, openingEdge } from '../canvas/nodes.ts';
-import { containersOf, groupMembers, placeBeside, placeFree } from '../canvas/placement.ts';
+import { MAX_CANVAS_NODES, NEW_NODE, NOT_A_GROUP, canvasFull, nodeLines, nodesNamed, openingEdge, withoutNodes } from '../canvas/nodes.ts';
+import { containersOf, groupMembers, placeFree } from '../canvas/placement.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
 import { newId } from '../projects/ids.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
@@ -122,13 +122,6 @@ function writableLines(canvas: ProjectCanvasView, call: AgentCall, chatView: boo
     });
 }
 
-function withLine(body: string, text: string): string {
-    if (body === '') {
-        return text;
-    }
-    return `${body}${body.endsWith('\n') ? '' : '\n'}${text}`;
-}
-
 /*
  * The lines between the caller and what the frame now holds, which the one line into the group says
  * in their place. Both ends have to be the caller's, the rule `link_delete` follows, either way round.
@@ -149,12 +142,11 @@ function renamedOn(content: ProjectContent, canvas: ProjectCanvasView, nodeId: s
         throw new ToolRefusal('unknown-node', `${nodeId} is not a renameable node on ${canvas.id}`);
     }
     const previousName = node.title;
-    const previousSource = node.titleSource ?? null;
-    const changed = previousName !== name || previousSource !== 'user';
+    const changed = previousName !== name || node.titleSource !== 'user';
     const nodes = changed
         ? canvas.nodes.map((candidate) => (candidate.id === nodeId ? { ...candidate, title: name, titleSource: 'user' as const } : candidate))
         : canvas.nodes;
-    return { canvas: changed ? { ...canvas, nodes } : canvas, kind: node.kind, previousName, previousSource, changed };
+    return { canvas: changed ? { ...canvas, nodes } : canvas, kind: node.kind, previousName, changed };
 }
 
 /* A note written on the canvas as it stands, refused for anything but a note the caller may write in. */
@@ -378,7 +370,7 @@ async function createNodes(call: ServerActionCall, viewId: string, specs: readon
                         : corner !== null
                           ? { ...corner, ...size }
                           : anchor
-                            ? placeBeside(anchor, size)
+                            ? rectBeside(anchor, size, 'right')
                             : spec.at != null
                               ? { x: Math.round(spec.at.x - size.w / 2), y: Math.round(spec.at.y - size.h / 2), ...size }
                               : placeFree(canvas.nodes, size, caller);
@@ -406,7 +398,7 @@ async function createNodes(call: ServerActionCall, viewId: string, specs: readon
                 ...(spec.color == null ? {} : { accent: spec.color }),
                 ...(spec.content == null ? {} : { body: spec.content }),
                 ...(url === undefined ? {} : { url }),
-                ...(path === undefined ? {} : { path: isWithin(place.folder, path) ? storedPathOf(place.folder, path) : path }),
+                ...(path === undefined ? {} : { path: storedPathOf(place.folder, path) }),
                 ...(spec.source == null ? {} : { viewId: spec.source }),
                 ...(device === undefined ? {} : { device }),
                 ...(cwd === undefined ? {} : { cwd }),
@@ -483,30 +475,10 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
     'node.rename': async ({ viewId, nodeId, name }, { context }) => {
         const { host, place } = context;
         return host.projects.mutate(place.projectId, (content) => {
-            const renamed = renamedOn(content, canvasNamed(content, viewId), nodeId, name);
-            const { previousName, previousSource, changed } = renamed;
+            const { canvas, kind, previousName, changed } = renamedOn(content, canvasNamed(content, viewId), nodeId, name);
             return {
-                content: changed ? withCanvas(content, renamed.canvas) : null,
-                result: {
-                    output: { viewId, nodeId, kind: renamed.kind, previousName, name, changed },
-                    ...(changed
-                        ? {
-                              undo: async () => {
-                                  await host.projects.mutate(place.projectId, (current) => {
-                                      const currentCanvas = current.views.find((view): view is ProjectCanvasView => view.id === viewId && isCanvasView(view));
-                                      const currentNode = currentCanvas?.nodes.find((candidate) => candidate.id === nodeId);
-                                      if (!currentCanvas || !currentNode || currentNode.title !== name || currentNode.titleSource !== 'user') {
-                                          throw new ActionRefusal('stale-undo', `${name} is no longer the current title of this node`);
-                                      }
-                                      const restored = currentCanvas.nodes.map((candidate) =>
-                                          candidate.id === nodeId ? { ...candidate, title: previousName, titleSource: previousSource ?? undefined } : candidate
-                                      );
-                                      return { content: withCanvas(current, { ...currentCanvas, nodes: restored }), result: undefined };
-                                  });
-                              }
-                          }
-                        : {})
-                }
+                content: changed ? withCanvas(content, canvas) : null,
+                result: { output: { viewId, nodeId, kind, previousName, name, changed } }
             };
         });
     },
@@ -532,7 +504,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
         const anyNode = host.machine.agentsDeleteAnyView;
         const ids = [...new Set(nodeIds)];
         return host.projects.mutate(place.projectId, async (content) => {
-            // A node on no canvas at all is refused before the canvas is read: the CLI finds the canvas by the node.
+            // Before the canvas is read: the `node_delete` tool finds it by the node, so the id it passes may be no canvas at all.
             const canvases = content.views.filter(isCanvasView);
             for (const id of ids) {
                 if (!canvases.some((view) => view.nodes.some((node) => node.id === id))) {
@@ -573,18 +545,6 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
                 gone.add(id);
             }
 
-            const edges = canvas.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to));
-            // A group that spells out its members loses the ones that go.
-            const nodes = canvas.nodes
-                .filter((candidate) => !gone.has(candidate.id))
-                .map((candidate) =>
-                    candidate.memberIds?.some((member) => gone.has(member))
-                        ? withMemberIds(
-                              candidate,
-                              candidate.memberIds.filter((member) => !gone.has(member))
-                          )
-                        : candidate
-                );
             const removed = going.map((node) => ({
                 nodeId: node.id,
                 kind: node.kind,
@@ -604,7 +564,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
                 }
             }
             return {
-                content: withCanvas(content, { ...canvas, nodes, edges }),
+                content: withCanvas(content, withoutNodes(canvas, gone)),
                 result: { output: { viewId: canvas.id, view: canvas.name, nodeIds: ids, nodes: going.map((node) => node.title), removed } }
             };
         });

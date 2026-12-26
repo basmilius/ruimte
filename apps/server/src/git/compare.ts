@@ -3,22 +3,11 @@ import { GIT_BLOB_MAX_BYTES, type GitBlobResult, type GitCompareMode, type GitCo
 import { languageOf } from '../disk/language-of.ts';
 import { diffCommits } from './diff.ts';
 import { readRangeLog } from './log.ts';
-import { GitError, LEAVE_NOTHING_OUT, git, runGit, runGitBytes, toplevel, verifyRev, type GitResult, type LeftOut } from './run.ts';
+import { GitError, LEAVE_NOTHING_OUT, git, pinCommit, runGit, runGitBytes, toplevel, type GitResult, type LeftOut } from './run.ts';
 
 const KEEP_BOM = new TextDecoder('utf-8', { ignoreBOM: true });
 // The first page of each side that `git.compare` answers with.
 const PAGE_SIZE = 30;
-
-/* The commit a ref, tag or commit id names, or an error that says which name failed. */
-async function pinCommit(top: string, ref: string): Promise<string> {
-    const commit = await verifyRev(`${ref}^{commit}`, top);
-
-    if (commit === null) {
-        throw new GitError('ref-not-found', `${ref} does not name a commit in this repository.`);
-    }
-
-    return commit;
-}
 
 async function mergeBaseOf(top: string, fromCommit: string, toCommit: string): Promise<string> {
     return mergeBaseFrom(await runGit(['merge-base', '--all', fromCommit, toCommit], top));

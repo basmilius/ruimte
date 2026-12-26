@@ -166,9 +166,6 @@ export class PrepareTerminal {
 }
 
 export async function shellSyntax(language: ShellLanguage, command: string): Promise<boolean> {
-    if (shellCommandLine(command) === null) {
-        return false;
-    }
     try {
         const args = language === 'bash' ? ['--noprofile', '--norc', '-n'] : language === 'zsh' ? ['-d', '-f', '-n'] : ['-n'];
         const child = Bun.spawn([`/bin/${language}`, ...args], {

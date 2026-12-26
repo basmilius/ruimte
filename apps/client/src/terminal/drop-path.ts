@@ -34,7 +34,7 @@ function windowsQuote(shell: string | undefined): (path: string) => string | nul
         case 'bash':
         case 'sh':
         case 'wsl':
-            return (path) => `'${path.replaceAll("'", `'\\''`)}'`;
+            return posixQuoted;
         default:
             return unknownShellQuoted;
     }

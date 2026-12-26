@@ -51,7 +51,7 @@ describe('refuseMissingNodes', () => {
         );
     });
 
-    test('an id this project has nowhere keeps the sentence it has always had', () => {
+    test('an id this project has nowhere is refused as an unknown node', () => {
         const refusal = refuseMissingNodes(content, ['ghost'], 'main', 'there is no node to rename', ['node\tchat-on-main\tchat\tPlanner']);
         expect(refusal.code).toBe('unknown-node');
         expect(refusal.message).toBe('ghost is not a node on main');

@@ -3,7 +3,11 @@ import { ActionRefusal, type ActionConfirmation } from './registry.ts';
 
 type Requests = readonly FromMachine<ChatRequestSummary>[] | undefined;
 
-/* One line of a question on a phone holds 500 characters, and nobody can judge a longer command by ear. */
+/* What the card of a confirmation on a phone holds (`VoiceActivityConfirmationSchema`); the daemon cuts the rest off without a mark. */
+const CARD_LINES = 4;
+const CARD_LINE_LENGTH = 500;
+
+/* Fits one line of the card, and nobody can judge a longer command by ear. */
 export const MAX_SPOKEN_COMMAND = 480;
 
 export interface SpokenApproval {
@@ -13,22 +17,29 @@ export interface SpokenApproval {
     whole: boolean;
 }
 
-/*
- * An approval as Voice may read it to a person: a command goes word for word, a change by its file alone. The
- * reason goes along, since it can say that the file lies outside the folders of the chat.
- */
+/* An approval as Voice may read it to a person: a command goes word for word, a change by its file alone. */
 export function spokenApproval(approval: FromMachine<ChatRequestApproval>): SpokenApproval {
+    const { lines, whole } = spokenLines(approval);
+
+    return { asks: lines.join('\n'), whole };
+}
+
+/*
+ * The call, then the reason the CLI gave, which can say that a file lies outside the folders of the chat. Each is
+ * a line of its own, since together they can run past one line of the card.
+ */
+function spokenLines(approval: FromMachine<ChatRequestApproval>): { lines: string[]; whole: boolean } {
     const said = spokenCall(approval);
     const reason = approval.reason?.trim() ?? '';
 
     if (reason === '') {
-        return said;
+        return { lines: [said.asks], whole: said.whole };
     }
 
     // The summary marks any part it cut short, and only a reason that fills its limit can be that part.
     const cut = approval.truncated === true && approval.reason!.length >= CHAT_REQUEST_LIMITS.description;
 
-    return { asks: `${said.asks}\nIt asks because: ${reason}`, whole: said.whole && !cut };
+    return { lines: [said.asks, `It asks because: ${reason}`], whole: said.whole && !cut };
 }
 
 function spokenCall(approval: FromMachine<ChatRequestApproval>): SpokenApproval {
@@ -104,6 +115,21 @@ export function answeredQuestions(
     return questions;
 }
 
+/* Text over as few lines of the card as hold it, broken between words. */
+function cardLines(text: string): string[] {
+    const lines: string[] = [];
+    let rest = text;
+
+    while (rest.length > CARD_LINE_LENGTH) {
+        const gap = Math.max(rest.lastIndexOf(' ', CARD_LINE_LENGTH), rest.lastIndexOf('\n', CARD_LINE_LENGTH));
+        const end = gap > 0 ? gap : CARD_LINE_LENGTH;
+        lines.push(rest.slice(0, end));
+        rest = rest.slice(end).trimStart();
+    }
+
+    return [...lines, rest];
+}
+
 export function answerConfirmation(chat: string, questions: readonly FromMachine<ChatQuestion>[], given: ReadonlyMap<string, string>): ActionConfirmation {
     return {
         title: `Send this answer to “${chat}”?`,
@@ -112,6 +138,21 @@ export function answerConfirmation(chat: string, questions: readonly FromMachine
             'The agent goes on with it; an answer cannot be taken back.'
         ]
     };
+}
+
+/* The same question for a phone, refused where its card cannot hold it whole. */
+export function cardAnswerConfirmation(chat: string, questions: readonly FromMachine<ChatQuestion>[], given: ReadonlyMap<string, string>): ActionConfirmation {
+    const { title, consequences } = answerConfirmation(chat, questions, given);
+    const lines = [...cardLines(consequences.slice(0, -1).join('\n')), ...consequences.slice(-1)];
+
+    if (lines.length > CARD_LINES) {
+        throw new ActionRefusal(
+            'answer-too-long',
+            'The questions and answers together are too long for one confirmation, so nothing was sent. Ask the user for shorter answers, or to answer in the app.'
+        );
+    }
+
+    return { title, consequences: lines };
 }
 
 /*
@@ -134,15 +175,15 @@ export function approvalConfirmation(
     if (decision === 'allow-always') {
         throw new ActionRefusal('allow-once-only', 'Voice allows a call once. A lasting rule is the user’s to set in the app.');
     }
-    const { asks, whole } = spokenApproval(approval);
+    const { lines, whole } = spokenLines(approval);
     if (!whole) {
         throw new ActionRefusal(
             'approval-not-whole',
-            `This request does not fit in speech, so the user allows it in the app; Voice may still deny it. ${asks}`
+            `This request does not fit in speech, so the user allows it in the app; Voice may still deny it. ${lines.join('\n')}`
         );
     }
     return {
         title: `Allow ${approval.toolName} in “${chat}”?`,
-        consequences: [asks, ...(approval.description ? [`The agent describes it as: ${approval.description}`] : []), 'It runs at once, this one time.']
+        consequences: [...lines, ...(approval.description ? [`The agent describes it as: ${approval.description}`] : []), 'It runs at once, this one time.']
     };
 }

@@ -16,6 +16,7 @@ import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
+import { useEndpointConnection } from '@/transport/status';
 
 interface DesignAgentStore {
     /* The folder of each agent asked about, by `endpointKey`; null for an agent that makes no design. It changes only once its design is kept, and the project says where it is then. */
@@ -43,6 +44,8 @@ const asking = new Set<string>();
  */
 export function useDesignAgentFolder(endpointId: string, projectId: string | null, childId: string | undefined): string | null {
     const answers = useMachineAnswers(endpointId, 'design.agent');
+    // Beside `answers`, which stays true while the link is down.
+    const linked = useEndpointConnection(endpointId).status === 'open';
     const key = childId === undefined ? null : endpointKey(endpointId, childId);
     // Undefined while nobody asked yet.
     const folder = useDesignAgents((state) => (key === null ? null : state.folders[key]));
@@ -58,13 +61,13 @@ export function useDesignAgentFolder(endpointId: string, projectId: string | nul
     }, [isKept, known, key]);
 
     useEffect(() => {
-        if (!answers || isKept || key === null || known || projectId === null || childId === undefined || asking.has(key)) {
+        if (!linked || !answers || isKept || key === null || known || projectId === null || childId === undefined || asking.has(key)) {
             return;
         }
 
         asking.add(key);
 
-        // A failed ask is asked again the next time the row draws; the row stays a plain row meanwhile.
+        // A failed ask is asked again once the link is back or the row mounts again; the row stays a plain row meanwhile.
         void orNull('design.agent', machineTransport(endpointId).request('design.agent', { projectId, agentId: childId })).then((answer) => {
             asking.delete(key);
 
@@ -72,7 +75,7 @@ export function useDesignAgentFolder(endpointId: string, projectId: string | nul
                 useDesignAgents.getState().keep(key, answer.folder);
             }
         });
-    }, [answers, isKept, key, known, projectId, childId, endpointId]);
+    }, [linked, answers, isKept, key, known, projectId, childId, endpointId]);
 
     return answers ? (kept?.folder ?? folder ?? null) : null;
 }
@@ -88,17 +91,17 @@ export function openDesignButton(taskId: string): HTMLElement | null {
  * Opens the design of a hidden design agent over the window, on `page`, which `picked` says a person picked
  * themselves. A folder that is gone by now says so in a toast instead, and opens nothing.
  */
-export async function openAgentDesign(design: AgentDesign, page: { file: string | null; picked: boolean }, goneText: string): Promise<void> {
+export async function openAgentDesign(design: AgentDesign, page: { file: string | null; picked: boolean }): Promise<void> {
     const read = await listDesignFolder(design.endpointId, design.folder);
 
     if (read.kind === 'missing') {
-        useToasts.getState().show({ kind: 'error', title: goneText });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:design.card.gone') });
 
         return;
     }
 
     useDesignChat.getState().openAgentPage(design.agentId, page.file, page.picked);
-    agentDesignDialog.open(design);
+    agentDesignDialog.set(design);
 }
 
 export interface KeepDesign {

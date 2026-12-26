@@ -1,5 +1,6 @@
 import { readLocalSecret } from '../auth/local-secret.ts';
 import { portFlag } from '../config.ts';
+import { describeError } from '../error-text.ts';
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -8,7 +9,7 @@ export interface LocalDaemonOptions {
     port: number;
     home: string;
     fetch?: Fetch;
-    readSecret?: (home: string) => Promise<string>;
+    readSecret?: (home: string) => Promise<string | null>;
     out?: (line: string) => void;
     err?: (line: string) => void;
 }
@@ -21,9 +22,15 @@ export function commandIo(options: LocalDaemonOptions): { fetcher: Fetch; out: (
     };
 }
 
-/* The local secret of the command's home; null when it cannot be read. */
-export function homeSecret(options: LocalDaemonOptions): Promise<string | null> {
-    return (options.readSecret ?? readLocalSecret)(options.home).catch(() => null);
+/* The local secret of the command's home, or why there is none: `missing` for a home no machine has started with. */
+export async function homeSecret(options: LocalDaemonOptions, missing: string): Promise<{ secret: string } | { problem: string }> {
+    try {
+        const secret = await (options.readSecret ?? readLocalSecret)(options.home);
+
+        return secret === null ? { problem: missing } : { secret };
+    } catch (e) {
+        return { problem: `The local secret in ${options.home} cannot be read: ${describeError(e, false)}` };
+    }
 }
 
 /* One ask of the daemon on this computer under the local secret, with a JSON body when there is one; null when nothing answers. */
@@ -47,6 +54,18 @@ export function askLocalDaemon(
 export function startFirst(port: number): string {
     const flag = portFlag(port);
     return `Start it with \`ruimte service install${flag}\`, or with \`ruimte${flag}\` in another terminal.`;
+}
+
+export function noHome(options: LocalDaemonOptions): string {
+    return `No Ruimte machine has started with ${options.home} as its home. ${startFirst(options.port)}`;
+}
+
+export function notRunning(port: number): string {
+    return `No Ruimte machine answers on port ${port}. ${startFirst(port)}`;
+}
+
+export function unreadable(port: number): string {
+    return `The machine on port ${port} answered with something this command cannot read.`;
 }
 
 export function otherHome(options: LocalDaemonOptions): string {

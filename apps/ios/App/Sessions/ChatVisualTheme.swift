@@ -76,7 +76,7 @@ struct ChatVisualTheme: Equatable {
             })
     }
 
-    /// The series of a chart after the accent, as `--chart-2` to `--chart-6` in `@adecore/agents-react/theme.css`:
+    /// The series of a chart after the accent, as `--chart-2` to `--chart-6` in `@adecore/ui/theme.css`:
     /// orange, aqua, yellow, magenta and green, checked for color vision deficiency on both grounds.
     private static let series: [RuimteColorToken] = [
         RuimteColorToken(light: 0xeb6834, dark: 0xd95926),
@@ -109,25 +109,7 @@ struct ChatVisualTheme: Equatable {
 
     /// A string as `JSON.stringify` writes it, so the fragment reads the same as the desktop's.
     private static func json(_ value: String) -> String {
-        var output = "\""
-        for scalar in value.unicodeScalars {
-            switch scalar {
-            case "\"": output += "\\\""
-            case "\\": output += "\\\\"
-            case "\n": output += "\\n"
-            case "\r": output += "\\r"
-            case "\t": output += "\\t"
-            case "\u{08}": output += "\\b"
-            case "\u{0C}": output += "\\f"
-            default:
-                if scalar.value < 0x20 {
-                    output += String(format: "\\u%04x", scalar.value)
-                } else {
-                    output.unicodeScalars.append(scalar)
-                }
-            }
-        }
-        return output + "\""
+        (try? JSONValue.string(value).encoded()).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
     }
 }
 

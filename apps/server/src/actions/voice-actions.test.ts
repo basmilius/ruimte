@@ -3,16 +3,18 @@ import type { ActionOutput } from '@ruimte/actions';
 import type { AgentInfo, ChatInfo, ChatItem, ChatRequestSummary, ProjectContent } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
-import { serverActionCall, voiceActionCall, type VoiceCaller, type VoiceFollowHost } from './context.ts';
+import { voiceCaller } from '../voice/voice-fakes.ts';
+import { serverActionCall, voiceActionCall, type VoiceFollowHost } from './context.ts';
 import { serverActions } from './server-actions-test-helpers.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
-const VOICE: VoiceCaller = {
-    sessionId: 'session-1',
-    owner: { clientId: 'client-1', sceneId: 'scene-1' },
-    projectId: 'project-1',
-    timeZone: 'Europe/Amsterdam'
-};
+const VOICE = voiceCaller({
+    projects: {
+        machine: { id: 'machine-a', label: 'Studio' },
+        open: async () => [{ projectId: 'project-1', name: 'Shop', folder: '/work/app' }],
+        switchTo: () => Promise.reject(new Error('No test here moves to another project'))
+    }
+});
 
 const CONTENT = {
     name: 'Shop',
@@ -125,7 +127,7 @@ const FOLLOW: VoiceFollowHost = {
         followed.push(`expect ${chatId} ${chat.chat} in ${chat.project}`);
         return { bind: (turnId) => followed.push(`bind ${turnId}`), drop: () => followed.push('drop') };
     },
-    expectStart: () => ({ bind: () => undefined, drop: () => undefined }),
+    started: () => undefined,
     cleared: (chatId) => followed.push(`cleared ${chatId}`)
 };
 
@@ -154,7 +156,7 @@ function readAs(chatId: string, limit: number | null = null) {
 }
 
 /* A session that follows what it sets going, which is what chat.send and chat.clear tell. */
-const WRITER: VoiceCaller = { ...VOICE, follow: FOLLOW };
+const WRITER = { ...VOICE, follow: FOLLOW };
 
 /* The token a confirmation asks with; the test fails where an action ran without asking. */
 function tokenOf(asked: Awaited<ReturnType<typeof serverActions.execute>>): string {
@@ -216,6 +218,11 @@ describe('chat.read for Voice', () => {
         const messages = (result as { output: { messages: { text: string }[]; truncated: boolean } }).output;
         expect(messages.messages.map((message) => message.text.length)).toEqual([3, 3000, 3000]);
         expect(messages.truncated).toBe(true);
+    });
+
+    test('a long message is never cut inside a character', async () => {
+        loaded.set('chat-node', [item('u1', 'user', `${'x'.repeat(2998)}👋 hello`)]);
+        expect(await readAs('chat-node')).toMatchObject({ status: 'completed', output: { messages: [{ text: `${'x'.repeat(2998)}…` }], truncated: true } });
     });
 
     test('a chat node nobody opened yet reads as empty', async () => {
@@ -317,7 +324,9 @@ describe('target.resolve for Voice', () => {
 
     test('without names only the canvas and the project of the session resolve; the rest is named', async () => {
         expect(await resolve('view', null)).toMatchObject({ output: { found: [{ id: 'main' }] } });
-        expect(await resolve('project', null)).toMatchObject({ output: { found: [{ id: 'project-1', name: 'Shop', kind: 'project' }] } });
+        expect(await resolve('project', null)).toMatchObject({
+            output: { found: [{ id: 'project-1', name: 'Shop', kind: 'project', endpointId: 'machine-a' }] }
+        });
         expect(await resolve('project', ['shop'])).toMatchObject({ output: { found: [{ id: 'project-1' }] } });
         expect(await resolve('project', ['other'])).toMatchObject({ output: { found: [], missing: ['other'] } });
         for (const target of ['node', 'chat', 'agent']) {

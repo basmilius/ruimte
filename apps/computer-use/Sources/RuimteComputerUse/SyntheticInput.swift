@@ -50,7 +50,7 @@ enum SyntheticInput {
     }
 
     /// Moves the real pointer, clicks, and puts the pointer back where the person left it.
-    static func click(at point: CGPoint, count: Int, button: CGMouseButton = .left, target: InputTarget) async throws {
+    static func click(at point: CGPoint, count: Int, button: CGMouseButton, target: InputTarget) async throws {
         try target.check()
         let source = self.source
         let previous = currentPointer()
@@ -72,9 +72,11 @@ enum SyntheticInput {
         try await restorePointer(previous, target: target)
     }
 
+    private static let dragSteps = 12
+
     /// Presses at `start`, drags through a few points over `duration` seconds and lets go at `end`. The button
     /// always comes up again, also when the person interrupts halfway, or it would stay down for them.
-    static func drag(from start: CGPoint, to end: CGPoint, duration: Double, steps: Int = 12, target: InputTarget) async throws {
+    static func drag(from start: CGPoint, to end: CGPoint, duration: Double, target: InputTarget) async throws {
         try target.check()
         let source = self.source
         let previous = currentPointer()
@@ -89,11 +91,11 @@ enum SyntheticInput {
         try await target.holding(down: { post(down) }, up: { post(up) }) {
             // Many apps start a drag only once the press has lasted a moment.
             try await Task.sleep(for: .milliseconds(120))
-            for point in DragPath.points(from: start, to: end, steps: steps) {
+            for point in DragPath.points(from: start, to: end, steps: dragSteps) {
                 try target.check()
                 post(event(.leftMouseDragged, point))
                 up.location = point
-                try await Task.sleep(for: .seconds(duration / Double(max(1, steps))))
+                try await Task.sleep(for: .seconds(duration / Double(dragSteps)))
             }
         }
         try await restorePointer(previous, target: target)

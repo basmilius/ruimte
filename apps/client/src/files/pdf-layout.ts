@@ -1,10 +1,10 @@
+import type { Zoom } from '@/files/ImageFile';
+
 // A PDF measures in points, 72 to the inch, and CSS draws 96 pixels to the inch.
 export const CSS_PIXELS_PER_POINT = 96 / 72;
 
 // Between two pages, and around the stack.
 export const PDF_PAGE_GAP = 16;
-
-export type PdfZoom = 'fit' | 'full';
 
 /* A page at scale 1, in points, turned the way the document shows it. */
 export interface PdfPageSize {
@@ -13,7 +13,7 @@ export interface PdfPageSize {
 }
 
 /* The scale a page is drawn at: its actual size, or smaller to fit the width there is, but never larger, the way `ImageFile` fits an image. */
-export function pdfPageScale(zoom: PdfZoom, page: PdfPageSize, available: number): number {
+export function pdfPageScale(zoom: Zoom, page: PdfPageSize, available: number): number {
     if (zoom === 'full' || available <= 0 || page.width <= 0) {
         return CSS_PIXELS_PER_POINT;
     }

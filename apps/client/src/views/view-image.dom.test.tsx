@@ -6,9 +6,7 @@ import {
     viewIconOf,
     viewImageOf,
     withViewIcon,
-    withViewImage,
     type ProjectContent,
-    type ProjectSummary,
     type ProjectView,
     type RequestType,
     type ViewImage
@@ -21,24 +19,16 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 import { useSidebarProjects } from '../project/sidebar-projects';
 
 const UPLOADED = 'c'.repeat(64);
 const KEPT: ViewImage = { light: { digest: 'a'.repeat(64), ext: 'png' } };
 
-const background: ProjectSummary = {
-    projectId: 'background',
-    name: 'Background',
-    color: 'blue',
-    folder: '/work/background',
-    lastOpenedAt: 1,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+const background = projectSummary('background', 'Background', '/work/background');
 
 const previousScope = useSettings.getState().sidebarScope;
 
@@ -57,6 +47,10 @@ function startViews(): ProjectView[] {
 
 function viewOnFile(id: string): ProjectView | undefined {
     return file.content.views.find((view) => view.id === id);
+}
+
+function withImage(views: readonly ProjectView[], id: string, image: ViewImage | null): ProjectView[] {
+    return views.map((view) => (view.id === id ? ({ ...view, iconImage: image ?? undefined } as ProjectView) : view));
 }
 
 // The digest each next upload gets, in order; the machine names it by the bytes, which these tests leave the same.
@@ -85,8 +79,7 @@ function answerViewImages(): void {
         } else {
             next = { light: { digest: uploads.shift() ?? UPLOADED, ext: 'png' } };
         }
-        views = withViewImage(views, viewId, next) ?? views;
-        file = { rev: file.rev + 1, content: { ...file.content, views } };
+        file = { rev: file.rev + 1, content: { ...file.content, views: withImage(views, viewId, next) } };
         return { rev: file.rev, image: next, previous };
     });
 }
@@ -97,10 +90,6 @@ function sidebarRow(id: string): HTMLElement | undefined {
 
 function rowImage(id: string): HTMLImageElement | null {
     return sidebarRow(id)?.querySelector<HTMLImageElement>('img[data-view-image]') ?? null;
-}
-
-function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
 }
 
 function button(label: string, within: ParentNode = document): HTMLButtonElement | null {
@@ -263,7 +252,7 @@ describe('the image of a view', () => {
         await open();
         await until(() => rowImage('board')?.dataset.viewImage === KEPT.light.digest);
         // Another client gives Board its image B; this window still shows A when it uploads C.
-        file = { rev: file.rev + 1, content: { ...file.content, views: withViewImage(file.content.views, 'board', theirs)! } };
+        file = { rev: file.rev + 1, content: { ...file.content, views: withImage(file.content.views, 'board', theirs) } };
         await openSettings('board');
 
         await chooseFile(1024);
@@ -287,7 +276,7 @@ describe('the image of a view', () => {
         await chooseFile(1024);
         await until(() => rowImage('sketch') !== null);
         // Another client takes the image away meanwhile.
-        file = { rev: file.rev + 1, content: { ...file.content, views: withViewImage(file.content.views, 'sketch', null)! } };
+        file = { rev: file.rev + 1, content: { ...file.content, views: withImage(file.content.views, 'sketch', null) } };
 
         await undoFromToast();
 

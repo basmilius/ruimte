@@ -51,6 +51,15 @@ enum ChatWire {
         return .object(base.merging(defaults) { _, kind in kind }.merging(fields) { _, given in given })
     }
 
+    static func item(
+        _ id: String, _ kind: String, turn: String = "t1", at createdAt: Double, _ extra: [String: JSONValue] = [:]
+    ) -> JSONValue {
+        item(
+            [
+                "id": .string(id), "kind": .string(kind), "turnId": .string(turn), "createdAt": .number(createdAt),
+            ].merging(extra) { _, extra in extra })
+    }
+
     static func info(_ fields: [String: JSONValue] = [:]) -> JSONValue {
         let defaults: [String: JSONValue] = [
             "chatId": .string("chat"), "provider": .string("claude"), "cwd": .string("/work"),
@@ -85,16 +94,34 @@ enum GitWire {
         return try! JSONValue.object(defaults.merging(fields) { _, given in given }).decoded(as: GitStatus.self)
     }
 
-    static func repo(path: String, label: String, name: String? = nil, kind: GitRepoKind = .nested) -> JSONValue {
-        var fields: [String: JSONValue] = [
-            "path": .string(path), "label": .string(label), "kind": .string(kind.rawValue),
-        ]
-        if let name { fields["name"] = .string(name) }
-        return .object(fields)
+    static func file(_ path: String, _ state: String) -> JSONValue {
+        .object([
+            "path": .string(path), "state": .string(state), "status": .string(state == "untracked" ? "?" : "M"),
+            "added": .number(1), "deleted": .number(0), "binary": .bool(false),
+        ])
     }
 
-    static func repos(_ repos: [JSONValue], truncated: Bool = false) -> JSONValue {
-        .object(["repos": .array(repos), "truncated": .bool(truncated)])
+    /// A checkout at `/work/<label>` with one file per state, named `0.ts` and up.
+    static func checkout(
+        _ label: String, _ states: [String] = [], branch: String? = "main", ahead: Int = 0, behind: Int = 0,
+        upstream: String? = "origin/main", detached: Bool = false, operation: String? = nil
+    ) -> GitCheckout {
+        var fields: [String: JSONValue] = [
+            "branch": branch.map { .string($0) } ?? .null, "detached": .bool(detached),
+            "ahead": .number(Double(ahead)), "behind": .number(Double(behind)),
+            "upstream": upstream.map { .string($0) } ?? .null,
+            "files": .array(states.enumerated().map { file("\($0.offset).ts", $0.element) }),
+        ]
+        if let operation { fields["operation"] = .string(operation) }
+        return GitCheckout(path: "/work/\(label)", label: label, kind: .nested, status: status(fields))
+    }
+
+    static func repo(path: String, label: String, kind: GitRepoKind = .nested) -> JSONValue {
+        .object(["path": .string(path), "label": .string(label), "kind": .string(kind.rawValue)])
+    }
+
+    static func repos(_ repos: [JSONValue]) -> JSONValue {
+        .object(["repos": .array(repos), "truncated": .bool(false)])
     }
 
     static func json(_ status: GitStatus?) -> JSONValue {
@@ -127,9 +154,9 @@ enum EndpointWire {
 /// `processes.*` replies and events as a machine writes them. Each builder takes what a test is about and fills in the
 /// rest the way a sample reads.
 enum ProcessWire {
-    static func row(_ pid: Int, start: Double = 100, readable: Bool = true, cpu: Double? = 3) -> JSONValue {
+    static func row(_ pid: Int, readable: Bool = true, cpu: Double? = 3) -> JSONValue {
         .object([
-            "pid": .number(Double(pid)), "startTime": .number(start), "ppid": .number(1), "name": .string("bun"),
+            "pid": .number(Double(pid)), "startTime": .number(100), "ppid": .number(1), "name": .string("bun"),
             "path": .null, "readable": .bool(readable), "cpu": cpu.map(JSONValue.number) ?? .null,
             "memory": .number(2048), "diskRead": .null, "diskWrite": .null, "family": .null, "depth": .number(0),
         ])
@@ -149,16 +176,14 @@ enum ProcessWire {
         return .object(fields)
     }
 
-    static func sample(scope: String, at: Double, groups: [JSONValue], point: Bool = true, reset: Bool = false)
-        -> JSONValue
-    {
+    static func sample(scope: String, at: Double, groups: [JSONValue], reset: Bool = false) -> JSONValue {
         .object([
             "at": .number(at), "scope": .string(scope),
             "machine": .object([
                 "cores": .number(8), "cpu": .number(12), "memoryUsed": .number(1), "memoryTotal": .number(2),
                 "diskRead": .null, "diskWrite": .null, "diskFree": .null, "diskTotal": .null,
             ]),
-            "groups": .array(groups), "fine": point ? .object(finePoint(at: at)) : .null, "coarse": .null,
+            "groups": .array(groups), "fine": .object(finePoint(at: at)), "coarse": .null,
             "reset": .bool(reset),
         ])
     }
@@ -246,7 +271,7 @@ enum LaunchWire {
 }
 
 extension JSONValue {
-    var launchEntry: LaunchEntry { try! LaunchEntry(raw: self) }
+    var launchEntry: LaunchEntry { try! LaunchEntry(raw: self, config: decoded(as: LaunchConfigEntry.self)) }
     var launchStatus: LaunchStatus { try! decoded(as: LaunchStatus.self) }
     var launchBook: LaunchBook { try! decoded(as: LaunchBook.self) }
     var launchSuggestion: LaunchSuggestion { try! decoded(as: LaunchSuggestion.self) }
@@ -265,18 +290,15 @@ enum WorktreeWire {
         return .object(fields)
     }
 
-    static func work(changed: Int = 0, untracked: Int = 0, ahead: Int = 0, behind: Int? = nil) -> JSONValue {
+    static func work(changed: Int = 0, ahead: Int = 0, behind: Int? = nil) -> JSONValue {
         var fields: [String: JSONValue] = [
-            "changed": .number(Double(changed)), "untracked": .number(Double(untracked)),
-            "ahead": .number(Double(ahead)),
+            "changed": .number(Double(changed)), "untracked": .number(0), "ahead": .number(Double(ahead)),
         ]
         if let behind { fields["behind"] = .number(Double(behind)) }
         return .object(fields)
     }
 
-    static func list(_ worktrees: [JSONValue] = []) -> JSONValue {
-        .object(["worktrees": .array(worktrees)])
-    }
+    static func list() -> JSONValue { .object(["worktrees": .array([])]) }
 
     /// What `git.worktree-merge` answers; a list of files makes it a merge that stopped on a conflict.
     static func merged(actionId: JSONValue, summary: String, cwd: String, conflicts: [String]? = nil) -> JSONValue {
@@ -315,10 +337,10 @@ enum RoutineWire {
         .object(["kind": .string("cron"), "expression": .string(expression)])
     }
 
-    static func interval(_ days: [Int], every: Int, from: String = "09:00", to: String = "17:00") -> JSONValue {
+    static func interval(_ days: [Int], every: Int) -> JSONValue {
         .object([
             "kind": .string("interval"), "days": .array(days.map { .number(Double($0)) }),
-            "every": .number(Double(every)), "from": .string(from), "to": .string(to),
+            "every": .number(Double(every)), "from": .string("09:00"), "to": .string("17:00"),
         ])
     }
 
@@ -398,13 +420,12 @@ enum OutputWire {
     }
 
     static func summary(
-        _ id: String, title: String, kind: String = "report", at: Double = 1_792_000_000_000, versionCount: Int = 3,
-        latest: JSONValue? = nil
+        _ id: String, title: String, kind: String = "report", at: Double = 1_792_000_000_000, versionCount: Int = 3
     ) -> JSONValue {
         .object([
             "artifactId": .string(id), "projectId": .string("p1"), "projectName": .string("ruimte"),
             "title": .string(title), "kind": .string(kind), "createdAt": .number(at),
-            "latest": latest ?? version("\(id)-3", number: 3, at: at), "versionCount": .number(Double(versionCount)),
+            "latest": version("\(id)-3", number: 3, at: at), "versionCount": .number(Double(versionCount)),
             "totalBytes": .number(36),
         ])
     }
@@ -443,14 +464,12 @@ extension JSONValue {
 /// rest takes defaults, so the reading decodes into the generated types as a real one does.
 enum AccountsWire {
     static func status(
-        _ id: String, kind: String = "claude", state: String = "ready", email: String? = nil, plan: String? = nil,
-        message: String? = nil, checkedAt: Double = 1
+        _ id: String, kind: String = "claude", state: String = "ready", email: String? = nil, plan: String? = nil
     ) -> JSONValue {
         .object([
             "id": .string(id), "kind": .string(kind), "state": .string(state),
             "email": email.map(JSONValue.string) ?? .null, "plan": plan.map(JSONValue.string) ?? .null,
-            "organization": .null, "home": .string("/home"), "message": message.map(JSONValue.string) ?? .null,
-            "checkedAt": .number(checkedAt),
+            "organization": .null, "home": .string("/home"), "message": .null, "checkedAt": .number(1),
         ])
     }
 
@@ -461,7 +480,6 @@ enum AccountsWire {
 
 extension JSONValue {
     var accountsSnapshot: AccountsSnapshot { try! decoded(as: AccountsSnapshot.self) }
-    var accountStatus: AccountStatus { try! decoded(as: AccountStatus.self) }
     var usageLimits: UsageLimits { try! decoded(as: UsageLimits.self) }
     var usageSummary: UsageSummary { try! decoded(as: UsageSummary.self) }
 }
@@ -534,10 +552,10 @@ enum ProviderWire {
         .object(["id": .string(id), "label": .string(label)])
     }
 
-    static func effort(default defaultChoice: String = "medium", choices: [JSONValue]) -> JSONValue {
+    static func effort(choices: [JSONValue]) -> JSONValue {
         .object([
             "id": .string("effort"), "label": .string("Effort"), "type": .string("select"),
-            "choices": .array(choices), "defaultChoice": .string(defaultChoice),
+            "choices": .array(choices), "defaultChoice": .string("medium"),
         ])
     }
 
@@ -583,11 +601,10 @@ enum ProjectRowWire {
         var values: [String: JSONValue] = [
             "projectId": .string(id), "name": .string(name ?? id), "color": .string(color),
             "folder": .string(folder ?? "/work/\(id)"), "lastOpenedAt": .number(opened),
-            "available": .bool(available),
+            "closedAt": closed.map(JSONValue.number) ?? .null, "available": .bool(available),
             "icon": icon ?? .object(["kind": .string("initial"), "value": .string("")]),
             "nameSource": .string("chosen"),
         ]
-        if let closed { values["closedAt"] = .number(closed) }
         if scratch { values["scratch"] = .bool(true) }
         return .object(values)
     }
@@ -609,6 +626,15 @@ enum ProjectRowWire {
     }
 }
 
+extension ChatModel {
+    /// Takes an event as it stands on the wire.
+    func receive(_ event: JSONValue) { apply(try! event.decoded(as: ChatEvent.self)) }
+}
+
+extension ChatShell {
+    static func commands(_ line: String) -> [ChatShellCommand] { commands(Array(line.unicodeScalars)) }
+}
+
 extension JSONValue {
     var projectSummary: ProjectSummary { try! decoded(as: ProjectSummary.self) }
     var sidebarEntry: ProjectSidebarEntry { try! decoded(as: ProjectSidebarEntry.self) }
@@ -620,5 +646,18 @@ extension ProjectWire {
 
     static func nodeItem(_ fields: JSONValue) -> ProjectItem {
         ProjectItem(try! node(fields).decoded(as: StoredNode.self))
+    }
+}
+
+/// Intelligent UI as a machine compiled it, complete and without expressions.
+enum UiWire {
+    static func node(
+        _ id: String, _ type: String, _ props: [String: JSONValue] = [:], _ children: [JSONValue] = []
+    ) -> JSONValue {
+        .object([
+            "id": .string(id), "type": .string(type), "props": .object(props), "expressions": .object([:]),
+            "bindings": .object([:]), "children": .array(children), "complete": .bool(true),
+            "start": .number(0), "end": .number(1), "fallback": .string(""),
+        ])
     }
 }

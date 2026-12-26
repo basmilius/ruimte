@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { FileLocation, FsEntry, RequestMap, RequestType } from '@ruimte/contracts';
+import type { FileLocation, FsEntry } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
+import { answeringTransport, type Answers } from '../../testing/answering-transport';
 import { completed } from './action-support';
 import { createClientActionRegistry } from './client-actions';
 import type { FilesMachine } from './files-actions';
-
-type Answers = { [Type in RequestType]?: (payload: RequestMap[Type]['payload']) => RequestMap[Type]['result'] };
 
 function entry(name: string): FsEntry {
     return { name, path: `/repo/${name}`, kind: 'file', size: 1, mtime: 0, hidden: false, ignored: false };
@@ -15,24 +14,14 @@ function entry(name: string): FsEntry {
 
 /* A machine with a project in /repo: what it was asked, what the preview has open and what was copied. */
 function fakes(answers: Answers = {}, overrides: Partial<FilesMachine> = {}) {
-    const asked: { type: string; payload: unknown }[] = [];
+    const { transport, asked } = answeringTransport(answers);
     const open = new Map<string, FileLocation>();
     const copied: string[] = [];
     const revealed: string[] = [];
     const forgotten: string[] = [];
     const moved: Array<[string, string]> = [];
     const machine: Partial<FilesMachine> = {
-        transport: () =>
-            ({
-                request: async (type: RequestType, payload: unknown) => {
-                    asked.push({ type, payload });
-                    const answer = answers[type] as ((payload: unknown) => unknown) | undefined;
-                    if (!answer) {
-                        throw new Error(`No answer for ${type}`);
-                    }
-                    return answer(payload);
-                }
-            }) as never,
+        transport: () => transport,
         folder: () => '/repo',
         writeText: async (text) => void copied.push(text),
         isOpen: (path) => open.has(path),
@@ -81,6 +70,18 @@ describe('file actions', () => {
             kind: 'binary',
             text: null
         });
+    });
+
+    test('a read over the character limit ends on a whole line, unless its first line is over it alone', async () => {
+        const reading = (text: string) => fakes({ 'fs.read': () => ({ kind: 'text', text, encoding: 'utf-8', size: text.length, mtime: 0 }) }).registry;
+        const input = { path: 'src/a.ts', fromLine: null, lines: null };
+        const lines = Array.from({ length: 400 }, () => 'x'.repeat(150));
+        const read = completed(await reading(lines.join('\n')).execute('file.read', input, VOICE_ACTION_CALL)).output;
+        expect(read).toMatchObject({ toLine: 264, totalLines: 400, truncated: true });
+        expect(read.text).toBe(lines.slice(0, 264).join('\n'));
+        const long = completed(await reading(`${'x'.repeat(50_000)}\nend`).execute('file.read', input, VOICE_ACTION_CALL)).output;
+        expect(long).toMatchObject({ toLine: 1, totalLines: 2, truncated: true });
+        expect(long.text).toHaveLength(40_000);
     });
 
     test('searches run in the project folder, with a small default for Voice and the panel’s own limit for a person', async () => {

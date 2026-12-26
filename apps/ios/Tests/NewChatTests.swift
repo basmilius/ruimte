@@ -5,16 +5,10 @@ import XCTest
 @testable import Ruimte
 
 @MainActor final class NewChatTests: XCTestCase {
-    private var domain = ""
     private var preferences: ChatPreferences!
 
     override func setUp() async throws {
-        domain = "NewChatTests.\(UUID().uuidString)"
-        preferences = ChatPreferences(defaults: UserDefaults(suiteName: domain)!)
-    }
-
-    override func tearDown() async throws {
-        UserDefaults().removePersistentDomain(forName: domain)
+        preferences = ChatPreferences(defaults: temporaryDefaults())
     }
 
     func testTheAgentsOfferedAreTheInstalledOnesThatChat() async {
@@ -95,8 +89,6 @@ import XCTest
             return .object([
                 "summary": ProjectRowWire.summary("chats", scratch: true), "viewId": .string("chat-1"),
             ])
-        case .agentChildren:
-            return .object(["nodeIds": .array([.string("c1"), .string("child")])])
         default:
             return .object([:])
         }

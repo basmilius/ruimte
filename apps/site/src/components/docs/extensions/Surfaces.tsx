@@ -4,12 +4,12 @@ import { ListRow, PanelHeader, Switch } from '@adecore/ui';
 import { Gauge, Hash, ListChecks, StickyNote, Ticket, X, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
+import { NoteText } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Button, IconButton } from '../../app/primitives.tsx';
 import { EASE, useTimeline } from '../../film/playback.ts';
 import { Scaled, Stage } from '../../film/Stage.tsx';
-import { NoteText } from './parts.tsx';
 
 const STEPS = [1400, 1800, 1600, 1600, 2800] as const;
 const NOTE = { x: 28, y: 28, w: 236, h: 132 };
@@ -79,7 +79,7 @@ function PanelWindow({ icon, badge, label, panel }: { readonly icon: LucideIcon;
             <AppWindow
                 sidebar={<Sidebar waiting={[]} rows={[{ id: 'signup', name: 'Signup', icon: Hash, selected: true }]} />}
                 toolbar={<TopRow view={{ icon: Hash, name: 'Signup' }} />}
-                rail={<Rail extension={{ icon, open: true, ...(badge === undefined ? {} : { badge }) }} />}
+                rail={<Rail extension={{ icon, open: true, badge }} />}
                 sidePanel={panel}
             >
                 <div className="canvas-dots absolute inset-0">

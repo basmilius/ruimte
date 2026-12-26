@@ -24,7 +24,7 @@ export function startMachineWatch(
     holders.set(key, (holders.get(key) ?? 0) + 1);
     const ask = (): void => {
         if (transport.status === 'open' && machineAnswers(pool.statusOf(endpointId), watch)) {
-            void fireAndForget('transport.request', transport.request(watch, {}));
+            void fireAndForget(watch, transport.request(watch, {}));
         }
     };
     const offListen = listen(transport);
@@ -54,7 +54,7 @@ export function startMachineWatch(
         holders.delete(key);
 
         if (transport.status === 'open' && machineAnswers(pool.statusOf(endpointId), unwatch)) {
-            void fireAndForget('transport.request', transport.request(unwatch, {}));
+            void fireAndForget(unwatch, transport.request(unwatch, {}));
         }
     };
 }

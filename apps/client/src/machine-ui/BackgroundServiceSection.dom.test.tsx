@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { BackgroundServiceState, DesktopBridge, MachineMode } from '@/desktop/bridge';
-import { mount, until, type Mounted } from '../../testing/dom';
-import { everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { machineBridge } from '../../testing/machine-bridge';
 import { BackgroundServiceSection } from './BackgroundServiceSection';
 
@@ -9,21 +9,25 @@ const STATE: BackgroundServiceState = { support: 'supported', keepRunning: true,
 
 let page: Mounted;
 
-async function open(machine: DesktopBridge['machine'] | MachineMode): Promise<void> {
+async function open(machine: DesktopBridge['machine'] | MachineMode, state = STATE, lingered = state): Promise<void> {
     installDesktop({
         machine: typeof machine === 'string' ? machineBridge(machine) : machine,
         backgroundService: {
-            state: async () => STATE,
+            state: async () => state,
             onState: () => () => undefined,
-            setKeepRunning: async () => STATE,
-            enableLinger: async () => STATE,
+            setKeepRunning: async () => state,
+            enableLinger: async () => lingered,
             stopMachine: () => undefined
         }
     });
     page = mount();
     await page.render(<BackgroundServiceSection />);
     // The section draws once the shell answered with its state.
-    await until(() => everything().includes('Stop the machine'));
+    await until(() => everything().includes('keep working in the background'));
+}
+
+function dialog(): Element | null {
+    return document.querySelector('[role="dialog"], [role="alertdialog"]');
 }
 
 afterEach(async () => {
@@ -40,4 +44,16 @@ describe('the way back to an app that only connects', () => {
         await open(machine);
         expect(everything().includes('Stop using this computer as a machine')).toBe(offered);
     });
+});
+
+test('keeping services after a logout succeeds while the background service itself failed', async () => {
+    const failed: BackgroundServiceState = { ...STATE, owner: 'app', failure: 'Bootstrap failed: 5', linger: false };
+
+    await open('local', failed, { ...failed, linger: true });
+    await clickOn(buttonWithText('Allow'));
+    await until(() => dialog() !== null);
+    await clickOn(buttonWithText('Allow', dialog()!));
+    await until(() => dialog() === null);
+
+    expect(everything()).toContain('Bootstrap failed: 5');
 });

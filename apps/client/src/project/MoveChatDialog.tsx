@@ -16,9 +16,9 @@ import {
 } from '@adecore/ui';
 import { formatMoment } from '@adecore/ui/format';
 import { ActionRefusal } from '@ruimte/actions';
-import type { ChatMoveInfoResult, ChatMoveRefusal, ProjectSummary } from '@ruimte/contracts';
+import { slugOf, type ChatMoveInfoResult, type ChatMoveRefusal } from '@ruimte/contracts';
 import { AtSign, Folder, FolderInput, FolderOpen, FolderPlus, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { desktop } from '@/desktop/bridge';
@@ -28,7 +28,6 @@ import { moveChatDialog } from '@/project/dialogs';
 import {
     baseName,
     defaultOwnFiles,
-    folderSlug,
     joinFolder,
     MAX_WORKED_CARDS,
     moveTargetOf,
@@ -43,13 +42,14 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
 import { useViewNodes } from '@/state/view-nodes';
+import { submitOnEnter } from '@/surface/submit-on-enter';
 import { useTransport } from '@/workspace/context';
 
 type OwnFiles = 'move' | 'leave';
 
 /* The folder a project of this name gets under `parent`; empty for a name that makes no folder name, which asks for a full path. */
 function newFolderOf(parent: string, name: string): string {
-    const slug = folderSlug(name);
+    const slug = slugOf(name, '');
     return slug === '' ? '' : joinFolder(parent, slug);
 }
 
@@ -63,7 +63,7 @@ const STALE_CODES: readonly string[] = ['move-refused', 'chat-busy', 'files-conf
  */
 export function MoveChatDialog() {
     const { t } = useTranslation('project');
-    const request = moveChatDialog.useRequest((request) => request);
+    const request = moveChatDialog.useRequest();
     const close = (): void => moveChatDialog.set(null);
     return (
         <Dialog.Root
@@ -205,12 +205,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
         }
     };
 
-    const submitOnEnter = (e: KeyboardEvent): void => {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-            void submit();
-        }
-    };
+    const fieldKeys = submitOnEnter(() => void submit());
 
     const chooseFolder = async (): Promise<void> => {
         const chosen = await pickFolder?.(form.chosenPath === '' ? undefined : form.chosenPath);
@@ -258,7 +253,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                 <Icon icon={Heading} size={16} /> {title}
             </Dialog.Title>
             {refusal !== null && <FormError className="mt-2">{refusalText(t, refusal)}</FormError>}
-            {infoFailure !== null && info === null && <FormError className="mt-2">{infoFailure}</FormError>}
+            {infoFailure !== null && <FormError className="mt-2">{infoFailure}</FormError>}
 
             {asksProject && (
                 <div className="mt-3 flex items-center justify-between gap-3">
@@ -276,7 +271,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                             ...projects.map((project) => ({
                                 value: project.projectId,
                                 label: project.name,
-                                icon: <Glyph project={project} endpointId={endpointId} />
+                                icon: <ProjectGlyph projectId={project.projectId} endpointId={endpointId} icon={project.icon} color={project.color} />
                             }))
                         ]}
                     />
@@ -297,7 +292,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                         disabled={locked}
                         onChange={(e) => update({ name: e.target.value })}
                         onBlur={() => form.folder === 'new' && setQueryPath(folderText)}
-                        onKeyDown={submitOnEnter}
+                        onKeyDown={fieldKeys}
                     />
                 </>
             )}
@@ -337,7 +332,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                                             update({ newPath: e.target.value });
                                         }}
                                         onBlur={() => setQueryPath(folderText)}
-                                        onKeyDown={submitOnEnter}
+                                        onKeyDown={fieldKeys}
                                     />
                                     <div className="flex items-center justify-between gap-3">
                                         <span className="text-sm text-text">{t('moveChat.initGit')}</span>
@@ -360,7 +355,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                                             disabled={locked}
                                             onChange={(e) => update({ chosenPath: e.target.value })}
                                             onBlur={() => setQueryPath(form.chosenPath)}
-                                            onKeyDown={submitOnEnter}
+                                            onKeyDown={fieldKeys}
                                         />
                                     </div>
                                 ) : (
@@ -419,10 +414,6 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
             </Dialog.Footer>
         </>
     );
-}
-
-function Glyph({ project, endpointId }: { project: ProjectSummary; endpointId: string }) {
-    return <ProjectGlyph projectId={project.projectId} endpointId={endpointId} icon={project.icon} color={project.color} />;
 }
 
 function Note({ icon, children }: { icon: LucideIcon; children: string }) {

@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
 import type { ActionHandlers, ActionInput } from '@ruimte/actions';
@@ -8,6 +8,7 @@ import { externalActorTitle } from '../agent-calls/external-caller.ts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { callerMode } from '../agent-calls/mode.ts';
 import { selectionForOpening } from '../agent-calls/model.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { opensAsChat } from '../providers/table.ts';
 import type { RoutineAgentHost } from '../routines/agent-host.ts';
 import { hostService, type ServerActionContext } from './context.ts';
@@ -61,11 +62,11 @@ function refuseOtherKinds(kind: RoutineKind, input: RoutineFields): void {
 
 /* A folder inside the project, kept relative and POSIX the way the routine file holds it. */
 function cwdIn(folder: string, cwd: string): string | undefined {
-    const path = isAbsolute(cwd) ? cwd : resolve(folder, cwd);
+    const path = resolve(folder, cwd);
     if (!isWithin(folder, path)) {
         throw new ToolRefusal('cwd-outside-project', `${cwd} is outside the project folder; a routine's command runs inside it`);
     }
-    const inside = relative(folder, path).split(sep).join('/');
+    const inside = toPosix(relative(folder, path));
     return inside === '' ? undefined : inside;
 }
 

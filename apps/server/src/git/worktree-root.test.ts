@@ -33,6 +33,11 @@ describe('checkWorktreeRoot', () => {
         expect(await checkWorktreeRoot(userHome, home, userHome)).toMatchObject({ refusal: 'root-refused' });
     });
 
+    test('sees through a link to the root of the disk', async () => {
+        await symlink('/', join(base, 'disk'));
+        expect(await checkWorktreeRoot(join(base, 'disk'), home, userHome)).toMatchObject({ refusal: 'root-refused' });
+    });
+
     test('refuses the data folder and what is in it, except its own worktrees folder', async () => {
         expect(await checkWorktreeRoot(home, home, userHome)).toMatchObject({ refusal: 'root-refused' });
         expect(await checkWorktreeRoot(join(home, 'projects'), home, userHome)).toMatchObject({ refusal: 'root-refused' });

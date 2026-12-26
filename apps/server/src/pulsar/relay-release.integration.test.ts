@@ -61,10 +61,12 @@ let machineRelay: Relay;
 let clientRelay: Relay;
 let peers: DirectPeers;
 let client: DirectClient;
+let logged: string[];
 
 beforeEach(async () => {
     machineRelay = await startRelay();
     clientRelay = await startRelay();
+    logged = [];
     const handshake = new Handshake(new AuthStore('/nonexistent'), {
         id: DAEMON_ID,
         publicKey: key.publicKey,
@@ -76,13 +78,12 @@ beforeEach(async () => {
         hostAddresses: [],
         ipv6Routes: async () => null,
         createPeer: (config) => new RTCPeerConnection({ ...config, iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false }),
-        log: { log: () => undefined, warn: () => undefined },
+        log: { log: (line: string) => logged.push(line), warn: () => undefined },
         authenticate: (channel, binding) =>
             authenticateChannel({ channel, binding, handshake, daemonId: DAEMON_ID, localSecret: SECRET, reachability: 'lan', timeoutMs: 5_000 }),
         open: () => undefined
     });
     client = new DirectClient({
-        stunServers: [],
         iceServers: clientRelay.servers,
         credential: { kind: 'secret', secret: SECRET, daemonId: DAEMON_ID },
         timeoutMs: 10_000,
@@ -101,7 +102,7 @@ test('both ends give their place back when the client closes', async () => {
     await client.open();
     client.close();
     await Promise.all([machineRelay.grants('refresh 0'), clientRelay.grants('refresh 0')]);
-    expect(peers.size).toBe(0);
+    expect(logged.at(-1)).toEndWith('(0 alive)');
 }, 20_000);
 
 test('both ends give their place back when the machine closes, also after the nonce went stale', async () => {
@@ -109,7 +110,7 @@ test('both ends give their place back when the machine closes, also after the no
     machineRelay.turn.renewNonce();
     const lost = new Promise<void>((resolve) => client.onClose(resolve));
     peers.closeAll();
-    expect(peers.size).toBe(0);
+    expect(logged.at(-1)).toEndWith('(0 alive)');
     await lost;
     client.close();
     await Promise.all([machineRelay.grants('refresh 0'), clientRelay.grants('refresh 0')]);

@@ -18,7 +18,7 @@ interface UpdatesOptions {
     confirmQuit(confirmed: boolean): void;
 }
 
-export interface Updates {
+interface Updates {
     start(): void;
 }
 

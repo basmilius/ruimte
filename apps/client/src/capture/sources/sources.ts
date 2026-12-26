@@ -1,5 +1,6 @@
 import type { CaptureRect, DesktopBridge } from '@ruimte/desktop-bridge';
 import { EVERY_VIEW, pageSnapshots, type PageSnapshots } from '@/browser/page-snapshots';
+import { atMost, liveTimers, type Timers } from '@/browser/timers';
 import type { CaptureAim, OpenedSource, SourceOpener, SourcePointer } from '@/capture/types';
 import { guestDrawn, webContentsIdOf } from '@/clients/browser/preview-guests';
 import { browserRegistry } from '@/clients/browser/registry';
@@ -10,18 +11,8 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { aimAtPoint, aimBox, aimRect, aimZoom, labelOf, liveWorld, type AimWorld, type Box } from './aim';
-import { assemble, atMost, DRAWN_DEADLINE_MS, liveTimers, watchTarget, type TargetState, type Timers } from './opened';
-import {
-    cutTo,
-    liveStreamDeps,
-    openTargetStream,
-    pointerInFramesOf,
-    stopStream,
-    throwIfAborted,
-    type StreamDeps,
-    type StreamSettings,
-    type TargetStream
-} from './stream';
+import { assemble, DRAWN_DEADLINE_MS, watchTarget, type TargetState } from './opened';
+import { cutTo, liveStreamDeps, openTargetStream, pointerInFramesOf, stopStream, type StreamDeps, type StreamSettings, type TargetStream } from './stream';
 
 /*
  * The one way the rest of the client reaches a source: what to capture for an aim the
@@ -57,8 +48,10 @@ export interface SourceEnv {
     layoutChanges: Array<(listener: () => void) => () => void>;
 }
 
-/* The window as it is, with this window's bridge or one standing in for it. */
-export function liveSourceEnv(bridge: SourceEnv['bridge'] = desktop()): SourceEnv {
+/* The window as it is. */
+function liveSourceEnv(): SourceEnv {
+    const bridge = desktop();
+
     return {
         bridge,
         stream: liveStreamDeps(bridge),
@@ -203,7 +196,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
 
     try {
         await atMost(env.drawn(), DRAWN_DEADLINE_MS, env.timers);
-        throwIfAborted(signal);
+        signal.throwIfAborted();
         const whole = env.world.windowSize();
         let cut: { element: HTMLElement; width: number; height: number } | null = null;
 
@@ -245,7 +238,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
             // Element Capture frames the element whole, also the part past the edge of its cell.
             cssWidth = mode === 'restrict' ? drawn.width : cut.width;
             cssHeight = mode === 'restrict' ? drawn.height : cut.height;
-            throwIfAborted(signal);
+            signal.throwIfAborted();
         }
 
         const restore = restoreIsolation;
@@ -275,24 +268,26 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
     }
 }
 
+/* The page a browser node is captured from; null for any other aim and for a page this window does not hold. */
+function pageKeyOf(aim: CaptureAim, env: SourceEnv): string | null {
+    if (aim.kind !== 'node' || env.world.canvas(aim.viewId)?.nodes[aim.nodeId]?.kind !== 'browser') {
+        return null;
+    }
+
+    return env.pageKey(aim.nodeId);
+}
+
 /*
  * The opener the recorder calls once it reserved the session. `settings` gives the cadence and the
  * scale the stream is asked at.
  */
 export function openerFor(aim: CaptureAim, settings: StreamSettings, env: SourceEnv = liveSourceEnv()): SourceOpener {
     return async (signal) => {
-        throwIfAborted(signal);
+        signal.throwIfAborted();
 
-        if (aim.kind === 'node') {
-            const node = env.world.canvas(aim.viewId)?.nodes[aim.nodeId];
-            const key = node?.kind === 'browser' ? env.pageKey(aim.nodeId) : null;
+        const key = pageKeyOf(aim, env);
 
-            if (key !== null) {
-                return await openPage(key, settings, env, signal);
-            }
-        }
-
-        return await openWindow(aim, settings, env, signal);
+        return key === null ? await openWindow(aim, settings, env, signal) : await openPage(key, settings, env, signal);
     };
 }
 
@@ -312,22 +307,17 @@ export function wholePixels(box: Box): CaptureRect {
  * render distance; anything else is the window as drawn, or a rectangle of it.
  */
 export async function screenshotOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv()): Promise<Uint8Array> {
-    let png: Uint8Array | null = null;
+    const key = pageKeyOf(aim, env);
+    const png = key === null ? await windowPng(aim, env) : await env.pages.photograph(key);
 
-    if (aim.kind === 'node' && env.world.canvas(aim.viewId)?.nodes[aim.nodeId]?.kind === 'browser') {
-        const key = env.pageKey(aim.nodeId);
-
-        if (key !== null) {
-            png = await env.pages.photograph(key);
-
-            if (png === null) {
-                throw new Error('screenshot-failed');
-            }
-
-            return png;
-        }
+    if (png === null) {
+        throw new Error('screenshot-failed');
     }
 
+    return png;
+}
+
+async function windowPng(aim: CaptureAim, env: SourceEnv): Promise<Uint8Array | null> {
     const capture = env.bridge?.captureWindow;
 
     if (capture === undefined) {
@@ -335,20 +325,14 @@ export async function screenshotOf(aim: CaptureAim, env: SourceEnv = liveSourceE
     }
 
     if (aim.kind === 'window') {
-        png = await capture();
-    } else {
-        const box = aimBox(aim, env.world);
-
-        if (box === null) {
-            throw new Error('capture-target-hidden');
-        }
-
-        png = await capture(wholePixels(box));
+        return await capture();
     }
 
-    if (png === null) {
-        throw new Error('screenshot-failed');
+    const box = aimBox(aim, env.world);
+
+    if (box === null) {
+        throw new Error('capture-target-hidden');
     }
 
-    return png;
+    return await capture(wholePixels(box));
 }

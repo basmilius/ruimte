@@ -27,7 +27,7 @@ export interface FileTab {
 }
 
 interface DatabaseTabBase {
-    /* `database:` and an id of its own, since two tabs may show one table (`database/tabs.ts`). */
+    /* `database:` and an id of its own, since two tabs may show one table (`state/database-tabs.ts`). */
     key: string;
     pinned: boolean;
     connectionId: string;
@@ -252,7 +252,7 @@ export function openTab(state: TabPool, path: string, view?: FileTabView): Opene
     return placeTab(state, { key, path, ...(view ? { view } : {}), pinned: false });
 }
 
-export function closeTab(state: TabPool, key: string): TabPool {
+function closeTab(state: TabPool, key: string): TabPool {
     return { tabs: state.tabs.filter((tab) => tab.key !== key) };
 }
 
@@ -327,43 +327,6 @@ export function correctTableKind(state: TabPool, key: string, tableKind: TableKi
     return { tabs: state.tabs.map((entry) => (entry === tab ? { ...tab, tableKind } : entry)) };
 }
 
-/* What the empty preview offers to open again: a file by its path, or a database view as it stood. */
-export type ClosedTab = { kind: 'file'; path: string } | DatabaseTab;
-
-/* How many closed tabs the empty preview offers to open again. */
-export const RECENT_FILES_LIMIT = 5;
-
-function sameTarget(left: ClosedTab, right: ClosedTab): boolean {
-    if (left.kind === 'file' || right.kind === 'file') {
-        return left.kind === 'file' && right.kind === 'file' && left.path === right.path;
-    }
-    return (
-        left.kind === right.kind &&
-        left.connectionId === right.connectionId &&
-        left.schema === right.schema &&
-        left.table === right.table &&
-        (left.kind === 'table' ? left.where : undefined) === (right.kind === 'table' ? right.where : undefined)
-    );
-}
-
-/*
- * A tab that closed goes on top of the tabs to open again. A diff or a commit is not a file to go back to, and
- * the designer of a table nobody made yet has nothing to go back to either.
- */
-export function rememberClosed(recent: readonly ClosedTab[], tab: Tab | undefined): ClosedTab[] {
-    if (
-        tab === undefined ||
-        isArtifactTab(tab) ||
-        isSessionTab(tab) ||
-        (isFileTab(tab) && tab.view !== undefined) ||
-        (isDatabaseTab(tab) && tab.table === undefined)
-    ) {
-        return [...recent];
-    }
-    const closed: ClosedTab = isDatabaseTab(tab) ? { ...tab, pinned: false } : { kind: 'file', path: tab.path };
-    return [closed, ...recent.filter((entry) => !sameTarget(entry, closed))].slice(0, RECENT_FILES_LIMIT);
-}
-
 export interface OpenOptions {
     /* False leaves the keyboard where it is; the cell that shows the tab takes it otherwise. */
     focus?: boolean;
@@ -376,10 +339,6 @@ interface FocusRequest {
 }
 
 interface FilesStore extends TabPool {
-    /* Whose tabs these are; a canvas that is not open has none. */
-    projectId: string | null;
-    /* Tabs of this project closed in this session, newest first. Not saved: the tabs that are open are what the project keeps. */
-    recent: ClosedTab[];
     /* Set by the tabs opened by hand. The body that shows the tab watches it to take the keyboard, so the tab
        that just opened answers to ⌘W. Restoring a project does not count: nothing was asked for, and
        neither does a tree that opens its row, since the next arrow key belongs to the tree. */
@@ -399,11 +358,9 @@ interface FilesStore extends TabPool {
     /* A new file or folder asked of the files panel from a menu or the palette, which names it inline. */
     createRequest: CreateRequest | null;
     /* The pool of a project that opens; a tab the layout does not stand anywhere has no view to be and is left out. */
-    load(projectId: string | null, state: { tabs: Tab[]; expandedDirs: string[] }): void;
+    load(state: { tabs: Tab[]; expandedDirs: string[] }): void;
     /* A tab in the host the last focused one leads to, brought to the front with the keyboard in it. The limit is that host's. */
     open(path: string, limit: number, view?: FileTabView, line?: number | Omit<FileLocation, 'path'>, options?: OpenOptions): void;
-    /* The tab without moving the focus, for a caller that wants the file on the grid and the keyboard where it is. */
-    openHidden(path: string, limit: number, view?: FileTabView, line?: number | Omit<FileLocation, 'path'>, options?: OpenOptions): void;
     /* Tabs a caller worked out itself, such as for a database view (`database/open.ts`), put on screen the way an open file is. */
     show(next: TabState, limit: number, options?: OpenOptions): void;
     /* The center joins the cell's tabs; an edge splits it. */
@@ -422,7 +379,7 @@ interface FilesStore extends TabPool {
     closeGuarded(key: string): Promise<boolean>;
     /* The tabs one after another, each through its own questions; stops at the first a person keeps. */
     closeInOrder(keys: readonly string[]): Promise<boolean>;
-    /* Takes the tab out of the pool without remembering it, for a tab that goes on as something else. */
+    /* Takes the tab out of the pool alone, for a tab that goes on as something else. */
     release(key: string): void;
     confirmDiscard(): void;
     cancelDiscard(): void;
@@ -444,10 +401,19 @@ interface FilesStore extends TabPool {
     setExpandedDirs(dirs: string[]): void;
 }
 
+/* Who waits on the answer of a close that may ask a question first. */
+const waiting = new Map<string, ((closed: boolean) => void)[]>();
+
+function settle(key: string, closed: boolean): void {
+    const resolvers = waiting.get(key);
+    waiting.delete(key);
+    resolvers?.forEach((resolve) => resolve(closed));
+}
+
 /*
  * The files, diffs, commits and database views a person opened, with what the tree has unfolded.
- * Machine state in the project's local file (`project/panels-port.ts`), never in `project.json`. The
- * layout owns where they stand; the pool never holds a view the layout does not place.
+ * Machine state in the project's local file (`clients/project/panels-port.ts`), never in `project.json`.
+ * The layout owns where they stand; the pool never holds a view the layout does not place.
  */
 export const useFiles = create<FilesStore>((set, get) => {
     const hostTabs = (key: string): Tab[] => {
@@ -456,28 +422,15 @@ export const useFiles = create<FilesStore>((set, get) => {
         const cell = layout === null || at === null ? null : cellAt(layout, at);
         return cell === null ? [] : cellViewIds(cell).flatMap((id) => get().tabs.find((entry) => entry.key === id) ?? []);
     };
-    /* Who waits on the answer of a close that may ask a question first. */
-    const waiting = new Map<string, ((closed: boolean) => void)[]>();
-    const settle = (key: string, closed: boolean): void => {
-        const resolvers = waiting.get(key);
-        waiting.delete(key);
-        resolvers?.forEach((resolve) => resolve(closed));
-    };
-    /* Leaves the pool and the cell that holds the tab, and goes where a closed tab goes. A view of the project only leaves its cell. */
+    /* Leaves the pool and the cell that holds the tab. A view of the project only leaves its cell. */
     const closeNow = (key: string): void => {
         const { [key]: _dropped, ...unsubmitted } = get().unsubmitted;
-        const tab = get().tabs.find((entry) => entry.key === key);
         set({
             ...closeTab(get(), key),
             unsubmitted,
-            discarding: get().discarding === key ? null : get().discarding,
-            recent: rememberClosed(get().recent, tab)
+            discarding: get().discarding === key ? null : get().discarding
         });
-        if (tab === undefined) {
-            useDocument.getState().closeViewTab(key);
-        } else {
-            useDocument.getState().closeLoose(key);
-        }
+        useDocument.getState().closeViewTab(key);
         settle(key, true);
     };
     /* The host the tab stands in is over its limit once a tab arrives, and its leftmost tab nobody holds on to makes room. */
@@ -504,18 +457,6 @@ export const useFiles = create<FilesStore>((set, get) => {
             useDocument.getState().replaceViewKey(opened.replaced, key);
         }
     };
-    const openIn = (
-        opened: OpenedTab,
-        limit: number,
-        line: number | Omit<FileLocation, 'path'> | undefined,
-        options: OpenOptions | undefined,
-        quietly: boolean
-    ): void => {
-        const key = opened.active!;
-        take(opened, line, options);
-        useDocument.getState().showLoose(key, { focus: !quietly, keeps });
-        makeRoom(key, limit);
-    };
     /* A drop that did not land leaves a tab no cell holds, which goes again. */
     const settleDrop = (key: string, limit: number, landed: boolean): boolean => {
         if (!landed) {
@@ -536,8 +477,6 @@ export const useFiles = create<FilesStore>((set, get) => {
     };
 
     return {
-        projectId: null,
-        recent: [],
         focusRequest: null,
         unsubmitted: {},
         discarding: null,
@@ -547,11 +486,11 @@ export const useFiles = create<FilesStore>((set, get) => {
         revealLine: null,
         caret: null,
         createRequest: null,
-        load(projectId, state) {
+        load(state) {
             const { layout } = useDocument.getState();
             const placed = new Set(layout === null ? [] : viewIdsIn(layout));
+            const asked = [...waiting.keys()];
             set({
-                projectId,
                 tabs: state.tabs.filter((tab) => placed.has(tab.key)),
                 expandedDirs: state.expandedDirs,
                 unsubmitted: {},
@@ -559,23 +498,25 @@ export const useFiles = create<FilesStore>((set, get) => {
                 reveal: null,
                 revealLine: null,
                 caret: null,
-                createRequest: null,
-                recent: []
+                createRequest: null
             });
+            // The tabs went with their project, so a close that goes on would act on the grid of the next one.
+            asked.forEach((key) => settle(key, false));
         },
         /* An open shows the file where the person works, like any view: a tab of a focused host, else in the
            place of the cell's view. Tabs beside it come from a drag. */
         open(path, limit, view, line, options) {
-            openIn(openTab(get(), path, view), limit, line, options, false);
-        },
-        openHidden(path, limit, view, line, options) {
-            openIn(openTab(get(), path, view), limit, line, options, true);
+            const opened = openTab(get(), path, view);
+            const key = opened.active!;
+            take(opened, line, options);
+            useDocument.getState().showLoose(key, { keeps });
+            makeRoom(key, limit);
         },
         show(next, limit, options) {
             const key = next.active;
             set({ tabs: next.tabs, focusRequest: key === null ? get().focusRequest : focusRequestAfter(key, options) });
             if (key !== null) {
-                useDocument.getState().showLoose(key, { focus: true, keeps });
+                useDocument.getState().showLoose(key, { keeps });
                 makeRoom(key, limit);
             }
         },
@@ -660,7 +601,8 @@ export const useFiles = create<FilesStore>((set, get) => {
         },
         release(key) {
             const { [key]: _dropped, ...unsubmitted } = get().unsubmitted;
-            set({ ...closeTab(get(), key), unsubmitted });
+            set({ ...closeTab(get(), key), unsubmitted, discarding: get().discarding === key ? null : get().discarding });
+            settle(key, true);
         },
         confirmDiscard() {
             const key = get().discarding;
@@ -732,12 +674,12 @@ export const useFiles = create<FilesStore>((set, get) => {
 
 /*
  * A loose view that left the layout is closed: a cell that closed, a view that took its place, a
- * project that went. It goes where a closed tab goes, so what was in it can be opened again.
+ * project that went.
  */
 function pruneLoose(): void {
     const { layout } = useDocument.getState();
     const placed = new Set(layout === null ? [] : viewIdsIn(layout));
-    const { tabs, unsubmitted, recent } = useFiles.getState();
+    const { tabs, unsubmitted, discarding } = useFiles.getState();
     const gone = tabs.filter((tab) => !placed.has(tab.key));
     if (gone.length === 0) {
         return;
@@ -745,12 +687,13 @@ function pruneLoose(): void {
     const rest = Object.fromEntries(Object.entries(unsubmitted).filter(([key]) => placed.has(key)));
     useFiles.setState({
         tabs: tabs.filter((tab) => placed.has(tab.key)),
-        unsubmitted: rest as Record<string, true>,
-        recent: gone.reduceRight((list, tab) => rememberClosed(list, tab), recent)
+        unsubmitted: rest,
+        discarding: gone.some((tab) => tab.key === discarding) ? null : discarding
     });
+    gone.forEach((tab) => settle(tab.key, true));
 }
 
-// A project that loads is no close: its pool comes with it (`load`), and the stale one goes there.
+// A project that loads is no close: its pool comes with it (`load`), which drops the stale one.
 useDocument.subscribe((state, previous) => {
     if (state.layout !== previous.layout && !state.loading) {
         pruneLoose();

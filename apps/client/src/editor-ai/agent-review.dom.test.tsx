@@ -5,6 +5,7 @@ import { useReviewFocus } from '@/state/review-focus';
 import { useSettings } from '@/state/settings';
 import { textDrafts } from '@/state/text-drafts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -38,15 +39,11 @@ function input(): HTMLTextAreaElement | null {
     return page.host.querySelector('textarea');
 }
 
-function button(label: string): HTMLButtonElement | null {
-    return [...page.host.querySelectorAll('button')].find((element) => element.textContent?.trim() === label) ?? null;
-}
-
 async function openReview(): Promise<void> {
     await page.renderApp();
     await until(() => input() !== null);
     await act(async () => input()!.focus());
-    await until(() => button('Keep') !== null);
+    await until(() => buttonWithText('Keep', page.host) !== null);
 }
 
 beforeEach(async () => {
@@ -75,7 +72,7 @@ describe('reviewing what an agent wrote in a file', () => {
         await openReview();
 
         expect(page.host.textContent).toContain('Turn 1 in Claude Code changed 1 place');
-        expect(button('Undo')).not.toBeNull();
+        expect(buttonWithText('Undo', page.host)).not.toBeNull();
     });
 
     test('the bar switches between every line and only the changes, and remembers the choice', async () => {
@@ -98,7 +95,7 @@ describe('reviewing what an agent wrote in a file', () => {
     test('Keep marks the change kept on the machine and leaves the text alone', async () => {
         await openReview();
 
-        await clickOn(button('Keep'));
+        await clickOn(buttonWithText('Keep', page.host));
         await until(() => machine.requests('provenance.review').length > 0);
 
         expect(machine.requests('provenance.review')).toEqual([{ projectId: 'project-atlas', path: PATH, runIds: ['run-1'], state: 'kept' }]);
@@ -108,7 +105,7 @@ describe('reviewing what an agent wrote in a file', () => {
     test('Undo puts back the lines the agent replaced and marks the change undone', async () => {
         await openReview();
 
-        await clickOn(button('Undo'));
+        await clickOn(buttonWithText('Undo', page.host));
         await until(() => machine.requests('provenance.review').length > 0);
 
         expect(machine.requests('provenance.review')).toEqual([{ projectId: 'project-atlas', path: PATH, runIds: ['run-1'], state: 'undone' }]);

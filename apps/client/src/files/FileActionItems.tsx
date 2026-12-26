@@ -8,7 +8,6 @@ import { fileInfoOf } from '@/extensions/file-info';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 import { localFileUrl } from '@/files/file-url';
 import { FileCopyRow } from '@/files/FileCopyRow';
-import { revealFile } from '@/files/reveal-file';
 import { basenameOf } from '@/paths/file-path';
 import { showFileOnCanvas } from '@/project/views';
 import { hasActiveCanvas, useDocument } from '@/state/document';
@@ -16,6 +15,7 @@ import { useProject } from '@/state/project';
 import { fileManagerName, useServer } from '@/state/server';
 import { isHtmlName } from '@/surface/panels/file-kind';
 import { revealableInFiles } from '@/surface/panels/files-tree';
+import { revealFile } from '@/surface/reveal-file';
 import { useTransport } from '@/workspace/context';
 
 /* Where these items are drawn, since a file already there does not offer to go there again: a node is

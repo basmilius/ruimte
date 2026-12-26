@@ -1,17 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { farNodeKey } from '@/canvas/culling';
-import { createCanvasStore, type CanvasNode } from '@/state/canvas';
+import type { CanvasNode } from '@/state/canvas';
 import { readableNodes, sightOf } from '@/state/in-sight';
 import { nearViewport, nodeInViewport } from '@/state/node-in-view';
+import { canvasWith } from '../../testing/canvas-store';
 
 function node(id: string, kind: CanvasNode['kind'], x: number): CanvasNode {
     return { id, kind, title: id, x, y: 0, w: 200, h: 100 };
-}
-
-function canvasWith(...nodes: CanvasNode[]) {
-    const store = createCanvasStore();
-    store.getState().loadView({ kind: 'canvas', id: 'view', name: 'Canvas', nodes, texts: [], edges: [], layouts: [] }, null);
-    return store;
 }
 
 describe('a canvas in a hidden cell', () => {
@@ -56,5 +51,9 @@ describe('a canvas in a hidden cell', () => {
         expect(store.getState().viewportHidden).toBe(false);
         expect(store.getState().pendingCamera).toBeNull();
         expect(nodeInViewport(store.getState(), 'note')).toBe(true);
+
+        store.getState().setCamera({ x: 0, y: 0, zoom: 1 });
+
+        expect(farNodeKey(store.getState())).toBe('far');
     });
 });

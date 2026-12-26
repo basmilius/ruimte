@@ -25,7 +25,7 @@ function useComposerEdge(box: RefObject<HTMLDivElement | null>): ComposerEdge | 
         const element = box.current;
         const scope = element?.parentElement ?? null;
 
-        if (element === null || scope === null || typeof ResizeObserver === 'undefined') {
+        if (element === null || scope === null) {
             return;
         }
 

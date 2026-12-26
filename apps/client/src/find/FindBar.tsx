@@ -1,7 +1,6 @@
 import type { FindOptions } from '@adecore/editor-react/models';
 import { Button, ButtonGroup, Icon, IconButton, Surface, matchesShortcut, type Shortcut, Tooltip, isApplePlatform } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
-import clsx from 'clsx';
 import {
     ALargeSmall,
     CaseSensitive,
@@ -57,7 +56,6 @@ interface FindBarProps {
     selectionScope?: { noSelection: boolean };
     /* Puts a caret on every match and closes the bar. */
     onSelectAll?: () => void;
-    className?: string;
 }
 
 /*
@@ -79,8 +77,7 @@ export function FindBar({
     disabledReason = null,
     replacement,
     selectionScope,
-    onSelectAll,
-    className
+    onSelectAll
 }: FindBarProps) {
     const { t } = useTranslation('common');
     const input = useRef<HTMLInputElement>(null);
@@ -207,11 +204,7 @@ export function FindBar({
     );
 
     return (
-        <Surface
-            data-find-bar
-            role="search"
-            className={clsx('absolute top-2 right-3 z-20 flex w-[440px] max-w-[calc(100%-24px)] flex-col gap-1.5 rounded-lg p-1.5', className)}
-        >
+        <Surface data-find-bar role="search" className="absolute top-2 right-3 z-20 flex w-[440px] max-w-[calc(100%-24px)] flex-col gap-1.5 rounded-lg p-1.5">
             <div className="flex items-center gap-1.5">
                 {replacement !== undefined && (
                     <IconButton

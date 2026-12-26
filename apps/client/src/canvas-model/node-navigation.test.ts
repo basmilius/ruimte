@@ -42,6 +42,22 @@ describe('spatial node navigation', () => {
         expect(store.getState().selection).toEqual(['c']);
     });
 
+    test('starts from the node a person went to, not from the card the keys were on before', () => {
+        const store = createCanvasStore();
+        store.setState({
+            nodes: { a: node('a', 0, 0), b: node('b', 1000, 0), c: node('c', 1200, 0) },
+            derivedCards: { card: { owner: 'a', rect: { x: 200, y: 0, w: 100, h: 100 }, resize: null } },
+            viewport: { w: 500, h: 400 }
+        });
+        store.getState().select(['a']);
+        store.getState().selectNeighbor('right');
+        expect(store.getState().navigationId).toBe('card');
+        store.getState().goToNode('b');
+        expect(store.getState().navigationId).toBe('b');
+        store.getState().selectNeighbor('right');
+        expect(store.getState().selection).toEqual(['c']);
+    });
+
     test('reveals an off-screen node with the smallest pan and keeps the zoom', () => {
         expect(cameraToReveal(node('a', 1000, 0), { x: 0, y: 24, zoom: 1 }, { w: 500, h: 400 })).toEqual({ x: -624, y: 24, zoom: 1 });
     });

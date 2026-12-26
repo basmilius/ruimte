@@ -22,7 +22,6 @@
 }
 /* Offset paths place the group's own origin, so its children draw the pencil around (0, 0), the point of the lead. */
 .drawing-scene-pencil {
-    offset-path: path('M20 76C36 42 54 40 62 62S84 92 98 66S120 30 140 44');
     offset-distance: 100%;
     offset-rotate: 0deg;
 }

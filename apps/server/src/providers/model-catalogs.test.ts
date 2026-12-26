@@ -31,7 +31,7 @@ function slugsOf(catalog: ModelCatalog): string[] {
     return catalog.list().map((model) => model.slug);
 }
 
-function feedOf(catalogs: { claude: ModelCatalog; codex?: ModelCatalog; grok?: ModelCatalog }, allowFetch = true): ModelCatalogFeed {
+function feedOf(catalogs: Record<string, ModelCatalog>, allowFetch = true): ModelCatalogFeed {
     return new ModelCatalogFeed({
         home,
         allowFetch,

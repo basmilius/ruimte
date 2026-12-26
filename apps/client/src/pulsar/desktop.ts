@@ -1,10 +1,11 @@
+import type { LoginCallback } from '@ruimte/desktop-bridge';
 import { z } from 'zod';
 import { desktop } from '@/desktop/bridge';
+import type { KeyValueStorage } from '@/state/stored-json';
 import type { LoginRedirect } from './login';
 import { RestoredSessionSchema, SessionViewSchema, type SessionKeeper } from './session';
-import type { LoginStorage } from './web';
 
-const LoginCallbackSchema = z.object({ code: z.string().nullable(), state: z.string().nullable(), error: z.string().nullable() });
+const LoginCallbackSchema: z.ZodType<LoginCallback> = z.object({ code: z.string().nullable(), state: z.string().nullable(), error: z.string().nullable() });
 
 export interface PulsarPlatform {
     keeper: SessionKeeper;
@@ -12,7 +13,7 @@ export interface PulsarPlatform {
     /* A login that comes back while this page waits for it: the desktop shell's loopback listener. */
     redirect?: LoginRedirect;
     /* A login that leaves this page and comes back to it on `redirectUri`: the web client. */
-    web?: { redirectUri: string; storage: LoginStorage };
+    web?: { redirectUri: string; storage: KeyValueStorage };
 }
 
 /*

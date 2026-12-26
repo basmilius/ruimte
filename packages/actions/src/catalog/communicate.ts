@@ -11,7 +11,7 @@ import {
     ChatUiChoicePayloadSchema
 } from '@ruimte/contracts';
 import { z } from 'zod';
-import { MAX_TERMINAL_READ_LINES } from '../limits.ts';
+import { MAX_ALERT_LENGTH, MAX_TERMINAL_READ_LINES } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
@@ -22,6 +22,7 @@ import {
     CLIENT_ACTORS,
     operatedView,
     chatReadUsage,
+    recentMessages,
     terminalTarget,
     terminalNamed
 } from './fields.ts';
@@ -95,13 +96,7 @@ export const COMMUNICATE_ACTIONS = {
         output: z.object({
             chatId: z.string().min(1),
             chat: z.string(),
-            messages: z.array(
-                z.object({
-                    role: z.enum(['user', 'assistant']),
-                    text: z.string(),
-                    createdAt: z.number()
-                })
-            ),
+            messages: recentMessages,
             truncated: z.boolean()
         })
     },
@@ -120,7 +115,7 @@ export const COMMUNICATE_ACTIONS = {
         effect: 'external',
         domain: 'communicate',
         actors: AGENT,
-        input: z.object({ text: z.string().trim().min(1).max(500).describe('The notification message') }),
+        input: z.object({ text: z.string().trim().min(1).max(MAX_ALERT_LENGTH).describe('The notification message') }),
         output: z.object({ nodeId })
     },
     'agent.notify': {

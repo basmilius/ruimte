@@ -79,7 +79,6 @@ public struct DeviceKey: SessionSigner {
 public enum SigningField: Sendable {
     case string(String)
     case integer(Int64)
-    case null
 }
 
 public enum SigningBytes {
@@ -88,7 +87,6 @@ public enum SigningBytes {
             switch field {
             case .string(let value): return value
             case .integer(let value): return value
-            case .null: return NSNull()
             }
         }
         let bytes = try JSONSerialization.data(withJSONObject: values, options: [.withoutEscapingSlashes])

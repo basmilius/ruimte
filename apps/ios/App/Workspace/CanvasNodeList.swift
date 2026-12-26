@@ -12,6 +12,7 @@ struct CanvasNodeList<Actions: View>: View {
 
     var body: some View {
         let canvas = workspace.view(viewID)
+        let links = CanvasNodeSections.Links(canvas)
         PageList {
             ForEach(CanvasNodeSections.sections(canvas), id: \.id) { section in
                 Section {
@@ -24,7 +25,7 @@ struct CanvasNodeList<Actions: View>: View {
                         PageSection(String(localized: "Free"))
                     }
                     ForEach(section.nodes, id: \.stableID) { node in
-                        row(node, canvas: canvas)
+                        row(node, links: links)
                     }
                 }
                 .listSectionSeparator(.hidden)
@@ -32,12 +33,12 @@ struct CanvasNodeList<Actions: View>: View {
         }
     }
 
-    private func row(_ node: JSONValue, canvas: JSONValue) -> some View {
+    private func row(_ node: JSONValue, links: CanvasNodeSections.Links) -> some View {
         let id = node.stableID
         let attention = workspace.session.attention
         let request = attention.waits[id]?.requests.lazy.compactMap(NowRequest.init).first
         let detail = CanvasNodeSections.detail(
-            node, in: canvas, request: request, running: attention.runningShells.contains(id))
+            node, links: links, request: request, running: attention.runningShells.contains(id))
         return Button {
             open(id)
         } label: {
@@ -61,6 +62,7 @@ struct CanvasNodeList<Actions: View>: View {
         let attention = workspace.session.attention
         if attention.needsYou(id) && workspace.session.snoozes.until(id) == nil { return .waiting }
         if attention.statuses[id] == .running { return .working }
+        if attention.statuses[id] == .error { return .error }
         return attention.unseen.contains(id) ? .done : .idle
     }
 }
@@ -97,9 +99,9 @@ enum CanvasNodeSections {
 
     /// The kind, then what the node does: what a chat waits on or reads and works on, whether a shell runs, the
     /// address of a page or the name of a file.
-    static func detail(_ node: JSONValue, in canvas: JSONValue, request: NowRequest?, running: Bool) -> String {
+    static func detail(_ node: JSONValue, links: Links, request: NowRequest?, running: Bool) -> String {
         let kind = node.text("kind")
-        let label = ProjectKinds.row(kind)?.label ?? kind.capitalized
+        let label = ProjectKinds.label(kind)
         let what: String?
         switch kind {
         case "chat", "design":
@@ -109,14 +111,12 @@ enum CanvasNodeSections {
                         String(localized: "wants to run \($0)", comment: "%@ is the command a chat waits to run")
                     } ?? request.summary
             } else {
-                what = links(of: node.stableID, in: canvas)
+                what = links.of(node.stableID)
             }
         case "terminal":
-            what = running ? String(localized: "running") : links(of: node.stableID, in: canvas)
+            what = running ? String(localized: "running") : links.of(node.stableID)
         case "browser":
-            what = node["url"]?.stringValue.flatMap(URL.init(string:)).flatMap { url in
-                url.host().map { host in url.port.map { "\(host):\($0)" } ?? host }
-            }
+            what = node["url"]?.stringValue.flatMap(URL.init(string:))?.hostAndPort
         case "file":
             what = node["path"]?.stringValue.map { ($0 as NSString).lastPathComponent }
         default:
@@ -124,11 +124,6 @@ enum CanvasNodeSections {
         }
         guard let what, !what.isEmpty else { return label }
         return "\(label) · \(what)"
-    }
-
-    /// What an agent reads along its lines and what it works on, by the titles of the nodes at their other ends.
-    static func links(of id: String, in canvas: JSONValue) -> String? {
-        Links(canvas).of(id)
     }
 
     /// The titles at the other ends of every node's lines, read in one pass over the canvas.
@@ -148,6 +143,7 @@ enum CanvasNodeSections {
             }
         }
 
+        /// What an agent reads along its lines and what it works on.
         func of(_ id: String) -> String? {
             var parts: [String] = []
             if let reads = reads[id] {

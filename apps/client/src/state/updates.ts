@@ -5,7 +5,7 @@ import i18next from 'i18next';
 import { create } from 'zustand';
 import { desktop, type UpdateState } from '@/desktop/bridge';
 import { openReleaseNotes, setPreviousSeenVersion } from '@/state/release-notes';
-import { browserStorage } from '@/state/stored-json';
+import { storedText } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 
 interface UpdatesStore extends UpdateState {
@@ -84,7 +84,7 @@ export async function setUpdateTrack(track: UpdateTrack): Promise<void> {
 }
 
 // Not a setting. The settings store travels with everything that reads and writes preferences.
-const SEEN_VERSION_KEY = 'ruimte.seenVersion';
+const seenVersion = storedText('ruimte.seenVersion');
 
 type VersionChange = 'first' | 'updated' | 'same' | 'older';
 
@@ -97,23 +97,19 @@ export function seenVersionChange(seen: string | null, current: string): Version
 }
 
 /* One toast after an update. The version is written at once, so an ignored toast does not come back on the next start. */
-export function noteVersionChange(current: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null = browserStorage()): VersionChange {
-    let seen: string | null = null;
-    try {
-        seen = storage?.getItem(SEEN_VERSION_KEY) ?? null;
-    } catch {
-        return 'same';
-    }
+export function noteVersionChange(current: string, storage?: Pick<Storage, 'getItem' | 'setItem'> | null): VersionChange {
+    const seen = seenVersion.read(storage);
     const change = seenVersionChange(seen, current);
+
     if (change === 'same') {
         return change;
     }
-    try {
-        storage?.setItem(SEEN_VERSION_KEY, current);
-    } catch {
-        // Storage that refuses would show the toast on every start, so it shows none.
+
+    // Storage that refuses would show the toast on every start, so it shows none.
+    if (!seenVersion.write(current, storage)) {
         return change;
     }
+
     if (change === 'updated') {
         setPreviousSeenVersion(seen);
         const withNotes = typeof desktop()?.releaseNotes === 'function';

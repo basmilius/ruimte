@@ -89,7 +89,7 @@
     "taskMark": "Taak: {{title}} ({{status}})",
     "unseen": "Klaar terwijl je weg was",
     "microphone": {
-        "default": "Standaardmicrofoon",
+        "unnamed": "Microfoon {{number}}",
         "error": {
             "disabled": "Toegang tot de microfoon staat uit in Systeeminstellingen",
             "noTrack": "Er kwam geen geluid van de microfoon",

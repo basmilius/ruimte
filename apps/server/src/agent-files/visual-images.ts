@@ -1,7 +1,8 @@
-import { constants } from 'node:fs';
-import { open, stat } from 'node:fs/promises';
 import { field, ToolRefusal } from '@adecore/agents/context';
-import { VISUAL_LIMITS } from '@ruimte/contracts';
+import { hasErrorCode } from '@adecore/utils/errors';
+import { isoImageMime, VISUAL_LIMITS } from '@ruimte/contracts';
+import { BMP_HEADER_SIZES } from '../disk/sniff.ts';
+import { errorText } from '../error-text.ts';
 
 /*
  * A visual's page may name a local image by its absolute path, and the MCP tool puts that image in the
@@ -67,9 +68,7 @@ export interface ImageFiles {
 interface EmbedOptions {
     /* Embed what fits and leave the rest as written, rather than stop as soon as the page cannot hold them all. */
     readonly partial: boolean;
-    readonly imageBytes?: number;
-    readonly pageBytes?: number;
-    readonly files?: ImageFiles;
+    readonly files: ImageFiles;
 }
 
 interface PreparedPage {
@@ -77,9 +76,6 @@ interface PreparedPage {
     /* One per local image a preview left as written. */
     readonly lines: string[];
 }
-
-/* A directory, a device or a pipe under an image's name. */
-class NotAFile extends Error {}
 
 function isSpace(code: number): boolean {
     return code === 0x20 || code === 0x09 || code === LINE_FEED || code === 0x0c || code === CARRIAGE_RETURN;
@@ -219,34 +215,6 @@ function hasText(bytes: Uint8Array, at: number, text: string): boolean {
 
 const PNG_SIGNATURE = '\x89PNG\r\n\x1a\n';
 const WEBP_CHUNKS = ['VP8 ', 'VP8L', 'VP8X'];
-const AVIF_BRANDS: ReadonlySet<string> = new Set(['avif', 'avis']);
-const HEIC_BRANDS: ReadonlySet<string> = new Set(['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs']);
-const HEIF_BRANDS: ReadonlySet<string> = new Set(['mif1', 'msf1']);
-// The sizes of the headers a BMP's file header may be followed by, from the OS/2 one to version 5.
-const BMP_HEADERS: ReadonlySet<number> = new Set([12, 16, 40, 52, 56, 64, 108, 124]);
-
-/* An ISO media file is an image only when one of its `ftyp` brands says so; a video has the same box. */
-function heifType(bytes: Uint8Array): string | null {
-    if (!hasText(bytes, 4, 'ftyp')) {
-        return null;
-    }
-    const size = viewOf(bytes).getUint32(0);
-    if (size < 16 || size > bytes.length || size % 4 !== 0) {
-        return null;
-    }
-    // The major brand, then the compatible ones after the minor version.
-    const brands = [String.fromCharCode(...bytes.subarray(8, 12))];
-    for (let at = 16; at < size; at += 4) {
-        brands.push(String.fromCharCode(...bytes.subarray(at, at + 4)));
-    }
-    if (brands.some((brand) => AVIF_BRANDS.has(brand))) {
-        return 'image/avif';
-    }
-    if (brands.some((brand) => HEIC_BRANDS.has(brand))) {
-        return 'image/heic';
-    }
-    return brands.some((brand) => HEIF_BRANDS.has(brand)) ? 'image/heif' : null;
-}
 
 function isBmp(bytes: Uint8Array): boolean {
     if (bytes.length < 26 || !hasText(bytes, 0, 'BM')) {
@@ -255,7 +223,7 @@ function isBmp(bytes: Uint8Array): boolean {
     const view = viewOf(bytes);
     const header = view.getUint32(14, true);
     const pixels = view.getUint32(10, true);
-    return BMP_HEADERS.has(header) && pixels >= 14 + header && pixels <= bytes.length;
+    return BMP_HEADER_SIZES.has(header) && pixels >= 14 + header && pixels <= bytes.length;
 }
 
 function isIco(bytes: Uint8Array): boolean {
@@ -354,9 +322,9 @@ export function imageType(bytes: Uint8Array): string | null {
     if (hasText(bytes, 0, 'RIFF') && hasText(bytes, 8, 'WEBP') && WEBP_CHUNKS.some((chunk) => hasText(bytes, 12, chunk))) {
         return 'image/webp';
     }
-    const heif = heifType(bytes);
-    if (heif !== null) {
-        return heif;
+    const iso = isoImageMime(bytes);
+    if (iso !== null) {
+        return iso;
     }
     if (isBmp(bytes)) {
         return 'image/bmp';
@@ -367,42 +335,6 @@ export function imageType(bytes: Uint8Array): string | null {
     return isSvg(bytes) ? 'image/svg+xml' : null;
 }
 
-/*
- * Reads a regular file into `into` and no further than it holds, so a file that grew after its size
- * was taken still stops one byte past the limit. Opened without blocking, so a pipe put in its place
- * is turned away rather than waited on.
- */
-export async function readAtMost(path: string, into: Buffer): Promise<number> {
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-    try {
-        if (!(await handle.stat()).isFile()) {
-            throw new NotAFile(path);
-        }
-        let length = 0;
-        while (length < into.length) {
-            const { bytesRead } = await handle.read(into, length, into.length - length, null);
-            if (bytesRead === 0) {
-                break;
-            }
-            length += bytesRead;
-        }
-        return length;
-    } finally {
-        await handle.close();
-    }
-}
-
-const DISK: ImageFiles = {
-    async size(path) {
-        const info = await stat(path);
-        if (!info.isFile()) {
-            throw new NotAFile(path);
-        }
-        return info.size;
-    },
-    read: readAtMost
-};
-
 /* Rounded up to a tenth, so a size just past a limit never reads as the limit itself. */
 function mebibytes(bytes: number): string {
     return `${Math.ceil((bytes / MIB) * 10) / 10} MiB`;
@@ -411,25 +343,15 @@ function mebibytes(bytes: number): string {
 const NO_FILE = 'no image file there';
 const NOT_AN_IMAGE = 'its bytes are not a PNG, JPEG, GIF, WebP, AVIF, HEIF, SVG, BMP or ICO image';
 
-function errnoOf(e: unknown): string | null {
-    return e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : null;
-}
-
-/* Whether a read failed because this process may not read the file, which a sandbox causes too. */
-function readDenied(e: unknown): boolean {
-    const code = errnoOf(e);
-    return code === 'EACCES' || code === 'EPERM';
-}
-
 function unreadable(e: unknown): string {
-    const code = errnoOf(e);
-    if (e instanceof NotAFile || code === 'ENOENT' || code === 'ENOTDIR') {
+    if (hasErrorCode(e, 'ENOENT', 'ENOTDIR')) {
         return NO_FILE;
     }
-    if (readDenied(e)) {
+    // A sandbox causes these too.
+    if (hasErrorCode(e, 'EACCES', 'EPERM')) {
         return 'this process may not read it';
     }
-    return `it could not be read: ${e instanceof Error ? e.message : String(e)}`;
+    return `it could not be read: ${errorText(e)}`;
 }
 
 function base64Length(bytes: number): number {
@@ -460,15 +382,15 @@ function imagesOf(html: string, references: readonly ImageReference[]): Image[] 
 }
 
 /* The image at a path as a data: URI, typed by its bytes, or why it is none. */
-async function dataUri(files: ImageFiles, path: string, buffer: Buffer, imageLimit: number): Promise<string | ImageProblem> {
+async function dataUri(files: ImageFiles, path: string, buffer: Buffer): Promise<string | ImageProblem> {
     let length: number;
     try {
         length = await files.read(path, buffer);
     } catch (e) {
         return { path, kind: 'missing', reason: unreadable(e) };
     }
-    if (length > imageLimit) {
-        return { path, kind: 'too-large', reason: `more than the ${mebibytes(imageLimit)} an image may be` };
+    if (length > VISUAL_IMAGE_BYTES) {
+        return { path, kind: 'too-large', reason: `more than the ${mebibytes(VISUAL_IMAGE_BYTES)} an image may be` };
     }
     const type = imageType(buffer.subarray(0, length));
     if (type === null) {
@@ -500,14 +422,11 @@ function withImages(html: string, references: readonly ImageReference[], uris: R
  * image are embedded. A whole embed holds back room for the images still to come, so it stops before
  * reading what cannot fit; a partial one skips an image that would not fit and goes on.
  */
-export async function embedLocalImages(html: string, options: EmbedOptions): Promise<EmbeddedPage> {
+export async function embedLocalImages(html: string, { partial, files }: EmbedOptions): Promise<EmbeddedPage> {
     const references = findImageReferences(html);
     if (references.length === 0) {
         return { html, problems: [], overflow: null };
     }
-    const imageLimit = options.imageBytes ?? VISUAL_IMAGE_BYTES;
-    const pageLimit = options.pageBytes ?? VISUAL_LIMITS.bytes;
-    const files = options.files ?? DISK;
     const images = imagesOf(html, references);
     const problems = new Map<string, ImageProblem>();
     const tooLarge = (path: string, reason: string): void => {
@@ -518,8 +437,8 @@ export async function embedLocalImages(html: string, options: EmbedOptions): Pro
     for (const image of images) {
         try {
             const size = await files.size(image.path);
-            if (size > imageLimit) {
-                tooLarge(image.path, `${mebibytes(size)}, more than the ${mebibytes(imageLimit)} an image may be`);
+            if (size > VISUAL_IMAGE_BYTES) {
+                tooLarge(image.path, `${mebibytes(size)}, more than the ${mebibytes(VISUAL_IMAGE_BYTES)} an image may be`);
             } else {
                 candidates.push({ ...image, estimate: growth(image, SHORTEST_PREFIX + base64Length(size)) });
             }
@@ -530,19 +449,20 @@ export async function embedLocalImages(html: string, options: EmbedOptions): Pro
 
     const uris = new Map<string, string>();
     let bytes = Buffer.byteLength(html, 'utf8');
-    let ahead = options.partial ? 0 : candidates.reduce((sum, candidate) => sum + candidate.estimate, 0);
+    let ahead = partial ? 0 : candidates.reduce((sum, candidate) => sum + candidate.estimate, 0);
     let overflow: number | null = null;
     let buffer: Buffer | null = null;
-    const fits = (grows: number): boolean => bytes + ahead + grows <= pageLimit;
+    const fits = (grows: number): boolean => bytes + ahead + grows <= VISUAL_LIMITS.bytes;
     for (const candidate of candidates) {
-        if (!options.partial) {
+        if (!partial) {
             ahead -= candidate.estimate;
         }
         let grows = candidate.estimate;
         let uri: string | null = null;
         if (fits(grows)) {
-            buffer ??= Buffer.allocUnsafe(imageLimit + 1);
-            const read = await dataUri(files, candidate.path, buffer, imageLimit);
+            // One byte past the limit shows a file that grew after its size was taken.
+            buffer ??= Buffer.allocUnsafe(VISUAL_IMAGE_BYTES + 1);
+            const read = await dataUri(files, candidate.path, buffer);
             if (typeof read !== 'string') {
                 problems.set(candidate.path, read);
                 continue;
@@ -551,11 +471,11 @@ export async function embedLocalImages(html: string, options: EmbedOptions): Pro
             grows = growth(candidate, uri.length);
         }
         if (uri === null || !fits(grows)) {
-            if (!options.partial) {
+            if (!partial) {
                 overflow = bytes + ahead + grows;
                 break;
             }
-            tooLarge(candidate.path, `with it the page would pass the ${mebibytes(pageLimit)} a visual may be`);
+            tooLarge(candidate.path, `with it the page would pass the ${mebibytes(VISUAL_LIMITS.bytes)} a visual may be`);
             continue;
         }
         bytes += grows;
@@ -568,7 +488,7 @@ export async function embedLocalImages(html: string, options: EmbedOptions): Pro
     };
 }
 
-export function problemLine(problem: ImageProblem): string {
+function problemLine(problem: ImageProblem): string {
     return `${problem.kind}\t${field(problem.path)}\tnot embedded: ${problem.reason}`;
 }
 
@@ -577,7 +497,7 @@ function listed(problems: readonly ImageProblem[]): string {
 }
 
 /* What `visual_show` is refused with when the page cannot go out with every image it names. */
-function showRefusal(page: EmbeddedPage, imageLimit: number, pageLimit: number): { code: string; message: string; lines: string[] } | null {
+function showRefusal(page: EmbeddedPage): { code: string; message: string; lines: string[] } | null {
     const lines = page.problems.map(problemLine);
     const missing = page.problems.filter((problem) => problem.kind === 'missing');
     if (missing.length > 0) {
@@ -593,14 +513,14 @@ function showRefusal(page: EmbeddedPage, imageLimit: number, pageLimit: number):
         const them = large.length === 1 ? 'it' : 'them';
         return {
             code: 'visual-image-too-large',
-            message: `An image may be at most ${mebibytes(imageLimit)}, and the page names ${large.length === 1 ? 'one' : large.length} larger: ${listed(large)}; scale ${them} down, or refer to ${them} by an http(s) URL`,
+            message: `An image may be at most ${mebibytes(VISUAL_IMAGE_BYTES)}, and the page names ${large.length === 1 ? 'one' : large.length} larger: ${listed(large)}; scale ${them} down, or refer to ${them} by an http(s) URL`,
             lines
         };
     }
     if (page.overflow !== null) {
         return {
             code: 'visual-too-large',
-            message: `With its images embedded the page would be at least ${mebibytes(page.overflow)}, and a visual may be at most ${mebibytes(pageLimit)}; embed fewer or smaller images, or refer to them by their http(s) URL`,
+            message: `With its images embedded the page would be at least ${mebibytes(page.overflow)}, and a visual may be at most ${mebibytes(VISUAL_LIMITS.bytes)}; embed fewer or smaller images, or refer to them by their http(s) URL`,
             lines
         };
     }
@@ -612,10 +532,10 @@ function showRefusal(page: EmbeddedPage, imageLimit: number, pageLimit: number):
  * here when an image cannot go along, so nothing goes out; a preview embeds what it can and hands
  * back a line per image it left as written.
  */
-export async function prepareVisualPage(action: 'show' | 'preview', html: string, options: Omit<EmbedOptions, 'partial'> = {}): Promise<PreparedPage> {
-    const page = await embedLocalImages(html, { ...options, partial: action === 'preview' });
+export async function prepareVisualPage(action: 'show' | 'preview', html: string, files: ImageFiles): Promise<PreparedPage> {
+    const page = await embedLocalImages(html, { partial: action === 'preview', files });
     if (action === 'show') {
-        const refusal = showRefusal(page, options.imageBytes ?? VISUAL_IMAGE_BYTES, options.pageBytes ?? VISUAL_LIMITS.bytes);
+        const refusal = showRefusal(page);
         if (refusal !== null) {
             throw new ToolRefusal(refusal.code, refusal.message, refusal.lines);
         }

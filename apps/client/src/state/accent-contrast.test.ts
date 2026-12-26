@@ -13,6 +13,12 @@ describe('the contrast ratio', () => {
         expect(contrastOf('#000000', '#ffffff')).toBeCloseTo(21, 5);
         expect(contrastOf('#7c74ff', '#7c74ff')).toBe(1);
     });
+
+    test('is what WCAG gives for a mid gray and for one pure channel', () => {
+        expect(contrastOf('#777777', '#ffffff')).toBeCloseTo(4.478, 3);
+        expect(contrastOf('#ff0000', '#ffffff')).toBeCloseTo(3.998, 3);
+        expect(contrastOf('#0000ff', '#ffffff')).toBeCloseTo(8.592, 3);
+    });
 });
 
 describe('the accent on a surface', () => {
@@ -41,9 +47,10 @@ describe('the accent on a surface', () => {
     });
 
     test('follows the surface it is given', () => {
-        const yellow = NODE_ACCENTS.find((entry) => entry.id === 'yellow')!.color;
+        // Reaches 3:1 on white and just misses it on a cream ground.
+        const green = '#5ea500';
 
-        expect(accentContrast(yellow, '#18181b', 'dark').onSurface).toBe(yellow);
-        expect(accentContrast(yellow, '#fefce8', 'light').onSurface).not.toBe(yellow);
+        expect(accentContrast(green, '#ffffff', 'light').onSurface).toBe(green);
+        expect(accentContrast(green, '#fefce8', 'light').onSurface).not.toBe(green);
     });
 });

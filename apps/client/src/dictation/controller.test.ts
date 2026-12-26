@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { SpeechState } from '@ruimte/desktop-bridge';
+import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { cancelDictation, registerDictationTarget, setDictationEngine, stopDictation, toggleDictation, useDictation, type DictationTarget } from './controller';
 import { DictationError, type DictationHandlers } from './engine';
@@ -110,6 +111,20 @@ describe('the dictation controller', () => {
         expect(useDictation.getState().error).toBe(
             'The microphone did not open. Another app may be using it, or System Settings blocks it under Privacy & Security.'
         );
+        warn.mockRestore();
+    });
+
+    test('a language Apple Speech does not know is a toast too, and opens no microphone', () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        const { voiceLanguage } = useSettings.getState();
+        useSettings.setState({ voiceLanguage: 'el' });
+        toggleDictation(target().target);
+        useSettings.setState({ voiceLanguage });
+        const reason = 'Speech to text does not support this language. Choose another in Voice settings.';
+
+        expect(fake.calls).toEqual([]);
+        expect(useDictation.getState()).toMatchObject({ phase: 'error', error: reason });
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Dictation stopped', description: reason }]);
         warn.mockRestore();
     });
 

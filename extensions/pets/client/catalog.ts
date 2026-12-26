@@ -1,7 +1,7 @@
 import { FOX_SPRITE, FROG_SPRITE } from './animals';
 import { CLAUDE_BUDDY, CODEX_BUDDY } from './buddies';
 import type { DrawnSprite } from './pixel';
-import { sketchedSprite, type PetPalette } from './sketches';
+import { sketchedSprite, type PetDesign, type PetPalette } from './sketches';
 
 /*
  * Every built-in figure and the packs a person switches on. The buddies and the animals give each
@@ -27,7 +27,7 @@ const PALETTES = {
     onyx: { outline: '#343b3e', body: '#858c8c', shade: '#586064', light: '#c1c4bb', ink: '#253239', accent: '#b5ce92' }
 } as const satisfies Record<string, PetPalette>;
 
-function sketched(id: string, shape: string, palette: keyof typeof PALETTES): DrawnSprite {
+function sketched(id: string, shape: PetDesign['shape'], palette: keyof typeof PALETTES): DrawnSprite {
     return sketchedSprite({ id, shape, palette: PALETTES[palette] });
 }
 
@@ -43,23 +43,18 @@ const PROVIDER_FIGURES = [
     { agent: 'anthropic-claude-api', buddy: sketched('relay', 'relay', 'copper'), animal: sketched('api-fox', 'fox', 'copper') }
 ] as const;
 
-/* What a pack does with an agent: give its provider's own figure, or spread its figures over the nodes. */
-export type PetPackKind = 'provider' | 'spread';
-
 export interface PetPack {
     id: string;
-    kind: PetPackKind;
     figures: readonly DrawnSprite[];
 }
 
 export const PET_PACKS = [
-    { id: 'buddies', kind: 'provider', figures: PROVIDER_FIGURES.map((entry) => entry.buddy) },
-    { id: 'animals', kind: 'provider', figures: PROVIDER_FIGURES.map((entry) => entry.animal) },
-    { id: 'nox-and-chanel', kind: 'spread', figures: [sketched('nox', 'rabbit', 'cream'), sketched('chanel', 'rabbit', 'brindle')] },
-    { id: 'pebbles-and-onyx', kind: 'spread', figures: [sketched('pebbles', 'fluffy-cat', 'pebbles'), sketched('onyx', 'tabby-cat', 'onyx')] },
+    { id: 'buddies', figures: PROVIDER_FIGURES.map((entry) => entry.buddy) },
+    { id: 'animals', figures: PROVIDER_FIGURES.map((entry) => entry.animal) },
+    { id: 'nox-and-chanel', figures: [sketched('nox', 'rabbit', 'cream'), sketched('chanel', 'rabbit', 'brindle')] },
+    { id: 'pebbles-and-onyx', figures: [sketched('pebbles', 'fluffy-cat', 'pebbles'), sketched('onyx', 'tabby-cat', 'onyx')] },
     {
         id: 'woodland',
-        kind: 'spread',
         figures: [
             sketched('hazel', 'squirrel', 'terracotta'),
             sketched('bramble', 'hedgehog', 'brindle'),
@@ -69,7 +64,6 @@ export const PET_PACKS = [
     },
     {
         id: 'living-room',
-        kind: 'spread',
         figures: [
             sketched('miso', 'cat', 'terracotta'),
             sketched('pixel', 'dog', 'cream'),
@@ -79,7 +73,6 @@ export const PET_PACKS = [
     },
     {
         id: 'deep-sea',
-        kind: 'spread',
         figures: [
             sketched('inky', 'octopus', 'violet'),
             sketched('lumi', 'axolotl', 'rose'),
@@ -89,7 +82,6 @@ export const PET_PACKS = [
     },
     {
         id: 'cosmos',
-        kind: 'spread',
         figures: [
             sketched('cosmo', 'astronaut', 'cream'),
             sketched('pebble', 'alien', 'mint'),
@@ -99,7 +91,6 @@ export const PET_PACKS = [
     },
     {
         id: 'workshop',
-        kind: 'spread',
         figures: [
             sketched('bolt', 'robot', 'blue'),
             sketched('rivet', 'beaver', 'brindle'),
@@ -109,7 +100,6 @@ export const PET_PACKS = [
     },
     {
         id: 'windowsill',
-        kind: 'spread',
         figures: [
             sketched('cap', 'mushroom', 'red'),
             sketched('sprig', 'sprout', 'mint'),
@@ -119,7 +109,6 @@ export const PET_PACKS = [
     },
     {
         id: 'after-hours',
-        kind: 'spread',
         figures: [
             sketched('echo', 'bat', 'violet'),
             sketched('velvet', 'moth', 'brindle'),

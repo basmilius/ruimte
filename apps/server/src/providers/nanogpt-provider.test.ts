@@ -1,22 +1,23 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BackendEvent, BackendLaunch, ChatBackend, TurnInput } from '@adecore/agents/chat';
 import { BackendEventLog, usageLines } from '../chat/chat-test-helpers.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { nanoGptBackend } from './nanogpt-provider.ts';
 import { NANOGPT_URL, NanoGptService } from './nanogpt-service.ts';
 
 const turn: TurnInput = { text: 'What is in the project?', preamble: null, attachments: [], mentions: [], skills: [] };
 const MODELS = { data: [{ id: 'tool-model', name: 'Tool model', context_length: 1000, capabilities: { tool_calling: true } }] };
 
-const homes: string[] = [];
 const backends: ChatBackend[] = [];
 
 afterEach(async () => {
     await Promise.all(backends.splice(0).map((backend) => backend.dispose()));
-    await Promise.all(homes.splice(0).map((home) => rm(home, { recursive: true, force: true })));
 });
+
+// After the hook above, since hooks run in order and a turn that still runs writes its thread in the folder this removes.
+const newHome = tempHomes('ruimte-nanogpt-chat-');
 
 function stream(...chunks: unknown[]): Response {
     return new Response(`${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')}data: [DONE]\n\n`);
@@ -39,12 +40,7 @@ function reply(text: string) {
 
 /* A NanoGPT chat against a fake API that answers each chat request with the next response given. */
 async function rig(responses: Array<() => Response>, options: { resume?: string; home?: string; mode?: BackendLaunch['runtimeMode'] } = {}) {
-    const home = options.home ?? (await mkdtemp(join(tmpdir(), 'ruimte-nanogpt-chat-')));
-
-    if (options.home === undefined) {
-        homes.push(home);
-    }
-
+    const home = options.home ?? (await newHome());
     const bodies: Array<{ model: string; messages: Array<{ role: string; content: string }> }> = [];
 
     const service = new NanoGptService(async (url, init) => {

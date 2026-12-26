@@ -1,6 +1,5 @@
 import type { ExplorerFolder } from '@adecore/database';
 import { ContextMenu, Icon, PromptDialog, messageOf } from '@adecore/ui';
-import { ActionRefusal } from '@ruimte/actions';
 import { Pencil, SquareTerminal, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +9,7 @@ import { useConsoleFiles } from '@/database/use-console-files';
 import { basenameOf, dirnameOf } from '@/paths/file-path';
 import { useServer } from '@/state/server';
 import { useToasts } from '@/state/toasts';
-import { newEntryPathOf, segmentsOf, validateNewEntry } from '@/surface/panels/file-create';
+import { entryFailureOf, newEntryPathOf, segmentsOf, validateNewEntry } from '@/surface/panels/file-create';
 
 /* What a console's menu asked for, which waits for the person in a dialog. */
 type ConsoleQuestion = { kind: 'rename' | 'delete'; path: string };
@@ -60,13 +59,6 @@ export function useConsoleFolders(): { folders: Record<string, readonly Explorer
         ];
     }
 
-    const failureOf = (error: unknown): string =>
-        error instanceof ActionRefusal
-            ? t(`panels:files.rename.refused.${error.code}`, { defaultValue: error.message })
-            : error instanceof Error
-              ? error.message
-              : t('panels:error.generic');
-
     /* What the name or the machine says against a try is thrown, which the dialog shows under its field and stays open for another. */
     const rename = async (path: string, typed: string): Promise<void> => {
         const name = consoleNameOf(typed);
@@ -95,7 +87,7 @@ export function useConsoleFolders(): { folders: Record<string, readonly Explorer
         try {
             await perform('file.rename', { path, to: newEntryPathOf(parent, name, 'file') });
         } catch (error: unknown) {
-            throw new Error(failureOf(error));
+            throw new Error(entryFailureOf(error, 'rename'));
         }
         setQuestion(null);
     };

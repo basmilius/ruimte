@@ -78,7 +78,7 @@ function doc(rev: number, ...nodes: DiagramNode[]): DiagramDocument {
 }
 
 function loaded() {
-    const store = createDiagramStore();
+    const store = createDiagramStore((callback) => callback());
     store.getState().load('view-1', doc(3, { id: 'a', label: 'Client' }, { id: 'b', label: 'Daemon' }), null);
     return store;
 }

@@ -284,7 +284,20 @@ describe('change', () => {
 
         expect(await provider.changeOfBranch(REPO, 'lexer')).toBe(9);
         expect(calls).toEqual([
-            ['pr', 'list', '--repo', 'owner/app', '--head', 'lexer', '--state', 'all', '--json', 'number,state,headRefOid,headRepositoryOwner', '--limit', '10']
+            [
+                'pr',
+                'list',
+                '--repo',
+                'owner/app',
+                '--head',
+                'lexer',
+                '--state',
+                'all',
+                '--json',
+                'number,state,headRefOid,headRepositoryOwner',
+                '--limit',
+                '100'
+            ]
         ]);
     });
 

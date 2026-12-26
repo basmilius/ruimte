@@ -6,7 +6,7 @@ import { act } from 'react';
 import { canvasOfNode } from '@/state/canvas';
 import { useUi } from '@/state/ui';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { chatInfoOf } from '../../testing/chat-info';
+import { chatInfoOf, subagentItem } from '../../testing/chat-info';
 import { clickOn, until } from '../../testing/dom';
 import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -26,28 +26,6 @@ function pet(id: string): HTMLElement | null {
 
 function kids(id: string): HTMLElement[] {
     return [...canvas.page.host.querySelectorAll<HTMLElement>(`[data-pet-kid="${id}"]`)];
-}
-
-function subagent(id: string): ChatSubagentItem {
-    return {
-        id,
-        kind: 'subagent',
-        turnId: null,
-        createdAt: 1,
-        toolUseId: `spawn-${id}`,
-        description: id,
-        subagentType: null,
-        prompt: null,
-        background: true,
-        status: 'running',
-        startedAt: 1,
-        finishedAt: null,
-        summary: null,
-        result: null,
-        usage: null,
-        lastTool: null,
-        itemsTruncated: false
-    };
 }
 
 /* The writer's thread holds these sub-agents once its node attaches it. */
@@ -222,8 +200,8 @@ describe('pets on a canvas', () => {
     });
 
     test('a chat with sub-agents at work takes a smaller pet along for each, until one ends or a person turns them off', async () => {
-        const reviewer = subagent('reviewer');
-        attachWith([reviewer, subagent('tester')]);
+        const reviewer = subagentItem('reviewer');
+        attachWith([reviewer, subagentItem('tester')]);
         usePetSettings.getState().update({ pets: true });
         await open();
         await act(async () => store().getState().setCamera({ x: -1800, y: -800, zoom: 1 }));
@@ -247,7 +225,7 @@ describe('pets on a canvas', () => {
 
     test('kids go with their pet when a collapsed group hides its node', async () => {
         const team: ProjectNode = { id: 'team', kind: 'group', title: 'Team', x: 1900, y: 900, w: 700, h: 700 };
-        attachWith([subagent('reviewer')]);
+        attachWith([subagentItem('reviewer')]);
         usePetSettings.getState().update({ pets: true });
         canvas = await openCanvasPage(machine, [{ ...MAIN, nodes: [PLAN, team, WRITER] }], PLAN.id);
         await act(async () => {
@@ -263,7 +241,7 @@ describe('pets on a canvas', () => {
     });
 
     test('kids move with their pet between its node and the bottom of the screen, where they take no press', async () => {
-        attachWith([subagent('reviewer'), subagent('tester')]);
+        attachWith([subagentItem('reviewer'), subagentItem('tester')]);
         usePetSettings.getState().update({ pets: true });
         await open();
         await act(async () => store().getState().setCamera({ x: -1800, y: -800, zoom: 1 }));

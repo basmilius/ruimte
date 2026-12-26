@@ -1,6 +1,5 @@
 import type { ExtensionErrorCode } from '@ruimte/contracts';
 import { createContext, useContext, useLayoutEffect } from 'react';
-import type { Failure } from './sources';
 
 /* Which failures inside a member of a scene are the member's alone, and how a piece of it hands one over (`member.tsx`). */
 
@@ -21,23 +20,21 @@ export function omitsMember(code: ExtensionErrorCode): boolean {
     return OMITTED_CODES.has(code);
 }
 
-export const MemberContext = createContext<((failure: Failure) => void) | null>(null);
+export const MemberContext = createContext<((code: ExtensionErrorCode) => void) | null>(null);
 
 /*
  * Whether a failure inside a member is the member's alone: if so it is handed to the member, which draws its frame
  * instead, before the stage reads it, since a layout effect lands in the same commit.
  */
-export function useMemberOmits(failure: Failure | null): boolean {
+export function useMemberOmits(code: ExtensionErrorCode | null): boolean {
     const omit = useContext(MemberContext);
-    const omitted = omit !== null && failure !== null && omitsMember(failure.code);
-    const code = failure?.code;
-    const message = failure?.message;
+    const omitted = omit !== null && code !== null && omitsMember(code);
 
     useLayoutEffect(() => {
-        if (omitted && code !== undefined && message !== undefined) {
-            omit({ code, message });
+        if (omitted) {
+            omit(code);
         }
-    }, [omit, omitted, code, message]);
+    }, [omit, omitted, code]);
 
     return omitted;
 }

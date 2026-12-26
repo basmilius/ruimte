@@ -10,9 +10,10 @@ import {
     type ChatProvider
 } from '@adecore/agents/providers';
 import { withRuimteMcp } from '../ruimte-mcp.ts';
+import { VERSION } from '../version.ts';
 
 // How the daemon names itself to every ACP agent it starts.
-export const RUIMTE_ACP_CLIENT: AcpClientInfo = { name: 'ruimte', title: 'Ruimte', version: '0.1.0' };
+export const RUIMTE_ACP_CLIENT: AcpClientInfo = { name: 'ruimte', title: 'Ruimte', version: VERSION };
 
 /* Every built-in ACP agent names Ruimte, loads Ruimte's MCP server in its chats and has chats that fork (`chat/fork.ts`). */
 function ruimteChats(catalogStore: AcpCatalogStore | undefined): AcpVendorOptions {

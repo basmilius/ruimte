@@ -1,9 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import { EXTENSION_FILES_PATH } from '@ruimte/csp';
+import { EXTENSION_FILES_DEV_PORT } from '@ruimte/service/runtime';
 import type { ClientExtensions } from './extensions';
-
-// The same number as the proxy in `apps/client/vite.config.ts`.
-const DEV_EXTENSION_FILES_PORT = 4213;
 
 // What a sandboxed frame loads as part of its page; a fetch is `empty` and gets no answer for an opaque origin.
 const FRAME_SUBRESOURCES = new Set(['script', 'style', 'font', 'image', 'audio', 'video', 'track', 'worker']);
@@ -29,10 +27,16 @@ function allowedOrigin(asker: string | undefined, destination: string | undefine
  * in a dev link only the shell knows. Vite proxies that one path here, and the rest of the page never
  * passes through the shell. Only on loopback, and only under `bun dev`.
  */
-export function serveDevExtensionFiles(devUrl: string, extensions: Pick<ClientExtensions, 'answer'>, port = DEV_EXTENSION_FILES_PORT): Server {
+export function serveDevExtensionFiles(devUrl: string, extensions: Pick<ClientExtensions, 'answer'>, port = EXTENSION_FILES_DEV_PORT): Server {
     const { origin } = new URL(devUrl);
     const server = createServer((request, response) => {
-        const { pathname } = new URL(request.url ?? '/', origin);
+        const pathname = URL.parse(request.url ?? '/', origin)?.pathname;
+
+        if (pathname === undefined) {
+            response.writeHead(400).end();
+
+            return;
+        }
 
         if (!pathname.startsWith(EXTENSION_FILES_PATH)) {
             response.writeHead(404).end();

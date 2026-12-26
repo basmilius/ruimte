@@ -33,10 +33,8 @@ enum SnoozeChoice: CaseIterable, Identifiable {
         }
     }
 
-    /// When a snooze ends, as a menu and a row say it: the time today, the day and time after.
-    static func moment(_ date: Date, from now: Date) -> String {
-        Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
-    }
+    /// When a snooze ends, as a menu and a row say it.
+    static func moment(_ date: Date, from now: Date) -> String { Format.weekMoment(date, now: now) }
 }
 
 /// One machine's snoozes as this phone knows them: what the machine listed last, and what this phone changed that
@@ -148,9 +146,11 @@ final class MachineSnoozes {
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [
-            .apply(.snoozeChanged, raw: { [weak self] payload in
-                self?.update { $0.receive(Self.parse(payload)) }
-            })
+            .apply(
+                .snoozeChanged,
+                raw: { [weak self] payload in
+                    self?.update { $0.receive(Self.parse(payload)) }
+                })
         ],
         connection: { [weak self] connected in
             self?.connected = connected

@@ -16,14 +16,11 @@ export class LoopWatch {
     private blocked = false;
     private lastPauseEnd = Number.NEGATIVE_INFINITY;
     private readonly thresholdMs: number;
-    private readonly tickMs: number;
 
-    /* `tickMs` is how often the worker checks; a check that comes far later says the worker was suspended too. */
-    constructor(now: number, thresholdMs = HANG_THRESHOLD_MS, tickMs = HEARTBEAT_MS) {
+    constructor(now: number, thresholdMs = HANG_THRESHOLD_MS) {
         this.lastBeat = now;
         this.lastCheck = now;
         this.thresholdMs = thresholdMs;
-        this.tickMs = tickMs;
     }
 
     beat(now: number): LoopVerdict {
@@ -68,7 +65,8 @@ export class LoopWatch {
         return Number.isFinite(this.lastPauseEnd) ? now - this.lastPauseEnd : null;
     }
 
+    /* The worker checks every `HEARTBEAT_MS`, so a check that comes far later says the worker was suspended too. */
     private wasSuspended(now: number): boolean {
-        return now - this.lastCheck > 2 * this.tickMs;
+        return now - this.lastCheck > 2 * HEARTBEAT_MS;
     }
 }

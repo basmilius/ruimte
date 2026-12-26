@@ -14,8 +14,6 @@ export interface WriteCase<Name extends ActionName> {
     /* Inputs the schema refuses, by what is wrong with them. */
     refused: Record<string, unknown>;
     restricted?: Record<string, RestrictedValue>;
-    /* Set when the catalog promises a confirmation before it runs. */
-    confirms?: true;
 }
 
 export type WriteDomain = {
@@ -28,6 +26,6 @@ export type WriteCases = { [Name in ActionName]?: WriteCase<Name> };
 export const operatedView: Record<string, RestrictedValue> = { viewId: { value: 'main', actors: ['agent'] } };
 
 export function without<Input extends object>(input: Input, field: keyof Input): Record<string, unknown> {
-    const { [field]: _left, ...rest } = input as Record<PropertyKey, unknown>;
+    const { [field]: _left, ...rest } = input;
     return rest;
 }

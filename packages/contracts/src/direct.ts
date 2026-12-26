@@ -95,7 +95,7 @@ export function sdpFingerprints(sdp: string): string[] {
  * What ties the handshake to the one DTLS session it runs over: the fingerprints of the offer and of
  * the answer, as each peer applied them. Something in the signaling path that swaps a fingerprint for
  * its own ends up with two DTLS sessions whose peers compute two different bindings, so neither
- * signature below verifies on the other side.
+ * proof of the handshake (`direct-handshake.ts`) verifies on the other side.
  */
 export function channelBinding(offerSdp: string, answerSdp: string): string {
     return JSON.stringify([sdpFingerprints(offerSdp), sdpFingerprints(answerSdp)]);

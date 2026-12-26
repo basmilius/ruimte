@@ -34,7 +34,7 @@ export function askLoginShellPath(shell: string | undefined, platform: NodeJS.Pl
             }
         });
         child.on('error', () => settle(null));
-        child.on('close', () => settle(ANSWER.exec(output)?.[1] || null));
+        child.on('close', () => settle(null));
     });
 }
 
@@ -68,7 +68,7 @@ interface LoadedLoginPath {
 
 /* Only a first start waits on the login shell; every later one takes the last answer and asks again behind it. */
 export async function loadLoginPath(cache: LoginPathCache, ask: () => Promise<string | null>): Promise<LoadedLoginPath> {
-    const cached = await cache.read().catch(() => null);
+    const cached = await cache.read();
     const asked = ask().catch(() => null);
     const refreshed = asked.then(async (path) => {
         if (path !== null && path !== cached) {

@@ -3,8 +3,10 @@ import type { CommandSpec, MenuPlace } from '@/commands/types';
 import { hasDefaultKey, isUnboundKeyRow } from '@/surface/default-keys';
 import { isRebound, keyIn, overridesSnapshot, type OverrideSnapshot } from '@/surface/shortcut-overrides';
 
+type BoundKeys = Record<'window' | 'workspace', readonly [string, Shortcut][]>;
+
 const specs = new Map<string, CommandSpec>();
-let bound: Record<'window' | 'workspace', { snapshot: OverrideSnapshot; keys: [string, Shortcut][] }> | null = null;
+let bound: { snapshot: OverrideSnapshot; keys: BoundKeys } | null = null;
 
 /* Adds the rows of one feature's `command-table.ts`, in order. An id twice is a wiring mistake. */
 export function registerCommands(table: Readonly<Record<string, CommandSpec>>): void {
@@ -67,10 +69,11 @@ export function commandKey(id: string, snapshot: OverrideSnapshot = overridesSna
     return hasDefaultKey(id) ? keyIn(snapshot, id) : shortcut;
 }
 
-function boundLists(): Record<'window' | 'workspace', [string, Shortcut][]> {
+/* The keys each listener binds now, in the order they are tried. */
+export function boundLists(): BoundKeys {
     const snapshot = overridesSnapshot();
 
-    if (bound?.window.snapshot !== snapshot) {
+    if (bound?.snapshot !== snapshot) {
         const listeners = { window: [] as [string, Shortcut][], workspace: [] as [string, Shortcut][] };
 
         for (const [id, { binds, aliases }] of specs) {
@@ -92,14 +95,10 @@ function boundLists(): Record<'window' | 'workspace', [string, Shortcut][]> {
             ...rows.filter(([id]) => !isRebound(snapshot, id))
         ];
 
-        bound = { window: { snapshot, keys: ordered(listeners.window) }, workspace: { snapshot, keys: ordered(listeners.workspace) } };
+        bound = { snapshot, keys: { window: ordered(listeners.window), workspace: ordered(listeners.workspace) } };
     }
 
-    return { window: bound.window.keys, workspace: bound.workspace.keys };
-}
-
-export function boundCommands(listener: 'window' | 'workspace'): readonly [string, Shortcut][] {
-    return boundLists()[listener];
+    return bound.keys;
 }
 
 export function commandForKey(listener: 'window' | 'workspace', e: KeyLike, apple: boolean): string | null {

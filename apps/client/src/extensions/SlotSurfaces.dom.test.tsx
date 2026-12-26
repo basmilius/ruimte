@@ -168,6 +168,30 @@ describe('every slot', () => {
         expect(document.body.textContent).toContain('A widget');
     });
 
+    test("leaves an action out of an extension's own menu where the action's slot says no, and draws one without a slot there", async () => {
+        add({ id: 'a/no', title: 'Only for notes', slots: { canvasMenu: () => false } });
+        add({ id: 'a/anywhere', title: 'Anywhere', slots: {} });
+        add({
+            id: 'a/m',
+            kind: 'menu',
+            title: 'Own menu',
+            slots: { canvasMenu: true },
+            items: [{ actionId: 'a/no' }, { actionId: 'a/anywhere' }]
+        });
+        mounted = mount();
+        await mounted.render(
+            <ContextMenu.Root open>
+                <ContextMenu.Popup>
+                    <SlotMenuItems place="canvasMenu" context={{}} />
+                </ContextMenu.Popup>
+            </ContextMenu.Root>
+        );
+        await clickOn([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.includes('Own menu')) ?? null);
+        await until(() => document.body.textContent?.includes('Anywhere') ?? false);
+
+        expect(document.body.textContent).not.toContain('Only for notes');
+    });
+
     test('names itself while the outlines are on, also with nothing in it', async () => {
         mounted = mount();
         await mounted.render(<SlotRow place="emptyCanvas" context={{ at: 1 }} />);

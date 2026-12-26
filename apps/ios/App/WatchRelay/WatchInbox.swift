@@ -15,7 +15,8 @@ import RuimteWatchLink
     private var holds = 0
     /// The link each machine was last read on, and when.
     private var reads: [String: (generation: Int, at: Date)] = [:]
-    private var reading: Set<String> = []
+    /// Not part of the task that asked, so a second one can wait for the same read after the first was canceled.
+    private var reading: [String: Task<Void, Never>] = [:]
     /// Per machine, whether it runs Voice for a watch, as it last said.
     private var voices: [String: Bool] = [:]
 
@@ -30,6 +31,8 @@ import RuimteWatchLink
         holds = max(0, holds - 1)
         guard holds == 0 else { return }
         model.stop()
+        for task in reading.values { task.cancel() }
+        reading.removeAll()
         for id in reads.keys { reads[id]?.generation = -1 }
     }
 
@@ -61,8 +64,15 @@ import RuimteWatchLink
     }
 
     private func read(_ machineID: String) async {
-        guard let feed = model.feeds[machineID], reading.insert(machineID).inserted else { return }
-        defer { reading.remove(machineID) }
+        if let running = reading[machineID] { return await running.value }
+        guard let feed = model.feeds[machineID] else { return }
+        let task = Task { await load(feed, machineID: machineID) }
+        reading[machineID] = task
+        await task.value
+        if reading[machineID] == task { reading[machineID] = nil }
+    }
+
+    private func load(_ feed: NowFeed, machineID: String) async {
         let session = feed.session
         do {
             try await session.waitForConnection(timeout: Self.connectTimeout)
@@ -80,7 +90,9 @@ import RuimteWatchLink
                 }
             }
             for chat in chats.chats { session.attention.receive(chat: chat.chatId, info: chat) }
-            voices[machineID] = await WatchVoiceRelay.offers(session.rpc)
+            let voice = await WatchVoiceRelay.offers(session.rpc)
+            try Task.checkCancellation()
+            voices[machineID] = voice
             reads[machineID] = (generation, .now)
         } catch {}
     }

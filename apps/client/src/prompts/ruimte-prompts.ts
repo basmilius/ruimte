@@ -1,5 +1,6 @@
 import type { PromptAction, ApprovalButtonSpec, HostPrompt, PromptSubject } from '@adecore/agents-react/prompts';
 import {
+    ComputerApprovalChoiceSchema,
     secretLifetimesOf,
     type AgentRequest,
     type ComputerApproval,
@@ -61,7 +62,7 @@ export const SECRET_LIFETIME_ANSWER = '@lifetime';
  * What a card's answer saves: one value, or one per field of a card that asks for several, with the
  * lifetime the person picked when the card offers it; null while a value is empty.
  */
-export function secretAnswerOf(request: SecretRequest, answers: Readonly<Record<string, string>>): SecretValues | null {
+function secretAnswerOf(request: SecretRequest, answers: Readonly<Record<string, string>>): SecretValues | null {
     const lifetime = secretLifetimesOf(request).find((offered) => offered === answers[SECRET_LIFETIME_ANSWER]);
     const kept = lifetime === undefined ? {} : { lifetime };
 
@@ -86,10 +87,8 @@ export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
 }
 
-const COMPUTER_CHOICES: readonly string[] = ['once', 'always', 'deny'] satisfies ComputerApprovalChoice[];
-
 function isComputerChoice(choiceId: string): choiceId is ComputerApprovalChoice {
-    return COMPUTER_CHOICES.includes(choiceId);
+    return ComputerApprovalChoiceSchema.safeParse(choiceId).success;
 }
 
 export function computerPrompt(nodeId: string, request: ComputerApproval): RuimtePrompt {
@@ -181,15 +180,22 @@ export function waitingPrompt(nodeId: string, since: number, request?: AgentRequ
     };
 }
 
-const RUIMTE_KINDS: ReadonlySet<unknown> = new Set<RuimtePromptData['kind']>([
-    'computer-approval',
-    'secret-request',
-    'project-proposal',
-    'tunnel-proposal',
-    'merge-proposal',
-    'launch-approval',
-    'terminal-waiting'
-]);
+export function waitingHeading(request?: AgentRequest): string {
+    return request ? i18next.t(`prompts:waiting.${request.kind}`, { tool: request.toolName }) : i18next.t('prompts:waiting.heading');
+}
+
+// A record rather than a list, so a kind left out does not compile: its card would draw nothing.
+const RUIMTE_KINDS: ReadonlySet<unknown> = new Set(
+    Object.keys({
+        'computer-approval': true,
+        'secret-request': true,
+        'project-proposal': true,
+        'tunnel-proposal': true,
+        'merge-proposal': true,
+        'launch-approval': true,
+        'terminal-waiting': true
+    } satisfies Record<RuimtePromptData['kind'], true>)
+);
 
 export function isRuimtePrompt(prompt: HostPrompt): prompt is RuimtePrompt {
     return RUIMTE_KINDS.has((prompt.data as Partial<RuimtePromptData> | null)?.kind);
@@ -234,10 +240,9 @@ export async function answerRuimtePrompt(
     action: PromptAction,
     answerComputer: (requestId: string, choice: ComputerApprovalChoice) => Promise<boolean>,
     secrets: SecretAnswers,
-    proposals?: ProposalAnswers,
-    tunnels?: TunnelProposalAnswers,
-    merges?: TunnelProposalAnswers,
-    launches: LaunchApprovalAnswers | undefined = launchAnswers
+    proposals: ProposalAnswers,
+    tunnels: TunnelProposalAnswers,
+    merges: TunnelProposalAnswers
 ): Promise<void> {
     if (!isRuimtePrompt(prompt) || prompt.data.kind === 'terminal-waiting') {
         throw new Error(i18next.t('prompts:error.terminalOnly'));
@@ -249,23 +254,23 @@ export async function answerRuimtePrompt(
     if (data.kind === 'tunnel-proposal' || data.kind === 'merge-proposal') {
         const { endpointId, proposal } = data;
         const answers = data.kind === 'tunnel-proposal' ? tunnels : merges;
-        if (answers !== undefined && declined) {
+        if (declined) {
             accepted = await answers.decline(endpointId, proposal.proposalId);
-        } else if (answers !== undefined && confirmed) {
+        } else if (confirmed) {
             // A refusal of the machine, Cloudflare or git throws its own sentence, which the card shows.
             accepted = await answers.confirm(endpointId, proposal.proposalId);
         }
     } else if (data.kind === 'launch-approval') {
         const { endpointId, approval } = data;
-        if (launches !== undefined && declined) {
-            accepted = await launches.decline(endpointId, approval.requestId);
-        } else if (launches !== undefined && confirmed) {
+        if (launchAnswers !== undefined && declined) {
+            accepted = await launchAnswers.decline(endpointId, approval.requestId);
+        } else if (launchAnswers !== undefined && confirmed) {
             // A launch that changed since the card asked throws the machine's sentence, which the card shows.
-            accepted = await launches.approve(endpointId, approval);
+            accepted = await launchAnswers.approve(endpointId, approval);
         }
     } else if (data.kind === 'project-proposal') {
         // Review opens the dialog from the card itself; only a no reaches the machine from here.
-        accepted = declined && proposals !== undefined && (await proposals.decline(data.endpointId, data.proposal.proposalId));
+        accepted = declined && (await proposals.decline(data.endpointId, data.proposal.proposalId));
     } else if (data.kind === 'secret-request') {
         const answer = action.kind === 'answer' ? secretAnswerOf(data.request, action.answers) : null;
         if (answer !== null) {

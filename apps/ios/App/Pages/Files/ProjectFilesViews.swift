@@ -39,7 +39,7 @@ struct FileLinesView: View {
     private static let colorLimit = 200_000
 
     var body: some View {
-        let lines = text.components(separatedBy: "\n")
+        let lines = Self.lines(text)
         LazyVStack(alignment: .leading, spacing: 3) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                 let number = index + 1
@@ -80,12 +80,18 @@ struct FileLinesView: View {
         }
     }
 
+    static func lines(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+    }
+
+    /// Breaks where `lines` does. A Windows line ending is one `Character`, which equals neither of its halves.
     static func split(_ text: AttributedString) -> [AttributedString] {
         var lines: [AttributedString] = []
         var start = text.startIndex
         var index = text.startIndex
         while index < text.endIndex {
-            if text.characters[index] == "\n" {
+            let character = text.characters[index]
+            if character == "\n" || character == "\r\n" {
                 lines.append(AttributedString(text[start..<index]))
                 start = text.characters.index(after: index)
             }
@@ -146,6 +152,17 @@ struct FileMentionMenu<Label: View>: View {
     }
 }
 
+/// The git letter of a file, in the color of its state and spoken as a word.
+struct GitMarkText: View {
+    let mark: String
+
+    var body: some View {
+        Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold))
+            .foregroundStyle(mark == "!" ? MobileStyle.statusNeedsYou : gitStatusColor(mark))
+            .accessibilityLabel(GitFileMarks.spoken(mark))
+    }
+}
+
 /// A file the filter found: its name with what was typed lit, the folder it is in under it, and its git letter.
 struct FileMatchRow: View {
     let path: String
@@ -163,10 +180,7 @@ struct FileMatchRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-            if let mark {
-                Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold)).foregroundStyle(
-                    gitStatusColor(mark))
-            }
+            if let mark { GitMarkText(mark: mark) }
         }
         .padding(.horizontal, PageMetrics.margin)
         .frame(minHeight: height)
@@ -191,29 +205,21 @@ struct FilesFound: Equatable {
 }
 
 /// A name a person types for a file or folder: a new name for one, or a new one in a folder.
-enum FilesNaming: Identifiable, Equatable {
+enum FilesNaming: Equatable {
     case rename(String)
     case newFile(in: String)
     case newFolder(in: String)
 
-    var id: String {
-        switch self {
-        case .rename(let path): "rename\u{0}\(path)"
-        case .newFile(let folder): "file\u{0}\(folder)"
-        case .newFolder(let folder): "folder\u{0}\(folder)"
-        }
-    }
-
     var title: String {
         switch self {
-        case .rename(let path): String(localized: "Rename \((path as NSString).lastPathComponent)")
+        case .rename(let path): String(localized: "Rename \(MachinePath(inferring: path).name(path))")
         case .newFile: String(localized: "New file")
         case .newFolder: String(localized: "New folder")
         }
     }
 
     var initial: String {
-        if case .rename(let path) = self { return (path as NSString).lastPathComponent }
+        if case .rename(let path) = self { return MachinePath(inferring: path).name(path) }
         return ""
     }
 }
@@ -253,23 +259,27 @@ struct FileNamingPrompt: ViewModifier {
 
     private func apply(_ pending: FilesNaming) async {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !trimmed.contains("/") else { return }
+        guard !trimmed.isEmpty else { return }
+        guard !trimmed.contains("/") else {
+            problem = String(localized: "Enter a name without a slash")
+            return
+        }
         var payload: [String: JSONValue] = [:]
         if let projectID { payload["projectId"] = .string(projectID) }
         let type: WireRequest
         switch pending {
         case .rename(let path):
             type = .fsRename
+            let style = MachinePath(inferring: path)
             payload["path"] = .string(path)
-            payload["to"] = .string(
-                ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(trimmed))
+            payload["to"] = .string(style.child(trimmed, in: style.parent(path)))
         case .newFile(let folder):
             type = .fsCreate
-            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["path"] = .string(MachinePath(inferring: folder).child(trimmed, in: folder))
             payload["kind"] = .string("file")
         case .newFolder(let folder):
             type = .fsCreate
-            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["path"] = .string(MachinePath(inferring: folder).child(trimmed, in: folder))
             payload["kind"] = .string("directory")
         }
         do {
@@ -284,20 +294,24 @@ struct FileNamingPrompt: ViewModifier {
 struct FileDeleteConfirmation: ViewModifier {
     let client: any MachineRequesting
     @Binding var path: String?
+    /// Lets the project's language servers update the files that import the deleted one.
+    var projectID: String?
     let onDeleted: () -> Void
     @State private var problem: String?
 
     func body(content: Content) -> some View {
         content
             .alert(
-                path.map { String(localized: "Delete \(($0 as NSString).lastPathComponent)?") } ?? "",
+                path.map { String(localized: "Delete \(MachinePath(inferring: $0).name($0))?") } ?? "",
                 isPresented: $path.isPresent(),
                 presenting: path
             ) { pending in
                 Button("Move to Trash", role: .destructive) {
                     Task {
+                        var payload: [String: JSONValue] = ["path": .string(pending)]
+                        if let projectID { payload["projectId"] = .string(projectID) }
                         do {
-                            _ = try await client.request(.fsDelete, payload: .object(["path": .string(pending)]))
+                            _ = try await client.request(.fsDelete, payload: .object(payload))
                             onDeleted()
                         } catch {
                             problem = error.localizedDescription

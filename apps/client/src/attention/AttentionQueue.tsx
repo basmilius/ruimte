@@ -4,7 +4,7 @@ import { Button, Dialog, Icon, IconButton, Pill, ScrollArea } from '@adecore/ui'
 import { formatNumber, useFormatLocale } from '@adecore/ui/format';
 import { isHiddenChatView } from '@ruimte/contracts';
 import { Check, CircleAlert, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WaitingPrompt } from '@/attention/NeedsYouCard';
 import { revealNode } from '@/project/views';
@@ -20,19 +20,11 @@ import { projectNodes, useProjectNodes, type ProjectNodeRef } from '@/state/view
 import { compareWaits, useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import type { SidebarNode } from '@/surface/sidebar-rows';
+import { useMediaQuery } from '@/surface/useMediaQuery';
 import { chatScopeOf } from '@/workspace/chat-scope';
 import { useCardWaits } from './card-waits';
 import { closeAttentionQueue, useAttentionQueue } from './queue';
 import { WaitLabel } from './WaitLabel';
-
-const WIDE_QUEUE = '(min-width: 768px)';
-
-function subscribeQueueWidth(changed: () => void): () => void {
-    const query = window.matchMedia(WIDE_QUEUE);
-    query.addEventListener('change', changed);
-
-    return () => query.removeEventListener('change', changed);
-}
 
 function QueueGroup({ label, count, children }: { label: string; count: number; children: ReactNode }) {
     return (
@@ -69,11 +61,7 @@ function QueueBody({
     const [selected, setSelected] = useState<string | null>(null);
     const [answered, setAnswered] = useState<string | null>(null);
     const views = useDocument((state) => state.views);
-    const wide = useSyncExternalStore(
-        subscribeQueueWidth,
-        () => window.matchMedia(WIDE_QUEUE).matches,
-        () => true
-    );
+    const wide = useMediaQuery('(min-width: 768px)');
     const rows = useRef(new Map<string, HTMLButtonElement>());
     const back = useRef<HTMLButtonElement | null>(null);
     const detail = useRef<HTMLDivElement | null>(null);

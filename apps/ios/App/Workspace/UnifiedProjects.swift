@@ -92,11 +92,10 @@ final class UnifiedProjects {
                 entry.problem.map { (entry.machine.id, $0) }
             })
     }
-    var machinesWithoutProjects: [Machine] {
-        entries.values.filter { $0.summaries.isEmpty }.map(\.machine).sorted { $0.name < $1.name }
+    /// Changes with the open projects a machine answers for, which is when their branch lines are read again.
+    var gitLinesKey: String {
+        open.filter(\.connected).map { "\($0.id.machineID)/\($0.id.projectID)" }.joined(separator: "|")
     }
-
-    func start(runtime: AppRuntime) { reconcile(runtime: runtime) }
 
     func reconcile(runtime: AppRuntime) {
         let deviceKey = runtime.key?.publicKey
@@ -124,7 +123,7 @@ final class UnifiedProjects {
     }
 
     func reconcile(
-        machines: [Machine], contextID: String = "test",
+        machines: [Machine], contextID: String,
         connect: ((Machine) -> UnifiedProjectConnection)?
     ) {
         let known = Dictionary(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { editsCss, editsOf, withEdits, withTweakValues } from './design-file';
+import { editsAfter, editsCss, editsOf, withEdits, withTweakValues } from './design-file';
 import { bakePrompt, commentsPrompt, textEditPrompt } from './design-messages';
 
 const element = {
@@ -33,7 +33,41 @@ describe('the overrides block of a page', () => {
     });
 });
 
+describe('a block that names the world of a board', () => {
+    test('is written again with the selectors of the file', () => {
+        const page = '<style id="ruimte-edits">\nbody > #ruimte-design-world > h1:nth-of-type(1) { color: red !important; }\n</style>';
+
+        expect(editsOf(withEdits(page, { 'body > h1:nth-of-type(1)': { gap: '2px' } }))).toEqual({ 'body > h1:nth-of-type(1)': { color: 'red', gap: '2px' } });
+        expect(withEdits(page, {})).not.toContain('ruimte-design-world');
+    });
+});
+
+describe('what a save leaves of the edits', () => {
+    test('is what was set or changed again while the file was written', () => {
+        const saved = { '#1a': { color: 'red', padding: '4px' }, h1: { gap: '2px' } };
+        const now = { '#1a': { color: 'blue', padding: '4px' }, h1: { gap: '2px' }, '#1b': { color: 'red' } };
+
+        expect(editsAfter(now, saved)).toEqual({ '#1a': { color: 'blue' }, '#1b': { color: 'red' } });
+        expect(editsAfter(saved, saved)).toEqual({});
+    });
+});
+
 describe('the tweaks of a page', () => {
+    test.each([
+        '<script id="ruimte-tweaks" type="application/json">',
+        "<script type='application/json' id='ruimte-tweaks'>",
+        '<script id=ruimte-tweaks type="application/json">'
+    ])('are found by their id in %s', (open) => {
+        const saved = withTweakValues(`${open}{"dense":{"type":"toggle","value":false}}</script>`, { dense: true });
+
+        expect(saved).toStartWith(open);
+        expect(saved).toContain('"value": true');
+    });
+
+    test('are not taken from a script with another id', () => {
+        expect(withTweakValues('<script data-id="ruimte-tweaks" id="other">{}</script>', { dense: true })).toBeNull();
+    });
+
     test('take new values in their declaration, keep every other key, and ignore a name the page does not declare', () => {
         const page = '<script type="application/json" id="ruimte-tweaks">{"accent":{"type":"color","options":["#111","#222"],"value":"#111"}}</script><p>x</p>';
         const saved = withTweakValues(page, { accent: '#222', missing: 3 })!;

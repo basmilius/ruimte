@@ -4,8 +4,6 @@ import { join } from 'node:path';
 import { isNotFound } from '@adecore/utils/errors';
 import { ShellPrompt, type ShellEditorConnection, type ShellEditorState, type ShellPrepareOutcome } from './shell-prompt.ts';
 
-// The version of the line protocol the shell integration's `hello` must name.
-const EDITOR_PROTOCOL = '2';
 const MAX_BUFFERED = 16_384;
 const REQUEST_TIMEOUT_MS = 1000;
 
@@ -56,13 +54,7 @@ function startShellEditor(directory: string, env: Record<string, string>, prompt
                     const fields = peer.buffer.slice(0, end).split('\t');
                     peer.buffer = peer.buffer.slice(end + 1);
                     if (!peer.authorized) {
-                        if (
-                            fields.length !== 4 ||
-                            fields[0] !== 'hello' ||
-                            fields[1] !== secret ||
-                            fields[2] !== String(pid) ||
-                            fields[3] !== EDITOR_PROTOCOL
-                        ) {
+                        if (fields.length !== 3 || fields[0] !== 'hello' || fields[1] !== secret || fields[2] !== String(pid)) {
                             socket.terminate();
                             return;
                         }

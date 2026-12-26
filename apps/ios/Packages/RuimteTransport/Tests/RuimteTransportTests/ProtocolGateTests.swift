@@ -94,7 +94,7 @@ private func event(_ name: String) -> String {
     @Test func aLinkThatReportsFeaturesHandsThemToEveryMemberBeforeItOpens() {
         let connections = MachineConnections(scheduler: TaskTransportScheduler(), monitorPaths: false)
         connections.setScene("scene", foreground: true)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let links = FakeLinks()
         var order: [String] = []
         let member = LinkEvents(

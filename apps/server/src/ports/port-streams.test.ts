@@ -162,12 +162,6 @@ describe('writing toward the service', () => {
         await Promise.allSettled(writes);
     });
 
-    test('refuses a chunk larger than one chunk', async () => {
-        const { client } = await opened();
-
-        await expect(streams.write(client, 'stream-01', 0, bytes(PORT_CHUNK_BYTES + 1))).rejects.toMatchObject({ code: 'port-window' });
-    });
-
     test('ends the stream after five seconds without a write, and does not replay it', async () => {
         const { client, service } = await opened();
         service.stalled = true;
@@ -275,6 +269,24 @@ describe('data toward the client', () => {
         streams.credit(client, 'stream-01', PORT_WINDOW_BYTES);
 
         expect(service.resumes).toBe(1);
+    });
+
+    test('lets a service paused over what other streams of its client hold go again once one of them closes', async () => {
+        const client = fakeClient('client-1');
+        const stalled = Array.from({ length: 4 }, (_, i) => `stalled-${i}`);
+
+        for (const streamId of [...stalled, 'waiting-1']) {
+            await streams.open(client, streamId, 3000, '127.0.0.1');
+        }
+
+        const waiting = network.services.at(-1)!;
+        network.services.slice(0, -1).forEach((service) => service.handlers.data(bytes(PORT_WINDOW_BYTES + 1000)));
+        waiting.handlers.data(bytes(1000));
+        streams.credit(client, 'waiting-1', 1000);
+        expect([waiting.pauses, waiting.resumes]).toEqual([1, 0]);
+
+        streams.close(client, stalled[0]!, undefined);
+        expect([waiting.pauses, waiting.resumes]).toEqual([1, 1]);
     });
 
     test('cuts off a service that ignores the pause and floods the queue', async () => {

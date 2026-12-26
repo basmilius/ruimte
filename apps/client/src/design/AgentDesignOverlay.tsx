@@ -18,7 +18,7 @@ import { useDesignById } from '@/state/design-places';
  */
 export function AgentDesignOverlay() {
     const endpointId = useEndpointId();
-    const requested = agentDesignDialog.useRequest((request) => request);
+    const requested = agentDesignDialog.useRequest();
     // The last one asked for, so the design stays drawn while the overlay closes and the focus knows its card.
     const [design, setDesign] = useState(requested);
     const open = requested !== null && requested.endpointId === endpointId;
@@ -28,10 +28,10 @@ export function AgentDesignOverlay() {
     }
 
     // A design another workspace opened is none of the next one's.
-    useEffect(() => () => agentDesignDialog.close(), []);
+    useEffect(() => () => agentDesignDialog.set(null), []);
 
     return (
-        <Dialog.Root open={open} onOpenChange={(next) => !next && agentDesignDialog.close()}>
+        <Dialog.Root open={open} onOpenChange={(next) => !next && agentDesignDialog.set(null)}>
             <Dialog.Popup
                 aria-label={design?.title}
                 finalFocus={() => (design === null ? true : (openDesignButton(design.taskId) ?? true))}
@@ -57,8 +57,8 @@ function AgentDesignBody({ design }: { design: AgentDesign }) {
                 <Icon icon={SwatchBook} size={14} className="ml-1 shrink-0 text-text-muted" />
                 <h2 className="truncate font-medium text-text">{design.title}</h2>
                 <span className="grow" />
-                {keep !== null && <KeepDesignButton keep={keep} onKept={() => agentDesignDialog.close()} />}
-                <Button size="sm" onClick={() => agentDesignDialog.close()}>
+                {keep !== null && <KeepDesignButton keep={keep} onKept={() => agentDesignDialog.set(null)} />}
+                <Button size="sm" onClick={() => agentDesignDialog.set(null)}>
                     <Icon icon={X} size={14} />
                     {t('design.card.close')}
                 </Button>
@@ -72,7 +72,7 @@ function AgentDesignBody({ design }: { design: AgentDesign }) {
                         watched={design.watched}
                         focused
                         follow="until-picked"
-                        onEscape={() => agentDesignDialog.close()}
+                        onEscape={() => agentDesignDialog.set(null)}
                     />
                 </ErrorBoundary>
             </div>

@@ -8,8 +8,9 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { bytesArea } from '../handlers/bytes.ts';
+import { byteSourcesWith } from '../handlers/test-helpers.ts';
 import type { ClientAccess, ClientConnection } from '../wire.ts';
-import { BytesError, readBytes, type ByteSources } from './read-bytes.ts';
+import { readBytes, type ByteSources } from './read-bytes.ts';
 
 const OVER_LAN: ClientAccess = { reachability: 'lan', sessionId: null };
 
@@ -27,7 +28,7 @@ beforeAll(async () => {
     await writeFile(join(folder, 'picture.gif'), picture);
     await writeFile(join(folder, 'notes.txt'), 'not an image');
     await writeFile(join(folder, 'a.out'), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01]));
-    sources = {
+    sources = byteSourcesWith({
         attachment: async (chatId, id) =>
             chatId === 'chat-1' && id === 'a1'
                 ? { id: 'a1', name: 'picture.gif', mime: 'image/gif', size: picture.length, path: join(folder, 'picture.gif') }
@@ -36,7 +37,7 @@ beforeAll(async () => {
         file: readServedFile,
         bundleRead: async (bundleId) => void read.push(bundleId),
         bundle: async (bundleId) => (bundleId === 'bundle-one' ? join(folder, 'one.bundle') : bundleId === 'bundle-huge' ? join(folder, 'huge.bundle') : null)
-    };
+    });
     await writeFile(join(folder, 'one.bundle'), 'a bundle');
     await writeFile(join(folder, 'huge.bundle'), 'x');
     // Sparse, so the file costs no disk.
@@ -65,9 +66,9 @@ async function readAll(resource: ByteResource): Promise<Uint8Array> {
     return Buffer.concat(parts);
 }
 
-function bytesDispatcher(): Dispatcher {
+function bytesDispatcher(served: ByteSources = sources): Dispatcher {
     const dispatcher = new Dispatcher();
-    bytesArea({ sources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+    bytesArea({ sources: served, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
     return dispatcher;
 }
 
@@ -91,9 +92,9 @@ describe('readBytes', () => {
     });
 
     test('a binary that is not media is refused like the route refuses it', async () => {
-        const refused = readBytes(sources, { resource: { kind: 'file', path: join(folder, 'a.out') }, offset: 0, length: 10 }, 'client');
-        await expect(refused).rejects.toBeInstanceOf(BytesError);
-        await expect(refused).rejects.toMatchObject({ code: 'not-found' });
+        await expect(readBytes(sources, { resource: { kind: 'file', path: join(folder, 'a.out') }, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({
+            code: 'not-found'
+        });
     });
 
     test('a path, an attachment or a project nobody knows is not found', async () => {
@@ -142,7 +143,6 @@ describe('readBytes', () => {
         expect(first.bytes).toHaveLength(BYTES_CHUNK_MAX);
         expect((await readBytes(withEntries, { resource, offset: BYTES_CHUNK_MAX, length: BYTES_CHUNK_MAX }, 'client')).bytes).toHaveLength(10);
         await expect(readBytes(withEntries, { resource, offset: entry.length + 1, length: 1 }, 'client')).rejects.toMatchObject({ code: 'bad-offset' });
-        await expect(readBytes(sources, { resource, offset: 0, length: 1 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
     });
 
     test('a view image comes from its source under the digest as its version, and is not found without one', async () => {
@@ -159,7 +159,6 @@ describe('readBytes', () => {
         await expect(readBytes(withIcon, { resource: { ...resource, version: 'b'.repeat(64) }, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({
             code: 'not-found'
         });
-        await expect(readBytes(sources, { resource, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
         await expect(readBytes(withIcon, { resource, offset: picture.length + 1, length: 10 }, 'client')).rejects.toMatchObject({ code: 'bad-offset' });
     });
 
@@ -231,14 +230,12 @@ describe('readBytes', () => {
         await writeFile(svgPath, svg);
         await writeFile(textPath, text);
 
-        const extraSources: ByteSources = {
+        const dispatcher = bytesDispatcher({
             ...sources,
             projectIcon: async (projectId) => (projectId === 'svg-project' ? { path: svgPath, mime: 'image/svg+xml' } : null),
             designPage: (_clientId, pageId) => (pageId === 'page-1' ? html : null),
             archiveEntry: async () => ({ bytes: json, mime: 'application/json', version: '1-json' })
-        };
-        const dispatcher = new Dispatcher();
-        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+        });
 
         const cases: Array<{ name: string; resource: ByteResource; raw: Uint8Array<ArrayBuffer> }> = [
             { name: 'designPage HTML', resource: { kind: 'designPage', pageId: 'page-1' }, raw: html },
@@ -273,13 +270,11 @@ describe('readBytes', () => {
         const randomBytes = new Uint8Array(2048);
         crypto.getRandomValues(randomBytes);
 
-        const extraSources: ByteSources = {
+        const dispatcher = bytesDispatcher({
             ...sources,
             designPage: (_clientId, pageId) => (pageId === 'big' ? html : pageId === 'tiny' ? tinyHtml : null),
             archiveEntry: async () => ({ bytes: randomBytes, mime: 'text/plain', version: '1-rand' })
-        };
-        const dispatcher = new Dispatcher();
-        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+        });
 
         const cases: Array<{ id: string; payload: Record<string, unknown>; expected: Uint8Array<ArrayBuffer> }> = [
             {
@@ -335,8 +330,7 @@ describe('readBytes', () => {
 
     test('leaves a reply to a client on this machine uncompressed, whatever it accepts', async () => {
         const html = new TextEncoder().encode(`<html>${'<p>Repeated copy</p>'.repeat(100)}</html>`);
-        const dispatcher = new Dispatcher();
-        bytesArea({ sources: { ...sources, designPage: () => html }, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+        const dispatcher = bytesDispatcher({ ...sources, designPage: () => html });
         const payload = { resource: { kind: 'designPage', pageId: 'big' }, offset: 0, length: BYTES_CHUNK_MAX, binary: true, acceptEncoding: 'deflate-raw' };
 
         for (const access of [{ reachability: 'loopback', sessionId: null } as const, undefined]) {

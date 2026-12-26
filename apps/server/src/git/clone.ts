@@ -1,4 +1,4 @@
-import { lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import type { GitActionPhase, GitCloneResult } from '@ruimte/contracts';
 import { GitError, streamCommand } from './run.ts';
@@ -54,7 +54,7 @@ export async function cloneRepository(options: CloneOptions): Promise<GitCloneRe
     }
     const path = resolve(options.path);
     const parent = dirname(path);
-    if ((await lstat(parent).catch(() => null))?.isDirectory() !== true) {
+    if ((await stat(parent).catch(() => null))?.isDirectory() !== true) {
         throw new GitError('folder-missing', `${parent} is not a folder on this machine`);
     }
     const before = await emptyOrAbsent(path);

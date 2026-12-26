@@ -1,11 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import { isWithin } from '@adecore/utils/path';
 import {
     PROJECT_ICON_NAMES,
     PROJECT_VIEW_KINDS,
     emptyCanvasView,
     isHiddenCanvasView,
-    storedPathOf,
     type ProjectContent,
     type ProjectIconChoice,
     type ProjectView,
@@ -63,9 +61,6 @@ export function viewLines(views: readonly ProjectView[]): string[] {
  * `yes` on a machine that frees everything does not read as a mistake to a caller that made none of them.
  */
 export function deleteReason(view: ProjectView, call: { caller: string; place: IndexedPlace; anyView: boolean }): { may: boolean; why: string } {
-    if (isHiddenCanvasView(view)) {
-        return { may: false, why: 'another machine draws it' };
-    }
     if (view.id === call.caller || view.id === call.place.canvasId) {
         return { may: false, why: 'you are in it' };
     }
@@ -101,10 +96,6 @@ export function viewNamed(content: ProjectContent, id: string, flag: string): Pr
         ]);
     }
     return view;
-}
-
-export function storedFilePath(folder: string, path: string): string {
-    return isWithin(folder, path) ? storedPathOf(folder, path) : path;
 }
 
 export interface TableParts {

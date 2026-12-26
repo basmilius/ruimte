@@ -13,6 +13,7 @@ import {
 import { isRuimtePrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import { endpointKey } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
+import { agentInfoOf } from '../../testing/agent-state';
 import { canvasPrompts, samePrompts, stackFront, standingRequestsOf, type CanvasPrompt, type CanvasPromptsInput } from './canvas-prompts';
 
 const ENDPOINT = 'local';
@@ -42,14 +43,7 @@ function listed(requestId: string, createdAt: number): NonNullable<ChatInfo['req
 }
 
 function agent(status: AgentInfo['status'], updatedAt: number): AgentInfo {
-    return {
-        kind: 'claude',
-        agentSessionId: 'session',
-        transcriptPath: null,
-        status,
-        live: true,
-        updatedAt
-    };
+    return { ...agentInfoOf(status), updatedAt };
 }
 
 function node(id: string, kind: 'chat' | 'terminal' | 'note') {
@@ -302,11 +296,18 @@ describe('standingRequestsOf', () => {
 
 describe('stackFront', () => {
     test('the card being read stays in front, and an answered one hands its place to the next', () => {
-        expect(stackFront(['a', 'b', 'c'], null, 0)).toBe('a');
-        expect(stackFront(['new', 'a', 'b'], 'b', 1)).toBe('b');
-        expect(stackFront(['a', 'c'], 'b', 1)).toBe('c');
-        expect(stackFront(['a'], 'b', 1)).toBe('a');
-        expect(stackFront([], 'b', 1)).toBeNull();
+        const front = (ids: string[], activeId: string | null, lastIndex: number): string | undefined =>
+            stackFront(
+                ids.map((id) => ({ id })),
+                activeId,
+                lastIndex
+            )?.id;
+
+        expect(front(['a', 'b', 'c'], null, 0)).toBe('a');
+        expect(front(['new', 'a', 'b'], 'b', 1)).toBe('b');
+        expect(front(['a', 'c'], 'b', 1)).toBe('c');
+        expect(front(['a'], 'b', 1)).toBe('a');
+        expect(front([], 'b', 1)).toBeUndefined();
     });
 });
 

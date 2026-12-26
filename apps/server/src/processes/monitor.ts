@@ -51,7 +51,7 @@ interface ProcessMonitorOptions {
     chats(): { id: string; pid: number; provider: AgentKind; status: AgentStatus; updatedAt: number; quietNoted: boolean }[];
     /* What this daemon's sessions carry as `RUIMTE_CONTEXT_URL`, so a stray of another daemon on the machine is not ours. */
     contextUrl(): string | null;
-    projectOf?(nodeId: string): string | null;
+    projectOf(nodeId: string): string | null;
     reportsEnd(kind: AgentKind): boolean;
     /* The machine's home and the open projects, whose volumes are watched for room. */
     folders(): Promise<string[]>;
@@ -106,10 +106,6 @@ export class ProcessMonitor {
         this.uid = options.uid ?? process.getuid?.() ?? -1;
         this.judge = new StuckJudge(options.thresholds);
         this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.announce() });
-    }
-
-    get supported(): boolean {
-        return this.sampler !== null;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -302,7 +298,7 @@ export class ProcessMonitor {
         const disk = machineDisk(rates);
         return {
             cores: raw.machine.cores,
-            cpu: machineRate(this.live, raw).cpu,
+            cpu: machineRate(this.live, raw),
             memoryUsed: raw.machine.memoryUsed,
             memoryTotal: raw.machine.memoryTotal,
             diskRead: disk.read,
@@ -430,6 +426,7 @@ export class ProcessMonitor {
             ppid: process.ppid,
             name: process.name,
             ownFamily: latest.index.ownFamily.get(entry.identity) ?? null,
+            args: this.commandLines.get(entry.identity)?.args ?? null,
             readable: process.readable,
             cpu: rate?.cpu ?? null,
             memory: rate?.memory ?? null,
@@ -444,7 +441,7 @@ export class ProcessMonitor {
         const cores = after.machine.cores;
         return {
             at: after.at,
-            cpu: machineRate(before, after).cpu,
+            cpu: machineRate(before, after),
             cpuRuimte: ruimte.cpu === null ? null : ruimte.cpu / cores,
             memory: after.machine.memoryUsed,
             memoryRuimte: ruimte.memory,
@@ -462,7 +459,7 @@ export class ProcessMonitor {
         reset: boolean
     ): ProcessesSampleEvent {
         const groups = groupsFor(latest.index, latest.rates, scope, sort, OTHER_LIMIT).map((group) => {
-            const projectId = group.nodeId === null ? null : (this.options.projectOf?.(group.nodeId) ?? null);
+            const projectId = group.nodeId === null ? null : this.options.projectOf(group.nodeId);
             return projectId === null ? group : { ...group, projectId };
         });
         return { at: latest.at, scope, machine: latest.machine, groups, fine, coarse, reset };

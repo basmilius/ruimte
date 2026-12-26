@@ -89,14 +89,17 @@ function contributedSection(id: SettingsSectionId): SettingsSectionContribution 
     return useContributions.getState().settingsSections.find((section) => section.id === id);
 }
 
-/* Read when a section is drawn, never at module level. The translations are not in yet while this file loads. */
+/*
+ * Read when a section is drawn, never at module level. The translations are not in yet while this file loads.
+ * Every id comes from the registry or from an extension that is here, so one of the two always has it.
+ */
 export function sectionLabel(id: SettingsSectionId): string {
     const contributed = contributedSection(id);
     if (contributed !== undefined) {
         return i18next.t(contributed.labelKey);
     }
 
-    return settingsSectionRegistry.find(id)?.label() ?? i18next.t(`settings:sections.${id}.label`);
+    return settingsSectionRegistry.find(id)!.label();
 }
 
 export function sectionDescription(id: SettingsSectionId): string {
@@ -105,7 +108,7 @@ export function sectionDescription(id: SettingsSectionId): string {
         return i18next.t(contributed.descriptionKey);
     }
 
-    return settingsSectionRegistry.find(id)?.description() ?? i18next.t(`settings:sections.${id}.description`);
+    return settingsSectionRegistry.find(id)!.description();
 }
 
 export function groupLabel(label: NonNullable<SettingsNavGroup['label']>): string {

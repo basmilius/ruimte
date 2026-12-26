@@ -11,35 +11,17 @@ import UIKit
 /// machines that answer from the design's sample data, each pushed as the app pushes it, to PNG files beside the
 /// design. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignPageSnapshots {
-    private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
-
-    @Test(.enabled(if: folder != nil)) func pages() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func pages() async throws {
         let domain = "DesignPageSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let design = DesignMachines(
-            order: ["MacBook Pro", "Mac mini"],
-            answers: [
-                "MacBook Pro": { request, payload in
-                    DesignPagesSample.answer(request, payload) ?? DesignSample.macBook(request, payload)
-                },
-                "Mac mini": DesignSample.macMini,
-            ],
-            offline: [])
+        let design = DesignMachines.pair(DesignPagesSample.answer)
         defer { design.shutdown() }
         let projects = UnifiedProjects(defaults: defaults)
         let now = NowModel()
         let router = PhoneRouter()
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
-        window.rootViewController = UIHostingController(
-            rootView: PhoneHome(
-                runtime: design.runtime, projects: projects, now: now, router: router, showSettings: {},
-                addMachine: {}))
-        window.isHidden = false
+        let window = design.showPhoneHome(projects: projects, now: now, router: router)
         defer { window.isHidden = true }
         projects.reconcile(runtime: design.runtime)
         now.reconcile(runtime: design.runtime)
@@ -148,7 +130,7 @@ import UIKit
             ("R2", AnyView(OutputItemPage(context: output, artifactID: "release-report", title: "Release report"))),
         ]
         for (name, page) in shots + files + launchPages {
-            try await show(Pushed { page }, in: window, name: name)
+            try await window.saveDesign(Pushed { page }, name: name)
         }
         // Usage from the top, at its tiles and breakdown, and at its limits.
         let machines = [
@@ -156,12 +138,12 @@ import UIKit
             UsageMachine(id: "design-mac-mini", name: "Mac mini", client: client),
         ]
         for (name, offset) in [("U1", 0.0), ("U2", 900), ("U3", 1_900)] {
-            try await show(
+            try await window.saveDesign(
                 Pushed { MachineUsagePage(client: client, machineName: "MacBook Pro", machines: machines) },
-                in: window, name: name
+                name: name
             ) {
                 guard offset > 0 else { return }
-                for scroll in Self.views(in: window).compactMap({ $0 as? UIScrollView })
+                for scroll in window.allViews.compactMap({ $0 as? UIScrollView })
                 where scroll.contentSize.height > scroll.bounds.height + 200 {
                     let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
                     scroll.setContentOffset(CGPoint(x: 0, y: min(offset, bottom)), animated: false)
@@ -169,8 +151,8 @@ import UIKit
             }
         }
         // The filter of Files with a name typed, as the machine answers it.
-        try await show(Pushed { ProjectFilesPage(workspace: workspace) }, in: window, name: "F2") {
-            for field in Self.views(in: window).compactMap({ $0 as? UISearchTextField }) {
+        try await window.saveDesign(Pushed { ProjectFilesPage(workspace: workspace) }, name: "F2") {
+            for field in window.allViews.compactMap({ $0 as? UISearchTextField }) {
                 field.text = "Composer"
                 field.sendActions(for: .editingChanged)
                 NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: field)
@@ -197,34 +179,22 @@ import UIKit
             ),
         ]
         for (name, page) in sheets {
-            try await show(page, in: window, name: name, sheet: true)
+            try await window.saveDesign(page, name: name, sheet: true)
         }
-        print("design-unanswered \(design.unanswered.sorted())")
-        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+        design.report()
     }
 
     /// The pages behind a machine's page and Settings: a CLI and one of its accounts, devices, access, storage, adding a
     /// machine, the account, notifications and their sound packs, About, and Files and Git.
-    @Test(.enabled(if: folder != nil)) func machineAndSettings() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func machineAndSettings() async throws {
         let domain = "DesignPageSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let design = DesignMachines(
-            order: ["MacBook Pro", "Mac mini"],
-            answers: [
-                "MacBook Pro": { request, payload in
-                    DesignPagesSample.answer(request, payload) ?? DesignSample.macBook(request, payload)
-                },
-                "Mac mini": DesignSample.macMini,
-            ],
-            offline: ["Studio"])
+        let design = DesignMachines.pair(DesignPagesSample.answer, offline: ["Studio"])
         defer { design.shutdown() }
         design.runtime.account = Account(id: "design", provider: .apple, login: nil)
         let projects = UnifiedProjects(defaults: defaults)
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
+        let window = UIWindow.overApp()
         window.rootViewController = UIHostingController(rootView: MobileStyle.surface.ignoresSafeArea())
         window.isHidden = false
         defer { window.isHidden = true }
@@ -280,46 +250,28 @@ import UIKit
             ("X7", AnyView(CustomSoundPackPage(pack: pack, changed: {}))),
         ]
         for (name, page) in pages {
-            try await show(Pushed { page }, in: window, name: name)
+            try await window.saveDesign(Pushed { page }, name: name)
         }
         let sheets: [(String, AnyView)] = [
             ("M6", AnyView(MachineAccessSheet(session: session, runtime: design.runtime, name: "MacBook Pro"))),
             ("M7", AnyView(AddMachineSheet(runtime: design.runtime))),
         ]
         for (name, page) in sheets {
-            try await show(page, in: window, name: name, sheet: true)
+            try await window.saveDesign(page, name: name, sheet: true)
         }
-        print("design-unanswered \(design.unanswered.sorted())")
-        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+        design.report()
     }
 
     /// The views of other kinds as Ruimte opens them: a browser, a simulator with its tools and a document.
-    @Test(.enabled(if: folder != nil)) func otherViews() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func otherViews() async throws {
         let domain = "DesignPageSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let design = DesignMachines(
-            order: ["MacBook Pro", "Mac mini"],
-            answers: [
-                "MacBook Pro": { request, payload in
-                    DesignPagesSample.views(request, payload) ?? DesignPagesSample.answer(request, payload)
-                        ?? DesignSample.macBook(request, payload)
-                },
-                "Mac mini": DesignSample.macMini,
-            ],
-            offline: [])
+        let design = DesignMachines.pair(DesignPagesSample.views, DesignPagesSample.answer)
         defer { design.shutdown() }
         let projects = UnifiedProjects(defaults: defaults)
         let router = PhoneRouter()
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
-        window.rootViewController = UIHostingController(
-            rootView: PhoneHome(
-                runtime: design.runtime, projects: projects, now: NowModel(), router: router, showSettings: {},
-                addMachine: {}))
-        window.isHidden = false
+        let window = design.showPhoneHome(projects: projects, now: NowModel(), router: router)
         defer { window.isHidden = true }
         projects.reconcile(runtime: design.runtime)
         for _ in 0..<50 where !projects.open.contains(where: { $0.summary.projectId == "ruimte" }) {
@@ -332,25 +284,15 @@ import UIKit
         let machineID = ruimte.id.machineID
         for (name, id) in [("W5", "preview-view"), ("W6-page", "iphone-17-view"), ("W7", "release-doc")] {
             let item = try #require(workspace.item(id))
-            try await show(
-                Pushed { ProjectItemPage(workspace: workspace, item: item, showsProject: true) }, in: window,
-                name: name
+            try await window.saveDesign(
+                Pushed { ProjectItemPage(workspace: workspace, item: item, showsProject: true) }, name: name
             ) {
                 guard name == "W6-page" else { return }
                 design.push(machineID, event: "device.frame", payload: Self.deviceFrame())
             }
         }
         // The simulator again, with its tools over it as the menu opens them.
-        let device = try #require(
-            try? JSONValue.object([
-                "deviceId": .string("iphone-17"), "backendId": .string("simctl"), "platform": .string("ios"),
-                "kind": .string("simulator"), "name": .string("iPhone 17"), "runtime": .string("iOS 27"),
-                "state": .string("booted"),
-                "capabilities": .object([
-                    "boot": .bool(true), "shutdown": .bool(true), "stream": .bool(true), "input": .bool(true),
-                    "screenshot": .bool(true), "tools": .array(DesignPagesSample.simulatorTools.map { .string($0) }),
-                ]),
-            ]).decoded(as: DeviceInfo.self))
+        let device = DesignPagesSample.devices[0].deviceInfo
         let item = try #require(workspace.item("iphone-17-view"))
         let host = UIHostingController(
             rootView: Pushed { ProjectItemPage(workspace: workspace, item: item, showsProject: true) }
@@ -369,12 +311,11 @@ import UIKit
         tools.sheetPresentationController?.detents = [.medium()]
         host.present(tools, animated: false)
         try await Task.sleep(for: .milliseconds(2000))
-        try save(window, name: "W6")
+        try window.saveDesign("W6")
         tools.dismiss(animated: false)
         try await Task.sleep(for: .milliseconds(500))
         host.dismiss(animated: false)
-        print("design-unanswered \(design.unanswered.sorted())")
-        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+        design.report()
     }
 
     /// A frame of the simulator's screen as the machine sends it: a JPEG of a home screen, in the frame event's fields.
@@ -397,36 +338,6 @@ import UIKit
             "data": .string(image.jpegData(compressionQuality: 0.8)?.base64EncodedString() ?? ""),
         ])
     }
-
-    private func show(
-        _ page: some View, in window: UIWindow, name: String, sheet: Bool = false, then act: () -> Void = {}
-    ) async throws {
-        let host = UIHostingController(rootView: page.environment(\.colorScheme, .dark))
-        host.overrideUserInterfaceStyle = .dark
-        if sheet {
-            host.sheetPresentationController?.detents = [.large()]
-        } else {
-            host.modalPresentationStyle = .fullScreen
-        }
-        window.rootViewController?.present(host, animated: false)
-        try await Task.sleep(for: .milliseconds(1500))
-        act()
-        try await Task.sleep(for: .milliseconds(1500))
-        try save(window, name: name)
-        host.dismiss(animated: false)
-        try await Task.sleep(for: .milliseconds(500))
-    }
-
-    private func save(_ window: UIWindow, name: String) throws {
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
-    }
-
-    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
 }
 
 /// A page as the app pushes it: on a stack, with the way back.

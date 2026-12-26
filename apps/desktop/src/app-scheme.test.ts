@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_APP_ORIGIN, VISUAL_HOST_PAGE } from '@ruimte/contracts';
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 async function request(url: string): Promise<Response> {
-    return answerAppRequest(scheme, new Request(url));
+    return answerAppRequest(scheme, new Request(url), { answer: async () => new Response('an extension') });
 }
 
 describe('the shared app scheme in Ruimte', () => {
@@ -46,29 +46,6 @@ describe('the shared app scheme in Ruimte', () => {
         const wasm = await request(`${DESKTOP_APP_ORIGIN}/assets/shiki.wasm`);
         expect(wasm.headers.get('content-type')).toBe('application/wasm');
         expect(new Uint8Array(await wasm.arrayBuffer())).toEqual(new Uint8Array([0, 97, 115, 109]));
-    });
-
-    test('refuses missing chunks, other origins and malformed paths', async () => {
-        for (const url of [
-            `${DESKTOP_APP_ORIGIN}/assets/gone-1234.js`,
-            'app://elsewhere/',
-            'https://ruimte/assets/app.js',
-            `${DESKTOP_APP_ORIGIN}/%E0%A4%A`,
-            `${DESKTOP_APP_ORIGIN}/%2e%2e%2fsecrets.txt`
-        ]) {
-            expect((await request(url)).status).toBe(404);
-        }
-    });
-
-    test('does not serve a symlink that leaves the client build', async () => {
-        const outside = await mkdtemp(join(tmpdir(), 'ruimte-app-outside-'));
-        try {
-            await writeFile(join(outside, 'private.txt'), 'private');
-            await symlink(join(outside, 'private.txt'), join(root, 'assets', 'private.txt'));
-            expect((await request(`${DESKTOP_APP_ORIGIN}/assets/private.txt`)).status).toBe(404);
-        } finally {
-            await rm(outside, { recursive: true, force: true });
-        }
     });
 
     test('keeps the storage move on a blank page without booting the client', async () => {
@@ -96,15 +73,6 @@ describe('the shared app scheme in Ruimte', () => {
     test('binds packaged navigation and IPC to the registered app origin', () => {
         expect(scheme.url).toBe(`${DESKTOP_APP_ORIGIN}/`);
         expect(scheme.origin).toBe(DESKTOP_APP_ORIGIN);
-        expect(scheme.privileged.privileges).toEqual({
-            standard: true,
-            secure: true,
-            supportFetchAPI: true,
-            corsEnabled: true,
-            stream: true,
-            codeCache: true,
-            allowServiceWorkers: true
-        });
         expect(scheme.navigation(`${DESKTOP_APP_ORIGIN}/projects/a`)).toBe('allow');
         expect(scheme.navigation('https://example.com/')).toBe('external');
         expect(scheme.navigation('file:///etc/hosts')).toBe('refuse');

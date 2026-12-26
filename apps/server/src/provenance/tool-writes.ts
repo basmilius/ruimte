@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { toolFileEdit, type ToolFileEditPiece } from '@adecore/agents/chat';
 import { splitLines } from '@adecore/merge';
 import type { ChatToolItem } from '@ruimte/contracts';
@@ -7,10 +7,6 @@ import type { WriteSignature } from './runs.ts';
 interface ToolWrite {
     path: string;
     signature: WriteSignature;
-}
-
-function absolute(cwd: string, path: string): string {
-    return isAbsolute(path) ? path : resolve(cwd, path);
 }
 
 /* The lines a unified diff adds and removes, one block per hunk. The `---` and `+++` headers sit before the first `@@`. */
@@ -42,7 +38,7 @@ function editBlock(piece: ToolFileEditPiece): WriteSignature['blocks'][number] {
 export function toolWrites(item: Pick<ChatToolItem, 'name' | 'input' | 'changes'>, cwd: string): ToolWrite[] {
     if (item.changes !== undefined && item.changes.length > 0) {
         return item.changes.map((change) => ({
-            path: absolute(cwd, change.path),
+            path: resolve(cwd, change.path),
             signature: change.kind === 'add' || change.diff === '' ? { all: true, blocks: [] } : { all: false, blocks: blocksOfDiff(change.diff) }
         }));
     }
@@ -53,5 +49,5 @@ export function toolWrites(item: Pick<ChatToolItem, 'name' | 'input' | 'changes'
         return [];
     }
 
-    return [{ path: absolute(cwd, edit.path), signature: edit.write ? { all: true, blocks: [] } : { all: false, blocks: edit.pieces.map(editBlock) } }];
+    return [{ path: resolve(cwd, edit.path), signature: edit.write ? { all: true, blocks: [] } : { all: false, blocks: edit.pieces.map(editBlock) } }];
 }

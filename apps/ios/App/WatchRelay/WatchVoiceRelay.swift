@@ -6,7 +6,7 @@ import RuimteWatchLink
 /// Starts and stops Voice on a machine for the watch. It holds a link only for that moment, since the session outlives
 /// it, and the audio never passes here.
 @MainActor final class WatchVoiceRelay {
-    /// Machines are asked one after another, so one out of reach may not use up the background time of the command.
+    /// One limit for the links of all machines, so those out of reach do not use up the background time of the command.
     private static let startTimeout: Duration = .seconds(6)
 
     private unowned let runtime: AppRuntime
@@ -15,7 +15,7 @@ import RuimteWatchLink
 
     /// Whether this machine can run Voice for a watch.
     static func offers(_ client: any MachineRequesting) async -> Bool {
-        guard (client as? MachineFeatures)?.answers(.voiceKeyStatus) == true,
+        guard client.machineAnswers(.voiceKeyStatus),
             let status = try? await client.request(.voiceKeyStatus).decoded(as: VoiceKeyStatus.self)
         else { return false }
         return status.present && status.outlivesLink == true
@@ -34,31 +34,39 @@ import RuimteWatchLink
     }
 
     private func start(_ sdp: String) async -> WatchVoiceAnswer {
-        let sessions = runtime.machines.compactMap { machine in
-            runtime.session(machineID: machine.id).map { (machineID: machine.id, session: $0) }
-        }
-        for (_, session) in sessions { session.retain() }
-        defer { for (_, session) in sessions { session.release() } }
-        var problem = WatchVoiceAnswer.Problem.noMachine
-        for (machineID, session) in sessions.filter(\.session.connected) + sessions.filter({ !$0.session.connected }) {
-            do {
-                try await session.waitForConnection(timeout: Self.startTimeout)
+        let sessions = runtime.machines.compactMap { runtime.session(machineID: $0.id) }
+        for session in sessions { session.retain() }
+        defer { for session in sessions { session.release() } }
+        return await withTaskGroup(of: SharedMachineSession?.self) { group in
+            for session in sessions {
+                group.addTask {
+                    (try? await session.waitForConnection(timeout: Self.startTimeout)) == nil ? nil : session
+                }
+            }
+            defer { group.cancelAll() }
+            var problem = WatchVoiceAnswer.Problem.noMachine
+            for await case let session? in group {
                 guard await Self.offers(session.rpc) else { continue }
                 problem = .refused
-                let sceneID = UUID().uuidString
-                let result = try await session.rpc.request(
-                    .voiceStart,
-                    payload: .object([
-                        "startId": .string(UUID().uuidString), "sceneId": .string(sceneID), "sdp": .string(sdp),
-                        "timeZone": .string(TimeZone.current.identifier), "outlivesLink": .bool(true),
-                    ])
-                ).decoded(as: VoiceStartResult.self)
-                return WatchVoiceAnswer(
-                    sdp: result.sdp,
-                    session: WatchVoiceSession(machineID: machineID, sceneID: sceneID, sessionID: result.sessionId))
-            } catch { continue }
+                if let answer = try? await Self.start(sdp, on: session) { return answer }
+            }
+            return WatchVoiceAnswer(problem: problem)
         }
-        return WatchVoiceAnswer(problem: problem)
+    }
+
+    private static func start(_ sdp: String, on session: SharedMachineSession) async throws -> WatchVoiceAnswer {
+        let sceneID = UUID().uuidString
+        let result = try await session.rpc.request(
+            .voiceStart,
+            payload: .object([
+                "startId": .string(UUID().uuidString), "sceneId": .string(sceneID), "sdp": .string(sdp),
+                "timeZone": .string(TimeZone.current.identifier), "outlivesLink": .bool(true),
+            ])
+        ).decoded(as: VoiceStartResult.self)
+        return WatchVoiceAnswer(
+            sdp: result.sdp,
+            session: WatchVoiceSession(
+                machineID: session.machine.id, sceneID: sceneID, sessionID: result.sessionId))
     }
 
     private func stop(_ running: WatchVoiceSession?) async -> WatchVoiceAnswer {

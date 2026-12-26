@@ -241,7 +241,7 @@ struct PlanSheet: View {
 
     private func saveNote(_ request: PlanNoteRequest) {
         guard let plan else { return }
-        let text = String(noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(PlanOps.noteLimit))
+        let text = PlanOps.fittingNote(noteText)
         noteRequest = nil
         if let state = request.state {
             apply(plan, step: request.step, [PlanOps.set([request.step.id], state, note: text)])
@@ -263,17 +263,28 @@ struct PlanSheet: View {
     }
 }
 
+extension PlanOps {
+    /// The start of a note the machine takes. Its limit counts code points, of which one emoji may hold several.
+    static func fittingNote(_ text: String) -> String {
+        var left = noteLimit
+        return String(
+            text.trimmingCharacters(in: .whitespacesAndNewlines).prefix { character in
+                left -= character.unicodeScalars.count
+                return left >= 0
+            })
+    }
+}
+
 /// A serial, so a second tap on the same step scrolls again.
 private struct PlanScrollRequest: Equatable {
     let id: String
     let serial: Int
 }
 
-private struct PlanNoteRequest: Identifiable {
+private struct PlanNoteRequest {
     let step: PlanStep
     /// A failed, warning or info step asks for its note before the state is sent, so both land in one rev.
     let state: PlanStepState?
-    var id: String { step.id }
     var title: String { step.title }
 }
 
@@ -346,7 +357,7 @@ private struct PlanHeader: View {
                     .foregroundStyle(MobileStyle.muted)
                     .monospacedDigit()
                 if let summary = plan.summary {
-                    Text(PlanMarkdown.inline(summary)).font(.footnote).foregroundStyle(MobileStyle.muted)
+                    Text(MarkdownInline.parse(summary)).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
                 if let status = plan.status {
                     Text(status).font(.footnote).foregroundStyle(MobileStyle.text)
@@ -421,7 +432,7 @@ private struct PlanSectionRow: View {
                 }
             }
             if !collapsed, let description = group.description, !description.isEmpty {
-                Text(PlanMarkdown.inline(description))
+                Text(MarkdownInline.parse(description))
                     .font(.footnote)
                     .foregroundStyle(MobileStyle.muted)
                     .padding(.leading, PlanTree.indent)
@@ -447,7 +458,7 @@ private struct PlanTextRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(text.title).font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text)
             if let description = text.description, !description.isEmpty {
-                Text(PlanMarkdown.inline(description)).font(.footnote).foregroundStyle(MobileStyle.muted)
+                Text(MarkdownInline.parse(description)).font(.footnote).foregroundStyle(MobileStyle.muted)
             }
         }
         .padding(.leading, 12)
@@ -470,7 +481,7 @@ private struct PlanStepRow: View {
     @ScaledMetric(relativeTo: .caption) private var smallIcon: CGFloat = 13
 
     private var plan: PlanDocument { context.plan }
-    private var locked: Bool { !step.isParent && plan.effectiveChecks(step) == .agent }
+    private var locked: Bool { plan.mayUnlock(step) }
     private var maySet: Bool { plan.personMaySet(step) && !context.busy.contains(step.id) }
     private var stopped: Bool { !step.isParent && step.state == .active && !context.working }
     private var working: Bool { !step.isParent && step.state == .active && context.working }
@@ -494,7 +505,7 @@ private struct PlanStepRow: View {
                     Text("\(context.agentName) stopped here").font(.caption).foregroundStyle(MobileStyle.muted)
                 }
                 if let description = step.description, !description.isEmpty {
-                    Text(PlanMarkdown.inline(description)).font(.footnote).foregroundStyle(MobileStyle.muted)
+                    Text(MarkdownInline.parse(description)).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
                 if let note = step.note, !note.isEmpty {
                     Text(note)
@@ -621,7 +632,7 @@ private struct PlanStepRow: View {
     }
 
     @ViewBuilder private var stepActions: some View {
-        if !step.isParent && maySet {
+        if maySet {
             Menu {
                 Picker("Status", selection: stateBinding) {
                     ForEach(PlanStepState.personStates, id: \.self) { state in
@@ -769,14 +780,5 @@ private struct PlanSpinner: View {
                                 * 360))
         }
         .frame(width: size, height: size)
-    }
-}
-
-enum PlanMarkdown {
-    /// Descriptions are short Markdown without headings, so inline styling is all they need.
-    static func inline(_ text: String) -> AttributedString {
-        (try? AttributedString(
-            markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
     }
 }

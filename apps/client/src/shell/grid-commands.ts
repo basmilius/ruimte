@@ -1,23 +1,15 @@
 import i18next from 'i18next';
-import { closeCellAction, closeCellsRightOfAction, closeOtherCellsAction, closeTabAction, focusCellAction, splitAction } from '@/action-port/person-actions';
+import { closeCellAction, focusCellAction, splitAction } from '@/action-port/person-actions';
 import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
 import { focusedClosableTab, focusedHostTab, keyFree, onNonCanvasView } from '@/commands/key-context';
-import { cellAt, canSplit, cellCount, cellsRightOf, focusDirection, isTabHost, maximizedCell, type SplitDirection } from '@/layout/split';
+import { cellCount, cellsRightOf, focusDirection, maximizedCell, type SplitDirection } from '@/layout/split';
 import { stepView, viewStepTarget } from '@/project/views';
 import { anyDialogOpen } from '@/registry/dialog-state';
+import { focusedHost } from '@/shell/focused-host';
 import { focusedCanvas, maximizeTargetOf } from '@/state/canvas';
+import { closeCellsRightOfGuarded, closeOtherCellsGuarded } from '@/state/cell-close';
 import { useDocument } from '@/state/document';
-
-function hostOf() {
-    const { layout } = useDocument.getState();
-    const cell = layout === null ? null : cellAt(layout, layout.focus);
-    if (layout === null || cell === null || !isTabHost(cell)) {
-        return null;
-    }
-    const tabs = cell.tabs ?? [];
-
-    return { layout, viewId: cell.viewId, tabs, index: tabs.indexOf(cell.viewId) };
-}
+import { closeTabGuarded } from '@/state/tab-close';
 
 function focusing(direction: SplitDirection) {
     return {
@@ -49,7 +41,7 @@ function steppingView(delta: 1 | -1) {
 function steppingTab(delta: 1 | -1) {
     return {
         run: () => useDocument.getState().stepTab(delta),
-        offered: () => (hostOf()?.tabs.length ?? 0) > 1,
+        offered: () => (focusedHost()?.count ?? 0) > 1,
         /* Stepping between the tabs of the focused host, whatever the host holds: a terminal in it hands the key back so it never reaches the PTY. */
         key: (press: KeyPress) => focusedHostTab() !== null && takeKey(press, () => useDocument.getState().stepTab(delta))
     };
@@ -64,9 +56,9 @@ function movingTab(delta: 1 | -1) {
             }
         },
         offered: () => {
-            const host = hostOf();
+            const host = focusedHost();
 
-            return host !== null && (delta === -1 ? host.index > 0 : host.index < host.tabs.length - 1);
+            return host !== null && (delta === -1 ? host.index > 0 : host.index < host.count - 1);
         },
         key: (press: KeyPress) => {
             const tab = focusedHostTab();
@@ -77,7 +69,10 @@ function movingTab(delta: 1 | -1) {
 }
 
 export const GRID_BEHAVIORS = defineBehaviors({
-    'tab-close': { run: () => closeTabAction(hostOf()?.viewId ?? useDocument.getState().activeViewId ?? ''), offered: () => hostOf() !== null },
+    'tab-close': {
+        run: () => void closeTabGuarded(focusedHost()?.viewId ?? useDocument.getState().activeViewId ?? ''),
+        offered: () => focusedHost() !== null
+    },
     'close-cell': {
         run: () => closeCellAction(),
         /* A host closes its tab in front, and the cell goes with the last one, so one key walks out of a stack of tabs and then out of the cell that held them. Off macOS the window menu's Close answers Ctrl+W, so the key is always taken there. */
@@ -90,7 +85,7 @@ export const GRID_BEHAVIORS = defineBehaviors({
             }
             const tab = focusedClosableTab();
             if (tab !== null) {
-                return takeKey(press, () => closeTabAction(tab));
+                return takeKey(press, () => void closeTabGuarded(tab));
             }
             const closes = useDocument.getState().layout !== null;
             if (closes || !press.apple) {
@@ -107,16 +102,20 @@ export const GRID_BEHAVIORS = defineBehaviors({
         run: () => {
             const { layout } = useDocument.getState();
             if (layout !== null) {
-                closeOtherCellsAction(layout.focus);
+                void closeOtherCellsGuarded(layout.focus);
             }
         },
-        offered: () => (useDocument.getState().layout === null ? false : cellCount(useDocument.getState().layout!) > 1)
+        offered: () => {
+            const { layout } = useDocument.getState();
+
+            return layout !== null && cellCount(layout) > 1;
+        }
     },
     'cell-close-right': {
         run: () => {
             const { layout } = useDocument.getState();
             if (layout !== null) {
-                closeCellsRightOfAction(layout.focus);
+                void closeCellsRightOfGuarded(layout.focus);
             }
         },
         offered: () => {
@@ -133,16 +132,12 @@ export const GRID_BEHAVIORS = defineBehaviors({
     'tab-next': steppingTab(1),
     'tab-split-off': {
         run: () => {
-            const host = hostOf();
+            const host = focusedHost();
             if (host !== null) {
                 void useDocument.getState().splitTabOff(host.viewId);
             }
         },
-        offered: () => {
-            const host = hostOf();
-
-            return host !== null && host.tabs.length > 1 && canSplit(host.layout, host.layout.focus, 'right', host.viewId);
-        }
+        offered: () => focusedHost()?.splitOff === true
     },
     'cell-maximize': {
         run: () => useDocument.getState().toggleMaximized(),
@@ -152,9 +147,8 @@ export const GRID_BEHAVIORS = defineBehaviors({
                 return false;
             }
             const filling = maximizedCell(layout, maximized) !== null;
-            const onCanvas = useDocument.getState().views.some((view) => view.id === useDocument.getState().activeViewId && view.kind === 'canvas');
             // The key goes to a node first, so this row only shows it when no node would take it.
-            const nodeTakesKey = onCanvas && maximizeTargetOf(focusedCanvas().getState()) !== null;
+            const nodeTakesKey = !onNonCanvasView() && maximizeTargetOf(focusedCanvas().getState()) !== null;
 
             return {
                 ...(filling ? { label: i18next.t('shell:viewMenu.restoreSplit') } : {}),

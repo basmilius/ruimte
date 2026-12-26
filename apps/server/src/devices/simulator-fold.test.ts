@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { nextTurn } from './device-test-helpers.ts';
 import type { FoldPanel } from './fold-panel.ts';
 import type { DeviceHelperCall } from './helper-protocol.ts';
 import { SimulatorFold, type PanelMonitorFactory } from './simulator-fold.ts';
@@ -32,10 +33,6 @@ function reporting(): { factory: PanelMonitorFactory; report: (panel: FoldPanel)
     };
 }
 
-async function settle(): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 describe('SimulatorFold', () => {
     test('poses from the angle it has and captures the panel the new angle shows', async () => {
         const fold = new SimulatorFold('duo-1', reporting().factory);
@@ -62,10 +59,10 @@ describe('SimulatorFold', () => {
         fold.attach(helper);
 
         monitor.report('inner');
-        await settle();
+        await nextTurn();
         await fold.setHinge(helper, 100);
         monitor.report('cover');
-        await settle();
+        await nextTurn();
 
         expect(helper.calls.filter((call) => call.method === 'preferredScreenSize')).toEqual([
             { method: 'preferredScreenSize', width: 2007, height: 2853 },
@@ -91,7 +88,7 @@ describe('SimulatorFold', () => {
         const next = helperAnswering();
 
         fold.attach(next);
-        await settle();
+        await nextTurn();
 
         expect(next.calls).toEqual([{ method: 'preferredScreenSize', width: 1398, height: 2034 }]);
     });

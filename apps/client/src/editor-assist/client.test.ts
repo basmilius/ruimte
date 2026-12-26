@@ -2,14 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { FakeLanguageTransport } from '@/language/fake-daemon';
 import { useSettings } from '@/state/settings';
 import { TransportError } from '@/transport-api/transport';
+import { settleAll } from '../../testing/settle';
 import { EditorAssistClient } from './client';
 import { FakeEditorAssistModel } from './fake-model';
-
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 20; turn++) {
-        await Promise.resolve();
-    }
-}
 
 describe('EditorAssistClient', () => {
     test('refreshes availability and sends the new choice when the configured model changes', async () => {
@@ -73,7 +68,7 @@ describe('EditorAssistClient', () => {
         const client = new EditorAssistClient(transport);
         const seen: string[] = [];
         const running = client.generate({ purpose: 'explain', prompt: 'code', onText: (text) => seen.push(text) });
-        await settle();
+        await settleAll();
         expect(model.last).toMatchObject({ purpose: 'explain', prompt: 'code', stream: true });
         model.stream('It adds');
         transport.emit('editor.text', { id: 'someone-else', text: 'not mine' });
@@ -86,7 +81,7 @@ describe('EditorAssistClient', () => {
         const transport = new FakeLanguageTransport();
         const model = new FakeEditorAssistModel(transport);
         const running = new EditorAssistClient(transport).generate({ purpose: 'names', prompt: 'x' });
-        await settle();
+        await settleAll();
         expect(model.last.stream).toBe(false);
         model.answer('a\nb');
         expect((await running).text).toBe('a\nb');
@@ -97,7 +92,7 @@ describe('EditorAssistClient', () => {
         const model = new FakeEditorAssistModel(transport);
         const controller = new AbortController();
         const running = new EditorAssistClient(transport).generate({ purpose: 'ghost', prompt: 'x' }, controller.signal);
-        await settle();
+        await settleAll();
         controller.abort();
         expect(await running).toEqual({ state: 'aborted', text: '' });
         expect(model.cancels).toEqual([model.last.id]);

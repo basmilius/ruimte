@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { GitBundleResult, GitFetchBundleResult, ServerFrame } from '@ruimte/contracts';
+import type { GitBundleResult, GitFetchBundleResult } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { BundleStore } from '../git/bundles.ts';
@@ -10,7 +10,7 @@ import { Checkpoints } from '../git/checkpoints.ts';
 import { gitIn, initRepo, NO_WORKTREE_AGENTS } from '../git/test-repo.ts';
 import { Worktrees } from '../git/worktrees.ts';
 import { gitArea } from './git.ts';
-import { gitDepsWith } from './test-helpers.ts';
+import { askOnce, gitDepsWith } from './test-helpers.ts';
 
 /*
  * The trust of a checkout a person hands to another machine, through the requests the client sends:
@@ -60,9 +60,7 @@ async function machine(name: string): Promise<Machine> {
 }
 
 async function ask<T>(on: Machine, type: string, payload: unknown): Promise<T> {
-    const frames: ServerFrame[] = [];
-    await on.dispatcher.handle({ id: 'person', send: (frame) => frames.push(frame) }, JSON.stringify({ id: type, type, payload }));
-    const reply = frames.at(-1) as { ok: boolean; result?: T; error?: { code: string; message: string } };
+    const reply = (await askOnce(on.dispatcher, { id: 'person' }, type, payload)) as { ok: boolean; result?: T; error?: { code: string; message: string } };
     if (!reply.ok) {
         throw new Error(`${reply.error?.code}: ${reply.error?.message}`);
     }

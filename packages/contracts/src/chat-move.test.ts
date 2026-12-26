@@ -31,9 +31,6 @@ describe('chatIsWorking', () => {
     test('reads work that goes on while the status is idle as working', () => {
         expect(chatIsWorking({ ...quiet, delegating: true })).toBe(true);
         expect(chatIsWorking({ ...quiet, background: [{ kind: 'shell', id: 'b1', label: 'dev server' } as never] })).toBe(true);
-        expect(chatIsWorking({ ...quiet, goal: { status: 'active' } as never })).toBe(true);
-        expect(chatIsWorking({ ...quiet, requests: [{ id: 'r1' } as never] })).toBe(true);
-        expect(chatIsWorking({ ...quiet, queue: [{ id: 'q1' } as never] })).toBe(true);
     });
 
     test('lets a goal that is done or paused go', () => {

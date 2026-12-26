@@ -1,17 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import type { Editor } from '@adecore/editor';
-import { registerCell } from '@/layout/cell-rects';
 import { useDocument } from '@/state/document';
+import { FakeBox, focusPage } from '../../../testing/focus-page';
 import { activeViewEditorFor, editorForCommand, registerFocusedEditor } from './focused-editor';
-
-/* A box that contains what was put in it, and hears focusin the way an element does. */
-class FakeBox extends EventTarget {
-    readonly children = new Set<unknown>();
-
-    contains(node: unknown): boolean {
-        return node === this || this.children.has(node);
-    }
-}
 
 function fakeEditor(): { editor: Editor; focused: () => number } {
     let focused = 0;
@@ -20,32 +11,10 @@ function fakeEditor(): { editor: Editor; focused: () => number } {
 }
 
 describe('the editor an editing command means', () => {
-    const globals = globalThis as { document?: unknown };
-    const previous = globals.document;
-    const cleanups: (() => void)[] = [];
-    let active: unknown = null;
-
-    beforeEach(() => {
-        active = null;
-        globals.document = {
-            get activeElement() {
-                return active;
-            }
-        };
-        useDocument.setState({ activeViewId: 'view' });
-    });
-
-    afterEach(() => {
-        cleanups.splice(0).forEach((cleanup) => cleanup());
-        globals.document = previous;
-        useDocument.setState({ activeViewId: null });
-    });
+    const page = focusPage();
 
     function mount(cell: FakeBox, surface: FakeBox, editor: Editor): void {
-        cell.children.add(surface);
-        registerCell('view', cell as unknown as HTMLElement);
-        cleanups.push(() => registerCell('view', null));
-        cleanups.push(registerFocusedEditor(editor, surface as unknown as HTMLElement));
+        page.mount(cell, surface, (element) => registerFocusedEditor(editor, element));
     }
 
     test('is the editor with the keyboard, which is not focused again', () => {
@@ -54,7 +23,7 @@ describe('the editor an editing command means', () => {
         const input = {};
         surface.children.add(input);
         mount(new FakeBox(), surface, editor);
-        active = input;
+        page.active = input;
         expect(editorForCommand()).toBe(editor);
         expect(focused()).toBe(0);
     });
@@ -67,7 +36,7 @@ describe('the editor an editing command means', () => {
         cell.children.add(other);
         mount(cell, surface, editor);
         surface.dispatchEvent(new Event('focusin'));
-        active = other;
+        page.active = other;
         expect(editorForCommand()).toBe(editor);
         expect(focused()).toBe(1);
     });
@@ -76,7 +45,7 @@ describe('the editor an editing command means', () => {
         const { editor, focused } = fakeEditor();
         const surface = new FakeBox();
         mount(new FakeBox(), surface, editor);
-        active = {};
+        page.active = {};
         expect(editorForCommand()).toBeNull();
         surface.dispatchEvent(new Event('focusin'));
         useDocument.setState({ activeViewId: 'elsewhere' });

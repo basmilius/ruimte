@@ -19,7 +19,7 @@ struct PadSidebar: View {
     var body: some View {
         NavigationStack {
             ProjectsPage(
-                runtime: runtime, projects: projects, embedded: true, now: now, gitLines: gitLines, shown: shown,
+                runtime: runtime, projects: projects, now: now, gitLines: gitLines, shown: shown,
                 showRecent: { router.detail = .recentlyClosed }
             ) {
                 Section {
@@ -77,6 +77,14 @@ struct PadSidebar: View {
             } message: { _ in
                 Text("Its terminals and chats stop on the machine, unless another window has it open.")
             }
+            .alert(
+                String(localized: "Could not close the project"), isPresented: $router.closeProblem.isPresent(),
+                presenting: router.closeProblem
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { problem in
+                Text(problem)
+            }
             .navigationDestination(isPresented: browsing) {
                 if let project = router.project {
                     WorkspacePage(navigation: project, navigator: router).id(project.id)
@@ -126,14 +134,8 @@ struct PadSidebar: View {
     }
 
     private func close(_ row: UnifiedProjectRow) {
-        if let open = router.project?.workspace, open.session.machine.id == row.id.machineID,
-            open.projectID == row.id.projectID
-        {
-            router.closeProject()
-        }
         Task {
-            _ = try? await runtime.session(for: row.machine).rpc.request(
-                .projectClose, payload: .object(["projectId": .string(row.id.projectID)]))
+            await router.close(row, runtime: runtime)
             await projects.refresh()
         }
     }

@@ -24,16 +24,16 @@ struct UsageAccessoryView: View {
 
     @ViewBuilder private var circular: some View {
         if let row = session ?? weekly {
-            Gauge(value: min(max(row.used, 0), 1)) {
+            Gauge(value: row.fraction) {
                 Text(age ?? row.label).minimumScaleFactor(0.5)
             } currentValueLabel: {
-                Text(percent(row)).minimumScaleFactor(0.6)
+                Text(row.percent).minimumScaleFactor(0.6)
             }
             .gaugeStyle(.accessoryCircular)
             .widgetAccentable()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(
-                Text(verbatim: [row.label, percent(row), age].compactMap { $0 }.joined(separator: ", ")))
+                Text(verbatim: [row.label, row.percent, age].compactMap { $0 }.joined(separator: ", ")))
         } else {
             ZStack {
                 AccessoryWidgetBackground()
@@ -58,8 +58,8 @@ struct UsageAccessoryView: View {
                 ForEach(rows) { row in
                     HStack(spacing: 6) {
                         Text(row.label).lineLimit(1)
-                        ProgressView(value: min(max(row.used, 0), 1)).widgetAccentable()
-                        Text(percent(row)).monospacedDigit()
+                        ProgressView(value: row.fraction).widgetAccentable()
+                        Text(row.percent).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -67,8 +67,6 @@ struct UsageAccessoryView: View {
             .font(.caption)
         }
     }
-
-    private func percent(_ row: UsageWidgetRow) -> String { Format.percent((row.used * 100).rounded()) }
 
     private func row(_ kind: String) -> UsageWidgetRow? {
         entry.snapshot?.rows(kind: kind, limit: 1, provider: provider, account: entry.account, at: entry.date).first

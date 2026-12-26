@@ -4,18 +4,34 @@ import type { FakeWatch } from '@adecore/agents/testing';
 import type { CommandApprovals } from '../sessions/command-approvals.ts';
 import { LaunchStore, type WorktreeTaskChoices } from './store.ts';
 
+/** The tasks chosen for worktrees, by project, kept in `chosen`. */
+export function choicesIn(chosen: Record<string, string> = {}): WorktreeTaskChoices {
+    return {
+        choiceOf: (projectId) => (chosen[projectId] === undefined ? null : { launchId: chosen[projectId] }),
+        choose: async (projectId, launchId) => {
+            if (launchId === null) {
+                delete chosen[projectId];
+            } else {
+                chosen[projectId] = launchId;
+            }
+        }
+    };
+}
+
 /** The store over project `p1` in `folder`, with its watch faked. */
 export function launchStoreFor(
     folder: string,
     approvals: CommandApprovals,
     fake: FakeWatch,
-    chosen: { afterSettle?: WorktreeTaskChoices; beforeStart?: WorktreeTaskChoices } = {}
+    options: Partial<ConstructorParameters<typeof LaunchStore>[0]> = {}
 ): LaunchStore {
     return new LaunchStore({
         projects: { folderOf: (projectId) => (projectId === 'p1' ? folder : null), worktreePaths: () => Promise.resolve([]) },
         approvals,
+        afterSettle: choicesIn(),
+        beforeStart: choicesIn(),
         seams: fake,
-        ...chosen
+        ...options
     });
 }
 

@@ -1,7 +1,6 @@
 import type { Endpoint } from '@/state/endpoints';
 import type { ConnectionState, Transport, TransportStatus } from '../transport-api/transport';
 import { HandlerTable } from './handler-table';
-import type { SocketAddress } from './link-transport';
 
 /* How long a socket nobody holds stays up, so a switch there and back costs no round trip. */
 const IDLE_CLOSE_MS = 30_000;
@@ -9,21 +8,16 @@ const IDLE_CLOSE_MS = 30_000;
 /* One object for "there is no socket", so a React store reading the pool gets a stable snapshot. */
 const NO_SOCKET: ConnectionState = { status: 'closed', attempts: 0, retryAt: null, noLink: true };
 
-/* What the pool needs of a socket on top of `Transport`: a way to move it and a way to end it. */
+/* What the pool needs of a socket on top of `Transport`: a way to connect it again and a way to end it. */
 export interface PooledTransport extends Transport {
-    switchTo(address: SocketAddress): void;
-    retarget(address: SocketAddress): void;
     /* Drops the connection and opens a new one now; what a machine switched to or from a direct connection gets. */
     reconnect(): void;
     dispose(): void;
 }
 
 interface TransportPoolOptions {
-    /*
-     * Opens a socket for an endpoint. The pool builds no addresses, which is what lets a test hand it
-     * fakes. `currentId` is the id the entry is under right now, which a rekey changes.
-     */
-    open(endpoint: Endpoint, currentId: () => string): PooledTransport;
+    /* Opens a socket for an endpoint. The pool builds no addresses, which is what lets a test hand it fakes. */
+    open(endpoint: Endpoint): PooledTransport;
     idleMs?: number;
 }
 
@@ -38,11 +32,10 @@ interface Entry {
 
 /*
  * The sockets this client holds, one per daemon. A daemon is a socket, a socket is never shared,
- * and it never changes machines. Picking another machine picks another entry. Only a row that turns
- * out to be a daemon known under another id moves the socket it already has.
+ * and it never changes machines. Picking another machine picks another entry.
  */
 export class TransportPool {
-    private readonly open: (endpoint: Endpoint, currentId: () => string) => PooledTransport;
+    private readonly open: (endpoint: Endpoint) => PooledTransport;
     private readonly idleMs: number;
     private readonly byId = new Map<string, Entry>();
     private readonly listeners = new Set<() => void>();
@@ -87,31 +80,6 @@ export class TransportPool {
         return this.snapshot;
     }
 
-    /*
-     * The daemon behind a row turned out to be one this client already knows under another id. The
-     * socket stays up and only learns where to come back. The address it was opened with is about
-     * the row it just left, and a reconnect would look for an endpoint that no longer exists.
-     */
-    rekey(oldId: string, newId: string, address: SocketAddress): void {
-        const entry = this.byId.get(oldId);
-        if (!entry || oldId === newId) {
-            return;
-        }
-        const replaced = this.byId.get(newId);
-        if (replaced) {
-            this.retire(replaced);
-        }
-        this.byId.delete(oldId);
-        this.byId.set(newId, entry);
-        entry.endpointId = newId;
-        entry.transport.retarget(address);
-        entry.offStatus();
-        entry.offStatus = entry.transport.subscribeStatus(() => this.emit(newId));
-        this.resnapshot();
-        this.emit(oldId);
-        this.emit(newId);
-    }
-
     reconnect(endpointId: string): void {
         this.byId.get(endpointId)?.transport.reconnect();
     }
@@ -146,12 +114,10 @@ export class TransportPool {
         if (existing) {
             return existing;
         }
-        const holder: { entry: Entry | null } = { entry: null };
-        const transport = this.open(endpoint, () => holder.entry?.endpointId ?? endpoint.id);
-        const entry: Entry = { endpointId: endpoint.id, transport, holds: 0, idleTimer: null, offStatus: () => undefined };
-        holder.entry = entry;
+        const transport = this.open(endpoint);
+        const offStatus = transport.subscribeStatus(() => this.emit(endpoint.id));
+        const entry: Entry = { endpointId: endpoint.id, transport, holds: 0, idleTimer: null, offStatus };
         this.byId.set(endpoint.id, entry);
-        entry.offStatus = transport.subscribeStatus(() => this.emit(endpoint.id));
         this.resnapshot();
         this.arm(entry);
         this.emit(endpoint.id);

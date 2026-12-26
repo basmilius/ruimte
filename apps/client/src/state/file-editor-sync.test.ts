@@ -2,36 +2,31 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FakeWatch } from '@adecore/agents/testing';
 import type { EventMap, EventType, RequestMap, RequestType, ServerFrame } from '@ruimte/contracts';
-import { projectOverlays } from '../../../server/src/projects/overlays.ts';
+import { EventLink } from '../../testing/event-link';
+import { createWorkspaceStores } from '../../testing/workspace-stores';
 import { DiagramClient } from '../clients/diagram/diagram-client';
 import { DrawingClient } from '../clients/drawing/drawing-client';
-import { TransportError, type Transport } from '../transport-api/transport';
-import { createWorkspaceStores } from './workspace';
+import { TransportError } from '../transport-api/transport';
 
 // Runtime fixtures keep the daemon's dependency graph out of the browser typecheck.
 const serverSource = '../../../server/src/';
 const { Dispatcher } = await import(`${serverSource}dispatcher.ts`);
 const { drawingArea } = await import(`${serverSource}handlers/drawing.ts`);
 const { diagramArea } = await import(`${serverSource}handlers/diagram.ts`);
-const { ProjectStore } = await import(`${serverSource}projects/project-store.ts`);
-const { DrawingStore } = await import(`${serverSource}projects/drawing-store.ts`);
-const { DiagramStore } = await import(`${serverSource}projects/diagram-store.ts`);
-const { projectLinks } = await import(`${serverSource}projects/project-file-test-helpers.ts`);
+const { viewFileStores } = await import(`${serverSource}projects/project-file-test-helpers.ts`);
 
 interface DispatcherPort {
     handle(client: { id: string; send(frame: ServerFrame): void }, message: string): Promise<void>;
 }
 
-class StoreTransport implements Transport {
-    readonly status = 'open';
+class StoreTransport extends EventLink {
     readonly events: ServerFrame[] = [];
     private readonly dispatcher: DispatcherPort;
     private readonly clientId: string;
-    private readonly listeners = new Map<string, Set<(payload: never) => void>>();
 
     constructor(dispatcher: DispatcherPort, clientId: string) {
+        super();
         this.dispatcher = dispatcher;
         this.clientId = clientId;
     }
@@ -39,9 +34,7 @@ class StoreTransport implements Transport {
     receive(frame: ServerFrame): void {
         this.events.push(frame);
         if ('type' in frame && frame.type === 'event') {
-            for (const listener of this.listeners.get(frame.event) ?? []) {
-                listener(frame.payload as never);
-            }
+            this.emit(frame.event as EventType, frame.payload as EventMap[EventType]);
         }
     }
 
@@ -64,19 +57,6 @@ class StoreTransport implements Transport {
             );
         });
     }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        const listeners = this.listeners.get(event) ?? new Set();
-        listeners.add(handler as (payload: never) => void);
-        this.listeners.set(event, listeners);
-        return () => {
-            listeners.delete(handler as (payload: never) => void);
-        };
-    }
-
-    subscribeStatus(): () => void {
-        return () => undefined;
-    }
 }
 
 beforeEach(() => {
@@ -93,15 +73,7 @@ for (const kind of ['drawing', 'diagram'] as const) {
                 const root = await mkdtemp(join(tmpdir(), 'ruimte-file-sync-'));
                 const folder = join(root, 'repo');
                 await mkdir(folder);
-                const watch = new FakeWatch();
-                const projects = new ProjectStore(
-                    join(root, 'home'),
-                    projectLinks({ viewFiles: () => [drawings, diagrams] }),
-                    projectOverlays(join(root, 'home')),
-                    watch
-                );
-                const drawings = new DrawingStore(projects, watch);
-                const diagrams = new DiagramStore(projects, watch);
+                const { projects, drawings, diagrams } = viewFileStores(join(root, 'home'));
                 const opened = await projects.openProject({ folder });
                 const projectId = opened.summary.projectId;
                 await projects.save(projectId, 0, { name: 'repo', color: '#353e53', views: [{ kind, id: 'view', name: 'View' }] });

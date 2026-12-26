@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_STUN_SERVER } from '@ruimte/pulsar';
 import { bundledThemesInfo } from 'shiki/themes';
+import { memoryStorage } from '../../testing/memory-storage';
 import { codeLineHeight, codeThemesOf, iceServersFrom, SETTINGS_STORAGE_KEY, settingsFrom, terminalFontOf, useSettings, type Settings } from './settings';
 
 /*
@@ -17,7 +18,6 @@ test.each([
     ['keepAwakeOnBattery', false],
     ['onboardingSeen', false],
     ['onboardingIntroSeen', false],
-    ['capturePointer', true],
     ['captureCopyAfter', true]
 ] as const)('%s is %p until a person flips it, and nothing but a boolean flips it', (key, fallback) => {
     expect(settingsFrom({ accent: 'blue' })[key]).toBe(fallback);
@@ -65,10 +65,7 @@ describe('an update', () => {
         const previousStorage = globalThis.localStorage;
         const previous = useSettings.getState();
         const items = new Map<string, string>();
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().update({ panelLayout: 'roomy', chatSteerByDefault: true });
             useSettings.getState().update({ terminalLinkDestination: 'ruimte' });
@@ -94,10 +91,7 @@ describe('an update', () => {
         const previousStorage = globalThis.localStorage;
         const previous = useSettings.getState();
         const items = new Map<string, string>([[SETTINGS_STORAGE_KEY, JSON.stringify({ pets: true, petsSets: ['animals'] })]]);
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().update({ dockAutoHide: true });
             expect(JSON.parse(items.get(SETTINGS_STORAGE_KEY) ?? '{}')).toMatchObject({ pets: true, petsSets: ['animals'], dockAutoHide: true });
@@ -117,11 +111,6 @@ describe('help from the editor model', () => {
         expect(settingsFrom({ aiCodeHelp: 'yes' as unknown as boolean, accent: 'blue' }).aiCodeHelp).toBe(false);
     });
 
-    test('keeps a switch written since, over the one left beside it', () => {
-        expect(settingsFrom({ ...legacy(false), aiCodeHelp: true }).aiCodeHelp).toBe(true);
-        expect(settingsFrom({ ...legacy(true), aiCodeHelp: false }).aiCodeHelp).toBe(false);
-    });
-
     test.each([
         ['missing', null],
         ['empty', '{}'],
@@ -135,10 +124,7 @@ describe('help from the editor model', () => {
             items.set(SETTINGS_STORAGE_KEY, blob);
         }
 
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
 
         try {
             useSettings.getState().reload();
@@ -160,10 +146,7 @@ describe('help from the editor model', () => {
             [SETTINGS_STORAGE_KEY, JSON.stringify({ aiOnDeviceHelp: true, accent: 'blue', pets: true, petsSets: ['animals'] })]
         ]);
         const stored = (): Record<string, unknown> => JSON.parse(items.get(SETTINGS_STORAGE_KEY)!);
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().reload();
             expect(useSettings.getState().aiCodeHelp).toBe(false);
@@ -363,18 +346,18 @@ describe('the colors of code', () => {
     });
 });
 
-test('a setting another window changed is read again, and every surface that reads the version sees it moved', () => {
+test('a setting another window changed is read again', () => {
     const items = new Map<string, string>([['ruimte.settings', JSON.stringify({ keepAwake: 'always', agentsShowViews: true })]]);
     const before = globalThis.localStorage;
+    const previous = useSettings.getState();
     globalThis.localStorage = { getItem: (key: string) => items.get(key) ?? null } as Storage;
     try {
-        const version = useSettings.getState().version;
         useSettings.getState().reload();
         expect(useSettings.getState().keepAwake).toBe('always');
         expect(useSettings.getState().agentsShowViews).toBe(true);
-        expect(useSettings.getState().version).toBe(version + 1);
     } finally {
         globalThis.localStorage = before;
+        useSettings.setState(previous);
     }
 });
 

@@ -10,13 +10,15 @@ import { setMachineProviders } from './machine-providers';
 // The machine guards its own probes as well; this only keeps one client from asking on every menu it opens.
 const DETECT_INTERVAL_MS = 10_000;
 
-// Per link, so a machine that connected again, or a new machine in a test, is asked at once.
+// Per pooled link, so one the pool closed and opened again, or a new machine in a test, is asked at once.
 const askedAt = new WeakMap<Transport, number>();
 
-/*
- * Asks a machine to look for its agent CLIs again, so one a person installed while Ruimte was open shows up
- * when they come back to it. A machine before `provider.detect` answers its list as it has it.
- */
+/* The agent CLIs of a machine after it looked for them again; one before `provider.detect` answers its list as it has it. */
+export function detectedProviders(link: Transport): Promise<{ providers: ProviderInfo[] }> {
+    return machineAnswers(link.connection, 'provider.detect') ? link.request('provider.detect', {}) : link.request('provider.list', {});
+}
+
+/* Asks a machine to look for its agent CLIs again, so one a person installed while Ruimte was open shows up when they come back to it. */
 function detectProviders(endpointId: string): void {
     const link = transportFor(endpointId);
     const connection = pool.statusOf(endpointId);
@@ -28,12 +30,9 @@ function detectProviders(endpointId: string): void {
         return;
     }
     askedAt.set(link, Date.now());
-    const reply: Promise<{ providers: ProviderInfo[] }> = machineAnswers(connection, 'provider.detect')
-        ? link.request('provider.detect', {})
-        : link.request('provider.list', {});
     void fireAndForget(
-        'reply.then',
-        reply.then(({ providers }) => setMachineProviders(endpointId, providers))
+        'provider.detect',
+        detectedProviders(link).then(({ providers }) => setMachineProviders(endpointId, providers))
     );
 }
 
@@ -44,8 +43,8 @@ export function useDetectProviders(): void {
 }
 
 /* A window that gets the focus back asks for the machine it shows; one listener per window. */
-export function startProviderDetection(target: Pick<Window, 'addEventListener' | 'removeEventListener'> = window): () => void {
+export function startProviderDetection(): () => void {
     const onFocus = (): void => detectProviders(currentEndpointId());
-    target.addEventListener('focus', onFocus);
-    return () => target.removeEventListener('focus', onFocus);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
 }

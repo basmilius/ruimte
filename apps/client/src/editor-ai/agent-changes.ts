@@ -3,6 +3,7 @@ import { realTimers, type Timers } from '@adecore/editor-react';
 import { lineMap, splitLines } from '@adecore/merge';
 import type { AgentKind, ProvenanceChangedEvent, ProvenanceReadResult, ProvenanceRun } from '@ruimte/contracts';
 import type { AgentChangesMode } from '@/state/ai-settings';
+import { orNull } from '@/transport-api/transport';
 import { colorOfChat, drawnRuns, lastWritten, removalRuns, type DrawnRun, type RemovalRun } from './agent-runs';
 
 /* A pause in typing this long before the bars are worked out again, since that reads both texts. */
@@ -35,6 +36,8 @@ export interface AgentChangesState {
 /* What was drawn last, for a review that puts its rows on the same runs. */
 export interface DrawFrame {
     mode: AgentChangesMode;
+    /* The lines of the editor the runs were placed on, which may have moved since. */
+    lines: readonly string[];
     live: LiveWriter | null;
     pieces: readonly DrawnRun[];
     removals: readonly RemovalRun[];
@@ -52,7 +55,7 @@ interface AgentChangesSource {
     disk(): { text: string; mtime: number } | null;
     nameOf(provider: AgentKind | undefined): string;
     /* The turn the machine says a chat is running: null when it runs none, undefined when this client does not know the chat. */
-    activeTurn?(chatId: string): string | null | undefined;
+    activeTurn(chatId: string): string | null | undefined;
 }
 
 /*
@@ -139,15 +142,12 @@ export class AgentChanges {
             return;
         }
         const request = ++this.request;
-        this.source.read().then(
-            (result) => {
-                if (request === this.request && !this.disposed) {
-                    this.result = result;
-                    this.draw();
-                }
-            },
-            () => undefined
-        );
+        void orNull('provenance.read', this.source.read()).then((result) => {
+            if (result !== null && request === this.request && !this.disposed) {
+                this.result = result;
+                this.draw();
+            }
+        });
     }
 
     /* A turn started or finished writing in this file, or a review changed its runs. */
@@ -173,7 +173,7 @@ export class AgentChanges {
         if (live === null || this.disposed) {
             return;
         }
-        const running = this.source.activeTurn?.(live.chatId);
+        const running = this.source.activeTurn(live.chatId);
         if (running !== undefined && running !== live.turnId) {
             this.set({ ...this.state, live: null });
             this.draw();
@@ -203,6 +203,10 @@ export class AgentChanges {
 
     private set(state: AgentChangesState): void {
         this.state = state;
+        // A card that is taken away under the pointer never reports that the pointer left it.
+        if (state.hover === null) {
+            this.inCard = false;
+        }
         for (const listener of [...this.listeners]) {
             listener();
         }
@@ -218,7 +222,7 @@ export class AgentChanges {
             this.drawn = new Map();
             this.editor.setAttributionMarks([]);
             this.editor.setRemoteCursors([]);
-            this.emit({ mode, live: this.state.live, pieces: [], removals: [] });
+            this.emit({ mode, lines: [], live: this.state.live, pieces: [], removals: [] });
             return;
         }
         if (this.state.live === null) {
@@ -232,9 +236,9 @@ export class AgentChanges {
         const textLines = splitLines(this.editor.getText());
         // One diff of the two texts serves the bars and the removals.
         const where = lineMap(diskLines, textLines);
-        const drawn = drawnRuns(this.result.runs, diskLines, textLines, where);
+        const drawn = drawnRuns(this.result.runs, diskLines, where);
         this.drawn = new Map(drawn.map((piece) => [piece.markId, piece]));
-        this.emit({ mode, live: this.state.live, pieces: drawn, removals: removalRuns(this.result.runs, diskLines, textLines, where) });
+        this.emit({ mode, lines: textLines, live: this.state.live, pieces: drawn, removals: removalRuns(this.result.runs, diskLines, textLines, where) });
         this.editor.setAttributionMarks(
             attribution
                 ? drawn.map((piece) => ({ id: piece.markId, startLine: piece.startLine, endLine: piece.endLine, color: colorOfChat(piece.run.chatId) }))

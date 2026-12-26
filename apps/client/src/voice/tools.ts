@@ -1,4 +1,4 @@
-import { VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
+import { ActionRefusal, VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS, type ActionName, type ActionOutput, type ActionResult } from '@ruimte/actions';
 import {
     actionInput,
     confirmationOf,
@@ -39,7 +39,8 @@ interface ToolAction {
     kind: VoiceActionKind;
     label: string;
     detail: string;
-    undo?: () => void;
+    /* Rejects with the reason when the action can no longer be taken back. */
+    undo?: () => Promise<void>;
 }
 
 interface VoiceToolExecution {
@@ -76,8 +77,12 @@ function completed(name: ActionName, output: Record<string, unknown>, undoToken:
     if (reply.entry) {
         execution.action = { ...reply.entry };
         if (undoToken) {
-            execution.action.undo = () => {
-                void clientRegistry().then((actions) => actions.undo(undoToken, VOICE_ACTION_CALL));
+            execution.action.undo = async () => {
+                const result = await (await clientRegistry()).undo(undoToken, VOICE_ACTION_CALL);
+
+                if (result.status === 'failed') {
+                    throw new ActionRefusal(result.error.code, result.error.message);
+                }
             };
         }
     }
@@ -108,11 +113,10 @@ async function executed(name: ActionName, input: Record<string, unknown>): Promi
 
 /* Every prompt Voice sends is followed, since the speech model only asked for a report when a person happened to say so. */
 function sent(output: ActionOutput<'chat.send'>, prompt: string, endpointId: string, project: string): VoiceToolExecution {
-    const cannotFollow = output.turnId === undefined;
     const execution: VoiceToolExecution = {
         output: {
             ok: true,
-            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”.${cannotFollow ? ' Ruimte cannot report when it finishes until Ruimte on this machine is updated.' : ' Ruimte reports when it finishes or waits for the user.'}`,
+            message: `${output.queued ? 'Queued' : 'Submitted'} the prompt in “${output.chat}”. Ruimte reports when it finishes or waits for the user.`,
             ...output
         },
         action: {
@@ -238,11 +242,12 @@ export async function executeVoiceTool(tool: string, rawArguments: string, spoke
     const action = result.action;
     const undo = action?.undo;
     if (action && undo) {
-        action.undo = () => {
+        action.undo = async () => {
             if (voiceWorkspaceRevision() !== revision) {
                 throw new Error('This action belongs to a previous workspace.');
             }
-            undo();
+
+            await undo();
         };
     }
     return result;

@@ -3,6 +3,7 @@ import { REQUEST_SCHEMAS, type ChatBackgroundTask, type ChatItem, type ProjectCa
 import { forgetBackgroundBeside } from '@/chat/background/background-beside-state';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../../testing/dom';
+import { buttonNamed } from '../../../testing/dom-helpers';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { claudeProvider } from '../../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
@@ -31,23 +32,15 @@ async function open(): Promise<void> {
     await page.renderApp();
 }
 
-function button(label: string, within: ParentNode = document.body): HTMLButtonElement | null {
-    return (
-        [...within.querySelectorAll<HTMLButtonElement>('button')].find(
-            (candidate) => candidate.getAttribute('aria-label') === label || candidate.textContent?.trim() === label
-        ) ?? null
-    );
-}
-
 function card(): HTMLElement | null {
     return page.host.querySelector<HTMLElement>(`[data-derived-of="${chatId}"]`);
 }
 
 async function openCommand(): Promise<void> {
-    await until(() => button('1 shell') !== null);
-    await clickOn(button('1 shell'));
-    await until(() => button(`Show output of ${COMMAND}`) !== null);
-    await clickOn(button(`Show output of ${COMMAND}`));
+    await until(() => buttonNamed('1 shell') !== null);
+    await clickOn(buttonNamed('1 shell'));
+    await until(() => buttonNamed(`Show output of ${COMMAND}`) !== null);
+    await clickOn(buttonNamed(`Show output of ${COMMAND}`));
 }
 
 beforeEach(() => {
@@ -81,14 +74,14 @@ describe('a background command of a chat', () => {
     test('stands beside the chat node once a person shows it on the canvas, and goes when its card closes', async () => {
         await open();
         await openCommand();
-        await until(() => button('Show on canvas') !== null);
-        await clickOn(button('Show on canvas'));
+        await until(() => buttonNamed('Show on canvas') !== null);
+        await clickOn(buttonNamed('Show on canvas'));
         await until(() => card() !== null);
 
         expect(card()!.getAttribute('aria-label')).toBe(COMMAND);
         await until(() => card()!.textContent?.includes('watching for changes') === true);
 
-        await clickOn(button('Close', card()!));
+        await clickOn(buttonNamed('Close', card()!));
         await until(() => card() === null);
     });
 

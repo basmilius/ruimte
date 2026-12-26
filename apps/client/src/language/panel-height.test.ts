@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { memoryStorage } from '../../testing/memory-storage';
-import { FakeLanguageTransport } from './fake-daemon';
+import { FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { readPanelHeight, writePanelHeight } from './panel-height';
 import { RuimteProject } from './ruimte-project';
 
@@ -38,9 +38,9 @@ describe('the height of the peek and call hierarchy panel', () => {
         const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
         Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
         try {
-            const first = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app');
+            const first = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app', readOnlyFiles());
             first.language.resizePanelBody(260);
-            const second = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app');
+            const second = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app', readOnlyFiles());
             expect(second.language.panelBodyHeight).toBe(260);
         } finally {
             if (original === undefined) {

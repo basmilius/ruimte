@@ -117,11 +117,9 @@ export function createDocumentContentSlice({
                 ...peers.diagrams.live().map(([viewId]) => viewId)
             ]);
             const next = { ...viewLocal };
-            for (const viewId of open) {
-                next[viewId] = localOfView(
-                    views.find((view) => view.id === viewId),
-                    peers
-                );
+            // The editor of a view that was just deleted lives until the grid lets go of it, and has nothing left to say.
+            for (const view of views.filter((each) => open.has(each.id))) {
+                next[view.id] = localOfView(view, peers);
             }
             return {
                 activeViewId: layout === null ? null : focusedViewId(layout),

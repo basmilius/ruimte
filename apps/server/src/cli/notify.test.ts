@@ -47,14 +47,12 @@ describe('ruimte notify', () => {
     });
 
     test('refuses without the local secret, and asks the daemon nothing', async () => {
-        const { asked, err, run } = harness(() => Response.json({}), {
-            readSecret: async () => {
-                throw new Error('ENOENT');
-            }
-        });
+        const { asked, err, run } = harness(() => Response.json({}), { readSecret: async () => null });
         expect(await run()).toBe(1);
         expect(asked).toEqual([]);
-        expect(err[0]).toContain('No local secret in /home/ruimte/.ruimte');
+        expect(err[0]).toStartWith(
+            'No local secret in /home/ruimte/.ruimte. Only a process of the person whose machine has that home may notify. Start it with `ruimte service install`'
+        );
     });
 
     test('refuses without a node or a text, before it reads the secret', async () => {

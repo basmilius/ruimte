@@ -104,7 +104,7 @@ export type MachineOpenWords = {
 };
 
 /* The open unions stamped here, by stamp name: the type a strict parse gives and what a member this client cannot read becomes. */
-export type MachineOpenUnions = {
+type MachineOpenUnions = {
     DesignPageResult: { known: DesignPageResult; unknown: DesignPageUnknownResult };
 };
 

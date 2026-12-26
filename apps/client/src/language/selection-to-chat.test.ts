@@ -1,45 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EMPTY_DRAFT, readDraft, writeDraft } from '@adecore/agents-react/chat';
 import { providerSinkFor } from '@adecore/agents-react/state';
-import type { ProjectDocument, ProviderInfo } from '@ruimte/contracts';
+import type { ProviderInfo } from '@ruimte/contracts';
 import { useChatChooser } from '@/language/chat-chooser';
 import { focusedCanvas } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { fenceOf, lineRangeLabel, offerSelection, selectionBlock, startLinkedChat, type SelectionOffer } from './selection-to-chat';
-
-function node(id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) {
-    return {
-        id,
-        kind,
-        title: id,
-        x,
-        y: 0,
-        w: 300,
-        h: 200,
-        ...extra
-    };
-}
-
-function documentWith(chats: string[], edges: Array<[string, string]>): ProjectDocument {
-    return {
-        version: 3,
-        rev: 1,
-        name: 'Atlas',
-        color: '#000',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Main',
-                nodes: [node('score', 'file', 0, { path: 'src/score.ts' }), ...chats.map((id, at) => node(id, 'chat', 600 + at * 400))],
-                texts: [],
-                edges: edges.map(([from, to], at) => ({ id: `e${at}`, from, to })),
-                layouts: []
-            }
-        ]
-    } as ProjectDocument;
-}
+import { scoreDocument } from '../../testing/score-document';
+import { lineRangeLabel, offerSelection, selectionBlock, startLinkedChat, type SelectionOffer } from './selection-to-chat';
 
 const offer: SelectionOffer = { block: 'src/score.ts:24-31\n```ts\nlet a = 1;\n```', label: 'score.ts:24-31', source: { nodeId: 'score' } };
 
@@ -67,16 +35,14 @@ describe('the block a selection becomes', () => {
     });
 
     test('is fenced longer than the longest run of backticks in the text', () => {
-        expect(fenceOf('plain')).toBe('```');
-        expect(fenceOf('a ``` b')).toBe('````');
-        expect(fenceOf('`one` and `````five')).toBe('``````');
+        expect(selectionBlock('a.md:1', '`one` and `````five', null)).toBe('a.md:1\n``````\n`one` and `````five\n``````');
         expect(selectionBlock('x.md:1-3', '```js\nx\n```', 'md')).toBe('x.md:1-3\n````md\n```js\nx\n```\n````');
     });
 });
 
 describe('adding a selection to a chat', () => {
     test('goes straight to the draft of the one chat linked to the file, below what was typed, without opening the chooser', () => {
-        useDocument.getState().load(documentWith(['first', 'second'], [['score', 'first']]), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['first', 'second'], [['score', 'first']]), { activeViewId: 'main', views: {} });
         writeDraft('first', { ...EMPTY_DRAFT, text: 'Why is this slow?' });
         offerSelection(offer, { x: 0, y: 0 });
         expect(readDraft('first').text).toBe(`Why is this slow?\n\n${offer.block}\n\n`);
@@ -86,7 +52,7 @@ describe('adding a selection to a chat', () => {
 
     test('asks which chat when two are linked, or none, and sends nothing meanwhile', () => {
         useDocument.getState().load(
-            documentWith(
+            scoreDocument(
                 ['first', 'second'],
                 [
                     ['score', 'first'],
@@ -100,13 +66,13 @@ describe('adding a selection to a chat', () => {
         expect(readDraft('first').text).toBe('');
 
         useChatChooser.getState().close();
-        useDocument.getState().load(documentWith(['first'], []), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['first'], []), { activeViewId: 'main', views: {} });
         offerSelection(offer, { x: 0, y: 0 });
         expect(useChatChooser.getState().request).not.toBeNull();
     });
 
     test('a file in a tab always asks, since no line can start at a tab', () => {
-        useDocument.getState().load(documentWith(['first'], [['score', 'first']]), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument(['first'], [['score', 'first']]), { activeViewId: 'main', views: {} });
         offerSelection({ ...offer, source: { path: '/work/src/score.ts' } }, { x: 0, y: 0 });
         expect(useChatChooser.getState().request).not.toBeNull();
     });
@@ -114,7 +80,7 @@ describe('adding a selection to a chat', () => {
 
 describe('a new chat for a selection', () => {
     test('stands beside the file node with a line from it and the block in its draft', async () => {
-        useDocument.getState().load(documentWith([], []), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument([], []), { activeViewId: 'main', views: {} });
         const chat = await startLinkedChat(offer, 'claude');
         expect(chat).not.toBeNull();
         const canvas = focusedCanvas().getState();
@@ -125,7 +91,7 @@ describe('a new chat for a selection', () => {
     });
 
     test('makes the file of a tab a node first, so the line has somewhere to start', async () => {
-        useDocument.getState().load(documentWith([], []), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument([], []), { activeViewId: 'main', views: {} });
         const chat = await startLinkedChat({ ...offer, source: { path: 'src/other.ts' } }, null);
         expect(chat).not.toBeNull();
         const canvas = focusedCanvas().getState();
@@ -135,7 +101,7 @@ describe('a new chat for a selection', () => {
     });
 
     test('starts a chat for a folder in that folder, without a line, and says the block arrived', async () => {
-        useDocument.getState().load(documentWith([], []), { activeViewId: 'main', views: {} });
+        useDocument.getState().load(scoreDocument([], []), { activeViewId: 'main', views: {} });
         let sent = 0;
         const chat = await startLinkedChat({ ...offer, source: { folder: '/trees/cart' }, onSent: () => sent++ }, 'claude');
         const canvas = focusedCanvas().getState();

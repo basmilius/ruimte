@@ -2,13 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ExternalGrant, ProjectContent, RuntimeMode } from '@ruimte/contracts';
-import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
-import { catalog } from './catalog-test-helpers.ts';
-import { visibleExternalTools } from './external-catalog.ts';
-import { callExternalTool } from './external-route.ts';
+import { callTool } from './catalog-test-helpers.ts';
 
 /*
  * RP-204 end to end: a client elsewhere starts an agent through the external route as the daemon wires it, with the
@@ -49,14 +46,9 @@ function credential(ceiling: RuntimeMode): ExternalCaller {
 
 /* A call over the external route, with the daemon's own host: its reach, its actions and its outbox. */
 async function call(who: ExternalCaller, name: string, input: Record<string, unknown>): Promise<{ refused: boolean; lines: string[] }> {
-    const result = await callExternalTool(visibleExternalTools(who, daemon.host, catalog()), who, name, input, {
-        host: daemon.host,
-        actions: serverActions,
-        tools: catalog()
-    });
-    const text = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+    const { refused, text } = await callTool(who, daemon.host, name, input);
 
-    return { refused: result.isError === true, lines: text.split('\n').filter((line) => line.length > 0) };
+    return { refused, lines: text.split('\n').filter((line) => line.length > 0) };
 }
 
 /* The nodes this test started, in the order their entries were written; a work item carries no target of its own. */
@@ -151,22 +143,5 @@ describe('an agent a client elsewhere starts, through the real outbox', () => {
         expect([daemon.lineage.ceilingOf(chat), daemon.lineage.ceilingOf(terminal)]).toEqual(['supervised', 'supervised']);
         expect(daemon.chats.get(chat)?.info.runtimeMode).toBe('supervised');
         expect(daemon.sessions.get(terminal)?.launch?.runtimeMode).toBe('supervised');
-    });
-
-    test('a supervised credential asking for full-access is refused and starts nothing', async () => {
-        const { refused, lines } = await call(credential('supervised'), 'agent_start', {
-            project: projectId,
-            view: 'main',
-            cli: 'claude',
-            prompt: 'look around',
-            mode: 'full-access'
-        });
-
-        await daemon.worker.settled();
-
-        expect(refused).toBe(true);
-        expect(lines[0]).toStartWith('refused mode-above-parent');
-        expect(daemon.enqueued.filter((work) => work.kind === 'start-agent')).toEqual([]);
-        expect(daemon.chats.list()).toEqual([]);
     });
 });

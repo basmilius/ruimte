@@ -44,7 +44,7 @@ function goBin(): string {
 }
 
 /* The version a program printed for `--version`, such as `1.85.0 (4d91de4e 2025-02-17)` out of `rust-analyzer 1.85.0 (4d91de4e 2025-02-17)`. */
-export function toolchainVersionOf(program: string, lines: readonly string[]): string | null {
+function toolchainVersionOf(program: string, lines: readonly string[]): string | null {
     const line = lines.map((text) => text.trim()).find((text) => text.startsWith(`${program} `));
     return line === undefined ? null : line.slice(program.length + 1).trim();
 }

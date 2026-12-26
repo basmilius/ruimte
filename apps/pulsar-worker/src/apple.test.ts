@@ -1,15 +1,15 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, spyOn, test, type Mock } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
-import { sha256, toBase64Url } from '@ruimte/pulsar';
+import { sha256 } from '@ruimte/pulsar';
 import { apple, APPLE_ISSUER } from './apple.ts';
 import type { Env } from './env.ts';
+import { jwtPart, rsaPair, signRs256 } from './test/rs256.ts';
 
 const NOW = 1_900_000_000_000;
 const NOW_S = NOW / 1000;
 const CLIENT_ID = 'app.ruimte.web.test';
 const KID = 'apple-key';
 const VERIFIER = 'the code verifier of this login';
-const encoder = new TextEncoder();
 
 const env = {
     PUBLIC_ORIGIN: 'https://pulsar.test',
@@ -24,22 +24,8 @@ let otherKeys: CryptoKeyPair;
 let idToken: string;
 let fetched: Mock<typeof fetch>;
 
-function part(value: unknown): string {
-    return toBase64Url(encoder.encode(JSON.stringify(value)));
-}
-
-function rsaPair(): Promise<CryptoKeyPair> {
-    return crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, [
-        'sign',
-        'verify'
-    ]);
-}
-
-async function signed(claims: Record<string, unknown>, key = appleKeys.privateKey, kid = KID): Promise<string> {
-    const signingInput = `${part({ alg: 'RS256', kid })}.${part(claims)}`;
-    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(signingInput));
-
-    return `${signingInput}.${toBase64Url(signature)}`;
+function signed(claims: Record<string, unknown>, key = appleKeys.privateKey, kid = KID): Promise<string> {
+    return signRs256(key, claims, kid);
 }
 
 async function claims(changes: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
@@ -100,7 +86,7 @@ describe('the id_token of a Sign in with Apple', () => {
     });
 
     test('a malformed token is refused before any key is fetched', async () => {
-        for (const token of ['not-a-jwt', `${part({ alg: 'none', kid: KID })}.${part(await claims())}.`]) {
+        for (const token of ['not-a-jwt', `${jwtPart({ alg: 'none', kid: KID })}.${jwtPart(await claims())}.`]) {
             idToken = token;
             await expect(identify()).rejects.toThrow('cannot read');
         }

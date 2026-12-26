@@ -59,8 +59,7 @@ function fakePool(options: { rows?: Endpoint[]; account?: string[] } = {}) {
         reconnect: (id) => {
             log.push(`reconnect:${id}`);
             states.set(id, { status: 'connecting', attempts: 0, retryAt: null });
-        },
-        timeoutMs: 1000
+        }
     });
     return { links, rows, log, set, handlers };
 }
@@ -134,7 +133,7 @@ describe('ensuring a machine is reachable', () => {
     test('a link that never settles runs out of time', async () => {
         const pool = fakePool({ rows: [row('studio')] });
         const waiting = pool.links.ensure('studio');
-        jest.advanceTimersByTime(1000);
+        jest.advanceTimersByTime(45_000);
         await expect(waiting).rejects.toThrow('That machine is not answering');
     });
 

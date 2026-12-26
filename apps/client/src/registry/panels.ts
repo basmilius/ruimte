@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { createRegistry } from './create-registry';
 
-export type PanelGroup = 'project' | 'connected' | 'made';
+type PanelGroup = 'project' | 'connected' | 'made';
 
 /* How the file stores a kind, and whether the Chats project shows it, are in `state/panel-traits.ts`, which is there before the workspace's chunk. */
 export interface PanelDefinition {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { RequestType } from '@ruimte/contracts';
 import { act } from 'react';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { mount, quiet, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -15,15 +15,12 @@ function asked(type: RequestType): number {
     return machine.requests(type).length;
 }
 
-/* Until the machine hears nothing new for a while, counted in turns of the event loop rather than by a clock. */
-async function quiet(): Promise<void> {
-    let seen = -1;
-    for (let round = 0; round < 50 && seen !== machine.sent.length; round++) {
-        seen = machine.sent.length;
-        for (let i = 0; i < 5; i++) {
-            await until(() => true);
-        }
-    }
+/* The shell is a chunk of its own, so the machine may hear nothing for a while before the sidebar is drawn. */
+async function drawWindow(): Promise<void> {
+    page = mount();
+    await page.renderApp();
+    await until(() => asked('project.sidebar') > 0);
+    await quiet(machine);
 }
 
 beforeEach(async () => {
@@ -41,24 +38,20 @@ describe('the standing lists of a machine', () => {
         // The clients of the machine were built on an open socket, and asked it in one turn.
         expect([asked('session.list'), asked('chat.list')]).toEqual([1, 1]);
 
-        page = mount();
-        await page.renderApp();
-        await quiet();
+        await drawWindow();
         // The sidebar the window draws then asks for its own, once.
         expect(asked('project.sidebar')).toBe(1);
         expect([asked('session.list'), asked('chat.list')]).toEqual([2, 2]);
     });
 
     test('a socket that comes back is asked for each list once, whoever listens on it', async () => {
-        page = mount();
-        await page.renderApp();
-        await quiet();
+        await drawWindow();
         machine.sent.length = 0;
 
         await act(async () => machine.drop());
-        await quiet();
+        await quiet(machine);
         await act(async () => machine.reopen());
-        await quiet();
+        await quiet(machine);
         expect(asked('project.sidebar')).toBe(1);
         expect([asked('session.list'), asked('chat.list')]).toEqual([1, 1]);
     });

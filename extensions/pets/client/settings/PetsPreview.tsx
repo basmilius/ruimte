@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
 import { usePetSprites } from '../custom-sprites';
 import { usePrefersStill } from '../figure-support';
-import { KID_HEIGHT, KID_SPACING } from '../kids';
+import { KidRow } from '../KidRow';
 import { usePetSettings } from '../pet-settings';
 import { PET_HEIGHT, PET_PAINT_WIDTH, petChoiceOfKey, WORLD_CELL, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
 import { lookOf, usePetPool } from '../use-pet-look';
+import { useTurn } from './use-turn';
 
 /* The moods the preview runs through, a few seconds each. First the one reduced motion holds, so its one frame shows the bubble. */ const MOODS: readonly PetMood[] =
     ['waiting', 'working', 'idle', 'stopped'];
@@ -24,22 +24,6 @@ const NODE_TOP = 76;
 const NODE_EDGE = PREVIEW_HEIGHT - NODE_TOP;
 const FLOOR_HEIGHT = 14;
 const PET_INSET = 12;
-
-function usePreviewMood(still: boolean): number {
-    const [step, setStep] = useState(0);
-
-    useEffect(() => {
-        if (still) {
-            return;
-        }
-
-        const timer = setInterval(() => setStep((current) => current + 1), MOOD_MS);
-
-        return () => clearInterval(timer);
-    }, [still]);
-
-    return still ? 0 : step;
-}
 
 // The frame and header of a canvas node as the canvas draws them, without its buttons.
 function MiniNode({ left, title }: { left: string; title: string }) {
@@ -69,7 +53,7 @@ export function PetsPreview() {
     const byAgent = usePetSettings((s) => s.petsByAgent);
     const customIds = sprites.map((sprite) => sprite.id);
     const still = usePrefersStill();
-    const step = usePreviewMood(still);
+    const step = useTurn(still, MOOD_MS);
     const mood = MOODS[step % MOODS.length];
     const onNodes = place === 'nodes';
 
@@ -79,7 +63,7 @@ export function PetsPreview() {
         const given = byAgent[agent] === undefined ? null : petChoiceOfKey(byAgent[agent], customIds);
         const look = lookOf(given ?? pool[slot % pool.length], agent, sprites, `preview-${slot}`);
         const own = slot === 0 ? mood : MOODS[(step + 1) % MOODS.length];
-        const kids = slot === 0 && withKids && own === 'working' ? 2 : 0;
+        const kids: readonly PetMood[] = slot === 0 && withKids && own === 'working' ? ['working', 'working'] : [];
 
         return (
             <div
@@ -93,11 +77,7 @@ export function PetsPreview() {
                     height: PET_HEIGHT
                 }}
             >
-                {Array.from({ length: kids }, (_, index) => (
-                    <div key={index} className="absolute" style={{ left: -(index + 1) * KID_SPACING, top: PET_HEIGHT - KID_HEIGHT }}>
-                        <PetFigure look={look} mood="working" crowded={false} small />
-                    </div>
-                ))}
+                <KidRow look={look} moods={kids} />
                 <div className="relative">
                     <PetFigure look={look} mood={own} crowded={false} />
                 </div>

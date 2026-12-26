@@ -1,6 +1,7 @@
 import { useChats } from '@adecore/agents-react/state';
 import { messageOf } from '@adecore/ui';
 import { localTimeZone } from '@adecore/ui/format';
+import { VOICE_CONTROL_TOOL, VOICE_TOOL_ACTIONS } from '@ruimte/actions';
 import { isCanvasView, isOpenableView, sessionStatus, type AgentStatus } from '@ruimte/contracts';
 import {
     chatRunsTurn,
@@ -12,6 +13,7 @@ import {
     timeContext,
     VoiceCompletionDelivery,
     VoiceSessionWatch,
+    VoiceToolLoop,
     waitingPrompt,
     WAITING_COMMENTARY,
     type LiveEvent,
@@ -27,7 +29,6 @@ import { microphoneFailureText } from '@/audio/microphone-failure';
 import { claimMicrophone } from '@/audio/ownership';
 import { silentBands } from '@/audio/waveform';
 import { focusedCanvas } from '@/state/canvas';
-import { subscribeChatStatuses } from '@/state/chats';
 import { activeViewOf, useDocument } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
 import { splitKey } from '@/state/keys';
@@ -36,18 +37,20 @@ import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { pool, transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
+import { addVoiceAction, forgetVoiceUndos } from '@/voice/action-log';
 import { followedState } from '@/voice/chat-follow-up';
 import { followChatWaits, waitingChats } from '@/voice/chat-waits';
 import { finishVoiceDiagnostics, noteVoiceError, startVoiceDiagnostics, voiceDeliveryObserver, voiceDiagnosticsObserver } from '@/voice/diagnostics-log';
 import { currentVoiceDomains } from '@/voice/domains';
 import { LiveSession } from '@/voice/live-session';
 import { voicePreferencesForStart } from '@/voice/machine-preferences';
-import { ResponseToolLoop } from '@/voice/response-tool-loop';
-import { addTranscriptDelta, nextVoiceTimelineOrder, useVoice, type VoiceAction, type VoiceActionKind } from '@/voice/state';
+import { addTranscriptDelta, useVoice } from '@/voice/state';
 import { VoiceToolQueue } from '@/voice/tool-queue';
 import { bypassesQueue, executeVoiceTool } from '@/voice/tools';
 import { voiceWorkspaceRevision } from '@/voice/workspace-context';
 import { chatClientFor } from '@/workspace/connections';
+
+const toolNames: ReadonlySet<string> = new Set([...VOICE_TOOL_ACTIONS.keys(), VOICE_CONTROL_TOOL]);
 
 let session: LiveSession | null = null;
 let releaseMicrophone: (() => void) | null = null;
@@ -55,7 +58,7 @@ let microphone: MicrophoneMonitor | null = null;
 let outputWaveform: WaveformMonitor | null = null;
 let completionDelivery: VoiceCompletionDelivery | null = null;
 let toolQueue: VoiceToolQueue | null = null;
-let toolLoop: ResponseToolLoop | null = null;
+let toolLoop: VoiceToolLoop | null = null;
 let unsubscribeDocument: (() => void) | null = null;
 let unsubscribeProject: (() => void) | null = null;
 const followUpReleases = new Map<string, () => void>();
@@ -69,7 +72,6 @@ let sessionWatch: VoiceSessionWatch | null = null;
 let waits = 0;
 let contextTimer: number | null = null;
 let clockTimer: number | null = null;
-const undo = new Map<string, () => void>();
 const chatFollowUps = new Map<string, VoiceChatFollowUp>();
 const followedTurns = new Map<string, FollowedTurn>();
 
@@ -81,6 +83,7 @@ function temporalContext(): string {
     return timeContext(Date.now(), localTimeZone() ?? null);
 }
 
+/* Without the time, which differs on every call, so two of them compare. */
 function workspaceContext(): string {
     const document = useDocument.getState();
     const active = activeViewOf(document);
@@ -90,7 +93,7 @@ function workspaceContext(): string {
         .map((view) => `${view.name} (${view.kind})`)
         .join(', ');
     if (!active || !isCanvasView(active)) {
-        return `${temporalContext()} Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.`;
+        return `Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.`;
     }
     const canvas = focusedCanvas().getState();
     const selected = canvas.selection.map((id) => canvas.nodes[id]?.title ?? id).join(', ');
@@ -98,11 +101,11 @@ function workspaceContext(): string {
         .slice(0, 30)
         .map((node) => `${node.title} (${node.kind})`)
         .join(', ');
-    return `${temporalContext()} Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.`;
+    return `Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.`;
 }
 
 function appendContext(): void {
-    session?.send({ type: 'session.thinking.append', delegation_id: null, content: workspaceContext() });
+    session?.send({ type: 'session.thinking.append', delegation_id: null, content: `${temporalContext()} ${workspaceContext()}` });
 }
 
 function appendWaitingChats(): void {
@@ -170,11 +173,16 @@ function watchSession(session: VoiceWatchedSession): void {
     }
 }
 
+/* The turn that is followed now, which a steer that joined the running turn moved to that one. */
+function followedTurnId(id: string, followUp: VoiceChatFollowUp): string {
+    return followedTurns.get(id)?.turnId ?? followUp.turnId;
+}
+
 /* What this window knows of a followed chat: its thread when it holds it, else the status the machine told every client. */
-function followedChat(followUp: VoiceChatFollowUp): VoiceChatState | null {
+function followedChat(id: string, followUp: VoiceChatFollowUp): VoiceChatState | null {
     const held = useChats.getState().byKey[followUp.key];
     if (held) {
-        return followedState(held, followUp.turnId);
+        return followedState(held, followedTurnId(id, followUp));
     }
     const info = useChats.getState().statusByKey[followUp.key]?.info;
     return info ? { items: [], info } : null;
@@ -201,13 +209,13 @@ function followStep(id: string, followUp: VoiceChatFollowUp, chat: VoiceChatStat
 /* Called whenever a chat's status or thread moved, which is all that can change what Voice tells; a chat this window holds no thread of is read once it stops running. */
 function followChats(): void {
     for (const [id, followUp] of chatFollowUps) {
-        const chat = followedChat(followUp);
+        const chat = followedChat(id, followUp);
         if (chat === null) {
             readFollowUp(id, followUp);
             continue;
         }
         followStep(id, followUp, chat);
-        if (chatFollowUps.get(id) === followUp && !useChats.getState().byKey[followUp.key] && !chatRunsTurn(chat.info, followUp.turnId)) {
+        if (chatFollowUps.get(id) === followUp && !useChats.getState().byKey[followUp.key] && !chatRunsTurn(chat.info, followedTurnId(id, followUp))) {
             readFollowUp(id, followUp);
         }
     }
@@ -231,13 +239,13 @@ function readFollowUp(id: string, followUp: VoiceChatFollowUp): void {
         if (!info || chatFollowUps.get(id) !== followUp) {
             return;
         }
-        if (chatRunsTurn(info, followUp.turnId)) {
+        if (chatRunsTurn(info, followedTurnId(id, followUp))) {
             followStep(id, followUp, { items: [], info });
             return;
         }
         const snapshot = await client.inspect(chatId);
         const items = Object.fromEntries(snapshot.items.map((item) => [item.id, item]));
-        followStep(id, followUp, followedState({ info: snapshot.info, items, order: snapshot.items.map((item) => item.id) }, followUp.turnId));
+        followStep(id, followUp, followedState({ info: snapshot.info, items, order: snapshot.items.map((item) => item.id) }, followedTurnId(id, followUp)));
     })()
         .catch((error: unknown) => console.debug('[voice] reading a followed chat failed', error))
         .finally(() => readingFollowUps.delete(id));
@@ -260,24 +268,8 @@ function trackChatFollowUp(followUp: VoiceChatFollowUp): void {
         followUpReleases.set(id, pool.hold(endpoint));
     }
     chatFollowUps.set(id, followUp);
-    followedTurns.set(id, new FollowedTurn(followUp.turnId));
+    followedTurns.set(id, new FollowedTurn(followUp.turnId, useChats.getState().statusByKey[followUp.key]?.info.requests));
     followChats();
-}
-
-function addAction(kind: VoiceActionKind, label: string, detail: string, undoAction?: () => void): void {
-    const action: VoiceAction = {
-        id: crypto.randomUUID(),
-        order: nextVoiceTimelineOrder(),
-        kind,
-        status: 'completed',
-        label,
-        detail,
-        undoable: undoAction !== undefined
-    };
-    if (undoAction) {
-        undo.set(action.id, undoAction);
-    }
-    useVoice.setState((state) => ({ actions: [...state.actions, action] }));
 }
 
 function number(value: unknown): number {
@@ -334,7 +326,7 @@ export async function startVoice(): Promise<void> {
         outputBands: silentBands(),
         sessionStartedAt: null
     });
-    undo.clear();
+    forgetVoiceUndos();
     const next = new LiveSession(
         (event) => {
             if (session === next) {
@@ -365,7 +357,7 @@ export async function startVoice(): Promise<void> {
             return { ok: false, code: 'session-ended', message: 'The voice session ended.' };
         }
         if (execution.action) {
-            addAction(execution.action.kind, execution.action.label, execution.action.detail, execution.action.undo);
+            addVoiceAction(execution.action.kind, execution.action.label, execution.action.detail, execution.action.undo);
         }
         if (execution.clearedChatKey) {
             cancelChatFollowUps(execution.clearedChatKey);
@@ -378,11 +370,11 @@ export async function startVoice(): Promise<void> {
         }
         return execution.output;
     };
-    toolLoop = new ResponseToolLoop(
+    toolLoop = new VoiceToolLoop(
         (event) => next.send(event),
         // A cancel is for the run the queue is waiting on, so it cannot wait its turn behind it.
         (name, args) => (bypassesQueue(name, args) ? execute(name, args) : queue.run(() => execute(name, args))),
-        voiceDiagnosticsObserver
+        { toolNames, observer: voiceDiagnosticsObserver }
     );
     session = next;
     try {
@@ -393,7 +385,6 @@ export async function startVoice(): Promise<void> {
         }
         const [{ language, voice, speechEagerness }, domains] = await Promise.all([voicePreferencesForStart(), currentVoiceDomains()]);
         if (session !== next) {
-            next.close();
             return;
         }
         completionDelivery = new VoiceCompletionDelivery((event) => next.send(event), { language, observer: voiceDeliveryObserver });
@@ -418,22 +409,15 @@ export async function startVoice(): Promise<void> {
         });
         unsubscribeWaits = followChatWaits(completionDelivery, (key) => [...chatFollowUps.values()].some((followUp) => followUp.key === key));
         unsubscribeChats = useChats.subscribe(followChats);
-        const offChatStatuses = subscribeChatStatuses(checkSessions);
-        const offSessions = useSessions.subscribe(checkSessions);
-        unsubscribeStatuses = () => {
-            offChatStatuses();
-            offSessions();
-        };
+        unsubscribeStatuses = useSessions.subscribe(checkSessions);
         unsubscribeProject = useProject.subscribe((state, previous) => {
             if (state.current?.projectId !== previous.current?.projectId || state.currentEndpointId !== previous.currentEndpointId) {
-                undo.clear();
-                useVoice.setState((voice) => ({ actions: voice.actions.map((action) => ({ ...action, undoable: false })) }));
+                forgetVoiceUndos();
                 appendContext();
             }
         });
     } catch (error) {
         if (session !== next) {
-            next.close();
             return;
         }
         releaseMicrophoneClaim();
@@ -470,7 +454,6 @@ export function stopVoice(): void {
     readingFollowUps.clear();
     chatFollowUps.clear();
     followedTurns.clear();
-    useVoice.setState({ phase: session ? 'closing' : 'idle' });
     session?.close();
     session = null;
     endSessionParts();
@@ -504,10 +487,7 @@ function endSessionParts(): void {
 }
 
 async function startMicrophone(): Promise<MediaStream> {
-    if (microphone !== null) {
-        return microphone.start();
-    }
-    const next = new MicrophoneMonitor(({ bands }) => useVoice.setState({ inputBands: bands }), useSettings.getState().voiceInputDeviceId);
+    const next = new MicrophoneMonitor((bands) => useVoice.setState({ inputBands: bands }), useSettings.getState().voiceInputDeviceId);
     microphone = next;
     try {
         return await next.start();
@@ -530,18 +510,4 @@ function stopOutputWaveform(): void {
     outputWaveform?.stop();
     outputWaveform = null;
     useVoice.setState({ outputBands: silentBands() });
-}
-
-export function undoVoiceAction(id: string): void {
-    undo.get(id)?.();
-    undo.delete(id);
-    useVoice.setState((state) => ({
-        actions: state.actions.map((action) => (action.id === id ? { ...action, status: 'undone', undoable: false } : action))
-    }));
-}
-
-export function undoVoiceActions(ids: string[]): void {
-    for (const id of ids.toReversed()) {
-        undoVoiceAction(id);
-    }
 }

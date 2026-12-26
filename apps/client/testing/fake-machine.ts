@@ -192,10 +192,6 @@ export class FakeMachine implements PooledTransport {
         }
     }
 
-    switchTo(): void {}
-
-    retarget(): void {}
-
     reconnect(): void {
         this.reconnects += 1;
     }

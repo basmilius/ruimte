@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
-import { projectSidebarViews, type ChatInfo, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import { startWindowTabs, useWindowTabs } from '@/project/window-tabs';
@@ -15,7 +14,8 @@ import { startWaitingSinceWatch, useWaitingSince } from '@/state/waiting';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { dropMachine } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { mount, pressNextNeedsYou, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
@@ -63,9 +63,12 @@ function waiting(chatId: string, createdAt: number): ChatInfo {
     });
 }
 
-async function next(): Promise<void> {
-    const apple = isApplePlatform();
-    await pressKey(document.body, 'p', { altKey: true, metaKey: apple, ctrlKey: !apple });
+function waitingAgent(updatedAt: number): AgentInfo {
+    return { kind: 'claude', status: 'needs-you', live: true, agentSessionId: 'cli', transcriptPath: null, updatedAt };
+}
+
+function terminalSession(sessionId: string, createdAt: number, agent: AgentInfo) {
+    return { sessionId, cwd: '/work/borealis', pid: 1, cols: 80, rows: 24, createdAt, attached: 0, exited: false, agent };
 }
 
 function showing(projectId: string, nodeId: string): boolean {
@@ -121,12 +124,12 @@ describe("next wait across this window's project tabs", () => {
     test('visits the older background wait, advances to the current project and wraps', async () => {
         const reads = machine.requests('project.sidebar').length;
         expect(nextWaitingTitle()).toBe('Borealis / Background review');
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(THERE.projectId, older.id));
         await until(() => page.host.querySelector(`[data-split-cell][data-view-id="${older.id}"]`) !== null);
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, newer.id));
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(THERE.projectId, older.id));
         expect(machine.requests('project.sidebar')).toHaveLength(reads);
         expect(machine.requests('chat.send')).toEqual([]);
@@ -142,7 +145,7 @@ describe("next wait across this window's project tabs", () => {
         await act(async () => useSnoozes.getState().receive(ENDPOINT, [{ nodeId: older.id, until: NOW + 60_000 }]));
         const opens = machine.requests('project.open').length;
         expect(nextWaitingTitle()).toBe('Current review');
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, newer.id));
         expect(machine.requests('project.open')).toHaveLength(opens);
     });
@@ -167,15 +170,7 @@ describe("next wait across this window's project tabs", () => {
         remote.answer('project.list', () => ({ projects: [remoteProject] }));
         remote.answer('project.sidebar', () => ({ projects: [{ summary: remoteProject, views: projectSidebarViews([remoteMain, remoteChat], []) }] }));
         await act(async () => {
-            useEndpoints.getState().add({
-                id: REMOTE,
-                label: 'Review machine',
-                httpBaseUrl: 'http://127.0.0.1:2',
-                wsBaseUrl: 'ws://127.0.0.1:2',
-                reachability: 'lan',
-                daemonId: null,
-                daemonPublicKey: null
-            });
+            useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Review machine'));
             disconnectRemote = connectFakeMachine(remote, REMOTE);
             useProjectList.getState().setProjects(REMOTE, [remoteProject]);
             useWindowTabs.setState({
@@ -184,10 +179,10 @@ describe("next wait across this window's project tabs", () => {
         });
         await until(() => sidebarMachineSnapshot(REMOTE)?.state === 'ready');
         expect(nextWaitingTitle()).toBe('Remote Atlas / Remote approval');
-        await next();
+        await pressNextNeedsYou();
         await until(() => useProject.getState().currentEndpointId === REMOTE && showing(HERE.projectId, newer.id));
         const front = usePromptFront.getState().request!.seq;
-        await next();
+        await pressNextNeedsYou();
         await until(() => useProject.getState().currentEndpointId === ENDPOINT && usePromptFront.getState().request?.seq !== front);
         expect(remote.requests('project.open')).toHaveLength(1);
         expect(remote.requests('chat.send')).toEqual([]);
@@ -203,10 +198,10 @@ describe("next wait across this window's project tabs", () => {
                 })
         );
         const opens = machine.requests('project.open').length;
-        await next();
+        await pressNextNeedsYou();
         await until(() => finish !== undefined);
         const pendingTitle = nextWaitingTitle();
-        await next();
+        await pressNextNeedsYou();
         expect(machine.requests('project.open')).toHaveLength(opens + 1);
         infos[older.id] = chatInfoOf(older.id);
         await act(async () => {
@@ -221,7 +216,7 @@ describe("next wait across this window's project tabs", () => {
 
     test('a failed project open reveals no prompt and keeps the normal route back', async () => {
         machine.answer('project.open', () => Promise.reject(new Error('The folder disappeared.')));
-        await next();
+        await pressNextNeedsYou();
         await until(() => projectSwitch.state.kind === 'failed');
         expect(usePromptFront.getState().request).toBeNull();
         machine.answer('project.open', ({ projectId }) => opened(projectId!));
@@ -229,7 +224,7 @@ describe("next wait across this window's project tabs", () => {
         await until(() => projectSwitch.state.kind === 'idle');
         expect(useProject.getState().current?.projectId).toBe(HERE.projectId);
         const opens = machine.requests('project.open').length;
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, newer.id));
         expect(machine.requests('project.open')).toHaveLength(opens);
     });
@@ -238,14 +233,6 @@ describe("next wait across this window's project tabs", () => {
         const terminal: ProjectView = { kind: 'terminal', id: `bare-terminal-${run}`, name: 'Terminal review', node: {} };
         const middle: ProjectView = { kind: 'chat', id: `middle-chat-${run}`, name: 'Middle review', node: {} };
         const since = infos[older.id]!.requests![0]!.createdAt;
-        const agent = (updatedAt: number) => ({
-            kind: 'claude' as const,
-            status: 'needs-you' as const,
-            live: true,
-            agentSessionId: 'terminal-agent',
-            transcriptPath: null,
-            updatedAt
-        });
         infos[newer.id] = waiting(newer.id, since);
         infos[middle.id] = waiting(middle.id, since + 20_000);
         infos[older.id] = chatInfoOf(older.id);
@@ -258,28 +245,18 @@ describe("next wait across this window's project tabs", () => {
             machine.emit('chat.status', { chatId: newer.id, info: infos[newer.id]! });
             machine.emit('chat.status', { chatId: middle.id, info: infos[middle.id]! });
             machine.emit('chat.status', { chatId: older.id, info: infos[older.id]! });
-            machine.emit('session.status', { sessionId: terminal.id, agent: agent(since + 10_000) });
-            machine.emit('session.status', { sessionId: terminal.id, agent: agent(since + 30_000) });
+            machine.emit('session.status', { sessionId: terminal.id, agent: waitingAgent(since + 10_000) });
+            machine.emit('session.status', { sessionId: terminal.id, agent: waitingAgent(since + 30_000) });
         });
-        const session = {
-            sessionId: terminal.id,
-            cwd: '/work/borealis',
-            pid: 1,
-            cols: 80,
-            rows: 24,
-            createdAt: since,
-            attached: 0,
-            exited: false,
-            agent: agent(since + 30_000)
-        };
+        const session = terminalSession(terminal.id, since, waitingAgent(since + 30_000));
         machine.answer('session.list', () => ({ sessions: [session] }));
         machine.answer('session.create', () => session);
         machine.answer('session.attach', () => ({ screen: '', cols: 80, rows: 24, exited: false }));
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, newer.id));
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(THERE.projectId, terminal.id));
-        await next();
+        await pressNextNeedsYou();
         await until(() => showing(HERE.projectId, middle.id));
     });
 
@@ -287,25 +264,13 @@ describe("next wait across this window's project tabs", () => {
         await page.unmount();
         const id = `reconnect-terminal-${run}`;
         const since = infos[older.id]!.requests![0]!.createdAt;
-        const agent = (updatedAt: number) => ({
-            kind: 'claude' as const,
-            status: 'needs-you' as const,
-            live: true,
-            agentSessionId: 'cli',
-            transcriptPath: null,
-            updatedAt
-        });
         const terminal: ProjectView = { kind: 'terminal', id, name: 'Reconnect review', node: {} };
         const key = endpointKey(ENDPOINT, id);
         await act(async () => {
-            machine.emit('session.status', { sessionId: id, agent: agent(since) });
-            machine.emit('session.status', { sessionId: id, agent: agent(since + 30_000) });
+            machine.emit('session.status', { sessionId: id, agent: waitingAgent(since) });
+            machine.emit('session.status', { sessionId: id, agent: waitingAgent(since + 30_000) });
         });
-        machine.answer('session.list', () => ({
-            sessions: [
-                { sessionId: id, cwd: '/work/borealis', pid: 1, cols: 80, rows: 24, createdAt: since, attached: 0, exited: false, agent: agent(since + 30_000) }
-            ]
-        }));
+        machine.answer('session.list', () => ({ sessions: [terminalSession(id, since, waitingAgent(since + 30_000))] }));
         machine.answer('project.sidebar', () => ({ projects: [{ summary: THERE, views: projectSidebarViews([OTHER, terminal], []) }] }));
         page = mount();
         await page.renderApp();

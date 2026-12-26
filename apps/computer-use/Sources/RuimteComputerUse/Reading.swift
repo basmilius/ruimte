@@ -3,7 +3,7 @@ import ApplicationServices
 import ComputerUseCore
 
 extension Agent {
-    /// One element whole, where a state cuts its text: the viewfinder goes around the element.
+    /// One element whole, where a state cuts its text.
     func read(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
         guard let index = request.element else {
             throw AgentError("read needs element N")
@@ -64,7 +64,7 @@ extension Agent {
                 read: {
                     try checkSession(request)
                     try checkRead(app, window: watchedWindow)
-                    return VisibleText.clean(AX.describe(AX.attribute(watched, kAXValueAttribute)))
+                    return AX.describe(AX.attribute(watched, kAXValueAttribute))
                 },
                 matches: { condition.holds(nil, value: $0) }
             )

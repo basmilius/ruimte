@@ -202,16 +202,6 @@ function selectPressed(s: CanvasState, id: string, additive: boolean): boolean {
     return false;
 }
 
-function hasOwnKey(record: Readonly<Record<string, unknown>>): boolean {
-    for (const key in record) {
-        if (Object.hasOwn(record, key)) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 export function Canvas() {
     /* The editor of this cell. Everything below a render (an effect, a gesture, a menu) goes through
        it, because the cell this canvas is drawn in is not always the cell that has the focus. */
@@ -247,7 +237,7 @@ export function Canvas() {
     );
     const textIdsKey = useCanvas((s) => Object.keys(s.texts).join('\n'));
     const textIds = textIdsKey === '' ? [] : textIdsKey.split('\n');
-    const hasLines = useCanvas((s) => hasOwnKey(s.lines));
+    const hasLines = useCanvas((s) => Object.keys(s.lines).length > 0);
     /* A fixed DOM order with a z-index, since moving an element takes the keyboard from a body a click
        just landed in. A note or a file far from sight is not drawn at all (`farNodeKey`). */
     const far = useCanvasCamera(farNodeKey);
@@ -1043,7 +1033,7 @@ export function Canvas() {
                     )}
                 </div>
                 <EmptyCanvas empty={order.length === 0 && textIds.length === 0 && !hasLines} />
-                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={setLineDraft} />}
+                {lineTool !== null && maximizedId === null && <CanvasLineTool onDraftChange={setLineDraft} />}
                 {/* Over the pages, which the canvas itself cannot draw over. */}
                 <CellOverlay slot="view">
                     <AlignmentGuides rootRef={rootRef} gestureRef={gestureRef} guidedBy={guidedBy} lineDraft={lineDraft} />

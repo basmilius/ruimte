@@ -1,4 +1,5 @@
-import { blobTypeFor } from '@ruimte/contracts';
+import { asError } from '@adecore/utils/errors';
+import { blobTypeFor, BYTES_CHUNK_MAX } from '@ruimte/contracts';
 import type { BytesPiece } from '../transport-api/piece';
 
 // At the root, since a service worker only controls the pages under the folder its script is in.
@@ -17,9 +18,6 @@ const WINDOW_BYTES = 8 * 1024 * 1024;
 // Three binary pieces are 768 KiB, under the daemon's 1 MB output gate, so a terminal on the same connection keeps flowing.
 const AHEAD = 3;
 
-// `BYTES_CHUNK_MAX`, which a test holds this to: importing the value would bring every schema into the worker.
-export const STREAM_PIECE_BYTES = 256 * 1024;
-
 interface StreamedFile {
     machine: string;
     path: string;
@@ -35,6 +33,8 @@ export interface PieceQuestion {
     length: number;
 }
 
+export type PieceAnswer = { ok: true; result: BytesPiece } | { ok: false; message: string };
+
 type AskPiece = (question: PieceQuestion) => Promise<BytesPiece>;
 
 export interface RangeRequest {
@@ -44,7 +44,7 @@ export interface RangeRequest {
     range: string | null;
 }
 
-export interface StreamOptions {
+interface StreamOptions {
     windowBytes?: number;
     // How many pieces are on their way beyond the one the player reads.
     ahead?: number;
@@ -95,10 +95,6 @@ function refuse(status: number, message: string, headers: Record<string, string>
     return new Response(message, { status, headers: { ...GUARDED, 'content-type': 'text/plain', ...headers } });
 }
 
-function messageOf(e: unknown): string {
-    return e instanceof Error ? e.message : String(e);
-}
-
 /*
  * The body from `start` to `last`, piece by piece. A few pieces are asked ahead so the round trips
  * overlap, and only as the player reads, so a player that stops reading stops the asking too.
@@ -111,7 +107,7 @@ function streamPieces(
     ask: AskPiece,
     ahead: number
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
-    const lengthAt = (offset: number): number => Math.min(STREAM_PIECE_BYTES, last + 1 - offset);
+    const lengthAt = (offset: number): number => Math.min(BYTES_CHUNK_MAX, last + 1 - offset);
     const pending: Promise<BytesPiece>[] = [];
     let next = start + lengthAt(start);
     let position = start;
@@ -192,9 +188,9 @@ export async function answerRange(request: RangeRequest, ask: AskPiece, options:
 
     let first: BytesPiece;
     try {
-        first = await ask({ machine: file.machine, path: file.path, offset: start, length: Math.min(STREAM_PIECE_BYTES, last + 1 - start) });
+        first = await ask({ machine: file.machine, path: file.path, offset: start, length: Math.min(BYTES_CHUNK_MAX, last + 1 - start) });
     } catch (e) {
-        return refuse(502, messageOf(e));
+        return refuse(502, asError(e).message);
     }
     if (!sameVersion(first.version, file)) {
         return refuse(412, 'The file changed');

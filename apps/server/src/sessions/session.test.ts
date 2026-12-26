@@ -96,14 +96,7 @@ describe('Session.snapshotFor', () => {
         const { socket, frames } = recordingSocket();
         const gate = new OutputGate({
             socket,
-            screenOf: (sessionId, deliver) => {
-                const session = harness.manager.get(sessionId);
-                if (!session?.isAttached('c1')) {
-                    return false;
-                }
-                session.snapshotFor('c1', deliver);
-                return true;
-            }
+            screenOf: (sessionId, deliver) => harness.manager.screenFor('c1', sessionId, deliver)
         });
         harness.manager.subscribe('c1', ({ event, payload }) => gate.send({ type: 'event', event, payload } as ServerFrame));
         await harness.create('s1');
@@ -258,7 +251,7 @@ describe('Session.attach', () => {
         const lines = emitLines('s1', 0, 60);
         await harness.manager.snapshotAll(true);
         harness.manager.detach('s1', 'c1');
-        harness.manager.resize('s1', 100, 30);
+        harness.manager.resize('s1', 100, 30, 'c1');
 
         const { screen, cols, rows } = await harness.manager.attach('s1', 'c2', 72, 20);
 
@@ -328,7 +321,7 @@ describe('Session screens and character widths', () => {
         await harness.create('s1');
         const output = `${WIDE_LINES.join('\r\n')}\r\nprompt \u{1f680}`;
         harness.adapter.forSession('s1').emit(output);
-        harness.manager.resize('s1', 33, 24);
+        harness.manager.resize('s1', 33, 24, 'c1');
         const { screen, cols, rows } = await harness.manager.attach('s1', 'c1', 33, 24);
 
         // What the stream shows a client that was attached all along: the same bytes and the same resize.

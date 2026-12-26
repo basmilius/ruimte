@@ -131,7 +131,7 @@ export function presetTokens(preset: PalettePreset, side: PaletteSide): PaletteS
 
 /* A preset as one round swatch: its color and a lighter step of it, split on the diagonal. The grounds
    themselves are too close to gray to tell apart at this size, so the swatch shows the scale they come
-   from (500 and 300); the default shows the plain grays it keeps. The lighter half has a hairline edge,
+   from (500 and 300); the default shows the plain grays of Neutral. The lighter half has a hairline edge,
    an alpha over its own color like every border, so it stands off a light ground; the darker half
    covers that edge on its side, since it stands off by itself. */
 export function presetSwatch(preset: PalettePreset): string {

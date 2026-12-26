@@ -140,14 +140,13 @@ final class PortProxyParsingTests: XCTestCase {
 
 /// A machine that lets devices open its local servers while `opens` holds, and answers the streams as a small dev
 /// server would, in memory.
-@MainActor private final class FakePortMachine: MachineRequesting, MachineFeatures {
+@MainActor private final class FakePortMachine: MachineEvents, MachineRequesting, MachineFeatures {
     var sent: [(WireRequest, JSONValue)] = []
     var hosts: [String] = []
     var paths: [String] = []
     var credited: [Int] = []
     var opens = true
     var page = "<html><body>hello</body></html>"
-    private var handlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
     private var incoming: [String: Data] = [:]
     private var offsets: [String: Int] = [:]
 
@@ -170,16 +169,6 @@ final class PortProxyParsingTests: XCTestCase {
             return .object([:])
         default: return .object([:])
         }
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        let id = UUID()
-        handlers[event, default: [:]][id] = handler
-        return { [weak self] in self?.handlers[event]?[id] = nil }
-    }
-
-    func emit(_ event: WireEvent, _ payload: JSONValue) {
-        for handler in Array((handlers[event] ?? [:]).values) { handler(payload) }
     }
 
     func send(_ stream: String, _ data: Data) {
@@ -241,6 +230,17 @@ final class PortProxyParsingTests: XCTestCase {
         machine.emit(.endpointChanged, .object(["devicesOpenLocalServers": .bool(true)]))
         XCTAssertTrue(site.opensLocalServers)
     }
+
+    func testAPageStillHearsItsOwnRefusalsAfterManyOthers() {
+        let site = PortSite.of(client: FakePortMachine(), machineID: "machine-refusals", projectID: "project-1")
+        for _ in 0..<100 { site.refused("tracker.example") }
+        let mark = site.refusalCount
+
+        XCTAssertEqual(site.refusals(since: mark), [])
+        site.refused("cdn.example")
+        XCTAssertEqual(site.refusals(since: mark), ["cdn.example"])
+        XCTAssertEqual(site.refusals.count, 64)
+    }
 }
 
 @MainActor final class PortStreamTests: XCTestCase {
@@ -291,7 +291,7 @@ final class PortProxyParsingTests: XCTestCase {
 
 /// A real web view on the simulator, sent through the proxy to a machine that answers in memory: the page, a fetch and a
 /// WebSocket that its script names on `localhost`, and an asset of another site that the proxy refuses.
-@MainActor final class PortProxyWebKitTests: XCTestCase, WKNavigationDelegate {
+@MainActor final class PortProxyWebKitTests: XCTestCase {
     func testAPageOfASharedPortLoadsThroughTheProxyWithItsScriptsAndSocket() async throws {
         let machine = FakePortMachine()
         machine.page = """

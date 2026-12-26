@@ -3,7 +3,7 @@ import RuimtePulsar
 import RuimteTransport
 
 /// What a fork becomes: a chat node on a canvas, or a chat view of its own.
-enum ChatForkShape: String, CaseIterable, Identifiable {
+enum ChatForkShape: Identifiable {
     case node, view
     var id: Self { self }
     var label: String { self == .node ? String(localized: "A node beside it") : String(localized: "A new view") }
@@ -11,30 +11,17 @@ enum ChatForkShape: String, CaseIterable, Identifiable {
 
 /// Where a fork goes on after, as the sheet words it.
 struct ChatForkPoint: Equatable {
-    let turnID: String
     let number: Int
     let total: Int
     let last: Bool
     /// False while older history is not loaded, so the numbers would count only part of the conversation.
     let counted: Bool
-    let prompt: String?
 
     /// Which turn, as the From row of the fork sheet names it.
     var turn: String {
         last
             ? String(localized: "Latest turn")
             : counted ? String(localized: "Turn \(number) of \(total)") : String(localized: "This turn")
-    }
-
-    var label: String {
-        let place =
-            last
-            ? String(localized: "After the last turn")
-            : counted ? String(localized: "After turn \(number) of \(total)") : String(localized: "After this turn")
-        guard let prompt else { return place }
-        let short = prompt.count > 60 ? String(prompt.prefix(57)) + "..." : prompt
-        return String(
-            localized: "\(place): \"\(short)\"", comment: "Where a fork goes on, then the prompt of that turn")
     }
 }
 
@@ -50,7 +37,7 @@ struct ChatMessageMark: Identifiable, Equatable {
 }
 
 /// The fork rules of the desktop client. Its refusals read the same English as `fork.refusal.*`, `fork.point.*` and
-/// `fork.branch.*` in `apps/client/src/i18n/locales/en/chat.json`, kept in step with them by hand.
+/// `fork.branch.*` in ADE CORE's `packages/agents-react/src/locales/en/agent-chat.ts`, kept in step by hand.
 enum ChatForking {
     static let titleMax = 120
 
@@ -90,12 +77,8 @@ enum ChatForking {
     static func point(items: [ChatItem], turnID: String, counted: Bool) -> ChatForkPoint? {
         let all = turns(items)
         guard let index = all.firstIndex(where: { $0.id == turnID }) else { return nil }
-        let asked = items.lazy.compactMap(\.userItem).first { $0.turnId == turnID }
-        let text = asked?.text ?? all[index].label ?? ""
-        let prompt = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
         return ChatForkPoint(
-            turnID: turnID, number: index + 1, total: all.count, last: index == all.count - 1, counted: counted,
-            prompt: prompt)
+            number: index + 1, total: all.count, last: index == all.count - 1, counted: counted)
     }
 
     /// The shapes the sheet offers, the default first: a view forks into a view, a node into a node or a view.

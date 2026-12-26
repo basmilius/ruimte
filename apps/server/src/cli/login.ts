@@ -14,7 +14,7 @@ import {
 import type { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { describeError } from '../error-text.ts';
-import { askLocalDaemon, commandIo, homeSecret, otherHome, startFirst, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
+import { askLocalDaemon, commandIo, homeSecret, noHome, notRunning, otherHome, tooOld, unreadable, type LocalDaemonOptions } from './local-daemon.ts';
 import { readMachineStatus, reachSentence } from './machine-status.ts';
 
 export interface LoginOptions extends LocalDaemonOptions {
@@ -37,9 +37,12 @@ class LoginFailure extends Error {}
 
 const CODE_EXPIRED = 'The code expired before anyone approved it. Run `ruimte login` again for a new one.';
 
-/* A poll that failed on the way rather than on its answer, which the next poll may get through. */
+/*
+ * A poll that failed on the way rather than on its answer, which the next poll may get through. The address
+ * book gives every refusal a code, so a `bad-answer` is a gateway in front of it or an answer that broke off.
+ */
 function passingFailure(e: unknown): boolean {
-    return e instanceof AddressBookRequestError && (e.code === 'network' || e.code === 'internal' || e.code === 'rate-limited');
+    return e instanceof AddressBookRequestError && ['network', 'bad-answer', 'internal', 'rate-limited'].includes(e.code);
 }
 
 function printCode(out: (line: string) => void, request: DeviceLinkStartPayload, link: DeviceLinkStartResult, now: number): void {
@@ -71,16 +74,17 @@ export async function runLogin(options: LoginOptions): Promise<number> {
     const now = options.now ?? Date.now;
     const book = new AddressBookClient({ baseUrl: options.addressBookUrl, fetch: fetcher });
 
-    const secret = await homeSecret(options);
-    if (secret === null) {
-        err(`No Ruimte machine has started with ${options.home} as its home. ${startFirst(options.port)}`);
+    const key = await homeSecret(options, noHome(options));
+    if ('problem' in key) {
+        err(key.problem);
         return 1;
     }
+    const { secret } = key;
 
     const askDaemon = async <T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> => {
         const response = await askLocalDaemon({ port: options.port, fetch: fetcher }, secret, path, { method: 'POST', body });
         if (!response) {
-            throw new LoginFailure(`No Ruimte machine answers on port ${options.port}. ${startFirst(options.port)}`);
+            throw new LoginFailure(notRunning(options.port));
         }
         if (response.status === 404) {
             throw new LoginFailure(tooOld(options.port, 'login'));
@@ -93,7 +97,7 @@ export async function runLogin(options: LoginOptions): Promise<number> {
         }
         const parsed = schema.safeParse(await response.json().catch(() => null));
         if (!parsed.success) {
-            throw new LoginFailure(`The machine on port ${options.port} answered with something this command cannot read.`);
+            throw new LoginFailure(unreadable(options.port));
         }
         return parsed.data;
     };
@@ -180,7 +184,9 @@ export async function runLogin(options: LoginOptions): Promise<number> {
         if (e instanceof LoginFailure) {
             err(e.message);
         } else if (e instanceof AddressBookRequestError) {
-            err(`The address book refused: ${e.message}`);
+            // These two are the client's own words for no answer, or for one that says no reason.
+            const refused = e.code !== 'network' && e.code !== 'bad-answer';
+            err(refused ? `The address book refused: ${e.message}` : e.message);
         } else {
             err(describeError(e, false));
         }

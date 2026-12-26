@@ -116,19 +116,20 @@ private final class BrowserState {
         started = true
     }
 
-    func restoreAddress() {
-        if let url = webView?.url { address = PortStandIn.shown(url).absoluteString }
-    }
-
     /// What the proxy refused for the page on screen, as one sentence.
     var refusalSentence: String? {
-        guard inPortMode, let site = site(), site.refusals.count > refusalMark else { return nil }
-        let hosts = Array(NSOrderedSet(array: Array(site.refusals[refusalMark...]))) as? [String] ?? []
+        guard inPortMode, let refused = site()?.refusals(since: refusalMark), !refused.isEmpty else { return nil }
+        let hosts = Array(NSOrderedSet(array: refused)) as? [String] ?? []
         return String(
             localized:
                 "Refused \(hosts.prefix(3).joined(separator: ", ")). A shared port's page loads only from its own port.",
             comment: "The addresses a page of a shared dev port asked for and did not get")
     }
+}
+
+extension URL {
+    /// The host, with the port where the address names one, as "localhost:5173".
+    var hostAndPort: String? { host().map { host in port.map { "\(host):\($0)" } ?? host } }
 }
 
 /// A page in the browser of a view, with its address under the title, the way back and forward, reloading and
@@ -140,7 +141,7 @@ struct BrowserPage: View {
     @State private var typed = ""
     /// The machine of the project, which a loopback address is on.
     let machineName: String?
-    init(url: String, machineName: String? = nil, site: @escaping () -> PortSite? = { nil }) {
+    init(url: String, machineName: String?, site: @escaping () -> PortSite?) {
         _state = State(initialValue: BrowserState(url, site: site))
         self.machineName = machineName
     }
@@ -152,8 +153,7 @@ struct BrowserPage: View {
 
     /// The host and port, and for a loopback address the machine it is on, as "localhost:5173 · on MacBook Pro".
     private var subtitle: String {
-        guard let url, let host = url.host() else { return state.address }
-        let address = url.port.map { "\(host):\($0)" } ?? host
+        guard let url, let address = url.hostAndPort else { return state.address }
         guard BrowserLoopback.isLoopback(url), let machineName else { return address }
         return String(
             localized: "\(address) · on \(machineName)",
@@ -323,6 +323,8 @@ private struct BrowserContent: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let state: BrowserState
         var toneWatch: NSKeyValueObservation?
+        /// The policy cancelled a navigation to open its address itself.
+        private var tookOver = false
         init(_ state: BrowserState) { self.state = state }
         func watchTone(of view: WKWebView) {
             toneWatch = WebPageTone.watch(view) { [weak self, weak view] _ in
@@ -350,14 +352,18 @@ private struct BrowserContent: UIViewRepresentable {
                     return .allow
                 }
                 // A port while the machine says no shows why; another site opens as an ordinary page of the phone.
-                if mainFrame { state.open(url) }
+                if mainFrame { takeOver(url) }
                 return mainFrame || onMachine ? .cancel : .allow
             }
             if onMachine {
-                if mainFrame { state.open(url) }
+                if mainFrame { takeOver(url) }
                 return .cancel
             }
             return .allow
+        }
+        private func takeOver(_ url: URL) {
+            tookOver = true
+            state.open(url)
         }
         func webView(
             _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
@@ -369,9 +375,10 @@ private struct BrowserContent: UIViewRepresentable {
             return nil
         }
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            tookOver = false
             state.loading = true
             state.problem = nil
-            state.refusalMark = state.site()?.refusals.count ?? 0
+            state.refusalMark = state.site()?.refusalCount ?? 0
         }
         // Once a page draws, a page without a background of its own gets a browser's white canvas, as on the desktop,
         // instead of the app's ground behind its dark text.
@@ -391,6 +398,13 @@ private struct BrowserContent: UIViewRepresentable {
         /// Tapping a second link while the first page is still loading fails the first one as cancelled. Nobody
         /// walked into an error there, so the address bar says nothing about it.
         private func report(_ error: Error, _ webView: WKWebView) {
+            let failure = error as NSError
+            // A redirect the policy took over ends its load as WebKit's "frame load interrupted". What stands on the page
+            // by then, and in the address bar, is about the address that opened instead.
+            if tookOver, failure.domain == "WebKitErrorDomain", failure.code == 102 {
+                state.loading = false
+                return
+            }
             if (error as? URLError)?.code != .cancelled {
                 state.problem = error.localizedDescription
             }

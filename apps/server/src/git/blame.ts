@@ -8,6 +8,9 @@ import { GitError, runGit, toplevel } from './run.ts';
 const MAX_BLAME_LINES = 20_000;
 const MAX_BLAME_BYTES = 2 * 1024 * 1024;
 
+// Git refuses a file that is in no commit and not in the index, and a repository without a commit.
+const UNTRACKED = /^fatal: no such (?:path|ref)\b/m;
+
 const UNCOMMITTED = /^0+$/;
 const HEADER = /^([0-9a-f]{40,64}) \d+ \d+(?: \d+)?$/;
 
@@ -22,9 +25,10 @@ export function parseBlame(output: string): GitBlameResult {
     const indexOf = new Map<string, number>();
     const lines: number[] = [];
     let current = -1;
-    let pending: Partial<GitBlameCommit> | null = null;
+    // Set only for a commit that is not in `commits` yet.
+    let pending: (Pick<GitBlameCommit, 'hash'> & Partial<GitBlameCommit>) | null = null;
     const settle = (): void => {
-        if (pending?.hash !== undefined && !indexOf.has(pending.hash) && !UNCOMMITTED.test(pending.hash)) {
+        if (pending !== null) {
             indexOf.set(pending.hash, commits.length);
             commits.push({
                 hash: pending.hash,
@@ -86,7 +90,9 @@ export async function blameFile(cwd: string, path: string): Promise<GitBlameResu
     }
     const result = await runGit(['blame', '--porcelain', '--', path], top, { env: { LC_ALL: 'C' } });
     if (result.code !== 0) {
-        // Git refuses a file that is in no commit and not in the index, and a repository without a commit.
+        if (!UNTRACKED.test(result.stderr)) {
+            throw new GitError('git-failed', result.stderr.trim() || 'git blame failed');
+        }
         return { commits: [], lines: [], omitted: 'untracked' };
     }
     const blame = parseBlame(result.stdout);

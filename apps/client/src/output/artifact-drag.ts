@@ -45,15 +45,14 @@ export function droppedArtifact(transfer: Pick<DataTransfer, 'types' | 'getData'
     }
 }
 
-export function dropArtifactTab(artifact: DraggedArtifact, at: CellAt, zone: SplitZone, index: number | null = null): boolean {
+export function dropArtifactTab(artifact: DraggedArtifact, at: CellAt, zone: SplitZone, index: number | null): void {
     const files = useFiles.getState();
-    return files.dropTab(openArtifactTab(files, artifact.artifactId, artifact.title), useSettings.getState().filesTabLimit, at, zone, index);
+    files.dropTab(openArtifactTab(files, artifact.artifactId, artifact.title), useSettings.getState().filesTabLimit, at, zone, index);
 }
 
-export async function addArtifactToSidebar(artifact: DraggedArtifact, after?: string | null): Promise<string> {
-    const id = useDocument.getState().addArtifactView(artifact.title || artifact.artifactId, { id: artifact.artifactId }, false);
+export async function addArtifactToSidebar(artifact: DraggedArtifact, after?: string | null): Promise<void> {
+    const id = useDocument.getState().addArtifactView(artifact.title || artifact.artifactId, { id: artifact.artifactId });
     if (after !== undefined) {
         await moveViewAction(id, after);
     }
-    return id;
 }

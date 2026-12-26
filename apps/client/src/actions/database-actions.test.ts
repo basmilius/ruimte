@@ -35,7 +35,7 @@ describe('database.request', () => {
     test('says so without a machine, and keeps the machine’s own code', async () => {
         expect(await registry({ transport: () => null }).execute('database.request', { request: {} }, PERSON_ACTION_CALL)).toMatchObject({
             status: 'failed',
-            error: { code: 'offline' }
+            error: { code: 'no-machine' }
         });
         const refusing = registry({
             transport: () =>

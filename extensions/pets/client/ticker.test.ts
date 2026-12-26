@@ -15,6 +15,7 @@ function standIn(page: { hidden: boolean; focused: boolean }): void {
 
 beforeEach(() => {
     jest.useFakeTimers();
+    standIn({ hidden: false, focused: true });
 });
 
 afterEach(() => {

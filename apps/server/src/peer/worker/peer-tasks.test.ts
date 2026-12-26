@@ -43,7 +43,6 @@ function deps(): PeerTasksDeps {
             linkOf: (machineId, projectId) =>
                 linked && machineId === MACHINE && projectId === PROJECT ? { machineId, label: 'Studio', projectId, ceiling, createdAt: 0 } : null,
             touch: async () => undefined,
-            canvasIdsOf: () => new Set([peerCanvasId(MACHINE)]),
             placedOf: (machineId, projectId) => peerLinks.placedOf(machineId, projectId),
             setPlaced: (machineId, projectId, ids) => peerLinks.setPlaced(machineId, projectId, ids),
             taskRecord: (machineId, nodeId) => peerLinks.taskRecord(machineId, nodeId),
@@ -53,7 +52,6 @@ function deps(): PeerTasksDeps {
             untrustFolder: (cwd) => peerLinks.untrustFolder(cwd)
         },
         projects: {
-            read: async () => structuredClone(content),
             mutate: async (_projectId: string, apply: (current: ProjectContent) => unknown) => {
                 const mutation = (await apply(structuredClone(content))) as { content: ProjectContent | null; result: unknown };
                 if (mutation.content !== null) {
@@ -506,14 +504,11 @@ describe('starting a task for another machine', () => {
 });
 
 describe('the requests a peer may ask', () => {
-    const connection = (machineId: string | undefined): ClientConnection => {
-        const sent: unknown[] = [];
-        return {
-            id: 'client-1',
-            access: { reachability: 'public', sessionId: 'session', ...(machineId === undefined ? {} : { peer: { machineId } }) },
-            send: (frame) => void sent.push(frame)
-        };
-    };
+    const connection = (machineId: string | undefined): ClientConnection => ({
+        id: 'client-1',
+        access: { reachability: 'public', sessionId: 'session', ...(machineId === undefined ? {} : { peer: { machineId } }) },
+        send: () => undefined
+    });
 
     async function ask(client: ClientConnection, type: string, payload: unknown): Promise<{ ok: boolean; error?: { code: string } }> {
         const dispatcher = new Dispatcher();

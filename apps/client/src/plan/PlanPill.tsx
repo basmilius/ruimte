@@ -21,10 +21,6 @@ function PlanPillContent({ chatId, plans }: { chatId: string; plans: ChatPlans }
     const working = useChats((s) => chatWorking(s.statusByKey[key]));
     const plan = plans.find((entry) => entry.id === (unseenId ?? anchoredPlanId)) ?? plans[0];
 
-    if (!plan) {
-        return null;
-    }
-
     const unseen = unseenId !== null;
     const failed = hasFailedStep(plan);
     const busy = working && activeStepIds(plan).length > 0;

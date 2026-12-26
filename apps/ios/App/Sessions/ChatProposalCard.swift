@@ -16,7 +16,7 @@ enum MergeStrategy: String {
 }
 
 /// A card in a chat where its agent asks the person something only a person decides.
-enum ChatProposal: Equatable, Identifiable {
+enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
     case project(ProjectProposal)
     case tunnel(TunnelProposal, TunnelChange)
     case merge(MergeProposal, MergeStrategy)
@@ -161,18 +161,22 @@ struct ChatProposalActions: Equatable {
     let note: String?
 }
 
+protocol ChatAnswerCard {
+    var id: String { get }
+}
+
 /// The cards of one chat and the person's answers to them. A card asked again comes under a new id, so what was kept
-/// for the old one goes with it.
+/// for the old one goes with it. It keeps nothing of what an answer carries, which may be a secret.
 @MainActor @Observable
-final class ChatProposalAnswers {
-    private var live: [ChatProposal] = []
+final class ChatCardAnswers<Card: ChatAnswerCard, Answer> {
+    private var live: [Card] = []
     private var answered: Set<String> = []
-    private(set) var sending: (id: String, answer: ChatProposalAnswer)?
+    private(set) var sending: (id: String, answer: Answer)?
     private(set) var errors: [String: String] = [:]
 
-    var cards: [ChatProposal] { live.filter { !answered.contains($0.id) } }
+    var cards: [Card] { live.filter { !answered.contains($0.id) } }
 
-    func update(_ cards: [ChatProposal]) {
+    func update(_ cards: [Card]) {
         live = cards
         let ids = Set(cards.map(\.id))
         answered.formIntersection(ids)
@@ -180,11 +184,11 @@ final class ChatProposalAnswers {
     }
 
     /// What the machine answered once it accepted; nil otherwise, with the reason in `errors`.
-    @discardableResult
-    func answer(
-        _ card: ChatProposal, _ answer: ChatProposalAnswer, client: any MachineRequesting
+    func send(
+        _ card: Card, _ answer: Answer, _ request: WireRequest, _ payload: JSONValue, client: any MachineRequesting,
+        reason: (any Error) -> String = { $0.localizedDescription }
     ) async -> JSONValue? {
-        guard sending == nil, let (request, payload) = card.request(answer) else { return nil }
+        guard sending == nil else { return nil }
         let id = card.id
         sending = (id, answer)
         errors[id] = nil
@@ -198,17 +202,31 @@ final class ChatProposalAnswers {
                 return result
             }
             failure = String(localized: "Already answered or expired")
-        } catch let error as MachineClientError where answer == .confirm && error.code == .forbidden {
-            // An older machine takes a confirm from Ruimte on the machine alone.
-            failure = String(localized: "Update Ruimte on the machine to confirm here, or confirm it there.")
         } catch {
-            failure = error.localizedDescription
+            failure = reason(error)
         }
         if isLive(id) { errors[id] = failure }
         return nil
     }
 
     private func isLive(_ id: String) -> Bool { live.contains { $0.id == id } }
+}
+
+typealias ChatProposalAnswers = ChatCardAnswers<ChatProposal, ChatProposalAnswer>
+
+extension ChatProposalAnswers {
+    @discardableResult
+    func answer(
+        _ card: ChatProposal, _ answer: ChatProposalAnswer, client: any MachineRequesting
+    ) async -> JSONValue? {
+        guard let (request, payload) = card.request(answer) else { return nil }
+        return await send(card, answer, request, payload, client: client) { error in
+            // An older machine takes a confirm from Ruimte on the machine alone.
+            answer == .confirm && error.machineCode == .forbidden
+                ? String(localized: "Update Ruimte on the machine to confirm here, or confirm it there.")
+                : error.localizedDescription
+        }
+    }
 }
 
 /// The cards an agent raised in this chat, above its composer.
@@ -226,7 +244,7 @@ struct ChatProposalDock: View {
             ForEach(answers.cards) { card in
                 ChatProposalCard(
                     card: card,
-                    actions: card.actions { (client as? MachineFeatures)?.answers($0) == true },
+                    actions: card.actions { client.machineAnswers($0) },
                     sending: answers.sending?.id == card.id ? answers.sending?.answer : nil,
                     locked: answers.sending != nil,
                     error: answers.errors[card.id], connected: connected
@@ -309,14 +327,7 @@ private struct ChatProposalCard: View {
             if let note = actions.note {
                 Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
             }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(MobileStyle.statusError)
-                    .accessibilityLabel("Could not send. \(error)")
-            }
-            if !connected {
-                Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
-                    .foregroundStyle(MobileStyle.muted)
-            }
+            MobileRequestProblem(error: error, connected: connected, font: .footnote)
             if actions.declines || actions.confirms {
                 HStack {
                     Spacer(minLength: 0)

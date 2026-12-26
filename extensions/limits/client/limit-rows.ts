@@ -2,7 +2,7 @@ import type { useUsageLimits } from '@ruimte/extension/client';
 
 const NEAR_LIMIT = 0.7;
 
-export interface LimitRow {
+interface LimitRow {
     key: string;
     label: string;
     percent: number;

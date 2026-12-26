@@ -1,6 +1,6 @@
 import { Icon, IconButton, Menu, PromptDialog, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
-import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
+import type { GitRepo, LaunchBusy, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
@@ -10,8 +10,10 @@ import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchApprovalDialog } from '@/launches/LaunchApprovalDialog';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useLaunches, useLaunchMenuOpen, useLaunchSuggestions, useProjectLaunches, type LaunchOwner } from '@/launches/state';
 import { useEndpointId } from '@/state/current-endpoint';
+import { endpointKey } from '@/state/keys';
+import { useProjectList } from '@/state/project-list';
 import { useUi } from '@/state/ui';
 import { HeldCommands } from '@/surface/HeldCommand';
 import { useMachineAnswers } from '@/transport/features';
@@ -31,7 +33,6 @@ export function LaunchChip() {
     }
 
     const askedName = ask === null ? '' : (document?.launches.find((launch) => launch.id === ask.launchId)?.name ?? '');
-    const busyName = ask?.kind === 'busy' ? (document?.launches.find((launch) => launch.id === ask.busy.launchId)?.name ?? '') : '';
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
@@ -79,7 +80,7 @@ export function LaunchChip() {
             <PromptDialog
                 open={ask?.kind === 'busy'}
                 title={t('busy.title', { port: busyPort })}
-                description={t('busy.description', { other: busyName, port: busyPort, name: askedName })}
+                description={ask?.kind === 'busy' && <BusyQuestion owner={ask.owner} busy={ask.busy} name={askedName} />}
                 confirmLabel={t('busy.confirm')}
                 confirmIcon={Play}
                 onConfirm={() => {
@@ -92,6 +93,21 @@ export function LaunchChip() {
             />
         </div>
     );
+}
+
+/* Any project of the machine may hold the port, and a launch id such as `dev` repeats between them, so the holder is named from its own project. */
+function BusyQuestion({ owner, busy, name }: { owner: LaunchOwner; busy: LaunchBusy; name: string }) {
+    const { t } = useTranslation('launches');
+    const holder = useLaunches((s) => s.documents[endpointKey(owner.endpointId, busy.projectId)]);
+    const project = useProjectList((s) => s.projects.find((row) => row.endpointId === owner.endpointId && row.summary.projectId === busy.projectId));
+    // Launches are read only for a project this window had on screen, and an id is a readable word.
+    const other = holder?.launches.find((launch) => launch.id === busy.launchId)?.name ?? busy.launchId;
+
+    if (busy.projectId === owner.projectId) {
+        return t('busy.description', { other, name });
+    }
+
+    return t('busy.otherProject', { other, project: project?.summary.name ?? busy.projectId, name });
 }
 
 /*
@@ -241,7 +257,7 @@ function LaunchRow({ view }: { view: LaunchView }) {
     return (
         <Menu.Row aria-label={launch.name}>
             <Menu.Item onClick={() => chooseLaunch(launch.id)}>
-                <LaunchStatusIcon view={view} size={14} />
+                <LaunchStatusIcon view={view} />
                 <span className="min-w-0 truncate">{launch.name}</span>
                 {hint !== null && <Menu.Hint className="max-w-48 truncate">{hint}</Menu.Hint>}
             </Menu.Item>

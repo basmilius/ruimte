@@ -1,64 +1,50 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { access, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { beforeEach, describe, expect, test } from 'bun:test';
+import { access, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareBranches, compareCommits, readSnapshot } from './compare.ts';
-import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
+import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
 const WEIRD = 'space [x]*?.txt';
 
 describe('comparing two branches without a checkout', () => {
-    let template: RepoTemplate;
-    let root: string;
+    const currentRoot = repoPerTest('ruimte-compare', async (folder) => {
+        const at = join(folder, 'repo');
+
+        await initRepo(at, { 'tracked.txt': 'original\n', '.gitattributes': 'tracked.txt diff=probe\n' });
+        await writeFile(join(folder, 'textconv.sh'), 'printf ran > textconv-ran\ncat "$1"\n');
+        await gitIn(at, ['config', 'diff.probe.textconv', 'sh ../textconv.sh']);
+
+        await gitIn(at, ['checkout', '-q', '-b', 'left']);
+        await writeFile(join(at, 'tracked.txt'), 'left\n');
+        await writeFile(join(at, 'left.txt'), 'left only\n');
+        await gitIn(at, ['add', '.']);
+        await gitIn(at, ['commit', '-qm', 'left one']);
+        await writeFile(join(at, 'left.txt'), 'left two\n');
+        await gitIn(at, ['commit', '-qam', 'left two']);
+
+        await gitIn(at, ['checkout', '-q', '-b', 'right', 'main']);
+        await writeFile(join(at, 'tracked.txt'), 'right\n');
+        await writeFile(join(at, WEIRD), 'literal\n');
+        await writeFile(join(at, 'line\nbreak.txt'), 'newline path\n');
+        await writeFile(join(at, '-option.txt'), 'option path\n');
+        await writeFile(join(at, 'binary.bin'), new Uint8Array([1, 0, 2]));
+        await writeFile(join(at, 'large.txt'), 'x'.repeat(600 * 1024));
+        await symlink('/outside/the/repository', join(at, 'link.txt'));
+        await mkdir(join(at, 'folder'));
+        await writeFile(join(at, 'folder/inner.txt'), 'inner file\n');
+        await gitIn(at, ['add', '.']);
+
+        const left = (await gitIn(at, ['rev-parse', 'left'])).trim();
+
+        await gitIn(at, ['update-index', '--add', '--cacheinfo', `160000,${left},vendor`]);
+        await gitIn(at, ['commit', '-qm', 'right one']);
+        await gitIn(at, ['tag', '-a', 'right-tag', '-m', 'annotated']);
+        await gitIn(at, ['checkout', '-q', 'main']);
+    });
     let repo: string;
 
-    beforeAll(async () => {
-        template = await repoTemplate('ruimte-compare', async (folder) => {
-            const at = join(folder, 'repo');
-
-            await initRepo(at, { 'tracked.txt': 'original\n', '.gitattributes': 'tracked.txt diff=probe\n' });
-            await writeFile(join(folder, 'textconv.sh'), 'printf ran > textconv-ran\ncat "$1"\n');
-            await gitIn(at, ['config', 'diff.probe.textconv', 'sh ../textconv.sh']);
-
-            await gitIn(at, ['checkout', '-q', '-b', 'left']);
-            await writeFile(join(at, 'tracked.txt'), 'left\n');
-            await writeFile(join(at, 'left.txt'), 'left only\n');
-            await gitIn(at, ['add', '.']);
-            await gitIn(at, ['commit', '-qm', 'left one']);
-            await writeFile(join(at, 'left.txt'), 'left two\n');
-            await gitIn(at, ['commit', '-qam', 'left two']);
-
-            await gitIn(at, ['checkout', '-q', '-b', 'right', 'main']);
-            await writeFile(join(at, 'tracked.txt'), 'right\n');
-            await writeFile(join(at, WEIRD), 'literal\n');
-            await writeFile(join(at, 'line\nbreak.txt'), 'newline path\n');
-            await writeFile(join(at, '-option.txt'), 'option path\n');
-            await writeFile(join(at, 'binary.bin'), new Uint8Array([1, 0, 2]));
-            await writeFile(join(at, 'large.txt'), 'x'.repeat(600 * 1024));
-            await symlink('/outside/the/repository', join(at, 'link.txt'));
-            await mkdir(join(at, 'folder'));
-            await writeFile(join(at, 'folder/inner.txt'), 'inner file\n');
-            await gitIn(at, ['add', '.']);
-
-            const left = (await gitIn(at, ['rev-parse', 'left'])).trim();
-
-            await gitIn(at, ['update-index', '--add', '--cacheinfo', `160000,${left},vendor`]);
-            await gitIn(at, ['commit', '-qm', 'right one']);
-            await gitIn(at, ['tag', '-a', 'right-tag', '-m', 'annotated']);
-            await gitIn(at, ['checkout', '-q', 'main']);
-        });
-    });
-
-    afterAll(async () => {
-        await template.dispose();
-    });
-
-    beforeEach(async () => {
-        root = await template.copy();
-        repo = join(root, 'repo');
-    });
-
-    afterEach(async () => {
-        await rm(root, { recursive: true, force: true });
+    beforeEach(() => {
+        repo = join(currentRoot(), 'repo');
     });
 
     test('leaves HEAD, the index and the working tree as they were, dirty work included', async () => {

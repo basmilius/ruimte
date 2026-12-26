@@ -21,10 +21,7 @@ export interface RoutineAgentHost {
     runNow(projectId: string, routineId: string): Promise<RoutineRunNowResult>;
 }
 
-/*
- * The routines as the tools reach them. Every save goes through `saveByAgent`, which never approves,
- * and names the calling chat as its maker, so no tool can save a routine as a person.
- */
+/* Every save goes through `saveByAgent`, so no tool can save a routine as a person. */
 export function agentRoutines(
     routines: Pick<Routines, 'list' | 'saveByAgent' | 'pause' | 'resume' | 'runNow'>,
     titleOf: (id: string) => string | null,

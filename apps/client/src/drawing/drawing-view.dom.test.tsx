@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import type { DrawingDocument, ProjectView } from '@ruimte/contracts';
+import type { DrawingDocument, DrawingElement, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { renamingView } from '@/project/dialogs';
 import { liveDrawing } from '@/state/drawing';
-import { contribute } from '@/state/extension-registry';
+import { useSettings } from '@/state/settings';
+import { holdSpace, releaseSpace } from '@/surface/canvas/space-pan';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
+import { contributeExportRow, openExportMenu } from '../../testing/export-menu';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -15,7 +17,7 @@ const DRAWN: DrawingDocument = {
     version: 1,
     rev: 3,
     elements: [{ kind: 'rect', id: 'box', x: 0, y: 0, w: 100, h: 60, stroke: 'ink', strokeWidth: 2, seed: 1 }]
-} as DrawingDocument;
+};
 const EMPTY_HINT = 'Nothing drawn yet';
 const OTHER: ProjectView = { kind: 'drawing', id: 'drawing-other', name: 'Other' };
 
@@ -88,34 +90,81 @@ describe('a drawing view', () => {
     });
 });
 
-describe('what an extension adds to the export menu of a drawing', () => {
-    const ran: unknown[] = [];
-    let withdraw: (() => void)[] = [];
+describe('the pointer on a drawing', () => {
+    const FILLED = { ...DRAWN.elements[0]!, fill: 'solid' } as DrawingElement;
+
+    const surface = (): HTMLElement => page.host.querySelector<HTMLElement>('.canvas-ground.touch-none')!;
+
+    const drag = async (from: [number, number], ...to: [number, number][]): Promise<void> => {
+        const send = (type: string, [x, y]: [number, number]): void => {
+            surface().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
+        };
+
+        await act(async () => {
+            send('pointerdown', from);
+            to.forEach((point) => send('pointermove', point));
+            send('pointerup', to.at(-1) ?? from);
+        });
+    };
 
     beforeEach(async () => {
-        ran.length = 0;
+        await until(() => liveDrawing(SKETCH.id)?.elements.length === 1);
         await act(async () => {
-            withdraw = [
-                contribute('slotEntries', {
-                    id: 'a/export',
-                    kind: 'action',
-                    title: 'Export to PDF',
-                    slots: { exportMenu: true },
-                    run: (context) => void ran.push((context as { target: unknown }).target)
-                }),
-                contribute('slotEntries', { id: 'a/rename', kind: 'action', title: 'Translate the view', slots: { viewMenu: true }, run: () => undefined })
-            ];
+            liveDrawing(SKETCH.id)!.replaceElements([FILLED]);
+            liveDrawing(SKETCH.id)!.setCamera({ x: 0, y: 0, zoom: 1 });
         });
     });
 
     afterEach(async () => {
-        await act(async () => withdraw.forEach((dispose) => dispose()));
+        await act(async () => useSettings.getState().update({ drawingSnap: false }));
     });
+
+    test('a text nobody wrote in is gone once Escape closes it', async () => {
+        await act(async () => liveDrawing(SKETCH.id)!.setTool('text'));
+        await drag([300, 300]);
+        const editor = page.host.querySelector('textarea')!;
+        expect(liveDrawing(SKETCH.id)!.elements).toHaveLength(2);
+
+        await pressKey(editor, 'Escape');
+        expect(liveDrawing(SKETCH.id)!.elements).toEqual([FILLED]);
+    });
+
+    test('with snapping on a moved shape stays on the grid, wherever in it the press landed', async () => {
+        await act(async () => useSettings.getState().update({ drawingSnap: true }));
+        await drag([11, 20], [12, 20]);
+        expect(liveDrawing(SKETCH.id)!.elements).toEqual([FILLED]);
+
+        await drag([11, 20], [12, 20], [60, 77]);
+        expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: 48, y: 56 });
+    });
+
+    test('a handle dragged past the other side leaves a shape that can still be clicked', async () => {
+        await act(async () => liveDrawing(SKETCH.id)!.select(['box']));
+        const handle = page.host.querySelector<HTMLElement>('[data-handle="e"]')!;
+        handle.getBoundingClientRect = () => new DOMRect(96, 26, 8, 8);
+        page.host.querySelectorAll<HTMLElement>('[data-handle]').forEach((other) => {
+            if (other !== handle) {
+                other.getBoundingClientRect = () => new DOMRect(9000, 9000, 8, 8);
+            }
+        });
+        await drag([100, 30], [-50, 30]);
+        expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: -50, y: 0, w: 50, h: 60 });
+    });
+
+    test('shows the grab cursor for as long as Space is held', async () => {
+        await act(async () => holdSpace());
+        expect(surface().style.cursor).toBe('grab');
+        await act(async () => releaseSpace());
+        expect(surface().style.cursor).toBe('default');
+    });
+});
+
+describe('what an extension adds to the export menu of a drawing', () => {
+    const ran = contributeExportRow();
 
     test('stands below the exports of Ruimte, and an item of the view menu does not', async () => {
         await until(() => liveDrawing(SKETCH.id)?.elements.length === 1);
-        await clickOn(page.host.querySelector('button[aria-label="Export"]'));
-        await until(() => menuItem('Export to PDF') !== null);
+        await openExportMenu(page.host);
 
         expect(menuItem('Translate the view')).toBeNull();
 
@@ -132,8 +181,7 @@ describe('what an extension adds to the export menu of a drawing', () => {
             machine.emit('drawing.changed', { projectId: 'project-atlas', viewId: SKETCH.id, document: { ...DRAWN, rev: 4, elements: [] } });
         });
         await until(() => page.host.textContent?.includes(EMPTY_HINT) === true);
-        await clickOn(page.host.querySelector('button[aria-label="Export"]'));
-        await until(() => menuItem('Save SVG') !== null);
+        await openExportMenu(page.host);
 
         expect(menuItem('Export to PDF')).toBeNull();
         // The one line is Ruimte's own, above the background.

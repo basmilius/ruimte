@@ -1,4 +1,3 @@
-import Observation
 import RuimtePulsar
 import RuimteTransport
 import XCTest
@@ -41,15 +40,10 @@ final class ChatProposalTests: XCTestCase {
             ])
         ])
         let store = ProposalStore(client: machine)
-        let read = expectation(description: "The tunnel list reaches the store")
-        withObservationTracking {
-            _ = store.tunnels
-        } onChange: {
-            read.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [read], timeout: 1)
+        let read = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
+        XCTAssertTrue(read, "The tunnel list reaches the store")
 
         XCTAssertEqual(Set(machine.sent.map(\.0)), [.chatProposals, .tunnelProposals])
         XCTAssertEqual(store.tunnels.map(\.proposalId), ["t1", "t2"], "a card that does not decode stays out alone")
@@ -68,15 +62,10 @@ final class ChatProposalTests: XCTestCase {
         machine.lists[.tunnelProposals] = .object(["proposals": .array([tunnel("t1")])])
         machine.failing = [.chatProposals, .tunnelProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed reads reach the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
+        XCTAssertTrue(failed, "The failed reads reach the store")
         await store.readAgainIfFailed()
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
 
@@ -96,15 +85,10 @@ final class ChatProposalTests: XCTestCase {
         machine.failing = [.chatProposals]
         machine.suspended = [.tunnelProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed project read reaches the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
+        XCTAssertTrue(failed, "The failed project read reaches the store")
 
         machine.failing = []
         let retry = Task { await store.readAgainIfFailed() }
@@ -120,15 +104,10 @@ final class ChatProposalTests: XCTestCase {
         let machine = ProposalMachine(answering: [.chatProposals])
         machine.failing = [.chatProposals]
         let store = ProposalStore(client: machine)
-        let failed = expectation(description: "The failed read reaches the store")
-        withObservationTracking {
-            _ = store.unread
-        } onChange: {
-            failed.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [failed], timeout: 1)
+        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
+        XCTAssertTrue(failed, "The failed read reaches the store")
         machine.emit(.chatProposals, .object(["proposals": .array([project("p1")])]))
         XCTAssertEqual(store.cards(for: "chat").map(\.id), ["project:p1"])
         XCTAssertTrue(store.unread.isEmpty)
@@ -239,15 +218,10 @@ final class ChatProposalTests: XCTestCase {
         ])
         machine.replies[.gitMergeProposalConfirm] = .object(["accepted": .bool(true)])
         let store = ProposalStore(client: machine)
-        let read = expectation(description: "The merge list reaches the store")
-        withObservationTracking {
-            _ = store.merges
-        } onChange: {
-            read.fulfill()
-        }
         store.start()
         defer { store.stop() }
-        await fulfillment(of: [read], timeout: 1)
+        let read = await waitUntil(timeout: .seconds(1)) { !store.merges.isEmpty }
+        XCTAssertTrue(read, "The merge list reaches the store")
 
         let cards = store.cards(for: "chat")
         XCTAssertEqual(cards.map(\.id), ["merge:m1"], "a strategy this app cannot name stays out")

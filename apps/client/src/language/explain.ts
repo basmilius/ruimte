@@ -8,6 +8,8 @@ import { createStore, type StoreApi } from 'zustand';
 import { type EditorAssistClient } from '@/editor-assist/client';
 import { functionSourceAt, isFunctionSignature } from '@/editor-assist/explain-model';
 import { promptFileName } from '@/editor-assist/prompt-file';
+import { activeLanguage } from '@/i18n/active';
+import type { AppLanguage } from '@/state/languages';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { orNull } from '@/transport-api/transport';
@@ -15,7 +17,7 @@ import { orNull } from '@/transport-api/transport';
 const TOAST_ID = 'language-explain';
 
 interface ExplainView {
-    /* The card offers an Explain link: the setting is on, the symbol is a function and the machine has the model. */
+    /* The card offers an Explain link: the setting is on, the symbol has something to explain it from and the machine has the model. */
     readonly offered: boolean;
     readonly phase: 'idle' | 'running' | 'done' | 'error';
     readonly text: string;
@@ -24,19 +26,11 @@ interface ExplainView {
 
 const IDLE: ExplainView = { offered: false, phase: 'idle', text: '', error: null };
 
-const ANSWER_LANGUAGES: Readonly<Record<string, string>> = { en: 'English', nl: 'Dutch' };
-
 /* The name of the interface language as the model is asked in it, since it follows a language named in words and not a code. */
-function answerLanguage(code: string): string {
-    return ANSWER_LANGUAGES[code.split('-')[0]!] ?? 'English';
-}
-
-function say(key: string, options?: Record<string, unknown>): string {
-    return i18next.t(`panels:language.editorAssist.${key}`, options ?? {});
-}
+const ANSWER_LANGUAGES: Readonly<Record<AppLanguage, string>> = { en: 'English', nl: 'Dutch' };
 
 /*
- * Explain: a summary of a function or a selection from the model on the machine, shown in the hover card as
+ * Explain: a summary of a symbol or a selection from the model on the machine, shown in the hover card as
  * it streams. The explanation belongs to the card it was asked in and is canceled when that card goes.
  */
 export class ExplainFeature {
@@ -105,6 +99,12 @@ export class ExplainFeature {
         const signature = info.text.signatures[0]?.code;
         const definition = info.definition;
         const text = definition === null ? null : await this.language.project.readText(definition.uri);
+
+        // The card closed or gave way to another while the definition was read.
+        if (this.language.popups.slot('hover').get()?.subject !== hover.subject) {
+            return;
+        }
+
         const source = text === null || definition === null ? '' : functionSourceAt(text, definition.range.start.line);
         const place = definition === null ? this.language.uri : definition.uri;
         await this.run(hover.subject, {
@@ -116,7 +116,7 @@ export class ExplainFeature {
         });
     }
 
-    /* The selection, or without one the function around the caret, as a card of its own. */
+    /* The selection, or without one the function around the caret or else the symbol, as a card of its own. */
     async explainHere(): Promise<void> {
         if (!this.enabled) {
             this.tell('off');
@@ -166,7 +166,7 @@ export class ExplainFeature {
             const result = await this.client.generate(
                 {
                     purpose: 'explain',
-                    prompt: explainPrompt(input, answerLanguage(i18next.language)),
+                    prompt: explainPrompt(input, ANSWER_LANGUAGES[activeLanguage()]),
                     onText: (text) => current() && this.store.setState({ text: text.trim() })
                 },
                 controller.signal
@@ -182,7 +182,7 @@ export class ExplainFeature {
     }
 
     private tell(key: string): void {
-        useToasts.getState().show({ id: TOAST_ID, kind: 'error', title: say(key) });
+        useToasts.getState().show({ id: TOAST_ID, kind: 'error', title: i18next.t(`panels:language.editorAssist.${key}`) });
     }
 }
 

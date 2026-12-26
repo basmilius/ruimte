@@ -1,4 +1,4 @@
-import { isCanvasView, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
+import { isShownCanvasView, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createNodeAction } from '@/action-port/person-actions';
@@ -17,7 +17,7 @@ import { useMachineAnswers } from '@/transport/features';
 
 export function usePinCanvases() {
     const views = useDocument((s) => s.views);
-    return views.filter((view) => isCanvasView(view) && view.hidden !== true);
+    return views.filter(isShownCanvasView);
 }
 
 /*
@@ -50,7 +50,6 @@ const COPY_FAILURES: Readonly<Record<string, string>> = {
 
 interface MachineCopy {
     copying: boolean;
-    tip: string;
     copy(version: ArtifactVersion): void;
 }
 
@@ -87,7 +86,7 @@ export function useCopyToThisMachine(machineId: string, artifact: Artifact): Mac
             .finally(() => setCopying(false));
     };
 
-    return { copying, tip: t('copyHere.tip', { project: project.name }), copy };
+    return { copying, copy };
 }
 
 /* Whether a person can remove Output here: only on the window's own machine, and only one that answers it. */

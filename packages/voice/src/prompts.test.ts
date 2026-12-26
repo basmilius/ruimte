@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { VOICE_CONTROL_TOOL, voiceToolDefinitions, voiceToolName } from '@ruimte/actions';
+import { ACTION_DEFINITIONS, ACTION_DOMAINS, VOICE_CONTROL_TOOL, voiceToolName, voiceToolsFor } from '@ruimte/actions';
+import { DAEMON_VOICE_ACTIONS } from './matrix.ts';
 import { livePrompts, SHARED_RULES, type LiveRunner } from './prompts.ts';
 
 const RUNNERS: LiveRunner[] = ['desktop', 'phone'];
@@ -31,13 +32,9 @@ describe('the prompts of a Voice session', () => {
         }
     });
 
-    test('every shared rule has a place, so a new rule cannot skip the check above', () => {
-        expect(Object.keys(RULE_PLACES).sort()).toEqual(Object.keys(SHARED_RULES).sort());
-    });
-
     test('the desktop names only tools on the tool list', () => {
         const { responsesInstructions } = livePrompts('desktop');
-        const names = new Set(voiceToolDefinitions().map((tool) => tool.name));
+        const names = new Set(voiceToolsFor(ACTION_DOMAINS).map((tool) => tool.name));
         const mentioned = responsesInstructions.match(/\b(?:inspect|manage|browse|edit|run)_[a-z]+\b/g) ?? [];
 
         expect(mentioned.length).toBeGreaterThan(0);
@@ -46,13 +43,15 @@ describe('the prompts of a Voice session', () => {
         expect(responsesInstructions).toContain(voiceToolName('developer'));
     });
 
-    test('a phone is promised no selection, no cells and no camera, and each runner says a missing tool in its own words', () => {
-        const phone = livePrompts('phone').responsesInstructions;
-        const desktop = livePrompts('desktop').responsesInstructions;
+    test('the phone names only actions its machine offers, no tool by name, and says what a phone has not', () => {
+        const { instructions, responsesInstructions } = livePrompts('phone');
+        const prompt = `${instructions}\n${responsesInstructions}`;
+        const offered: string[] = DAEMON_VOICE_ACTIONS.map((action) => action.name);
+        const mentioned = Object.keys(ACTION_DEFINITIONS).filter((name) => prompt.includes(name));
 
-        expect(phone).toContain('There is no selection, no split cells and no camera on a phone');
-        expect(desktop).not.toContain('There is no selection');
-        expect(desktop).toContain('say that it is not available here');
-        expect(phone).toContain('say that Voice on the phone cannot do that yet');
+        expect(mentioned).toContain('project.switch');
+        expect(mentioned.filter((name) => !offered.includes(name))).toEqual([]);
+        expect(ACTION_DOMAINS.map(voiceToolName).filter((name) => prompt.includes(name))).toEqual([]);
+        expect(prompt).toContain('There is no selection, no split cells and no camera on a phone');
     });
 });

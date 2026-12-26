@@ -18,6 +18,15 @@ export function idsInput(field: string, what: string) {
         .transform((ids) => [...new Set(ids)]);
 }
 
+/* Refuses the fields of a single call beside `json`, whose items carry their own. */
+export function refuseBesideJson<Key extends string>(input: { readonly [Name in Key]?: unknown }, keys: readonly Key[], what: string): void {
+    const single = keys.filter((key) => input[key] !== undefined);
+
+    if (single.length > 0) {
+        throw new ToolRefusal('bad-arguments', `json carries every ${what} with its own fields; leave out ${single.join(', ')}`);
+    }
+}
+
 /* The objects of a `json` field, refused by the place in the array of the one that is wrong, never dropped. */
 export function jsonBatch<Item extends z.ZodType>(json: string, item: Item, example: string, what: string): z.output<Item>[] {
     let parsed: unknown;

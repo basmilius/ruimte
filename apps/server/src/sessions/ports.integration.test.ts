@@ -117,5 +117,5 @@ if (mode === 'child' || mode === 'replacement') {
 test.skipIf(process.platform !== 'darwin')('lsof cancellation is a failed scan, never an empty result', async () => {
     const controller = new AbortController();
     controller.abort();
-    await expect(new DarwinListenerProbe().read([process.pid], controller.signal)).rejects.toThrow();
+    await expect(new DarwinListenerProbe().read(controller.signal)).rejects.toThrow();
 });

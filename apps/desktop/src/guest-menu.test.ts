@@ -55,9 +55,9 @@ describe('guestActionAllowed', () => {
     });
 });
 
-test("the payload of a machine's page says its links stay in Ruimte, and of any other page says nothing", () => {
+test("the payload of a machine's page says its links stay in Ruimte, and of any other page that they may leave", () => {
     expect(contextMenuPayload(7, 'browser', params({}), false)).toMatchObject({ external: false });
-    expect(contextMenuPayload(7, 'browser', params({}))).not.toHaveProperty('external');
+    expect(contextMenuPayload(7, 'browser', params({}), true)).toMatchObject({ external: true });
 });
 
 test('an editable field of a shared page has no web search', () => {
@@ -75,8 +75,7 @@ test('a field of the client carries what it can do, at most five spelling guesse
     expect(editMenuPayload(clicked, 'linux').lookUp).toBe(false);
 });
 
-test('the payload carries where the click landed and the four flags the client draws', () => {
-    const payload = contextMenuPayload(7, 'preview', params({ linkURL: 'https://a.test', pageURL: 'file:///x.html' }));
-    expect(payload).toMatchObject({ webContentsId: 7, guest: 'preview', x: 4, y: 8, linkURL: 'https://a.test', pageURL: 'file:///x.html' });
-    expect(payload.editFlags).toEqual({ canCut: true, canCopy: true, canPaste: true, canSelectAll: true });
+test('the payload carries where the click landed and whether there is something to copy', () => {
+    const payload = contextMenuPayload(7, 'preview', params({ linkURL: 'https://a.test' }), true);
+    expect(payload).toMatchObject({ webContentsId: 7, guest: 'preview', x: 4, y: 8, linkURL: 'https://a.test', editFlags: { canCopy: true } });
 });

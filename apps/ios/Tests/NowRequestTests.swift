@@ -72,7 +72,7 @@ import XCTest
                     "allowAlways": .object(["label": .string("Always allow ruimte.app"), "description": .string("")]),
                 ])))
         XCTAssertEqual(fetch.headline, "WebFetch https://ruimte.app")
-        XCTAssertEqual(fetch.approval?.allowAlways?.label, "Always allow ruimte.app")
+        XCTAssertEqual(fetch.approval?.allowAlways, "Always allow ruimte.app")
     }
 
     func testACardNamesTheFileAboveItsDiffAndLeavesACommandToItself() throws {
@@ -164,7 +164,7 @@ import XCTest
     }
 
     func testAnAnswerSettlesTheCardAndOneSomeoneElseGaveFirstToo() async {
-        let machine = AnsweringMachine()
+        let machine = ScriptedMachine()
         var felt: [AnswerFeedback] = []
         let answers = NowAnswers { felt.append($0) }
         answers.drafts["mac:r1"] = NowRequestDraft(reply: "draft", replying: true)
@@ -173,12 +173,12 @@ import XCTest
         XCTAssertTrue(answers.answered.contains("mac:r1"))
         XCTAssertNil(answers.drafts["mac:r1"])
 
-        machine.refusal = "request-not-found"
+        machine.refusals[.chatAnswer] = "request-not-found"
         await answers.send(.chatAnswer, payload: .object([:]), key: "mac:r2", client: machine)
         XCTAssertTrue(answers.answered.contains("mac:r2"))
         XCTAssertNil(answers.problems["mac:r2"])
 
-        machine.refusal = "chat-busy"
+        machine.refusals[.chatAnswer] = "chat-busy"
         await answers.send(.chatAnswer, payload: .object([:]), key: "mac:r3", client: machine)
         XCTAssertFalse(answers.answered.contains("mac:r3"))
         XCTAssertEqual(answers.problems["mac:r3"], "chat-busy")
@@ -189,17 +189,4 @@ import XCTest
         XCTAssertEqual(answers.answered, [])
         XCTAssertEqual(answers.problems.keys.sorted(), ["mac:r3"])
     }
-}
-
-@MainActor private final class AnsweringMachine: MachineRequesting {
-    var requests: [WireRequest] = []
-    var refusal: String?
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append(type)
-        if let refusal { throw MachineClientError.server(code: refusal, message: refusal) }
-        return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

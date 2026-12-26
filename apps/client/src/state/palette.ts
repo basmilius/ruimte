@@ -50,7 +50,7 @@ export function isHexColor(value: string): boolean {
 const SIDES: readonly PaletteSide[] = ['light', 'dark'];
 
 /* A color as channels, for the tokens that carry it with an alpha: `rgb(var(--accent-rgb) / a)`. */
-export function channelsOf(hex: string): string {
+function channelsOf(hex: string): string {
     const value = Number.parseInt(hex.slice(1), 16);
     return `${(value >> 16) & 255} ${(value >> 8) & 255} ${value & 255}`;
 }
@@ -152,10 +152,8 @@ export function applyPalette(input: PaletteInput, options: { preview?: boolean }
         }
         return;
     }
-    // The picked colors, or the end of a preview: everything follows at once.
-    if (changed) {
+    // A picked swatch is in the stylesheet since its preview, so the end of a preview counts without a change too.
+    if (changed || usePalette.getState().previewing) {
         nextRevision(false);
-    } else if (usePalette.getState().previewing) {
-        usePalette.setState({ previewing: false });
     }
 }

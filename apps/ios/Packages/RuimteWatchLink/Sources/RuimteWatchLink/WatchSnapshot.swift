@@ -103,7 +103,7 @@ public struct WatchMachine: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// An agent that works or finished.
-public struct WatchAgent: Codable, Equatable, Identifiable, Sendable {
+public struct WatchAgent: Codable, Hashable, Identifiable, Sendable {
     public let machineID: String
     public let nodeID: String
     public let title: String

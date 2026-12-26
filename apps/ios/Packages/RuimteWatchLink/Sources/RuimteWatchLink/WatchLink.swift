@@ -30,11 +30,6 @@ extension WatchWord {
         let word = try decoder.singleValueContainer().decode(String.self)
         self = Self(rawValue: word) ?? .unknown
     }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
 }
 
 /// A list whose unreadable entries are left out, so one row of a newer counterpart does not cost the whole state.

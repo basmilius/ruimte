@@ -2,6 +2,7 @@ import {
     AgentStatusSchema,
     projectSidebarDrawn,
     projectSidebarViews,
+    ProjectSidebarViewSchema,
     type AgentStatus,
     type FromMachine,
     type ProjectChangedEvent,
@@ -38,9 +39,10 @@ type Part = 'projects' | 'sessions' | 'chats';
 
 const ALL_PARTS: readonly Part[] = ['projects', 'sessions', 'chats'];
 
+/* How often a machine from before `project.watch`, which cannot say when a project it does not hold changed, is read. */
+const POLL_MS = 15_000;
+
 export interface SidebarWatchOptions {
-    /* For a machine from before `project.watch`, which cannot say when a project it does not hold changed. */
-    pollMs?: number;
     /* Whether this page polls now. Every window draws a sidebar, and only the one with the focus has to. */
     polls?: () => boolean;
 }
@@ -86,21 +88,9 @@ function withEntry<Value>(values: Readonly<Record<string, Value>>, key: string, 
 
 type SidebarNode = ProjectSidebarView['nodes'][number];
 
-const SIDEBAR_NODE_KINDS: readonly SidebarNode['kind'][] = ['terminal', 'chat', 'browser', 'device'];
-const SIDEBAR_VIEW_KINDS: readonly ProjectSidebarView['kind'][] = [
-    'canvas',
-    'terminal',
-    'chat',
-    'browser',
-    'device',
-    'drawing',
-    'diagram',
-    'file',
-    'database',
-    'separator',
-    'subheader',
-    'unknown'
-];
+const { kind: viewKind, nodes: viewNodes } = ProjectSidebarViewSchema.shape;
+const SIDEBAR_NODE_KINDS = viewNodes.element.shape.kind.options;
+const SIDEBAR_VIEW_KINDS = viewKind.options;
 
 /* A node of a kind this version cannot open stays out of its view's row; a status it cannot read draws as none. */
 function readableNode(node: FromMachine<SidebarNode>): SidebarNode | null {
@@ -134,7 +124,6 @@ export class SidebarWatch {
     private grace: ReturnType<typeof setTimeout> | null = null;
     // Whether the machine was asked to say when a project changed, on the link that is open now.
     private told = false;
-    private readonly pollMs: number;
     private readonly polls: () => boolean;
     private readonly queued = new Set<Part>();
     private disposed = false;
@@ -145,9 +134,8 @@ export class SidebarWatch {
 
     private readonly transport: Transport;
 
-    constructor(transport: Transport, { pollMs = 15_000, polls = focusedPage }: SidebarWatchOptions = {}) {
+    constructor(transport: Transport, { polls = focusedPage }: SidebarWatchOptions = {}) {
         this.transport = transport;
-        this.pollMs = pollMs;
         this.polls = polls;
         this.off = [
             transport.subscribeStatus((status) => {
@@ -224,7 +212,7 @@ export class SidebarWatch {
                 if (this.polls()) {
                     this.queue(['projects']);
                 }
-            }, this.pollMs);
+            }, POLL_MS);
         } else if (this.interval !== null) {
             clearInterval(this.interval);
             this.interval = null;

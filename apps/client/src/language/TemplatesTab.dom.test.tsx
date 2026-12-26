@@ -4,7 +4,7 @@ import { act } from 'react';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
+import { buttonWithText, everything, switchNamed, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -16,18 +16,6 @@ let page: Mounted;
 
 function dialog(): HTMLElement | null {
     return document.querySelector<HTMLElement>('[role="dialog"]:has(textarea)');
-}
-
-function switchNamed(label: string): HTMLElement | null {
-    return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);
-}
-
-async function typeIntoArea(area: HTMLTextAreaElement, text: string): Promise<void> {
-    await act(async () => {
-        area.focus();
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, text);
-        area.dispatchEvent(new Event('input', { bubbles: true }));
-    });
 }
 
 async function openTemplates(list: TemplateListResult | null = { personal: EMPTY, project: null }): Promise<void> {
@@ -75,7 +63,7 @@ describe('the Templates tab of the editor settings', () => {
         expect(machine.requests('template.save')).toEqual([]);
 
         await typeInto(dialog()!.querySelector('input')!, 'hi');
-        await typeIntoArea(dialog()!.querySelector('textarea')!, 'hello($0);');
+        await typeInto(dialog()!.querySelector('textarea')!, 'hello($0);');
         await clickOn(buttonWithText('Save', dialog()!));
 
         await until(() => dialog() === null);

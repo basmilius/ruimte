@@ -15,6 +15,7 @@ import { dropMachine } from '@/workspace/connections';
 import { startSessionLifecycle } from '@/workspace/session-lifecycle';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -226,15 +227,7 @@ describe('focused chat text', () => {
         there.answer('provider.list', () => ({ providers: [claudeProvider({ chat: true })] }));
         there.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [] }));
         const disconnect = await act(async () => {
-            useEndpoints.getState().add({
-                id: remote,
-                label: 'Remote',
-                httpBaseUrl: 'http://127.0.0.1:2',
-                wsBaseUrl: 'ws://127.0.0.1:2',
-                reachability: 'lan',
-                daemonId: null,
-                daemonPublicKey: null
-            });
+            useEndpoints.getState().add(remoteEndpoint(remote, 'Remote'));
 
             return connectFakeMachine(there, remote);
         });

@@ -18,6 +18,7 @@ import {
     ZoomOut
 } from 'lucide-react';
 import { type CommandSpec } from '@/commands/types';
+import { canStepChatTextSize } from '@/state/chat-text-size';
 
 export const CHAT_COMMANDS = {
     'chat-new': {
@@ -61,7 +62,7 @@ export const CHAT_COMMANDS = {
             group: 'zoom',
             order: 50,
             when: (context) => context.chatTextSize !== null,
-            enabled: (context) => context.chatTextSize !== null && context.chatTextSize < 3
+            enabled: (context) => context.chatTextSize !== null && canStepChatTextSize(context.chatTextSize, 1)
         }
     },
     'chat-text-smaller': {
@@ -74,7 +75,7 @@ export const CHAT_COMMANDS = {
             group: 'zoom',
             order: 60,
             when: (context) => context.chatTextSize !== null,
-            enabled: (context) => context.chatTextSize !== null && context.chatTextSize > 0
+            enabled: (context) => context.chatTextSize !== null && canStepChatTextSize(context.chatTextSize, -1)
         }
     },
     /* No key here: Alt+Up and Alt+Down are the Go menu's node rows, and the canvas listener steps the

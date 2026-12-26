@@ -1,5 +1,6 @@
+import { centerOf } from '@adecore/utils/geometry';
 import { LINE_GRID } from '@/canvas-model/line-geometry';
-import { overlapSpan, snapToGrid, type Point, type Rect } from '@/canvas-model/math';
+import { containsPoint, overlapSpan, snapToGrid, type Point, type Rect } from '@/canvas-model/math';
 
 export interface GapNode extends Rect {
     id: string;
@@ -15,18 +16,11 @@ export interface EditableGap {
     axis: 'x' | 'y';
     start: number;
     end: number;
-    position: number;
     shared: boolean;
     minimum: number;
     moves: { id: string; factor: number }[];
     fixed: string[];
     gridOnly?: boolean;
-}
-
-function containsCenter(group: GapNode, node: GapNode): boolean {
-    const x = node.x + node.w / 2;
-    const y = node.y + node.h / 2;
-    return x >= group.x && x <= group.x + group.w && y >= group.y && y <= group.y + group.h;
 }
 
 export function parentGroupOf(node: GapNode, nodes: readonly GapNode[]): string | null {
@@ -41,7 +35,7 @@ export function parentGroupOf(node: GapNode, nodes: readonly GapNode[]): string 
 
         const candidateArea = group.w * group.h;
 
-        if (!(candidateArea > ownArea) || !containsCenter(group, node)) {
+        if (!(candidateArea > ownArea) || !containsPoint(group, centerOf(node))) {
             continue;
         }
 
@@ -64,7 +58,7 @@ function gapBetween(first: GapNode, second: GapNode, axis: 'x' | 'y'): Omit<Edit
     if (!overlap || end < start) {
         return null;
     }
-    return { id: `${axis}:${first.id}:${second.id}`, from: first.id, to: second.id, axis, start, end, position: (overlap.low + overlap.high) / 2 };
+    return { id: `${axis}:${first.id}:${second.id}`, from: first.id, to: second.id, axis, start, end };
 }
 
 function shareEqualGaps(gaps: EditableGap[], nodes: readonly GapNode[]): void {
@@ -118,6 +112,24 @@ function shareEqualGaps(gaps: EditableGap[], nodes: readonly GapNode[]): void {
     }
 }
 
+/* The first index `isBefore` is false for, where it holds for a run of indexes from the start and none after. */
+function firstIndex(length: number, isBefore: (index: number) => boolean): number {
+    let low = 0;
+    let high = length;
+
+    while (low < high) {
+        const middle = low + Math.floor((high - low) / 2);
+
+        if (isBefore(middle)) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+
+    return low;
+}
+
 function unselectedGaps(nodes: readonly GapNode[]): EditableGap[] {
     const levels = new Map<string | null, GapNode[]>();
     const groups = nodes.filter((node) => node.kind === 'group');
@@ -130,7 +142,6 @@ function unselectedGaps(nodes: readonly GapNode[]): EditableGap[] {
     }
     const result: EditableGap[] = [];
     for (const siblings of levels.values()) {
-        let byId: Map<string, GapNode> | null = null;
         for (const axis of ['x', 'y'] as const) {
             const size = axis === 'x' ? 'w' : 'h';
             const ordered = siblings.length < 32 ? null : siblings.toSorted((first, second) => first[axis] - second[axis]);
@@ -145,75 +156,33 @@ function unselectedGaps(nodes: readonly GapNode[]): EditableGap[] {
 
             for (const first of siblings) {
                 const start = first[axis] + first[size];
-                let begin = 0;
-
-                if (ordered !== null) {
-                    let end = ordered.length;
-
-                    while (begin < end) {
-                        const middle = begin + Math.floor((end - begin) / 2);
-
-                        if (ordered[middle]![axis] < start) {
-                            begin = middle + 1;
-                        } else {
-                            end = middle;
-                        }
-                    }
-                }
-
-                let nearest: ReturnType<typeof gapBetween> = null;
+                const begin = ordered === null ? 0 : firstIndex(ordered.length, (index) => ordered[index]![axis] < start);
+                let nearest: { gap: NonNullable<ReturnType<typeof gapBetween>>; second: GapNode } | null = null;
 
                 for (let index = begin; index < candidates.length; index++) {
                     const second = candidates[index]!;
 
-                    if (ordered !== null && nearest !== null && second[axis] > nearest.end) {
+                    if (ordered !== null && nearest !== null && second[axis] > nearest.gap.end) {
                         break;
                     }
 
-                    if (first.id === second.id || second[axis] < start || (nearest !== null && second[axis] > nearest.end)) {
+                    if (first.id === second.id || second[axis] < start || (nearest !== null && second[axis] > nearest.gap.end)) {
                         continue;
                     }
                     const gap = gapBetween(first, second, axis);
-                    if (gap && (nearest === null || gap.end < nearest.end || (gap.end === nearest.end && gap.id.localeCompare(nearest.id) < 0))) {
-                        nearest = gap;
+                    if (gap && (nearest === null || gap.end < nearest.gap.end || (gap.end === nearest.gap.end && gap.id.localeCompare(nearest.gap.id) < 0))) {
+                        nearest = { gap, second };
                     }
                 }
                 if (!nearest) {
                     continue;
                 }
-                const gap = nearest;
-                if (siblings.length >= 32 && byId === null) {
-                    byId = new Map();
-
-                    for (const node of siblings) {
-                        // Match find's first occurrence if ids are repeated.
-                        if (!byId.has(node.id)) {
-                            byId.set(node.id, node);
-                        }
-                    }
-                }
-
-                const second = (byId === null ? siblings.find((node) => node.id === gap.to) : byId.get(gap.to))!;
+                const { gap, second } = nearest;
                 const cross = axis === 'x' ? 'y' : 'x';
                 const crossSize = axis === 'x' ? 'h' : 'w';
                 const low = Math.max(first[cross], second[cross]);
                 const high = Math.min(first[cross] + first[crossSize], second[cross] + second[crossSize]);
-                let blockerStart = 0;
-
-                if (ends !== undefined) {
-                    let end = ends.length;
-
-                    while (blockerStart < end) {
-                        const middle = blockerStart + Math.floor((end - blockerStart) / 2);
-
-                        if (ends[middle]! <= gap.start) {
-                            blockerStart = middle + 1;
-                        } else {
-                            end = middle;
-                        }
-                    }
-                }
-
+                const blockerStart = ends === undefined ? 0 : firstIndex(ends.length, (index) => ends[index]! <= gap.start);
                 let blocked = false;
 
                 for (let index = blockerStart; index < candidates.length; index++) {
@@ -331,26 +300,23 @@ export function editableGaps(nodes: readonly GapNode[], selection: readonly stri
         }
         const ordered = [...picked].sort((first, second) => first[axis] - second[axis] || first.id.localeCompare(second.id));
         const gaps = ordered.slice(1).map((node, index) => gapBetween(ordered[index]!, node, axis));
-        if (gaps.some((gap) => gap === null)) {
+        if (!gaps.every((gap) => gap !== null)) {
             continue;
         }
-        const measured = gaps.map((gap) => gap!.end - gap!.start);
+        const measured = gaps.map((gap) => gap.end - gap.start);
         const size = axis === 'x' ? 'w' : 'h';
         if (
             siblings.some(
                 (node) =>
                     !selection.includes(node.id) &&
                     overlapSpan(node[cross], node[crossSize], crossLow, crossHigh - crossLow) !== null &&
-                    gaps.some((gap) => node[axis] < gap!.end && node[axis] + node[size] > gap!.start)
+                    gaps.some((gap) => node[axis] < gap.end && node[axis] + node[size] > gap.start)
             )
         ) {
             continue;
         }
         const shared = gaps.length > 1 && measured.every((value) => Math.round(value) === Math.round(measured[0]!));
         for (const [index, gap] of gaps.entries()) {
-            if (!gap) {
-                continue;
-            }
             result.push({
                 ...gap,
                 shared,

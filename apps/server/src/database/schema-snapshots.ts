@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import type { CheckInfo, ColumnInfo, SchemaInfo, ServerInfo, StatementResult, TableInfo, TableStructure, TriggerInfo } from '@adecore/database/protocol';
+import { Serializer } from '@adecore/utils/async';
 import type { DatabaseConnection } from '@ruimte/contracts';
-import { errorText } from '../error-text.ts';
+import { escapeRegExp } from '../escape-reg-exp.ts';
 import type { SnapshotFacts } from '../language/sql-file-context.ts';
 import { openConfig } from './agent-databases.ts';
 import { inOwnedSession, type DatabaseCalls, type SessionCall } from './owned-session.ts';
@@ -30,14 +31,14 @@ interface SchemaSnapshotsOptions {
     /* The password a client handed over for a connection as it points now; null without one. */
     passwordOf(projectId: string, connectionId: string, target: string): string | null;
     now?: () => Date;
-    limitMs?: number;
 }
 
-/* Why a snapshot could not be taken, in words a person or an agent reads. */
-class SnapshotError extends Error {}
-
 /* A read that was stopped at its limit, which a second read right after it would run into as well. */
-class SnapshotLimitError extends SnapshotError {}
+class SnapshotLimitError extends Error {}
+
+function forgotten(connection: DatabaseConnection): Error {
+    return new Error(`${connection.name} was removed while its schema was being read`);
+}
 
 /* A name as one segment of a path that a glob reads as itself: what `encodeURIComponent` leaves of a glob's own characters is encoded as well. */
 function segmentOf(name: string): string {
@@ -65,10 +66,6 @@ export function generationOf(ddl: string | null, name: string): { generated: 'st
     const kind = /\bVIRTUAL\b/i.test(line) ? 'virtual' : 'stored';
     const expression = /\bAS\s*\((.*)\)\s*(?:VIRTUAL|STORED|PERSISTENT)\b/i.exec(line)?.[1]?.trim();
     return { generated: kind, ...(expression === undefined || expression === '' ? {} : { generationExpression: expression }) };
-}
-
-function escapeRegExp(text: string): string {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function column(info: ColumnInfo, ordinal: number, ddl: string | null): Record<string, unknown> {
@@ -104,7 +101,7 @@ function trigger(info: TriggerInfo, table: string): Record<string, unknown> {
     return { name: info.name, table, timing: info.timing.toLowerCase(), events: [info.event.toLowerCase()] };
 }
 
-export function tableOf(info: TableInfo, structure: TableStructure): Record<string, unknown> {
+function tableOf(info: TableInfo, structure: TableStructure): Record<string, unknown> {
     const primary = structure.indexes.find((index) => index.primary);
     const unique = structure.indexes.filter((index) => index.unique && !index.primary);
     const definition = info.kind === 'view' ? viewQueryOf(structure.ddl) : undefined;
@@ -181,12 +178,15 @@ function factsOf(path: string, connectionId: string, database: string | null, te
  * read only with the password a client handed over, and holds names, types, keys and comments, never a
  * credential and never a row. A file is written whole through a rename and only when what it says changed,
  * so a server that watches it reads it again only then. Takes of one target never run side by side: one
- * asked for while another runs follows it once, unless that one is stopped at its limit.
+ * asked for while another runs follows it once, unless that one is stopped at its limit. A take whose target
+ * is forgotten meanwhile fails and writes nothing.
  */
 export class SchemaSnapshots {
     private readonly options: SchemaSnapshotsOptions;
     private readonly running = new Map<string, Promise<SnapshotFacts>>();
     private readonly queued = new Map<string, Promise<SnapshotFacts>>();
+    // Writing and removing take turns, so a removal never runs through the middle of a write.
+    private readonly files = new Serializer();
 
     constructor(options: SchemaSnapshotsOptions) {
         this.options = options;
@@ -218,14 +218,20 @@ export class SchemaSnapshots {
         return found.sort((a, b) => a.path.localeCompare(b.path));
     }
 
+    /* The connections of a project being read right now; `list` does not have one whose first snapshot is still under way. */
+    taking(projectId: string): string[] {
+        const folder = join(this.options.root, segmentOf(projectId)) + sep;
+        return [...this.running.keys()].filter((path) => path.startsWith(folder)).map((path) => decodeURIComponent(basename(dirname(path))));
+    }
+
     /* A connection that left the project takes its snapshots along. */
-    async forget(projectId: string, connectionId: string): Promise<void> {
-        await rm(this.connectionFolder(projectId, connectionId), { recursive: true, force: true });
+    forget(projectId: string, connectionId: string): Promise<void> {
+        return this.forgetFolder(this.connectionFolder(projectId, connectionId));
     }
 
     /* A project deleted for good takes the snapshots of every connection along; closing one keeps them. */
-    async forgetProject(projectId: string): Promise<void> {
-        await rm(join(this.options.root, segmentOf(projectId)), { recursive: true, force: true });
+    forgetProject(projectId: string): Promise<void> {
+        return this.forgetFolder(join(this.options.root, segmentOf(projectId)));
     }
 
     /*
@@ -242,6 +248,9 @@ export class SchemaSnapshots {
             let queued = this.queued.get(key);
             if (queued === undefined) {
                 const follow = (error?: unknown): Promise<SnapshotFacts> => {
+                    if (this.queued.get(key) !== queued) {
+                        throw forgotten(connection);
+                    }
                     this.queued.delete(key);
                     if (error instanceof SnapshotLimitError) {
                         throw error;
@@ -253,8 +262,11 @@ export class SchemaSnapshots {
             }
             return queued;
         }
-        const work = this.write(projectId, connection, database).finally(() => {
-            this.running.delete(key);
+        const wanted = (): boolean => this.running.get(key) === work;
+        const work = this.write(projectId, connection, database, wanted).finally(() => {
+            if (wanted()) {
+                this.running.delete(key);
+            }
         });
         this.running.set(key, work);
         return work;
@@ -264,9 +276,29 @@ export class SchemaSnapshots {
         return join(this.options.root, segmentOf(projectId), segmentOf(connectionId));
     }
 
-    private async write(projectId: string, connection: DatabaseConnection, database: string | null): Promise<SnapshotFacts> {
+    /* A take that no longer finds itself in `running` or `queued` knows that its target was forgotten. */
+    private forgetFolder(folder: string): Promise<void> {
+        for (const takes of [this.running, this.queued]) {
+            for (const path of takes.keys()) {
+                if (path.startsWith(folder + sep)) {
+                    takes.delete(path);
+                }
+            }
+        }
+        return this.files.run(() => rm(folder, { recursive: true, force: true }));
+    }
+
+    private async write(projectId: string, connection: DatabaseConnection, database: string | null, wanted: () => boolean): Promise<SnapshotFacts> {
         const snapshot = await this.read(projectId, connection, database);
-        const path = this.pathOf(projectId, { connectionId: connection.id, database });
+        return this.files.run(async () => {
+            if (!wanted()) {
+                throw forgotten(connection);
+            }
+            return this.store(this.pathOf(projectId, { connectionId: connection.id, database }), connection, database, snapshot);
+        });
+    }
+
+    private async store(path: string, connection: DatabaseConnection, database: string | null, snapshot: Record<string, unknown>): Promise<SnapshotFacts> {
         const text = `${JSON.stringify(snapshot, null, 2)}\n`;
         const before = await readFile(path, 'utf8').catch(() => null);
         const unchanged = before !== null && comparable(before) === comparable(text);
@@ -278,46 +310,42 @@ export class SchemaSnapshots {
         }
         const facts = factsOf(path, connection.id, database, unchanged ? before : text);
         if (facts === null) {
-            throw new SnapshotError(`The snapshot of ${connection.name} could not be read back`);
+            throw new Error(`The snapshot of ${connection.name} could not be read back`);
         }
         return facts;
     }
 
     /* What a connection holds, read on a read-only session that is closed before this answers. */
     private async read(projectId: string, connection: DatabaseConnection, database: string | null): Promise<Record<string, unknown>> {
-        const limit = this.options.limitMs ?? SNAPSHOT_LIMIT_MS;
         const config = openConfig(connection, (target) => this.options.passwordOf(projectId, connection.id, target));
-        try {
-            return await inOwnedSession(
-                {
-                    service: this.options.service,
-                    owner: `snapshot:${projectId}:${randomUUID()}`,
-                    connection: { ...config, readOnly: true },
-                    limitMs: limit,
-                    fail: (method, error, timedOut) => {
-                        if (timedOut) {
-                            throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${limit / 1000} s and was stopped`);
-                        }
-                        if (method === 'open' && error.code === 'auth-failed') {
-                            throw new SnapshotError(
-                                `${connection.name} needs a password this machine does not have; open the connection in the app, which hands it over`
-                            );
-                        }
-                        throw new SnapshotError(`${connection.name}: ${error.message}`);
+
+        return inOwnedSession(
+            {
+                service: this.options.service,
+                owner: `snapshot:${projectId}:${randomUUID()}`,
+                connection: { ...config, readOnly: true },
+                limitMs: SNAPSHOT_LIMIT_MS,
+                fail: (method, error, timedOut) => {
+                    if (timedOut) {
+                        throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${SNAPSHOT_LIMIT_MS / 1000} s and was stopped`);
                     }
-                },
-                (call, server) => this.snapshotOf(connection, database, server, call)
-            );
-        } catch (error) {
-            throw error instanceof SnapshotError ? error : new SnapshotError(errorText(error));
-        }
+
+                    if (method === 'open' && error.code === 'auth-failed') {
+                        throw new Error(`${connection.name} needs a password this machine does not have; open the connection in the app, which hands it over`);
+                    }
+
+                    throw new Error(`${connection.name}: ${error.message}`);
+                }
+            },
+            (call, server) => this.snapshotOf(connection, database, server, call)
+        );
     }
 
     private async snapshotOf(connection: DatabaseConnection, database: string | null, server: ServerInfo, call: SessionCall): Promise<Record<string, unknown>> {
         const { schemas } = await call<{ schemas: SchemaInfo[] }>('schemas', {});
         const names = database === null ? schemas.filter((schema) => !schema.system).map((schema) => schema.name) : [database];
         if (database !== null && !schemas.some((schema) => schema.name === database)) {
-            throw new SnapshotError(`${connection.name} has no database ${database}`);
+            throw new Error(`${connection.name} has no database ${database}`);
         }
         const mysql = server.flavor !== 'sqlite' ? await this.serverSettings(call) : {};
         const read: Record<string, unknown>[] = [];

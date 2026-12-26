@@ -7,6 +7,7 @@ import { isWithin } from '@adecore/utils/path';
 import { startDatabaseOf, type DatabaseAgentAccess, type DatabaseConnection } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import { realOrSelf } from '../disk/real-path.ts';
+import { errorText } from '../error-text.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { DatabaseAccessStore } from './agent-access.ts';
 import type { DatabasePasswords } from './agent-passwords.ts';
@@ -32,6 +33,8 @@ interface UiDatabaseGrant {
     id: string;
     target: string;
     access: DatabaseAgentAccess;
+    /* Whether this machine held a password for it at that moment; absent in access kept before this was noted. */
+    password?: boolean;
 }
 
 /* A connection as an agent sees it: never with a password. */
@@ -74,10 +77,7 @@ interface AgentDatabasesOptions {
     passwords: DatabasePasswords;
     /* The folder of the machine's Chats project, which has no databases of its own. */
     scratchFolder: string;
-    limitMs?: number;
 }
-
-type MysqlConfig = Record<string, unknown> & { engine: 'mysql' };
 
 function refuse(code: string, message: string, lines: string[] = []): never {
     throw new DatabaseAgentError(code, message, lines);
@@ -85,7 +85,7 @@ function refuse(code: string, message: string, lines: string[] = []): never {
 
 /* What leads a connection somewhere and logs it in, so a password handed over for one never goes to another. */
 export function connectionTarget(config: DatabaseConnection['config']): string {
-    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config as Record<string, unknown>;
+    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config;
     return JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
 }
 
@@ -93,15 +93,14 @@ function describeTarget(config: DatabaseConnection['config']): string {
     if (config.engine === 'sqlite') {
         return config.path;
     }
-    const mysql = config as MysqlConfig;
     const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-    const tunnel = mysql.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
-    const database = text(mysql.database) === '' ? '' : `/${text(mysql.database)}`;
-    const user = text(mysql.user);
+    const tunnel = config.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
+    const database = text(config.database) === '' ? '' : `/${text(config.database)}`;
+    const user = text(config.user);
     if (tunnel?.kind === 'docker') {
         return `${user}@docker:${text(tunnel.container)}:${tunnel.port ?? 3306}${database}`;
     }
-    const server = text(mysql.socket) !== '' ? text(mysql.socket) : `${text(mysql.host)}:${typeof mysql.port === 'number' ? mysql.port : 3306}`;
+    const server = text(config.socket) !== '' ? text(config.socket) : `${text(config.host)}:${typeof config.port === 'number' ? config.port : 3306}`;
     const through = tunnel?.kind === 'ssh' ? ` through ssh ${tunnel.user ? `${tunnel.user}@` : ''}${text(tunnel.host)}` : '';
     return `${user}@${server}${database}${through}`;
 }
@@ -127,7 +126,7 @@ function failure(error: DatabaseError): never {
  * and with the password a client handed over for exactly where the connection points now.
  */
 export function openConfig(connection: DatabaseConnection, passwordOf: (target: string) => string | null): Record<string, unknown> {
-    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config as Record<string, unknown>;
+    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config;
     if (connection.config.engine === 'sqlite') {
         return stored;
     }
@@ -144,11 +143,9 @@ export function openConfig(connection: DatabaseConnection, passwordOf: (target: 
 export class AgentDatabases {
     private readonly options: AgentDatabasesOptions;
     private readonly sinks = new ClientSinks();
-    private readonly limitMs: number;
 
     constructor(options: AgentDatabasesOptions) {
         this.options = options;
-        this.limitMs = options.limitMs ?? AGENT_DATABASE_LIMIT_MS;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -241,11 +238,19 @@ export class AgentDatabases {
         if (place.folder === this.options.scratchFolder) {
             return [];
         }
+        // A capture that fails denies the reply every source for good, the git and file ones included.
+        const connections = await this.connectionsOf(place).catch((error: unknown) => {
+            console.error(`The databases of project ${place.projectId} could not be read for a UI block:`, errorText(error));
+
+            return [];
+        });
+
         return Promise.all(
-            (await this.connectionsOf(place)).map(async (connection) => ({
+            connections.map(async (connection) => ({
                 id: connection.id,
                 target: this.uiTarget(connection),
-                access: await this.levelOf(place.projectId, connection)
+                access: await this.levelOf(place.projectId, connection),
+                password: this.options.passwords.passwordOf(place.projectId, connection.id, connectionTarget(connection.config)) !== null
             }))
         );
     }
@@ -419,7 +424,10 @@ export class AgentDatabases {
             .digest('hex');
     }
 
-    /* A UI read holds only while the connection is still the one captured and still readable, with its password in memory. */
+    /*
+     * A UI read holds only while the connection is still the one captured and still readable. One known to
+     * have a password needs it in memory; any other opens without one, and the server decides.
+     */
     private async checkUiGrant(place: DatabasePlace, connection: DatabaseConnection, grants: readonly UiDatabaseGrant[]): Promise<void> {
         const original = grants.find((grant) => grant.id === connection.id);
         if (
@@ -431,7 +439,7 @@ export class AgentDatabases {
             refuse('database-access-off', 'This database was not readable for the agent that wrote this, or is no longer readable.');
         }
         const { password } = await this.configFor(place, connection, 'read');
-        if (connection.config.engine === 'mysql' && !password) {
+        if (connection.config.engine === 'mysql' && !password && (original.password || connection.config.password)) {
             refuse('database-locked', 'This machine no longer holds the password for this database.');
         }
     }
@@ -502,10 +510,13 @@ export class AgentDatabases {
                 service: this.options.service,
                 owner: `agent:${caller}:${randomUUID()}`,
                 connection: config,
-                limitMs: this.limitMs,
+                limitMs: AGENT_DATABASE_LIMIT_MS,
                 fail: (method, error, timedOut) => {
                     if (timedOut) {
-                        refuse('database-timeout', `The call took longer than ${this.limitMs / 1000} s and was stopped; narrow the query or add a LIMIT`);
+                        refuse(
+                            'database-timeout',
+                            `The call took longer than ${AGENT_DATABASE_LIMIT_MS / 1000} s and was stopped; narrow the query or add a LIMIT`
+                        );
                     }
                     if (method === 'open' && error.code === 'auth-failed' && connection.config.engine === 'mysql' && !password) {
                         refuse(

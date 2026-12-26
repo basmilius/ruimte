@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
-import { adecore, compactFixture, seeded } from './adecore-port.ts';
+import { adecore, compactFixture, pickBy, seeded } from './adecore-port.ts';
 
 /*
  * The cases the phone's three-way merge is held to, with the answer `@adecore/merge` gives. The daemon answers
@@ -74,6 +74,7 @@ const words = ['alpha', 'beta', 'gamma', 'delta', '', '}', 'return x;', 'café',
 
 function mutate(random: () => number, lines: string[], rate: number, pool: string[]): string[] {
     const result: string[] = [];
+    const pick = pickBy(random);
 
     for (const line of lines) {
         const roll = random();
@@ -83,12 +84,12 @@ function mutate(random: () => number, lines: string[], rate: number, pool: strin
         }
 
         if (roll < (rate * 2) / 3) {
-            result.push(pool[Math.floor(random() * pool.length)]!);
+            result.push(pick(pool));
             continue;
         }
 
         if (roll < rate) {
-            result.push(line, pool[Math.floor(random() * pool.length)]!);
+            result.push(line, pick(pool));
             continue;
         }
 
@@ -100,12 +101,13 @@ function mutate(random: () => number, lines: string[], rate: number, pool: strin
 
 function generated(): Triple[] {
     const random = seeded(2026);
+    const pick = pickBy(random);
     const triples: Triple[] = [];
 
     for (let index = 0; index < 200; index += 1) {
         const size = Math.floor(random() * 40);
         const pool = index % 3 === 0 ? words.slice(0, 4) : words;
-        const base = Array.from({ length: size }, () => pool[Math.floor(random() * pool.length)]!);
+        const base = Array.from({ length: size }, () => pick(pool));
         const rate = 0.05 + random() * 0.4;
 
         triples.push({ base, ours: mutate(random, base, rate, pool), theirs: mutate(random, base, rate, pool) });

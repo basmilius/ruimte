@@ -310,7 +310,7 @@ struct UiNodeView: View {
         case "Compare": UiCompareView(node: node)
         case "Model": UiModelView(node: node)
         case "Sources": UiSourcesView(node: node, context: context)
-        case "Source": UiSourceView(node: node, number: nil, context: context)
+        case "Source": UiSourceView(node: node, number: nil)
         case "File", "Commit", "Node": UiLinkRow(node: node, context: context)
         case "Diff": UiDiffView(node: node, context: context)
         case "Changes": UiChangesView(node: node, context: context)
@@ -406,11 +406,14 @@ struct UiFlowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // The bounds are only as wide as the widest row, so rows laid out to them could break where the measured ones
+        // did not.
+        let width = proposal.width ?? .infinity
         var y = bounds.minY
-        for row in arrange(width: bounds.width, subviews: subviews) {
+        for row in arrange(width: width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(bounds.width), height: nil))
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(width), height: nil))
                 subviews[index].place(
                     at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing

@@ -1,12 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { abortOperation, resolveConflict } from './conflict.ts';
-import { gitIn, initRepo, NO_WORKTREE_AGENTS } from './test-repo.ts';
+import { gitIn, initRepo, NO_WORKTREE_AGENTS, testWorktrees } from './test-repo.ts';
 import { WorktreeMerge } from './worktree-merge.ts';
-import { Worktrees } from './worktrees.ts';
+import * as submodules from './worktree-submodules.ts';
+import type { Worktrees } from './worktrees.ts';
 
 // `git submodule` is a shell script, whose start alone can take a slow Windows runner past a unit test's five seconds.
 let root: string;
@@ -34,14 +35,7 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-    worktrees = new Worktrees(
-        join(root, `home-${++made}`),
-        NO_WORKTREE_AGENTS,
-        () => 1,
-        () => null,
-        undefined,
-        async () => ({ repos: [], truncated: false })
-    );
+    worktrees = testWorktrees(join(root, `home-${++made}`), async () => ({ repos: [], truncated: false }));
 });
 
 test('a worktree gets the submodules the main checkout initialized, offline, pushing where the original pushes, on its branch', async () => {
@@ -53,6 +47,36 @@ test('a worktree gets the submodules the main checkout initialized, offline, pus
     expect((await gitIn(lib, ['remote', 'get-url', 'origin'])).trim()).toBe(join(root, 'lib'));
     expect((await gitIn(lib, ['branch', '--show-current'])).trim()).toBe('feature');
     expect(await fileExists(join(worktree.path, 'docs', 'docs.txt'))).toBe(false);
+});
+
+test('a submodule that could not be given a push address of its own is named, however git calls the remote it was cloned from', async () => {
+    const config = join(root, 'remote-name.gitconfig');
+    const own = process.env.GIT_CONFIG_GLOBAL;
+    await writeFile(config, '[clone]\n\tdefaultRemoteName = upstream\n');
+    process.env.GIT_CONFIG_GLOBAL = config;
+
+    try {
+        expect((await worktrees.add(app, 'renamed-remote', { madeBy: 'verb' })).skipped?.sort()).toEqual(['docs', 'lib']);
+    } finally {
+        if (own === undefined) {
+            delete process.env.GIT_CONFIG_GLOBAL;
+        } else {
+            process.env.GIT_CONFIG_GLOBAL = own;
+        }
+    }
+});
+
+test('a branch without a common ancestor is not merged where a submodule pointer may have moved unseen', async () => {
+    const { worktree } = await worktrees.add(app, 'unrelated', { madeBy: 'verb' });
+    const alone = (await gitIn(worktree.path, ['commit-tree', 'HEAD^{tree}', '-m', 'alone'])).trim();
+    await gitIn(worktree.path, ['reset', '--quiet', '--hard', alone]);
+
+    await expect(
+        new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+            { repo: app, path: worktree.path, actionId: 'merge-unrelated', strategy: 'rebase' },
+            () => undefined
+        )
+    ).rejects.toMatchObject({ code: 'git-failed', message: expect.stringContaining('could not be read, so nothing was merged') });
 });
 
 test('a commit in a submodule is work, and a clean worktree with submodules is removed', async () => {
@@ -69,6 +93,107 @@ test('a commit in a submodule is work, and a clean worktree with submodules is r
 
     expect(await fileExists(clean.path)).toBe(false);
     expect((await gitIn(app, ['config', '--get', 'submodule.lib.url'])).trim()).toBe(join(root, 'lib'));
+});
+
+test('a file saved in a submodule after the count but before the removal is refused, and the submodule keeps it', async () => {
+    const { worktree } = await worktrees.add(app, 'late', { madeBy: 'verb' });
+    const lib = join(worktree.path, 'lib');
+    const clear = submodules.clearSubmodules;
+    const spy = spyOn(submodules, 'clearSubmodules').mockImplementation(async (path, force) => {
+        await writeFile(join(lib, 'late.md'), 'late\n');
+
+        return await clear(path, force);
+    });
+
+    try {
+        await expect(worktrees.remove(app, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+        expect(await readFile(join(lib, 'late.md'), 'utf8')).toBe('late\n');
+
+        await worktrees.remove(app, worktree.path, { force: true });
+        expect(await fileExists(worktree.path)).toBe(false);
+    } finally {
+        spy.mockRestore();
+    }
+});
+
+describe('beside a submodule commit that .gitmodules does not name', () => {
+    let stray: string;
+
+    beforeAll(async () => {
+        stray = join(root, 'stray');
+        await initRepo(stray, { 'stray.txt': 'stray\n' });
+        await gitIn(stray, [...LOCAL, 'submodule', '--quiet', 'add', join(root, 'lib'), 'lib']);
+        await gitIn(stray, ['update-index', '--add', '--cacheinfo', `160000,${'d'.repeat(40)},unnamed`]);
+        await gitIn(stray, ['commit', '--quiet', '--message', 'submodules']);
+    });
+
+    test('a clean worktree is removed, and a commit only its submodule has is work', async () => {
+        const clean = (await worktrees.add(stray, 'clean', { madeBy: 'verb' })).worktree;
+        await worktrees.remove(stray, clean.path);
+        expect(await fileExists(clean.path)).toBe(false);
+
+        const { worktree } = await worktrees.add(stray, 'side', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await gitIn(lib, ['checkout', '--quiet', '-b', 'elsewhere']);
+        await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'elsewhere']);
+        await gitIn(lib, ['checkout', '--quiet', 'side']);
+
+        await expect(worktrees.remove(stray, worktree.path)).rejects.toMatchObject({ code: 'worktree-has-work' });
+    });
+
+    test('a commit in a submodule that lost its entry in .gitmodules is work', async () => {
+        const { worktree } = await worktrees.add(stray, 'unmapped', { madeBy: 'verb' });
+        const extra = join(worktree.path, 'extra');
+        await gitIn(worktree.path, [...LOCAL, 'submodule', '--quiet', 'add', join(root, 'lib'), 'extra']);
+        await gitIn(worktree.path, ['config', '--file', '.gitmodules', '--remove-section', 'submodule.extra']);
+        await gitIn(worktree.path, ['add', '.gitmodules']);
+        await gitIn(worktree.path, ['commit', '--quiet', '--message', 'extra without its entry']);
+        await gitIn(extra, ['checkout', '--quiet', '-b', 'elsewhere']);
+        await gitIn(extra, ['commit', '--quiet', '--allow-empty', '--message', 'only here']);
+        await gitIn(extra, ['checkout', '--quiet', '-']);
+
+        expect(await submodules.countOwnSubmoduleCommits(worktree.path, [stray])).toBe(1);
+    });
+
+    test('a submodule another checkout only links to is no copy of its own commits', async () => {
+        const { worktree } = await worktrees.add(stray, 'aliased', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'only here']);
+        const other = join(root, 'alias');
+        await mkdir(other);
+        await symlink(lib, join(other, 'lib'), 'dir');
+
+        expect(await submodules.countOwnSubmoduleCommits(worktree.path, [other])).toBe(1);
+    });
+
+    test('a forced removal leaves a checkout alone that a symlink on the way to a submodule leads to', async () => {
+        const { worktree } = await worktrees.add(stray, 'linked', { madeBy: 'verb' });
+        const outside = join(root, 'outside');
+        await initRepo(join(outside, 'lib'), { 'keep.txt': 'keep\n' });
+        await gitIn(worktree.path, ['update-index', '--add', '--cacheinfo', `160000,${'d'.repeat(40)},vendor/lib`]);
+        await symlink(outside, join(worktree.path, 'vendor'), 'dir');
+
+        await worktrees.remove(stray, worktree.path, { force: true });
+
+        expect(await fileExists(worktree.path)).toBe(false);
+        expect(await readFile(join(outside, 'lib', 'keep.txt'), 'utf8')).toBe('keep\n');
+    });
+
+    test('a merge that commits first brings the work in the submodule along', async () => {
+        const { worktree } = await worktrees.add(stray, 'edited', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await writeFile(join(lib, 'lib.txt'), 'edited\n');
+        await gitIn(lib, ['config', 'user.name', 'Ada']);
+        await gitIn(lib, ['config', 'user.email', 'a@a']);
+
+        await new WorktreeMerge(worktrees, NO_WORKTREE_AGENTS).merge(
+            { repo: stray, path: worktree.path, actionId: 'merge-stray', strategy: 'merge', commitFirst: true, subject: 'Change lib' },
+            () => undefined
+        );
+        const pointer = (await gitIn(stray, ['rev-parse', 'HEAD:lib'])).trim();
+
+        expect(await gitIn(join(stray, 'lib'), ['show', `${pointer}:lib.txt`])).toBe('edited\n');
+    });
 });
 
 describe('with ignore = all for the submodule', () => {

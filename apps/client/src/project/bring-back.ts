@@ -1,4 +1,5 @@
 import type { GitFetchBundleResult } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { handOff, type BundleSource, type BundleTarget } from '@/project/bundle-transfer';
 import type { Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -23,7 +24,7 @@ interface BringBackRequest {
 export async function bringBack(request: BringBackRequest): Promise<GitFetchBundleResult & { name: string }> {
     const status = await request.there.request('git.status', { cwd: request.cwd });
     if (!status.repo) {
-        throw new Error('The node does not work in a git checkout.');
+        throw new Error(i18next.t('project:error.noCheckout'));
     }
     const dirty = status.files.length > 0;
     const from = dirty ? 'files' : status.branch === null ? 'head' : 'branch';

@@ -1,5 +1,5 @@
 import { ProjectLocalSchema, type ProjectLocal, type ProjectViewLocal } from '@ruimte/contracts';
-import { endpointKey, isOfEndpoint } from '@/state/keys';
+import { dropEndpoint, endpointKey } from '@/state/keys';
 
 const CLIENT_LOCAL_KEY = 'ruimte.local';
 
@@ -137,28 +137,9 @@ export function dropClientLocal(storage: ClientLocalStorage | null, endpointId: 
 /* A forgotten machine takes its projects with it, like every other row about it. */
 export function dropClientLocalOf(storage: ClientLocalStorage | null, endpointId: string): void {
     const rows = readRows(storage);
-    const kept = Object.fromEntries(Object.entries(rows).filter(([key]) => !isOfEndpoint(key, endpointId)));
+    const kept = dropEndpoint(rows, endpointId);
     if (Object.keys(kept).length !== Object.keys(rows).length) {
         writeRows(storage, kept);
-    }
-}
-
-/* An endpoint that moves onto its daemon id keeps where it stood in every project (`rekeyEndpoint`). */
-export function rekeyClientLocal(storage: ClientLocalStorage | null, oldId: string, newId: string): void {
-    const rows = readRows(storage);
-    let moved = false;
-    const next: ClientLocalRows = {};
-    for (const [key, row] of Object.entries(rows)) {
-        if (isOfEndpoint(key, oldId)) {
-            // Sliced rather than split, since an id from before daemon ids was an address, colon and all.
-            next[endpointKey(newId, key.slice(oldId.length + 1))] = row;
-            moved = true;
-        } else {
-            next[key] = row;
-        }
-    }
-    if (moved) {
-        writeRows(storage, next);
     }
 }
 

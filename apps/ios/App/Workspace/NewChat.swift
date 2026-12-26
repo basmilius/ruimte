@@ -52,7 +52,7 @@ final class NewChatModel {
                 accountFailure = error.localizedDescription
             }
             let limits =
-                (client as? MachineFeatures)?.answers(.usageLimits) == true
+                client.machineAnswers(.usageLimits)
                 ? try? await client.request(.usageLimits).decoded(as: UsageLimits.self) : nil
             try Task.checkCancellation()
             guard attempt == reads else { return }
@@ -75,8 +75,9 @@ final class NewChatModel {
 
     func account(for provider: String) -> String? {
         if let picked = choices[provider] { return picked }
-        let ordered = (client as? MachineFeatures)?.answers(.accountsReorder) == true
-        return preferences.account(machineID: machineID, provider: provider, accounts: accounts, ordered: ordered)
+        return preferences.account(
+            machineID: machineID, provider: provider, accounts: accounts,
+            ordered: client.machineAnswers(.accountsReorder))
     }
 
     func unavailable(_ entry: ProviderAccountEntry, project: JSONValue? = nil) -> String? {
@@ -137,16 +138,14 @@ final class NewChatModel {
             return picked
         }
         if let reason = refusal(provider: provider, project: project) { throw MachineClientError.invalid(reason) }
-        if choices[provider] == nil {
-            if project?["accounts"]?[provider] != nil { return nil }
-            if let remembered = account(for: provider),
-                let entry = accounts?.entries.first(where: { $0.id == remembered }),
-                unavailable(entry, project: project) != nil
-            {
-                return nil
-            }
+        if project?["accounts"]?[provider] != nil { return nil }
+        let remembered = account(for: provider)
+        if let entry = accounts?.entries.first(where: { $0.id == remembered }),
+            unavailable(entry, project: project) != nil
+        {
+            return nil
         }
-        return account(for: provider)
+        return remembered
     }
 
     func start(provider: String) async -> NewChatPlace? {
@@ -186,8 +185,6 @@ enum NewChat {
         }
         return error.localizedDescription
     }
-
-    static func isChats(_ summary: ProjectSummary) -> Bool { summary.isChats }
 }
 
 struct NewChatSheet: View {
@@ -289,67 +286,16 @@ struct NewChatSheet: View {
 }
 
 struct NewChatRow: View {
-    let machines: [Machine]
-    var capsule = false
-    let start: (Machine) -> Void
+    let start: () -> Void
 
     var body: some View {
-        if machines.count == 1, let machine = machines.first {
-            Button {
-                start(machine)
-            } label: {
-                label
-            }
-            .modifier(NewChatRowStyle(capsule: capsule))
-            .accessibilityIdentifier("projects.newChat")
-        } else if !machines.isEmpty {
-            Menu {
-                MobileSection("On which machine?") {
-                    ForEach(machines, id: \.id) { machine in
-                        Button(machine.name, lucideIcon: machine.icon?.value ?? "server") { start(machine) }
-                    }
-                }
-            } label: {
-                label
-            }
-            .modifier(NewChatRowStyle(capsule: capsule))
-            .accessibilityIdentifier("projects.newChat")
-        }
-    }
-
-    @ViewBuilder private var label: some View {
-        if capsule {
-            ProjectsCapsuleLabel(title: String(localized: "New chat"), icon: "message-square-plus")
-        } else {
+        Button(action: start) {
             ChatsRowLabel(
                 title: String(localized: "New chat"), detail: String(localized: "A question or quick task"),
                 icon: "message-square-plus")
         }
-    }
-}
-
-private struct NewChatRowStyle: ViewModifier {
-    let capsule: Bool
-
-    func body(content: Content) -> some View {
-        if capsule {
-            content.menuStyle(.button).buttonStyle(.mobileCapsule)
-        } else {
-            content.modifier(MobileSidebarRow())
-        }
-    }
-}
-
-struct ProjectsCapsuleLabel: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: MobileSpacing.small) {
-            Image(lucide: icon, size: 16).accessibilityHidden(true)
-            Text(title)
-        }
-        .frame(maxWidth: .infinity)
+        .modifier(MobileSidebarRow())
+        .accessibilityIdentifier("projects.newChat")
     }
 }
 

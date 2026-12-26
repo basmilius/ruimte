@@ -38,13 +38,11 @@ const DEPENDENCY_SECTIONS = ['dependencies', 'devDependencies', 'optionalDepende
 
 /* The default catalog of the root `package.json`, which a published package cannot read. */
 export function catalogOf(root: Manifest): Record<string, string> {
-    const workspaces = root.workspaces as string[] | { catalog?: Record<string, string> } | undefined;
-
-    return Array.isArray(workspaces) ? {} : (workspaces?.catalog ?? {});
+    return (root.workspaces as { catalog?: Record<string, string> } | undefined)?.catalog ?? {};
 }
 
 /* `npm publish` does not know the `catalog:` protocol, so each reference becomes the version the catalog holds. */
-export function resolveCatalog(source: Manifest, catalog: Record<string, string>): Manifest {
+function resolveCatalog(source: Manifest, catalog: Record<string, string>): Manifest {
     const resolved: Manifest = { ...source };
 
     for (const section of DEPENDENCY_SECTIONS) {

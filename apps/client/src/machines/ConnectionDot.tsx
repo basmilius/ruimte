@@ -1,32 +1,14 @@
-import { Tooltip } from '@adecore/ui';
+import { Tooltip, useNow } from '@adecore/ui';
 import clsx from 'clsx';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isSlowLine, useConnectionDotShown } from '@/machines/connection-dot';
+import { CONNECTION_COLOR, isSlowLine, useConnectionDotShown } from '@/machines/connection-dot';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useServer } from '@/state/server';
 import { describeConnection, describeLastSeen, describeMachine, describePing, describeVersion, tooltipMachines } from '@/surface/connection-info';
-import type { ConnectionState, TransportStatus } from '@/transport/index';
+import type { ConnectionState } from '@/transport/index';
 import { pingNow, useLatency } from '@/transport/ping';
 import { useConnectedEndpoints, useConnection, useEndpointConnection, useLastSeenAt } from '@/transport/status';
-
-const COLOR: Record<TransportStatus, string> = {
-    open: 'bg-status-idle',
-    connecting: 'bg-status-needs-you',
-    closed: 'bg-status-error'
-};
-
-function useCountdown(active: boolean): number {
-    const [now, setNow] = useState(() => Date.now());
-    useEffect(() => {
-        if (!active) {
-            return;
-        }
-        const timer = setInterval(() => setNow(Date.now()), 1000);
-        return () => clearInterval(timer);
-    }, [active]);
-    return now;
-}
 
 function MachineRow({ endpoint }: { endpoint: Endpoint }) {
     const connection = useEndpointConnection(endpoint.id);
@@ -34,7 +16,7 @@ function MachineRow({ endpoint }: { endpoint: Endpoint }) {
 
     return (
         <span className="flex w-full items-center gap-1.5">
-            <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', COLOR[connection.status])} />
+            <span className={clsx('h-1.5 w-1.5 shrink-0 rounded-full', CONNECTION_COLOR[connection.status])} />
             <span className="min-w-0 grow truncate text-text-muted">{endpoint.label}</span>
             <span className="shrink-0 text-text-faint">{describePing(latency)}</span>
         </span>
@@ -55,7 +37,7 @@ function ConnectionDetails({ connection }: { connection: ConnectionState }) {
     const reachability = useServer((s) => s.reachability);
     const platform = useServer((s) => s.platform);
     const version = useServer((s) => s.version);
-    const now = useCountdown(connection.retryAt !== null);
+    const now = useNow(1_000, connection.retryAt !== null);
     const lastSeen = connection.noLink === true ? describeLastSeen(lastSeenAt, now) : null;
 
     useEffect(() => {
@@ -105,7 +87,7 @@ export function ConnectionDot() {
                 <span
                     className={clsx(
                         'h-2 w-2 rounded-full',
-                        connection.noLink === true ? 'border border-border-strong' : COLOR[connection.status],
+                        connection.noLink === true ? 'border border-border-strong' : CONNECTION_COLOR[connection.status],
                         slow && 'ring-2 ring-status-needs-you/40'
                     )}
                 />

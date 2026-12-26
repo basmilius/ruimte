@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { ICON_MAX_BYTES, iconMimeOf, iconUploadOf } from './icon-upload';
+import { ICON_MAX_BYTES } from '@ruimte/contracts';
+import { iconMimeOf, iconUploadOf } from './icon-upload';
 
 describe('an image picked for a logo', () => {
     test('one byte over the limit is refused before a byte is read', async () => {

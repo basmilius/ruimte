@@ -2,11 +2,10 @@
 
 import { CircleCheck, Laptop, Terminal } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
 import { TerminalBody } from '../app/bodies.tsx';
 import { ClaudeMark, StatusDot } from '../app/canvas.tsx';
 import { CellToolbar, FLOAT, WindowBar } from '../app/chrome.tsx';
-import { EASE, usePlayback, useTimeline } from '../film/playback.ts';
+import { EASE, useTicks, useTimeline } from '../film/playback.ts';
 import { Stage } from '../film/Stage.tsx';
 
 // open, closed, reopened (held)
@@ -40,17 +39,8 @@ export function SessionsVignette() {
 
 function Sessions() {
     const step = useTimeline(STEPS);
-    const { playing } = usePlayback();
-    const [tick, setTick] = useState(30);
+    const tick = useTicks(30, 360);
     const open = step !== 1;
-
-    useEffect(() => {
-        if (!playing) {
-            return;
-        }
-        const timer = window.setInterval(() => setTick((current) => current + 1), 360);
-        return () => window.clearInterval(timer);
-    }, [playing]);
 
     return (
         <div className="absolute inset-0">

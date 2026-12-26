@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { CodedError, SYSTEM_WATCH, type DirectoryWatcher, type Settled, type WatchSeams } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
 import { climbsOut, isWithin } from '@adecore/utils/path';
@@ -26,28 +26,33 @@ import {
     type LaunchesSharedFile
 } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { errorText } from '../error-text.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
+import { PairedWriteRaced, PairedWriteStuck, recoverPaired, writePaired, type PairedFile } from '../projects/paired-write.ts';
 import {
     PROJECT_FILE,
-    readJsonDocument,
+    rawOf,
+    readSides,
+    readTextOf,
     inPersonalOrder,
     restOf,
     serializeJson as serialize,
-    tooNewMessage,
+    sidePathsIn,
     versionedParser,
     takeMovedFiles,
     watchOutsideEdits,
     writeGitignoreIfMissing,
-    writeJsonDocument,
-    type JsonDocumentParse,
     closeLoaded,
-    type JsonDocumentRead
+    type JsonDocumentRead,
+    type TwoSidedFile
 } from '../projects/project-files.ts';
+import type { ProjectWriteIO } from '../projects/project-write.ts';
 import type { SessionSink } from '../wire.ts';
 import { detectLaunches } from './detect.ts';
 
 const LAUNCHES_FILE = 'launches.json';
+const PENDING_FILE = 'pending-launches.json';
 
 type LaunchErrorCode =
     | 'project-not-found'
@@ -55,14 +60,10 @@ type LaunchErrorCode =
     | 'launches-invalid'
     | 'rev-conflict'
     | 'cwd-outside-project'
-    | 'bad-cwd'
-    | 'launch-held'
     | 'launch-closed'
     | 'launch-stuck'
     | 'launch-not-a-task'
-    | 'launch-changed'
-    | 'no-after-settle'
-    | 'no-before-start';
+    | 'launch-changed';
 
 export class LaunchError extends CodedError<LaunchErrorCode> {}
 
@@ -153,16 +154,18 @@ interface LoadedLaunches {
     settle: Settled | null;
 }
 
-function sharedPathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, LAUNCHES_FILE);
+function pendingPathIn(folder: string): string {
+    return join(folder, PROJECT_DIR, PRIVATE_DIR, PENDING_FILE);
 }
 
-function privatePathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, PRIVATE_DIR, LAUNCHES_FILE);
-}
-
-const parseShared = versionedParser<LaunchesSharedFile>(LaunchesSharedFileSchema, LAUNCHES_VERSION);
-const parsePrivate = versionedParser<LaunchesPrivateFile>(LaunchesPrivateFileSchema, LAUNCHES_VERSION);
+const LAUNCH_SIDES: TwoSidedFile<LaunchesSharedFile, LaunchesPrivateFile> = {
+    file: LAUNCHES_FILE,
+    noun: 'launch file',
+    version: LAUNCHES_VERSION,
+    parseShared: versionedParser<LaunchesSharedFile>(LaunchesSharedFileSchema, LAUNCHES_VERSION),
+    parsePrivate: versionedParser<LaunchesPrivateFile>(LaunchesPrivateFileSchema, LAUNCHES_VERSION),
+    refusal: (message) => new LaunchError('launches-invalid', message)
+};
 
 const SHARED_KEYS = ['version', 'launches'];
 
@@ -170,10 +173,6 @@ const PRIVATE_KEYS = ['version', 'rev', 'order', 'launches', 'overlays'];
 
 function launchesOf(entries: readonly LaunchFileEntry[]): LaunchConfig[] {
     return entries.flatMap((entry) => ('launch' in entry ? [entry.launch] : []));
-}
-
-function rawOf(entries: readonly LaunchFileEntry[]): unknown[] {
-    return entries.flatMap((entry) => ('raw' in entry ? [entry.raw] : []));
 }
 
 function stripEntry(entry: LaunchConfigEntry): LaunchConfig {
@@ -184,7 +183,7 @@ function stripEntry(entry: LaunchConfigEntry): LaunchConfig {
 function isEmptyOverlay(overlay: LaunchConfigOverlay | undefined): boolean {
     return (
         overlay === undefined ||
-        Object.entries(overlay).every(([, value]) => value === undefined || (typeof value === 'object' && Object.keys(value as object).length === 0))
+        Object.values(overlay).every((value) => value === undefined || (typeof value === 'object' && value !== null && Object.keys(value).length === 0))
     );
 }
 
@@ -206,7 +205,7 @@ function worktreesDigestOf(resolved: Pick<ResolvedLaunch, 'folder' | 'command' |
     if (climbsOut(inside)) {
         return null;
     }
-    return JSON.stringify(['worktrees', resolved.command, inside.split(sep).join('/'), sortedEnv(resolved.env)]);
+    return JSON.stringify(['worktrees', resolved.command, toPosix(inside), sortedEnv(resolved.env)]);
 }
 
 function sortedEnv(env: Record<string, string>): [string, string][] {
@@ -230,13 +229,20 @@ function digestOf(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): st
     return JSON.stringify([resolved.command, resolved.cwd, sortedEnv(resolved.env)]);
 }
 
-/* What starting a launch runs: the launch itself, or the launches of a group the project still has, in its order. */
+/* What starting a launch runs: the launch itself, or the launches of a group the project still has, each once and in its order. */
 export function startedMembersOf(launch: ResolvedLaunch, all: readonly ResolvedLaunch[]): ResolvedLaunch[] {
     if (launch.launch.kind !== 'group') {
         return [launch];
     }
 
-    return (launch.launch.launches ?? []).map((id) => all.find((candidate) => candidate.launch.id === id)).filter((member) => member !== undefined);
+    return [...new Set(launch.launch.launches)].map((id) => all.find((candidate) => candidate.launch.id === id)).filter((member) => member !== undefined);
+}
+
+/* Whether a start of this launch waits on nobody: a group counts once every launch it starts is approved. */
+export function startsApproved(launch: ResolvedLaunch, all: readonly ResolvedLaunch[]): boolean {
+    const started = startedMembersOf(launch, all);
+
+    return started.length > 0 && started.every((member) => member.approved);
 }
 
 /* What a launch waiting on approval would run, as a person reads it before saying yes. */
@@ -266,9 +272,10 @@ export class LaunchStore {
     private readonly projects: LaunchProjects;
     private readonly approvals: LaunchApprovals;
     private readonly secrets: LaunchSecrets | null;
-    private readonly afterSettle: WorktreeTaskChoices | null;
-    private readonly beforeStart: WorktreeTaskChoices | null;
+    private readonly afterSettle: WorktreeTaskChoices;
+    private readonly beforeStart: WorktreeTaskChoices;
     private readonly seams: WatchSeams;
+    private readonly io: ProjectWriteIO | undefined;
     private readonly sinks = new ClientSinks();
     private readonly loaded = new Map<string, LoadedLaunches>();
     private readonly writes = new Serializer();
@@ -277,16 +284,18 @@ export class LaunchStore {
         projects: LaunchProjects;
         approvals: LaunchApprovals;
         secrets?: LaunchSecrets;
-        afterSettle?: WorktreeTaskChoices;
-        beforeStart?: WorktreeTaskChoices;
+        afterSettle: WorktreeTaskChoices;
+        beforeStart: WorktreeTaskChoices;
         seams?: WatchSeams;
+        io?: ProjectWriteIO;
     }) {
         this.projects = options.projects;
         this.approvals = options.approvals;
         this.secrets = options.secrets ?? null;
-        this.afterSettle = options.afterSettle ?? null;
-        this.beforeStart = options.beforeStart ?? null;
+        this.afterSettle = options.afterSettle;
+        this.beforeStart = options.beforeStart;
         this.seams = options.seams ?? SYSTEM_WATCH;
+        this.io = options.io;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -309,7 +318,7 @@ export class LaunchStore {
             if (baseRev !== state.rev) {
                 throw new LaunchError('rev-conflict', `The launches are at rev ${state.rev}, the save was based on ${baseRev}`);
             }
-            if (await this.takeOutsideEdits(projectId, state)) {
+            if (await this.takeBeforeWrite(projectId, state)) {
                 throw new LaunchError('rev-conflict', `The launches changed on disk; they are now at rev ${state.rev}`);
             }
             const before = new Map(this.resolvedAll(projectId, state).map((resolved) => [resolved.launch.id, digestOf(resolved)]));
@@ -322,7 +331,7 @@ export class LaunchStore {
                 }
             }
             // A person removing a secret's variable, or its launch, removes the secret too.
-            await this.secrets?.retain(projectId, secretSlotsOf(after)).catch((e: unknown) => {
+            await this.secrets?.retain(projectId, secretSlotsOf(after, state.overlays)).catch((e: unknown) => {
                 console.error(`Dropping the unused secrets of ${projectId} failed:`, errorText(e));
             });
             this.emitChanged(projectId, state);
@@ -341,7 +350,7 @@ export class LaunchStore {
     saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: AgentSaveOptions = {}): Promise<AgentSave> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
-            await this.takeOutsideEdits(projectId, state);
+            await this.takeBeforeWrite(projectId, state);
             const entries = this.documentOf(projectId, state).launches;
             const index = entries.findIndex((entry) => entry.id === launch.id);
             const existing = entries[index];
@@ -423,43 +432,79 @@ export class LaunchStore {
         }
         const shared = launches.filter((entry) => entry.shared);
         const own = launches.filter((entry) => !entry.shared);
-        const overlays = Object.fromEntries(shared.filter((entry) => !isEmptyOverlay(entry.overlay)).map((entry) => [entry.id, entry.overlay!]));
-        const sharedFile = { version: LAUNCHES_VERSION, ...state.sharedRest, launches: [...shared.map(stripEntry), ...rawOf(state.shared)] };
-        const sharedText = serialize(sharedFile);
-        // A project that never shared a launch gets no file for git to see.
-        if (sharedText !== state.sharedText && (state.sharedText !== '' || sharedFile.launches.length > 0)) {
-            state.sharedText = await writeJsonDocument(sharedPathIn(state.folder), sharedFile, serialize);
-        }
-        state.shared = readLaunchEntries(sharedFile.launches);
-        await this.writePrivate(
-            state,
-            own.map(stripEntry),
-            launches.map((entry) => entry.id),
-            overlays
-        );
+        const known = new Set([...launchesOf(state.shared), ...shared].map((launch) => launch.id));
+        // A shared launch that only another branch has, or that this release cannot read, keeps what this machine holds of it.
+        const absent = Object.entries(state.overlays).filter(([id]) => !known.has(id));
+        const given = shared.filter((entry) => !isEmptyOverlay(entry.overlay)).map((entry) => [entry.id, entry.overlay!] as const);
+        await this.write(state, {
+            shared: shared.map(stripEntry),
+            own: own.map(stripEntry),
+            order: launches.map((entry) => entry.id),
+            overlays: Object.fromEntries([...absent, ...given])
+        });
     }
 
-    /* Writes the private file at the next rev, with the entries this release cannot read kept after the given ones. */
-    private async writePrivate(
+    /*
+     * Writes the private file at the next rev, and the shared one when `shared` says what is in it, with the entries this
+     * release cannot read kept after the given ones. A crash leaves both files before the write or both after it.
+     */
+    private async write(
         state: LoadedLaunches,
-        own: readonly LaunchConfig[],
-        order: string[],
-        overlays: Record<string, LaunchConfigOverlay>
+        next: { shared?: readonly LaunchConfig[]; own: readonly LaunchConfig[]; order: string[]; overlays: Record<string, LaunchConfigOverlay> }
     ): Promise<void> {
+        const { folder } = state;
+        const paths = sidePathsIn(folder, LAUNCHES_FILE);
+        const files: PairedFile[] = [];
+        const sharedFile = next.shared && { version: LAUNCHES_VERSION, ...state.sharedRest, launches: [...next.shared, ...rawOf(state.shared)] };
+        const sharedText = sharedFile === undefined ? state.sharedText : serialize(sharedFile);
+        // A project that never shared a launch gets no file for git to see.
+        const writesShared = sharedText !== state.sharedText && (state.sharedText !== '' || next.shared?.length !== 0);
+        if (writesShared) {
+            files.push({ path: paths.shared, before: state.sharedText || null, after: sharedText });
+        }
         const privateFile = {
             version: LAUNCHES_VERSION,
             ...state.privateRest,
             rev: state.rev + 1,
-            order,
-            launches: [...own, ...rawOf(state.private)],
-            overlays
+            order: next.order,
+            launches: [...next.own, ...rawOf(state.private)],
+            overlays: next.overlays
         };
-        await writeGitignoreIfMissing(join(state.folder, PROJECT_DIR, PROJECT_FILE));
-        state.privateText = await writeJsonDocument(privatePathIn(state.folder), privateFile, serialize);
+        const privateText = serialize(privateFile);
+        // Last, since it carries the rev: a recovery that finds it written knows the whole save landed.
+        files.push({ path: paths.own, before: state.privateText || null, after: privateText });
+        await writeGitignoreIfMissing(join(folder, PROJECT_DIR, PROJECT_FILE));
+        try {
+            await writePaired(pendingPathIn(folder), files, this.io);
+        } catch (e) {
+            if (e instanceof PairedWriteRaced) {
+                throw new LaunchError('rev-conflict', 'The launches changed on disk while they were saved; nothing was written');
+            }
+            throw e;
+        }
+        if (sharedFile !== undefined) {
+            state.shared = readLaunchEntries(sharedFile.launches);
+        }
+        if (writesShared) {
+            state.sharedText = sharedText;
+        }
+        state.privateText = privateText;
         state.rev = privateFile.rev;
         state.private = readLaunchEntries(privateFile.launches);
-        state.order = order;
-        state.overlays = overlays;
+        state.order = next.order;
+        state.overlays = next.overlays;
+    }
+
+    /* Finishes a save that was cut off between its two files. */
+    private async recover(folder: string): Promise<void> {
+        try {
+            await recoverPaired(pendingPathIn(folder), { root: folder, paths: Object.values(sidePathsIn(folder, LAUNCHES_FILE)) }, this.io);
+        } catch (e) {
+            if (e instanceof PairedWriteStuck) {
+                throw new LaunchError('launches-invalid', e.message);
+            }
+            throw e;
+        }
     }
 
     private resolvedOne(projectId: string, state: LoadedLaunches, launchId: string): ResolvedLaunch {
@@ -481,7 +526,7 @@ export class LaunchStore {
     bindSecret(projectId: string, launchId: string, variable: string): Promise<void> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
-            await this.takeOutsideEdits(projectId, state);
+            await this.takeBeforeWrite(projectId, state);
             const current = this.resolvedAll(projectId, state).find((resolved) => resolved.launch.id === launchId);
             if (!current || current.launch.kind === 'group') {
                 throw new LaunchError('launch-not-found', `This project has no launch ${launchId} to keep a secret for`);
@@ -498,7 +543,7 @@ export class LaunchStore {
             } else {
                 own = own.map((launch) => (launch.id === launchId ? { ...launch, env: { ...launch.env, [variable]: LAUNCH_SECRET_REFERENCE } } : launch));
             }
-            await this.writePrivate(state, own, state.order, overlays);
+            await this.write(state, { own, order: state.order, overlays });
             if (wasApproved) {
                 await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(this.resolvedOne(projectId, state, launchId)));
             }
@@ -511,18 +556,10 @@ export class LaunchStore {
      * did. A launch edited between the list and the yes stays unapproved.
      */
     approveIfUnchanged(projectId: string, launchId: string, digest: string): Promise<boolean> {
-        return this.writes.run(async () => {
-            const state = await this.load(projectId);
-            const resolved = this.resolvedAll(projectId, state).find((entry) => entry.launch.id === launchId);
+        return this.approveTogether(projectId, (all) => {
+            const resolved = all.find((entry) => entry.launch.id === launchId);
 
-            if (resolved === undefined || resolved.launch.kind === 'group' || launchDigest(resolved) !== digest) {
-                return false;
-            }
-
-            await this.approvals.approve(state.folder, approvalKeyOf(launchId), digestOf(resolved));
-            this.emitChanged(projectId, state);
-
-            return true;
+            return resolved === undefined || resolved.launch.kind === 'group' || launchDigest(resolved) !== digest ? null : [resolved];
         });
     }
 
@@ -555,21 +592,13 @@ export class LaunchStore {
      * none. Choosing one approves its command and environment for the project's worktrees as they
      * stand now, the way a save approves what it changes.
      */
-    async chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
-        if (this.afterSettle === null) {
-            throw new LaunchError('no-after-settle', 'This machine runs no launch after a chat settles');
-        }
-
-        await this.chooseForWorktrees(this.afterSettle, projectId, launchId);
+    chooseAfterSettle(projectId: string, launchId: string | null): Promise<void> {
+        return this.chooseForWorktrees(this.afterSettle, projectId, launchId);
     }
 
     /* The same choice for the task that runs in a new worktree before the first chat in it starts. */
-    async chooseBeforeStart(projectId: string, launchId: string | null): Promise<void> {
-        if (this.beforeStart === null) {
-            throw new LaunchError('no-before-start', 'This machine runs no launch before a chat starts');
-        }
-
-        await this.chooseForWorktrees(this.beforeStart, projectId, launchId);
+    chooseBeforeStart(projectId: string, launchId: string | null): Promise<void> {
+        return this.chooseForWorktrees(this.beforeStart, projectId, launchId);
     }
 
     private chooseForWorktrees(choices: WorktreeTaskChoices, projectId: string, launchId: string | null): Promise<void> {
@@ -657,13 +686,6 @@ export class LaunchStore {
 
     private documentOf(projectId: string, state: LoadedLaunches): LaunchesDocument {
         const resolved = this.resolvedAll(projectId, state);
-        const approvedIds = new Set(resolved.filter((entry) => entry.approved).map((entry) => entry.launch.id));
-        for (const entry of resolved) {
-            const members = entry.launch.launches ?? [];
-            if (entry.launch.kind === 'group' && members.length > 0 && members.every((id) => approvedIds.has(id))) {
-                approvedIds.add(entry.launch.id);
-            }
-        }
         const afterSettle = this.worktreeTaskOf(this.afterSettle, projectId, state.folder, resolved);
         const beforeStart = this.worktreeTaskOf(this.beforeStart, projectId, state.folder, resolved);
 
@@ -673,7 +695,7 @@ export class LaunchStore {
                 const overlay = shared ? state.overlays[launch.id] : undefined;
                 return { ...launch, shared, ...(overlay ? { overlay } : {}) };
             }),
-            approved: resolved.filter((entry) => approvedIds.has(entry.launch.id)).map((entry) => entry.launch.id),
+            approved: resolved.filter((entry) => startsApproved(entry, resolved)).map((entry) => entry.launch.id),
             ...(afterSettle === null ? {} : { afterSettle }),
             ...(beforeStart === null ? {} : { beforeStart })
         };
@@ -726,7 +748,8 @@ export class LaunchStore {
             watchers: [],
             settle: null
         };
-        const [shared, own] = await Promise.all([readLaunchFile(sharedPathIn(folder), parseShared), readLaunchFile(privatePathIn(folder), parsePrivate)]);
+        await this.recover(folder);
+        const [shared, own] = await readSides(folder, LAUNCH_SIDES, { setAside: 'unless-conflicted' });
         takeShared(state, shared);
         takePrivate(state, own);
         this.loaded.set(projectId, state);
@@ -734,17 +757,33 @@ export class LaunchStore {
         return state;
     }
 
-    /* Takes in a write the watcher has not reported yet; true when there was one. */
-    private async takeOutsideEdits(projectId: string, state: LoadedLaunches): Promise<boolean> {
-        const [shared, own] = await Promise.all([
-            readLaunchFile(sharedPathIn(state.folder), parseShared, false),
-            readLaunchFile(privatePathIn(state.folder), parsePrivate, false)
-        ]);
-        if (!takeMovedFiles(state, shared, own, takeShared, takePrivate)) {
-            return false;
+    /* Takes in a write the watcher has not reported yet; `unreadable` when a file does not parse, whatever the other one held. */
+    private async takeOutsideEdits(projectId: string, state: LoadedLaunches): Promise<'none' | 'taken' | 'unreadable'> {
+        await this.recover(state.folder);
+        const [shared, own] = await readSides(state.folder, LAUNCH_SIDES, { setAside: false });
+        const taken = takeMovedFiles(state, shared, own, takeShared, takePrivate);
+        if (taken) {
+            this.emitChanged(projectId, state);
         }
-        this.emitChanged(projectId, state);
-        return true;
+        if (readTextOf(shared) === null || readTextOf(own) === null) {
+            return 'unreadable';
+        }
+        return taken ? 'taken' : 'none';
+    }
+
+    /*
+     * The same before a write, which refuses a file that a merge left broken: writing over it would lose what came in.
+     * Never as a `rev-conflict`: a client answers that by reading again, and every next try would fail the same way.
+     */
+    private async takeBeforeWrite(projectId: string, state: LoadedLaunches): Promise<boolean> {
+        const outside = await this.takeOutsideEdits(projectId, state);
+        if (outside === 'unreadable') {
+            throw new LaunchError(
+                'launches-invalid',
+                'The launches.json of this project cannot be read, as after a merge conflict. Repair it, then save again.'
+            );
+        }
+        return outside === 'taken';
     }
 
     private watch(projectId: string, state: LoadedLaunches): void {
@@ -762,24 +801,18 @@ export class LaunchStore {
     }
 }
 
-function secretSlotsOf(launches: readonly ResolvedLaunch[]): { launchId: string; variable: string }[] {
-    return launches.flatMap((resolved) =>
-        Object.entries(resolved.env)
-            .filter(([, value]) => isSecretReference(value))
-            .map(([variable]) => ({ launchId: resolved.launch.id, variable }))
-    );
-}
+/* The secrets the launches refer to, and those of an overlay whose launch the project does not have now. */
+function secretSlotsOf(launches: readonly ResolvedLaunch[], overlays: Readonly<Record<string, LaunchConfigOverlay>>): { launchId: string; variable: string }[] {
+    const envs = [
+        ...launches.map((resolved) => [resolved.launch.id, resolved.env] as const),
+        ...Object.entries(overlays).map(([launchId, overlay]) => [launchId, overlay.env ?? {}] as const)
+    ];
 
-/* A file from a newer Ruimte is refused, never set aside: a later release reads it. */
-async function readLaunchFile<T>(path: string, parse: (text: string) => JsonDocumentParse<T>, setAside = true): Promise<JsonDocumentRead<T>> {
-    const read = await readJsonDocument(path, parse, { setAside });
-    if (read.kind === 'too-new') {
-        throw new LaunchError('launches-invalid', tooNewMessage('launch file', read.version, LAUNCHES_VERSION));
-    }
-    if (read.kind === 'corrupt') {
-        console.warn(`Set aside a launch file that would not parse: ${read.setAside}`);
-    }
-    return read;
+    return envs.flatMap(([launchId, env]) =>
+        Object.entries(env)
+            .filter(([, value]) => isSecretReference(value))
+            .map(([variable]) => ({ launchId, variable }))
+    );
 }
 
 function takeShared(state: LoadedLaunches, read: JsonDocumentRead<LaunchesSharedFile>): void {
@@ -787,6 +820,7 @@ function takeShared(state: LoadedLaunches, read: JsonDocumentRead<LaunchesShared
         if (read.kind === 'missing') {
             state.sharedText = '';
             state.shared = [];
+            state.sharedRest = {};
         }
         return;
     }
@@ -802,6 +836,7 @@ function takePrivate(state: LoadedLaunches, read: JsonDocumentRead<LaunchesPriva
             state.private = [];
             state.order = [];
             state.overlays = {};
+            state.privateRest = {};
         }
         return;
     }
@@ -821,7 +856,7 @@ function ordered(state: LoadedLaunches): LaunchConfig[] {
  * The first rule a list of launches breaks, or null. A folder is held to the project here as far as
  * the words go; the start holds it to the real path again, since a symlink can move in between.
  */
-export function problemIn(folder: string, worktrees: readonly string[], launches: readonly LaunchConfigEntry[]): string | null {
+function problemIn(folder: string, worktrees: readonly string[], launches: readonly LaunchConfigEntry[]): string | null {
     const ids = new Set<string>();
     for (const launch of launches) {
         if (ids.has(launch.id)) {

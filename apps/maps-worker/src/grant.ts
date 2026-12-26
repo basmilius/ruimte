@@ -8,9 +8,8 @@ import { TOMTOM_ORIGIN } from './upstream.ts';
  * wrote it (with its placeholders), under a mark only this service can make. A request carries the
  * grant and a tail that fills the placeholders; nothing else about the upstream path is the client's.
  */
-export type GrantKind = 'tile' | 'glyphs' | 'sprite' | 'json';
-
 const KINDS = ['tile', 'glyphs', 'sprite', 'json'] as const;
+export type GrantKind = (typeof KINDS)[number];
 
 export interface Grant {
     kind: GrantKind;
@@ -71,7 +70,7 @@ function segmentPattern(segment: string): RegExp {
 }
 
 /* The segments from the first placeholder on, which a request fills. */
-export function tailOf(grant: Pick<Grant, 'path'>): string[] {
+function tailOf(grant: Pick<Grant, 'path'>): string[] {
     const segments = grant.path.split('/');
     const first = segments.findIndex((segment) => segment.includes('{'));
     return first === -1 ? [] : segments.slice(first);

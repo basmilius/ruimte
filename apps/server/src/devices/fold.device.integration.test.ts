@@ -1,31 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import { join, resolve } from 'node:path';
 import type { LiveStreamFrame } from '@ruimte/contracts';
 import { locateAndroidSdk } from './android-sdk.ts';
-import { AndroidBackend } from './android.ts';
-import { createDeviceHelperLauncher } from './helper-source.ts';
-import { IosSimulatorBackend } from './ios-simulator.ts';
+import { checkoutAndroidBackend, checkoutSimulatorBackend } from './device-suite-test-helpers.ts';
 import { DeviceManager, type DeviceBackend } from './manager.ts';
-import { ScrcpyServerFile, scrcpyServerDirectory } from './scrcpy-server.ts';
-import { adbScrcpyHost, ScrcpySource } from './scrcpy-source.ts';
 
 /*
  * Folds a foldable that is already running and checks that the picture changes size with it: an
  * iPhone Duo simulator (Xcode 27.1 with the iOS 27.1 runtime) and an emulator with a hinge, such as
  * a Pixel Fold. It leaves the device folded the way the test ends, so run it on spare ones.
  */
-const simulators =
-    process.platform === 'darwin'
-        ? new IosSimulatorBackend(undefined, createDeviceHelperLauncher([process.execPath, resolve(import.meta.dir, '../main.ts'), 'device-helper']))
-        : null;
+const simulators = checkoutSimulatorBackend();
 const duo =
     simulators === null
         ? undefined
         : (await simulators.list().catch(() => [])).find((device) => device.state === 'booted' && device.capabilities.tools?.includes('fold'));
 
 const sdk = locateAndroidSdk();
-const server = new ScrcpyServerFile(scrcpyServerDirectory(false, process.execPath, join(import.meta.dir, '..', '..')), true);
-const emulators = new AndroidBackend({ createSource: (adb, serial) => new ScrcpySource(adbScrcpyHost(adb, serial), () => server.path()) });
+const emulators = checkoutAndroidBackend();
 const fold =
     sdk === null
         ? undefined
@@ -38,7 +29,7 @@ async function sizeAfter(manager: DeviceManager, streamId: string, frames: LiveS
         await Bun.sleep(100);
     }
     const last = frames.at(-1)!;
-    expect(manager.streams.has(streamId)).toBe(true);
+    expect(manager.streams.format(streamId)).not.toBeNull();
     return `${last.width}x${last.height}`;
 }
 

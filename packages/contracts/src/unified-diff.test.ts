@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { z } from 'zod';
-import { GitDiffPayloadSchema, GitDiffResultSchema, type GitDiffResult } from './git.ts';
+import type { GitDiffResult } from './git.ts';
 import { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 
 const HEADER = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n';
@@ -143,29 +142,5 @@ describe('hydrateGitDiff', () => {
         expect(textCheck('')).toBe('0:811c9dc5');
         expect(textCheck('a')).toBe('1:e40c292c');
         expect(textCheck('ab')).not.toBe(textCheck('ba'));
-    });
-
-    test('schemas remain backward compatible with older daemons that strip unknown payload fields', () => {
-        const LegacyPayloadSchema = z.object({
-            cwd: z.string().min(1),
-            path: z.string().min(1).optional(),
-            scope: z.enum(['worktree', 'base', 'commit'])
-        });
-        const parsedByOldDaemon = LegacyPayloadSchema.safeParse({ cwd: '/repo', path: 'a.ts', scope: 'worktree', omitNewText: true });
-        expect(parsedByOldDaemon.success).toBe(true);
-
-        expect(GitDiffPayloadSchema.safeParse({ cwd: '/repo', path: 'a.ts', scope: 'worktree', omitNewText: true }).success).toBe(true);
-        expect(
-            GitDiffResultSchema.safeParse({
-                path: 'a.ts',
-                diff: patch,
-                added: 1,
-                deleted: 1,
-                binary: false,
-                oldText: 'one\ntwo\n',
-                newTextOmitted: true,
-                newTextCheck: '8:0'
-            }).success
-        ).toBe(true);
     });
 });

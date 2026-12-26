@@ -1,5 +1,5 @@
 /* What the handlers reach the outside through, so a test hands in a fake upstream and a cache of its own. */
-export interface CacheLike {
+interface CacheLike {
     match(request: Request): Promise<Response | undefined>;
     put(request: Request, response: Response): Promise<void>;
 }

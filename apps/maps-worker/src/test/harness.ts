@@ -12,7 +12,7 @@ export const ORIGIN = 'https://maps.test';
  * The options workerd accepts on `fetch`, which Bun is looser about: `redirect` is `follow` or `manual` there and `error`
  * is refused, so a handler that passes it answers 502 on every request in production and never in a test.
  */
-export function assertWorkerdFetchOptions(init: RequestInit): void {
+function assertWorkerdFetchOptions(init: RequestInit): void {
     if (init.redirect !== undefined && init.redirect !== 'follow' && init.redirect !== 'manual') {
         throw new TypeError(`Invalid redirect value, must be one of "follow" or "manual" (got "${String(init.redirect)}").`);
     }
@@ -21,14 +21,13 @@ export function assertWorkerdFetchOptions(init: RequestInit): void {
     }
 }
 
-export interface Upstream {
+interface Upstream {
     url: string;
     headers: Headers;
-    method: string;
     redirect: RequestInit['redirect'];
 }
 
-export interface Harness {
+interface Harness {
     env: Env;
     now: number;
     upstream: Upstream[];
@@ -63,7 +62,7 @@ export function harness(overrides: Partial<Env> = {}): Harness {
             const deps: Deps = {
                 fetch: async (url, requestInit) => {
                     assertWorkerdFetchOptions(requestInit);
-                    const call = { url, headers: new Headers(requestInit.headers), method: requestInit.method ?? 'GET', redirect: requestInit.redirect };
+                    const call = { url, headers: new Headers(requestInit.headers), redirect: requestInit.redirect };
                     state.upstream.push(call);
                     const answer = state.answers[Math.min(state.upstream.length - 1, state.answers.length - 1)]!;
                     return answer(call);

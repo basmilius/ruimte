@@ -28,10 +28,10 @@ interface Drag<Window> {
 }
 
 /* Half the height of the band at the top of an auxiliary window, which is where the pointer holds it. */
-export const HELD_BELOW_TOP = 23;
+const HELD_BELOW_TOP = 23;
 
 /* The width a new auxiliary window opens at most, for where it goes before its size can be asked. */
-const OPENING_WIDTH = 960;
+export const OPENING_WIDTH = 960;
 
 function cornerFor(point: ScreenPoint, width: number): ScreenPoint {
     return { x: Math.round(point.x - width / 2), y: Math.round(point.y - HELD_BELOW_TOP) };

@@ -34,7 +34,7 @@ export async function ownFileNames(folder: string): Promise<string[]> {
     }
 }
 
-export function targetFolder(target: ChatMoveTarget, projects: ReadonlyArray<{ projectId: string; folder: string }>): string | null {
+function targetFolder(target: ChatMoveTarget, projects: ReadonlyArray<{ projectId: string; folder: string }>): string | null {
     return 'projectId' in target ? (projects.find((project) => project.projectId === target.projectId)?.folder ?? null) : resolve(target.folder);
 }
 
@@ -127,7 +127,7 @@ export async function chatMoveInfo(payload: ChatMoveInfoPayload, deps: MoveInfoD
     return {
         folders,
         ownFiles: { folder: ownFolder, count: names.length, names: names.slice(0, MAX_NAMES) },
-        conflicts: payload.to === undefined ? [] : await ownFileConflicts(names, target),
+        conflicts: await ownFileConflicts(names, target),
         references: await linkedChats(chatId, items, deps),
         newFolderParent,
         refusal

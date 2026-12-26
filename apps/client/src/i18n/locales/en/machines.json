@@ -149,7 +149,6 @@
                 "place": "Place screenshot on canvas",
                 "noCanvas": "Open a canvas first.",
                 "placeUnsupported": "This project's machine cannot keep a screenshot from another machine.",
-                "placeTooLarge": "The screenshot is too large for another machine's canvas.",
                 "failed": "Could not take the screenshot",
                 "record": "Screen recording",
                 "start": "Record",
@@ -204,7 +203,6 @@
                     "placeholder": "Test pattern",
                     "file": "File"
                 },
-                "pickFile": "Choose file…",
                 "file": "Showing",
                 "note": "The app restarts the first time you choose a picture."
             }

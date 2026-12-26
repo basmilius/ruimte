@@ -86,7 +86,7 @@ export function measurementsOf(raw: unknown): (Measurements & { hasMore: boolean
             ['cacheReadPrice', pricing?.price_1m_cache_hit_tokens],
             ['cacheWritePrice', pricing?.price_1m_cache_write_tokens]
         ] as const) {
-            if (typeof value !== 'number' || !Number.isFinite(value)) {
+            if (typeof value !== 'number') {
                 continue;
             }
             if (field !== 'intelligence' && field !== 'engineering' && value < 0) {
@@ -147,10 +147,11 @@ async function fetchMeasurements(apiKey: string): Promise<Measurements | null> {
             return { measurements, names, intelligenceIndexVersion };
         }
     }
+    console.error('benchmarks: more pages than the refresh reads', MAX_PAGES);
     return null;
 }
 
-export type BenchmarkEffort = { effort: string } & ({ id: string; name: string } | { id: null; name: null });
+type BenchmarkEffort = { effort: string } & ({ id: string; name: string } | { id: null; name: null });
 
 export interface BenchmarkSource {
     slug: string;
@@ -228,7 +229,7 @@ export function benchmarksFrom(
     return { fetchedAt, models, measurements: details, ...(intelligenceIndexVersion === undefined ? {} : { intelligenceIndexVersion }) };
 }
 
-export interface BenchmarkRefresh {
+interface BenchmarkRefresh {
     fetchedAt: number;
     // How many models Artificial Analysis measured, mapped or not.
     measured: number;
@@ -240,7 +241,11 @@ export async function refreshBenchmarks(env: Env): Promise<BenchmarkRefresh | nu
         return null;
     }
     const snapshot = await fetchMeasurements(env.ARTIFICIAL_ANALYSIS_API_KEY);
-    if (snapshot === null || snapshot.measurements.size === 0) {
+    if (snapshot === null) {
+        return null;
+    }
+    if (snapshot.measurements.size === 0) {
+        console.error('benchmarks: no page held a measured model');
         return null;
     }
     const fetchedAt = Date.now();

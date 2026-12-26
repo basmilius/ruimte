@@ -48,10 +48,10 @@ export async function handleLiveStreamRequest(
     } catch {
         return new Response('Not found', { status: 404, headers });
     }
-    if (!hub.has(sourceId)) {
+    const format = hub.format(sourceId);
+    if (format === null) {
         return new Response('Live stream not found', { status: 404, headers });
     }
-    const format = hub.format(sourceId);
 
     let unsubscribe: (() => void) | null = null;
     let pending: Uint8Array | null = null;
@@ -108,7 +108,7 @@ export async function handleLiveStreamRequest(
     return new Response(stream, {
         headers: {
             ...headers,
-            'content-type': liveStreamContentType(format ?? 'jpeg'),
+            'content-type': liveStreamContentType(format),
             'cache-control': 'no-store',
             'x-content-type-options': 'nosniff'
         }

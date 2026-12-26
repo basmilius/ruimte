@@ -79,10 +79,7 @@ export function installLogin(ipc: DesktopIpc): { signedIn(): Promise<boolean> } 
         }
     });
 
-    ipc.handle('pulsar:login-cancel', () => {
-        pendingLogin?.cancel();
-        pendingLogin = null;
-    });
+    ipc.handle('pulsar:login-cancel', cancelPending);
 
     ipc.handle('pulsar:exchange', (_event, payload: unknown) => pulsarSessions().exchange(SessionLoginCodeSchema.parse(payload)));
     ipc.handle('pulsar:refresh', () =>

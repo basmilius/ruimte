@@ -47,7 +47,6 @@ export function createChangePreview(editor: Editor, base: string, timers: Timers
     let key = 0;
     let inside = false;
     let hide: unknown = null;
-    let disposed = false;
     const old = splitLines(base);
     let frame: { source: string; fresh: string[]; changes: Change[]; lineCount: number } | null = null;
 
@@ -138,7 +137,7 @@ export function createChangePreview(editor: Editor, base: string, timers: Timers
         revert(): boolean {
             const preview = state.getState().preview;
 
-            if (disposed || preview === null || editor.getText() !== preview.source) {
+            if (preview === null || editor.getText() !== preview.source) {
                 close();
                 return false;
             }
@@ -159,7 +158,6 @@ export function createChangePreview(editor: Editor, base: string, timers: Timers
             return applied;
         },
         dispose(): void {
-            disposed = true;
             stopHover?.();
             stopChange();
             close();

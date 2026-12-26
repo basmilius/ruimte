@@ -13,24 +13,20 @@ import {
     removeOverrideOf,
     SHORTCUT_OVERRIDES_KEY
 } from '@/surface/shortcut-overrides';
+import { memoryStorage } from '../../testing/memory-storage';
 
-function memoryStorage(initial?: unknown) {
-    const items = new Map<string, string>();
+function storedOverrides(initial?: unknown) {
+    const storage = memoryStorage();
 
     if (initial !== undefined) {
-        items.set(SHORTCUT_OVERRIDES_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
+        storage.setItem(SHORTCUT_OVERRIDES_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
     }
 
-    return {
-        items,
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => void items.set(key, value),
-        removeItem: (key: string) => void items.delete(key)
-    };
+    return storage;
 }
 
-function writtenBy(storage: ReturnType<typeof memoryStorage>): Record<string, unknown> {
-    return JSON.parse(storage.items.get(SHORTCUT_OVERRIDES_KEY) ?? '{}') as Record<string, unknown>;
+function writtenBy(storage: ReturnType<typeof storedOverrides>): Record<string, unknown> {
+    return JSON.parse(storage.values.get(SHORTCUT_OVERRIDES_KEY) ?? '{}') as Record<string, unknown>;
 }
 
 function textOf(found: Shortcut | undefined): string | undefined {
@@ -39,7 +35,7 @@ function textOf(found: Shortcut | undefined): string | undefined {
 
 describe('the stored overrides', () => {
     test('read the entries that parse and ignore the rest', () => {
-        const storage = memoryStorage({ palette: 'Mod+Shift+K', find: 'Mod+Bogus', fit: 5, 'split-right': 'Mod', 'view-new': '' });
+        const storage = storedOverrides({ palette: 'Mod+Shift+K', find: 'Mod+Bogus', fit: 5, 'split-right': 'Mod', 'view-new': '' });
         const { snapshot } = createShortcutOverrides(() => storage);
 
         expect([...snapshot().keys.keys()]).toEqual(['palette']);
@@ -47,7 +43,7 @@ describe('the stored overrides', () => {
     });
 
     test('keep an entry they ignore, and an id this release does not know, through a write', () => {
-        const storage = memoryStorage({ find: 'Mod+Bogus', 'a-future-row': 'Mod+9', fit: 5 });
+        const storage = storedOverrides({ find: 'Mod+Bogus', 'a-future-row': 'Mod+9', fit: 5 });
         const overrides = createShortcutOverrides(() => storage);
 
         overrides.set('palette', shortcut('Mod+Shift+K'));
@@ -58,7 +54,7 @@ describe('the stored overrides', () => {
     });
 
     test('start empty over a storage that is missing, broken or not a map', () => {
-        for (const storage of [memoryStorage(), memoryStorage('{nope'), memoryStorage('[1,2]')]) {
+        for (const storage of [storedOverrides(), storedOverrides('{nope'), storedOverrides('[1,2]')]) {
             expect(createShortcutOverrides(() => storage).snapshot().keys.size).toBe(0);
         }
 
@@ -81,7 +77,7 @@ describe('the stored overrides', () => {
     });
 
     test('restore only the ids they are given', () => {
-        const storage = memoryStorage({ palette: 'Mod+Shift+K', find: 'Mod+Alt+K', 'a-future-row': 'Mod+9' });
+        const storage = storedOverrides({ palette: 'Mod+Shift+K', find: 'Mod+Alt+K', 'a-future-row': 'Mod+9' });
         const overrides = createShortcutOverrides(() => storage);
 
         overrides.removeMany(['palette', 'find']);
@@ -90,7 +86,7 @@ describe('the stored overrides', () => {
     });
 
     test('tell a listener about a change, hand it a new snapshot, and stop at unsubscribe', () => {
-        const overrides = createShortcutOverrides(() => memoryStorage());
+        const overrides = createShortcutOverrides(() => storedOverrides());
         const before = overrides.snapshot();
         let heard = 0;
         const stop = overrides.subscribe(() => heard++);
@@ -108,7 +104,7 @@ describe('the stored overrides', () => {
     });
 
     test('follow a write of another window when told to read again', () => {
-        const storage = memoryStorage();
+        const storage = storedOverrides();
         const overrides = createShortcutOverrides(() => storage);
         let heard = 0;
         overrides.subscribe(() => heard++);
@@ -123,7 +119,7 @@ describe('the stored overrides', () => {
 
 describe('the key of a row', () => {
     test('is the override of a command row and of a key of the editor', () => {
-        const { snapshot } = createShortcutOverrides(() => memoryStorage({ palette: 'Mod+Shift+K', goToSymbol: 'Mod+Alt+Y' }));
+        const { snapshot } = createShortcutOverrides(() => storedOverrides({ palette: 'Mod+Shift+K', goToSymbol: 'Mod+Alt+Y' }));
 
         expect(textOf(keyIn(snapshot(), 'palette'))).toBe('Mod+Shift+K');
         expect(textOf(keyIn(snapshot(), 'goToSymbol'))).toBe('Mod+Alt+Y');
@@ -131,7 +127,7 @@ describe('the key of a row', () => {
     });
 
     test('is the keymap of the editor with its overrides, on every platform', () => {
-        const { snapshot } = createShortcutOverrides(() => memoryStorage({ goToSymbol: 'Mod+Alt+Y', palette: 'Mod+Shift+K' }));
+        const { snapshot } = createShortcutOverrides(() => storedOverrides({ goToSymbol: 'Mod+Alt+Y', palette: 'Mod+Shift+K' }));
         const keymap = currentEditorKeymap(snapshot());
 
         expect(keymap.goToSymbol).toMatchObject({ mac: 'Mod+Alt+Y', other: 'Mod+Alt+Y' });

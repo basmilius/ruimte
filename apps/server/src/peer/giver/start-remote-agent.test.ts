@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ManualClock } from '@adecore/agents/testing';
 import { MAX_RESULT_LENGTH } from '../../agent-calls/tasks.ts';
-import { projectOverlays } from '../../projects/overlays.ts';
-import { projectLinks } from '../../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../../testing/test-daemon.ts';
+import type { ProjectStore } from '../../projects/project-store.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, type TestDaemon } from '../../testing/test-daemon.ts';
 import type { PeerLink } from './peer-connection.ts';
 import { leadContent } from './test-helpers.ts';
 
@@ -43,15 +38,7 @@ function fakeLink(): PeerLink {
 }
 
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-remote-agent-'));
-    home = join(root, 'home');
-    folder = join(root, 'repo');
-    await mkdir(folder, { recursive: true });
-    store = new ProjectStore(home, projectLinks(), projectOverlays(home));
-    const opened = await store.openProject({ folder });
-    projectId = opened.summary.projectId;
-    await store.save(projectId, opened.document.rev, leadContent());
-    store.release(projectId);
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-remote-agent-', leadContent()));
     clock = new ManualClock();
     open = null;
     requests = [];
@@ -70,11 +57,7 @@ beforeEach(async () => {
     });
 });
 
-afterEach(async () => {
-    await daemon.stop();
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll([daemon], store, root));
 
 function give(input: Record<string, unknown> = {}): Promise<string[]> {
     return invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Fix the lexer', prompt: 'Fix it', machine: 'Studio', ...input });
@@ -404,6 +387,23 @@ describe('agent --machine', () => {
         expect(owed).toEqual([]);
     });
 
+    test('a start whose answer was lost is not called one that never ran when its machine stays out of reach', async () => {
+        open = fakeLink();
+        answer = () => {
+            open = null;
+            throw new Error('The link closed');
+        };
+        const [line] = await give();
+        await daemon.worker.settled();
+
+        await daemon.remoteTasks.giveUp(MACHINE);
+        await daemon.worker.settled();
+        expect(daemon.tasks.get(line!.split('\t')[5]!)).toMatchObject({
+            status: 'failed',
+            result: { text: expect.stringContaining('whether it started there is not known') }
+        });
+    });
+
     test('a machine that refuses this one fails what was owed to it at once, with the reason in each line', async () => {
         open = fakeLink();
         const [started] = await give();
@@ -698,6 +698,57 @@ describe('agent --machine', () => {
         const [second] = await give();
         await daemon.worker.settled();
         expect(daemon.tasks.get(second!.split('\t')[5]!)!.result!.text.length).toBeLessThan(1000);
+    });
+
+    test('keeps a result within the limit when the machine refuses its work with a refusal of any length', async () => {
+        open = {
+            ...fakeLink(),
+            readPiece: async () => {
+                throw new CodedError('bundle-missing', 'y'.repeat(400_000));
+            }
+        };
+        const [line] = await give();
+        const [nodeId, , , , , taskId] = line!.split('\t');
+        await daemon.worker.settled();
+        const bundle = { bundleId: 'bundle-one', size: 10, sha256: 'a'.repeat(64), commit: 'b'.repeat(40), base: null, branch: 'fix' };
+        answer = (type) => (type === 'peer.result' ? { status: 'done', result: { text: 'Fixed', source: 'turn', at: 5 }, bundle } : {});
+        daemon.worker.wake(nodeId!);
+        await daemon.worker.settled();
+        const task = daemon.tasks.get(taskId!)!;
+        expect(task.status).toBe('done');
+        expect(task.result!.text).toStartWith('Fixed\n\nThe work could not be brought back: yyy');
+        expect(task.result!.text.length).toBeLessThan(1000);
+    });
+
+    test('a result the machine has no room to send waits until another one is taken in', async () => {
+        open = fakeLink();
+        const [first] = await give();
+        const [second] = await give();
+        const [firstNode, , , , , firstTask] = first!.split('\t');
+        const [secondNode, , , , , secondTask] = second!.split('\t');
+        await daemon.worker.settled();
+        let full = true;
+        answer = (type, payload) => {
+            const { nodeId, ack } = payload as { nodeId: string; ack?: boolean };
+            if (type !== 'peer.result') {
+                return {};
+            }
+            if (ack === true) {
+                full = false;
+            } else if (nodeId === firstNode && full) {
+                throw new CodedError('bundle-limit', '4 transfers are already waiting on this machine.');
+            }
+            return { status: 'done', result: { text: `Done ${nodeId}`, source: 'turn', at: 5 }, bundle: null };
+        };
+        daemon.worker.wake(firstNode!);
+        await daemon.worker.settled();
+        expect(daemon.tasks.get(firstTask!)?.status).toBe('open');
+
+        daemon.worker.wake(secondNode!);
+        await daemon.worker.settled();
+        expect(daemon.tasks.get(secondTask!)?.status).toBe('done');
+        expect(daemon.tasks.get(firstTask!)).toMatchObject({ status: 'done', result: { text: `Done ${firstNode}` } });
+        expect(daemon.outbox.list()).toEqual([]);
     });
 
     test('a task that ended with the machine unreachable is acknowledged when the link is back, and a task that machine never knew fails', async () => {

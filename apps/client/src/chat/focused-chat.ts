@@ -34,10 +34,14 @@ export function useShownChatOfNode(node: Parameters<typeof shownChatOfNode>[0] |
     return useDesignChat(() => (node === undefined ? null : shownChatOfNode(node)));
 }
 
-/* The key that chat's composer registers under, on the machine the chat runs on, so a menu row and its shortcut reach the same composer. */
+/* That chat with the key its composer registers under, on the machine the chat runs on, so a menu row and its shortcut reach the same composer. */
+export function focusedChat(): { id: string; key: string } | null {
+    const id = focusedChatId();
+    return id === null ? null : { id, key: endpointKey(endpointOfNodeId(id), id) };
+}
+
 export function focusedChatComposerKey(): string | null {
-    const chat = focusedChatId();
-    return chat === null ? null : endpointKey(endpointOfNodeId(chat), chat);
+    return focusedChat()?.key ?? null;
 }
 
 /*
@@ -46,9 +50,6 @@ export function focusedChatComposerKey(): string | null {
  * and a palette or menu above the canvas gives the focus back to the node once it closes.
  */
 function focusLeftNode(nodeId: string): boolean {
-    if (typeof document === 'undefined') {
-        return false;
-    }
     const active = document.activeElement;
     if (active === null || active === document.body || isInFloatingLayer(active)) {
         return false;

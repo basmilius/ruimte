@@ -1,53 +1,28 @@
 import type { EditorPosition } from '@adecore/editor';
-import { countsOf, createHolder, type ProblemFile } from '@adecore/editor-react';
+import { countsOf, type ProblemFile } from '@adecore/editor-react';
 import { codeLabelOf, severityOf } from '@adecore/editor-react/models';
 import { pathToFileUri } from '@adecore/lsp';
-import { Button, ButtonGroup, Icon, IconButton, PanelEmpty, ScrollArea } from '@adecore/ui';
+import { Button, ButtonGroup, Icon, IconButton, Input, PanelEmpty, ScrollArea } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import { resolveStoredPath, type LanguageServerStatus } from '@ruimte/contracts';
 import { CircleX, Info, ScanSearch, Search, TriangleAlert } from 'lucide-react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { basenameOf } from '@/paths/file-path';
+import { basenameOf, dirnameOf } from '@/paths/file-path';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
 import { useMachineAnswers } from '@/transport/features';
 import { ProblemsScene } from '@/ui/EmptyScenes';
-import { useTransport } from '@/workspace/context';
-import { draftFiles } from './project-files';
-import { acquireProject, type RuimteProject } from './ruimte-project';
 import { report } from './server-status';
 import { offersWorkspaceProblems } from './status-view';
+import { useWindowProject } from './window-project';
 
 const SEVERITIES = ['error', 'warning', 'info'] as const;
 type Severity = (typeof SEVERITIES)[number];
 
 const ICONS = { error: CircleX, warning: TriangleAlert, info: Info } as const;
 const COLORS = { error: 'text-status-error', warning: 'text-status-needs-you', info: 'text-status-running' } as const;
-
-/* The language side of the project for as long as the panel is up, so what the servers report is heard while it is. */
-function useProjectLanguage(): RuimteProject | null {
-    const transport = useTransport();
-    const endpointId = useEndpointId();
-    const projectId = useProject((state) => state.current?.projectId ?? null);
-    const folder = useProject((state) => state.current?.folder ?? null);
-    const [holder] = useState(createHolder<RuimteProject>);
-
-    useEffect(() => {
-        if (projectId === null || folder === null) {
-            return;
-        }
-        const held = acquireProject(transport, projectId, folder, draftFiles(endpointId, transport, projectId));
-        holder.set(held.project);
-        return () => {
-            holder.set(null);
-            held.release();
-        };
-    }, [transport, endpointId, projectId, folder, holder]);
-
-    return useSyncExternalStore(holder.subscribe, holder.get);
-}
 
 const NONE: readonly ProblemFile[] = [];
 
@@ -62,7 +37,7 @@ export function ProblemsPanel() {
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const folder = useProject((state) => state.current?.folder ?? null);
-    const project = useProjectLanguage();
+    const project = useWindowProject();
     const language = project?.language ?? null;
     const files = useSyncExternalStore(language?.problems.subscribe ?? (() => () => undefined), language?.problems.getSnapshot ?? (() => NONE));
     const tracker = project?.status ?? null;
@@ -171,13 +146,14 @@ export function ProblemsPanel() {
                 </PanelEmpty>
             ) : (
                 <div className="flex min-h-0 grow flex-col">
-                    <div className="relative shrink-0 border-b border-border p-2">
-                        <Icon icon={Search} size={12} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-text-faint" />
-                        <input
+                    <div className="shrink-0 border-b border-border p-2">
+                        <Input
+                            size="sm"
+                            icon={Search}
+                            className="w-full"
                             value={filter}
                             placeholder={t('problems.filter')}
                             spellCheck={false}
-                            className="field field-sm w-full pl-7"
                             onChange={(event) => setFilter(event.target.value)}
                         />
                     </div>
@@ -185,7 +161,7 @@ export function ProblemsPanel() {
                         {shown.length === 0 && <div className="px-3 py-4 text-center text-xs text-text-muted">{t('problems.nothingMatches')}</div>}
                         {shown.map((file) => {
                             const name = basenameOf(file.path);
-                            const place = file.path.slice(0, Math.max(0, file.path.length - name.length)).replace(/\/$/, '');
+                            const place = dirnameOf(file.path);
                             return (
                                 <div key={file.path}>
                                     <div className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs">

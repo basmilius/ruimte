@@ -108,6 +108,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
         host: agentHost,
         titleFor: (id) => store.index.titleFor(id),
         lineage: stores.lineage,
+        hiddenAgents: store.hiddenAgents,
         worktrees: git.worktrees,
         checkpoints: agents.checkpoints
     });
@@ -172,7 +173,8 @@ export function chatSearchDeps({ projects, agents, providers, sessionFs }: AreaI
             // The same rule holdsProject applies: a chat id written into this project's file may be another project's chat.
             chatsOf: (projectId) => chatsLocatedIn(chatsOfViews(store.index.viewsOf(projectId) ?? []), projectId, (chatId) => store.index.locate(chatId)),
             loadedItems: (chatId) => chats.get(chatId)?.thread.list() ?? null,
-            readStored: async (chatId) => (await chats.readChat(chatId))?.items ?? null
+            // A chat node a teammate shared has no thread on this machine, which is no chat that failed to read.
+            readStored: async (chatId) => (await chats.readChat(chatId))?.items ?? ((await chats.hasStored(chatId)) ? null : [])
         }),
         external: new ExternalChatSessions({
             holds,

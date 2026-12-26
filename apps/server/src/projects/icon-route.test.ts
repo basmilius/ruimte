@@ -4,19 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BYTES_CHUNK_MAX } from '@ruimte/contracts';
 import { readBytes } from '../bytes/read-bytes.ts';
-import { readServedFile } from '../fs/read.ts';
+import { byteSourcesWith } from '../handlers/test-helpers.ts';
+import { asLocal, OPTIONS } from '../testing/local-requests.ts';
 import { handleProjectRequest, PROJECTS_PATH } from './icon-route.ts';
 import { projectOverlays } from './overlays.ts';
-import { projectLinks } from './project-file-test-helpers.ts';
+import { projectLinks, viewIconPathOf } from './project-file-test-helpers.ts';
 import { ProjectStore } from './project-store.ts';
-import { digestOf, viewIconPathOf } from './view-icons.ts';
+import { digestOf } from './view-icons.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
-
-// What the desktop app on this machine presents; a loopback address alone gets nothing.
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
 
 let root: string;
 let folder: string;
@@ -26,13 +23,6 @@ let projectId: string;
 function ask(path: string, remote = '127.0.0.1', init?: RequestInit): Promise<Response> {
     const url = new URL(`http://127.0.0.1:4210${path}`);
     return handleProjectRequest(new Request(url, asLocal(init)), url, remote, OPTIONS, store);
-}
-// Every request below carries the local secret unless a test says otherwise, the way the desktop app's does.
-function asLocal(init?: RequestInit): RequestInit {
-    return {
-        ...init,
-        headers: { authorization: `Bearer ${LOCAL_SECRET}`, ...(init?.headers as Record<string, string>) }
-    };
 }
 
 beforeEach(async () => {
@@ -120,14 +110,8 @@ describe('the icon of a view', () => {
     });
 
     async function overTheChannel(theme: 'light' | 'dark', version: string): Promise<Uint8Array> {
-        const sources = {
-            attachment: async () => null,
-            projectIcon: async () => null,
-            file: readServedFile,
-            viewIcon: (id: string, viewId: string, wanted: 'light' | 'dark', asked: string) => store.viewIconBytes(id, viewId, wanted, asked)
-        };
         const piece = await readBytes(
-            sources,
+            byteSourcesWith({ viewIcon: (id, viewId, wanted, asked) => store.viewIconBytes(id, viewId, wanted, asked) }),
             { resource: { kind: 'viewIcon', projectId, viewId: 'main', theme, version }, offset: 0, length: BYTES_CHUNK_MAX },
             'client'
         );

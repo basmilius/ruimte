@@ -173,7 +173,7 @@ describe('SessionManager', () => {
         // The size it was spawned with is no resize.
         expect(pty.resizes).toEqual([]);
 
-        harness.manager.resize('s3', 100, 30);
+        harness.manager.resize('s3', 100, 30, 'c1');
         expect(pty.resizes).toEqual([{ cols: 100, rows: 30 }]);
 
         const attached = await harness.manager.attach('s3', 'c1', 120, 40);
@@ -234,7 +234,7 @@ describe('SessionManager', () => {
         await harness.create('s3');
         const pty = harness.adapter.forSession('s3');
         pty.exit(0);
-        harness.manager.resize('s3', 100, 30);
+        harness.manager.resize('s3', 100, 30, 'c1');
         expect(pty.resizes).toEqual([]);
         expect(harness.manager.list()[0]).toMatchObject({ cols: 100, rows: 30 });
     });
@@ -409,82 +409,66 @@ describe('SessionManager', () => {
 describe('SessionManager on Windows', () => {
     const bash = String.raw`C:\Program Files\Git\bin\bash.exe`;
 
+    async function onWindows(options: Parameters<typeof makeHarness>[0]): Promise<void> {
+        await harness.cleanup();
+        harness = await makeHarness({ platform: 'win32', ...options });
+    }
+
     test('a line typed in Git Bash ends in the shell of the person', async () => {
-        const windows = await makeHarness({ platform: 'win32', findGitBash: () => bash, personShell: () => 'powershell.exe' });
-        try {
-            await windows.manager.create({ cols: 80, rows: 24, cwd: windows.home, sessionId: 'command', command: 'echo hi' });
-            const pty = windows.adapter.forSession('command');
-            pty.emit('$ ');
-            expect(pty.options.shell).toBe(bash);
-            expect(pty.options.env.RUIMTE_START_LINE).toStartWith("{ echo hi\n}; exec 'powershell.exe' '-NoLogo' '-NoExit' '-EncodedCommand' ");
-            expect(windows.manager.get('command')!.handedBack).toBe(true);
-            expect(windows.manager.list()[0]?.shell).toBe('powershell');
-        } finally {
-            await windows.cleanup();
-        }
+        await onWindows({ findGitBash: () => bash, personShell: () => 'powershell.exe' });
+        await harness.manager.create({ cols: 80, rows: 24, cwd: harness.home, sessionId: 'command', command: 'echo hi' });
+        const pty = harness.adapter.forSession('command');
+        pty.emit('$ ');
+        expect(pty.options.shell).toBe(bash);
+        expect(pty.options.env.RUIMTE_START_LINE).toStartWith("{ echo hi\n}; exec 'powershell.exe' '-NoLogo' '-NoExit' '-EncodedCommand' ");
+        expect(harness.manager.get('command')!.handedBack).toBe(true);
+        expect(harness.manager.list()[0]?.shell).toBe('powershell');
     });
 
     test('a first prompt that starts with a slash survives the path conversion of Git Bash', async () => {
-        const windows = await makeHarness({
-            platform: 'win32',
+        await onWindows({
             findGitBash: () => bash,
             personShell: () => bash,
             firstPrompt: () => Promise.resolve('/review src/foo.ts; then /c/x')
         });
-        try {
-            await windows.manager.create({ cols: 80, rows: 24, cwd: windows.home, sessionId: 'agent', agent: { kind: 'claude' } });
-            const pty = windows.adapter.forSession('agent');
-            pty.emit('$ ');
-            const line = `${pty.options.env.RUIMTE_START_LINE ?? ''}${pty.typed}`;
-            // The value reaches the agent's own commands, so it names this prompt and never `*`.
-            expect(line).toContain("MSYS2_ARG_CONV_EXCL='/review src/foo.ts' ");
-            expect(line).toContain("'/review src/foo.ts; then /c/x'");
-        } finally {
-            await windows.cleanup();
-        }
+        await harness.manager.create({ cols: 80, rows: 24, cwd: harness.home, sessionId: 'agent', agent: { kind: 'claude' } });
+        const pty = harness.adapter.forSession('agent');
+        pty.emit('$ ');
+        const line = `${pty.options.env.RUIMTE_START_LINE ?? ''}${pty.typed}`;
+        // The value reaches the agent's own commands, so it names this prompt and never `*`.
+        expect(line).toContain("MSYS2_ARG_CONV_EXCL='/review src/foo.ts' ");
+        expect(line).toContain("'/review src/foo.ts; then /c/x'");
     });
 
     test('a person who chose Git Bash stays in it', async () => {
-        const windows = await makeHarness({ platform: 'win32', findGitBash: () => bash, personShell: () => bash });
-        try {
-            await windows.manager.create({ cols: 80, rows: 24, cwd: windows.home, sessionId: 'command', command: 'echo hi' });
-            const pty = windows.adapter.forSession('command');
-            pty.emit('$ ');
-            expect(pty.typed).toBe('echo hi\n');
-            expect(windows.manager.get('command')!.handedBack).toBe(false);
-        } finally {
-            await windows.cleanup();
-        }
+        await onWindows({ findGitBash: () => bash, personShell: () => bash });
+        await harness.manager.create({ cols: 80, rows: 24, cwd: harness.home, sessionId: 'command', command: 'echo hi' });
+        const pty = harness.adapter.forSession('command');
+        pty.emit('$ ');
+        expect(pty.typed).toBe('echo hi\n');
+        expect(harness.manager.get('command')!.handedBack).toBe(false);
     });
 
     test('a session that types a line runs in Git Bash, whatever shell was asked for', async () => {
-        const windows = await makeHarness({ platform: 'win32', findGitBash: () => bash });
-        try {
-            const base = { cols: 80, rows: 24, shell: 'pwsh.exe', cwd: windows.home };
-            await windows.manager.create({ ...base, sessionId: 'command', command: 'echo hi' });
-            await windows.manager.create({ ...base, sessionId: 'launch', exec: 'bun dev' });
-            await windows.manager.create({ ...base, sessionId: 'plain' });
-            expect(windows.adapter.forSession('command').options.shell).toBe(bash);
-            expect(windows.adapter.forSession('launch').options.shell).toBe(bash);
-            expect(windows.adapter.forSession('launch').options.args).toEqual(['-l', '-i', '-c', 'bun dev']);
-            expect(windows.adapter.forSession('plain').options.shell).toBe('pwsh.exe');
-        } finally {
-            await windows.cleanup();
-        }
+        await onWindows({ findGitBash: () => bash });
+        const base = { cols: 80, rows: 24, shell: 'pwsh.exe', cwd: harness.home };
+        await harness.manager.create({ ...base, sessionId: 'command', command: 'echo hi' });
+        await harness.manager.create({ ...base, sessionId: 'launch', exec: 'bun dev' });
+        await harness.manager.create({ ...base, sessionId: 'plain' });
+        expect(harness.adapter.forSession('command').options.shell).toBe(bash);
+        expect(harness.adapter.forSession('launch').options.shell).toBe(bash);
+        expect(harness.adapter.forSession('launch').options.args).toEqual(['-l', '-i', '-c', 'bun dev']);
+        expect(harness.adapter.forSession('plain').options.shell).toBe('pwsh.exe');
     });
 
     test('without Git Bash such a session is refused and a plain terminal still opens', async () => {
-        const windows = await makeHarness({ platform: 'win32', findGitBash: () => null });
-        try {
-            const base = { cols: 80, rows: 24, cwd: windows.home };
-            await expect(windows.manager.create({ ...base, sessionId: 'agent', agent: { kind: 'claude' } })).rejects.toMatchObject({
-                code: 'git-bash-missing'
-            });
-            expect(windows.adapter.spawned).toHaveLength(0);
-            await windows.manager.create({ ...base, sessionId: 'plain', shell: 'cmd.exe' });
-            expect(windows.adapter.forSession('plain').options.shell).toBe('cmd.exe');
-        } finally {
-            await windows.cleanup();
-        }
+        await onWindows({ findGitBash: () => null });
+        const base = { cols: 80, rows: 24, cwd: harness.home };
+        await expect(harness.manager.create({ ...base, sessionId: 'agent', agent: { kind: 'claude' } })).rejects.toMatchObject({
+            code: 'git-bash-missing'
+        });
+        expect(harness.adapter.spawned).toHaveLength(0);
+        await harness.manager.create({ ...base, sessionId: 'plain', shell: 'cmd.exe' });
+        expect(harness.adapter.forSession('plain').options.shell).toBe('cmd.exe');
     });
 });

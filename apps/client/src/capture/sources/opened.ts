@@ -1,35 +1,14 @@
+import type { Timers } from '@/browser/timers';
 import type { OpenedSource, SourceEndReason, SourcePointer } from '@/capture/types';
 import { stopStream } from './stream';
 
 /* How long a target may be away before its recording ends, so a grid that draws a cell again in the next frame ends nothing. */
 export const GONE_GRACE_MS = 250;
 
-export interface Timers {
-    set(run: () => void, ms: number): unknown;
-    clear(timer: unknown): void;
-}
-
-export const liveTimers: Timers = {
-    set: (run, ms) => setTimeout(run, ms),
-    clear: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>)
-};
-
 export type TargetState = 'present' | SourceEndReason;
 
 /* How long a start waits for the window to draw; a window macOS does not draw runs no frame at all. */
 export const DRAWN_DEADLINE_MS = 1500;
-
-/* Waits for a promise, or for `ms`, whichever comes first. */
-export function atMost(wait: Promise<void>, ms: number, timers: Timers): Promise<void> {
-    return new Promise((resolve) => {
-        const timer = timers.set(resolve, ms);
-
-        void wait.finally(() => {
-            timers.clear(timer);
-            resolve();
-        });
-    });
-}
 
 /*
  * Watches what a source shows and calls `onEnd` once it stayed away for `GONE_GRACE_MS`. Answers how
@@ -85,7 +64,7 @@ export function watchTarget(
     };
 }
 
-export interface Assembly {
+interface Assembly {
     stream: MediaStream;
     cssWidth: number;
     cssHeight: number;

@@ -14,13 +14,14 @@ import { ProjectStore } from '../projects/project-store.ts';
 import { claudeApiConfigDir, createAnthropicClaudeApiProvider } from '../providers/anthropic-claude-api-provider.ts';
 import { AnthropicClaudeApiService } from '../providers/anthropic-claude-api-service.ts';
 import { SnoozeStore } from '../push/snoozes.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import { emptySnoozes, NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
 import { chatMoveDeps, type ChatMoveWiring } from '../wiring/chat-move.ts';
+import { sayAndSettle } from './lead-chat-test-helpers.ts';
 import { moveChat, type MoveChatDeps } from './move-chat.ts';
 import { MoveJournal } from './move-journal.ts';
 import { moveOwnFiles } from './own-files.ts';
-import { newScratchChat } from './scratch-project.ts';
+import { dropEmptyMark, newScratchChat } from './scratch-project.ts';
 
 const FAILED = new Error('injected');
 
@@ -59,17 +60,7 @@ describe('moving a chat from Chats into a project', () => {
         ...extra
     });
 
-    const say = async (id: string, text: string): Promise<void> => {
-        const before = daemon.chats
-            .get(id)!
-            .thread.list()
-            .filter((item) => item.kind === 'turn').length;
-        await daemon.chats.send(id, text);
-        await daemon.until(() => {
-            const chat = daemon.chats.get(id)!;
-            return chat.info.activeTurnId === null && chat.thread.list().filter((item) => item.kind === 'turn').length === before + 1;
-        });
-    };
+    const say = (id: string, text: string): Promise<void> => sayAndSettle(daemon, id, text);
 
     /* Where Claude Code would keep the conversation of the chat while it works in Chats. */
     const transcriptDir = (): string => join(daemon.chats.claudeProjectsDir, claudeProjectSlug(ownFolder));
@@ -99,10 +90,7 @@ describe('moving a chat from Chats into a project', () => {
         await writeFile(join(transcriptDir(), `${sessionId}.jsonl`), '{"type":"user"}\n');
         await writeFile(join(ownFolder, 'notes.md'), 'notes');
         // Written in, so the view is listed: the mark of an empty chat goes with the first message.
-        await store.mutate(chatsId, (content) => ({
-            content: { ...content, views: content.views.map((view) => (view.kind === 'chat' ? { ...view, empty: undefined } : view)) },
-            result: undefined
-        }));
+        await dropEmptyMark(store, chatId);
     });
 
     afterEach(async () => {
@@ -228,10 +216,7 @@ describe('moving a chat from Chats into a project', () => {
         const started = daemon.claude.started.slice(before);
         expect(started).toHaveLength(1);
         expect(started[0]!.argv).toContain(`--resume=${sessionId}`);
-        const reply = daemon.chats
-            .get(chatId)!
-            .thread.list()
-            .findLast((item) => item.kind === 'assistant');
+        const reply = itemsOf(daemon, chatId).findLast((item) => item.kind === 'assistant');
         expect(reply).toMatchObject({ text: expect.stringContaining(`Your working directory is now ${folder}`) });
         expect(daemon.chats.get(chatId)!.info).toMatchObject({ cwd: folder, agentSessionId: sessionId });
     });
@@ -241,12 +226,7 @@ describe('moving a chat from Chats into a project', () => {
         expect(result.ownFilesLeftAt).toBe(ownFolder);
         expect(await readFile(join(ownFolder, 'notes.md'), 'utf8')).toBe('notes');
         expect(existsSync(join(root, 'vinyl', 'notes.md'))).toBe(false);
-        expect(
-            daemon.chats
-                .get(chatId)!
-                .thread.list()
-                .findLast((item) => item.kind === 'note')
-        ).toMatchObject({
+        expect(itemsOf(daemon, chatId).findLast((item) => item.kind === 'note')).toMatchObject({
             text: `Moved from Chats to vinyl. Its own files stay in ${ownFolder}.`
         });
     });
@@ -433,10 +413,7 @@ describe('moving a chat from Chats into a project', () => {
         const apiFolder = join(store.scratchFolder, apiId);
         await daemon.chats.create({ chatId: apiId, provider: 'anthropic-claude-api', cwd: apiFolder });
         await say(apiId, 'hello');
-        await store.mutate(chatsId, (content) => ({
-            content: { ...content, views: content.views.map((view) => (view.id === apiId && view.kind === 'chat' ? { ...view, empty: undefined } : view)) },
-            result: undefined
-        }));
+        await dropEmptyMark(store, apiId);
         const apiSession = daemon.chats.get(apiId)!.info.agentSessionId!;
         const projects = join(claudeApiConfigDir(claudeApi), 'projects');
         await mkdir(join(projects, claudeProjectSlug(apiFolder)), { recursive: true });
@@ -454,10 +431,7 @@ describe('moving a chat from Chats into a project', () => {
         const codexId = (await newScratchChat(store, { provider: 'codex' }, OUTSIDE_CHECKOUT)).viewId;
         await daemon.chats.create({ chatId: codexId, provider: 'codex', cwd: join(store.scratchFolder, codexId) });
         await say(codexId, 'hello');
-        await store.mutate(chatsId, (content) => ({
-            content: { ...content, views: content.views.map((view) => (view.id === codexId && view.kind === 'chat' ? { ...view, empty: undefined } : view)) },
-            result: undefined
-        }));
+        await dropEmptyMark(store, codexId);
         let moved = 0;
         await moveChat(
             { chatId: codexId, to: make('vinyl'), ownFiles: 'leave' },
@@ -690,10 +664,7 @@ describe('moving a chat from Chats into a project', () => {
                 }))
             );
             await inside;
-            const turnId = daemon.chats
-                .get(chatId)!
-                .thread.list()
-                .find((item) => item.kind === 'turn')!.id;
+            const turnId = itemsOf(daemon, chatId).find((item) => item.kind === 'turn')!.id;
             for (const [type, payload] of [
                 ['chat.fork', { chatId, turnId }],
                 ['chat.summarize', { chatId }],

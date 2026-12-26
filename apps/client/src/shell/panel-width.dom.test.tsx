@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { until } from '../../testing/dom';
+import { resizeWindow, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { emptyCanvas } from '../../testing/project-fixtures';
 
@@ -19,13 +19,6 @@ function panel(): HTMLElement | null {
 /* The width the panel's contents are drawn at, without the gap beside it. */
 function shownWidth(): number {
     return Number.parseInt(panel()?.querySelector<HTMLElement>(':scope > div')?.style.width ?? '', 10);
-}
-
-async function resizeWindow(width: number, height = 800): Promise<void> {
-    await act(async () => {
-        (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
-        window.dispatchEvent(new Event('resize'));
-    });
 }
 
 beforeEach(async () => {

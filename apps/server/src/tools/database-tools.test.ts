@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,6 +63,7 @@ let helper: FakeHelper;
 let service: DatabaseService;
 let released: string[];
 let connections: DatabaseConnection[];
+let connectionsOf: () => Promise<DatabaseConnection[]>;
 let access: DatabaseAccessStore;
 let passwords: DatabasePasswords;
 let agents: AgentDatabases;
@@ -102,6 +103,7 @@ beforeEach(async () => {
         { id: 'away', name: 'Away', shared: false, config: { engine: 'sqlite', path: join(root, 'elsewhere.sqlite') } },
         { id: 'linked', name: 'Linked', shared: false, config: { engine: 'sqlite', path: join(folder, 'data', 'linked.sqlite') } }
     ];
+    connectionsOf = async () => connections;
     access = new DatabaseAccessStore(join(root, 'home'));
     await access.load();
     passwords = new DatabasePasswords();
@@ -113,7 +115,7 @@ beforeEach(async () => {
                 return service.release(owner);
             }
         },
-        connections: { connectionsOf: async () => connections },
+        connections: { connectionsOf: () => connectionsOf() },
         projects: { holdersOf: () => ['client-1'] },
         access,
         passwords,
@@ -131,6 +133,7 @@ beforeEach(async () => {
         databases: agents,
         visuals: {
             enabled: () => visualsOn,
+            measure: async () => undefined,
             publish: async (_chatId: string, input: { title: string; html: string }) => {
                 published.push(input);
                 return { id: 'visual-1', title: input.title, at: 0, maxHeight: 2000, size: input.html.length };
@@ -290,8 +293,9 @@ describe('database tools', () => {
         );
     });
 
-    test('a statement that fails ends execute with its code and what ran before it', async () => {
+    test('a statement that fails ends execute with its code, what ran before it and whether a transaction took that back', async () => {
         await agents.setAccess('p1', 'local', 'write', 'client-1', true);
+        let inTransaction = false;
         script = (method) =>
             method === 'execute'
                 ? {
@@ -305,17 +309,25 @@ describe('database tools', () => {
                                   elapsedMs: 0
                               }
                           ],
-                          inTransaction: true
+                          inTransaction
                       }
                   }
                 : undefined;
-        expect(await run('database_execute', { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' })).toEqual([
+        const failed = [
             'refused\tquery-failed\tStatement 2 failed: no such table: nope',
             'statement\t1\tINSERT INTO t VALUES (1)',
             'done\t1\tlast-insert-id\t7',
             'elapsed\t1 ms',
             'statement\t2\tINSERT INTO nope VALUES (1)',
             'note\tThe statements before it ran; the ones after it did not'
+        ];
+        const input = { connection: 'local', sql: 'INSERT INTO t VALUES (1); INSERT INTO nope VALUES (1)' };
+        expect(await run('database_execute', input)).toEqual(failed);
+
+        inTransaction = true;
+        expect(await run('database_execute', input)).toEqual([
+            ...failed,
+            'note\tThe transaction left open was rolled back, so nothing since its BEGIN was saved'
         ]);
     });
 
@@ -424,6 +436,17 @@ describe('UI database access', () => {
         connections.push({ id: 'new', name: 'New', shared: true, config: { engine: 'sqlite', path: join(folder, 'data', 'local.sqlite') } });
         await expect(agents.authorizeUiRead(place(), 'new', grants)).rejects.toThrow('not readable');
     });
+    test('connections that do not read grant no database, and leave the other sources of the block theirs', async () => {
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+        connectionsOf = () => Promise.reject(new Error('a connections file does not parse'));
+
+        try {
+            expect(await agents.captureUiAccess(place())).toEqual([]);
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
+    });
     test('a captured target must be the fingerprint, never the connection target itself', async () => {
         const grants = await agents.captureUiAccess(place());
         expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
@@ -442,6 +465,19 @@ describe('UI database access', () => {
         await agents.authorizeUiRead(place(), 'shop', grants);
         passwords.forget('p1');
         await expect(agents.authorizeUiRead(place(), 'shop', grants)).rejects.toThrow('password');
+    });
+    test('a server without a password feeds a UI read, and one whose password is gone does not', async () => {
+        connections[0] = shop();
+        const grants = await agents.captureUiAccess(place());
+        await agents.authorizeUiRead(place(), 'shop', grants);
+        script = (method) => (method === 'page' ? { result: PAGE } : undefined);
+        const answer = await agents.query(place(), 'chat-1', 'shop', 'SELECT 1', { schema: null, limit: 1, uiAccess: grants });
+        expect(answer.connection).toBe('Shop');
+
+        passwords.hand('p1', 'client-1', [{ connectionId: 'shop', target: connectionTarget(connections[0]!.config), password: 'secret' }]);
+        const held = await agents.captureUiAccess(place());
+        passwords.forget('p1');
+        await expect(agents.authorizeUiRead(place(), 'shop', held)).rejects.toThrow('password');
     });
     test('the read itself rechecks its captured target and current access', async () => {
         const grants = await agents.captureUiAccess(place());

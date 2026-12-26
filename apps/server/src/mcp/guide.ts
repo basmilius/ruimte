@@ -1,4 +1,3 @@
-import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
 import { defineTool, guideLines, type Tool, type Toolkit } from '../tools/tool.ts';
 
@@ -14,14 +13,7 @@ export function guideTool(toolkits: readonly Toolkit[]): Tool {
         annotations: { readOnly: true },
         counter: 'help',
         input: z.object({ topic: z.enum(names as [string, ...string[]], { error: needs }) }),
-        run: async ({ topic }, call) => {
-            const guide = topics.get(topic);
-
-            if (guide === undefined) {
-                throw new ToolRefusal('bad-arguments', needs);
-            }
-
-            return [...guideLines(guide, call.host)];
-        }
+        // The enum above refused any topic that is not a key.
+        run: async ({ topic }, call) => [...guideLines(topics.get(topic)!, call.host)]
     });
 }

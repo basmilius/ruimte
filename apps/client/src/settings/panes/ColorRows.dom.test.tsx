@@ -20,7 +20,6 @@ function wearsTint(): boolean {
 }
 
 async function openWheel(): Promise<void> {
-    // The row alone: the pane around it reads its languages through a bundler glob a test run has not.
     page = mount();
     await page.render(<PaletteRow />);
     await until(() => buttonWithText('Default') !== null);

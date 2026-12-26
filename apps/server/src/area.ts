@@ -27,7 +27,7 @@ export interface ClientEnd {
  * lets what is in flight finish, `end` closes what clients held, `last` leaves the machine's own
  * channels. Inside a phase the steps run in the order of the area list.
  */
-export type StopPhase = 'halt' | 'drain' | 'end' | 'last';
+type StopPhase = 'halt' | 'drain' | 'end' | 'last';
 
 interface StopStepBase {
     /* Names the step in the log when it fails; a step that fails never keeps the next from running. */
@@ -45,7 +45,7 @@ interface LaterStep extends StopStepBase {
     run(): void | Promise<void>;
 }
 
-export type StopStep = HaltStep | LaterStep;
+type StopStep = HaltStep | LaterStep;
 
 /*
  * One wire area as the daemon knows it: the requests it answers, the event sources every client of

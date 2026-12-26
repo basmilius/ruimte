@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectSummary, type ProjectView, type Task } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { SIDEBAR_ORDER_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useSidebarProjects } from '@/project/sidebar-projects';
 import { startAttentionWatch, useAttention } from '@/state/attention';
 import { useEndpoints } from '@/state/endpoints';
 import { useSettings } from '@/state/settings';
@@ -10,37 +10,16 @@ import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { taskOf } from '../../testing/task';
 
-const CHATS: ProjectSummary = {
-    projectId: 'project-chats',
-    name: 'Chats',
-    color: '#000',
-    folder: '/home/chats',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'C' },
-    nameSource: 'chosen',
-    scratch: true
-};
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const CHATS: ProjectSummary = { ...projectSummary('project-chats', 'Chats', '/home/chats'), scratch: true };
 const LOOSE: ProjectView = { kind: 'chat', id: 'loose', name: 'Quick question', node: {} };
 const MAIN = emptyCanvas();
 // A hidden agent: it stands in no view of its project.
 const HELPER_ID = 'helper';
-const TASK: Task = {
-    id: 'task-helper',
-    projectId: CHATS.projectId,
-    parentId: LOOSE.id,
-    childId: HELPER_ID,
-    title: 'Look it up',
-    prompt: 'Look it up',
-    status: 'open',
-    result: null,
-    createdAt: 1,
-    settledAt: null,
-    wake: 'pending'
-};
+const TASK = taskOf('task-helper', { projectId: CHATS.projectId, parentId: LOOSE.id, childId: HELPER_ID, title: 'Look it up' });
 
 const previous = { scope: useSettings.getState().sidebarScope, everywhere: useSettings.getState().needsYouAllProjects };
 

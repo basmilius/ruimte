@@ -16,10 +16,14 @@ function byId(...list: CanvasNode[]): Record<string, CanvasNode> {
     return Object.fromEntries(list.map((entry) => [entry.id, entry]));
 }
 
+function arrange(groupId: string, nodes: Record<string, CanvasNode>) {
+    return arrangeGroupMembers(groupId, { nodes, texts: {}, lines: {} });
+}
+
 describe('arranging the members of a group', () => {
     test('the grid lands inside the frame, under the title bar', () => {
         const nodes = byId(group('g', 0, 0, 800, 600), node('a', 300, 300), node('b', 40, 60), node('c', 500, 40), node('d', 100, 400));
-        const result = arrangeGroupMembers('g', nodes, {});
+        const result = arrange('g', nodes);
         if ('refused' in result) {
             throw new Error(result.refused);
         }
@@ -35,7 +39,7 @@ describe('arranging the members of a group', () => {
 
     test('a group inside it moves as one block with what it holds', () => {
         const nodes = byId(group('outer', 0, 0, 1400, 900), group('inner', 700, 400, 500, 400), node('inside', 740, 480), node('loose', 60, 80));
-        const result = arrangeGroupMembers('outer', nodes, {});
+        const result = arrange('outer', nodes);
         if ('refused' in result) {
             throw new Error(result.refused);
         }
@@ -52,20 +56,20 @@ describe('arranging the members of a group', () => {
             node('d', 280, 190),
             node('neighbor', 402, 100)
         );
-        expect(arrangeGroupMembers('g', nodes, {})).toEqual({ refused: 'membership' });
+        expect(arrange('g', nodes)).toEqual({ refused: 'membership' });
     });
 
     test('a collapsed group and an empty one are refused', () => {
-        expect(arrangeGroupMembers('g', byId(group('g', 0, 0, 800, 600, { collapsed: true, memberIds: ['a'] }), node('a', 10, 10)), {})).toEqual({
+        expect(arrange('g', byId(group('g', 0, 0, 800, 600, { collapsed: true, memberIds: ['a'] }), node('a', 10, 10)))).toEqual({
             refused: 'collapsed'
         });
-        expect(arrangeGroupMembers('g', byId(group('g', 0, 0, 800, 600)), {})).toEqual({ refused: 'empty' });
+        expect(arrange('g', byId(group('g', 0, 0, 800, 600)))).toEqual({ refused: 'empty' });
     });
 
     test('a collapsed group inside it carries the members it hid', () => {
         const nested = group('inner', 700, 400, 500, 40, { collapsed: true, memberIds: ['hidden'], expandedHeight: 400 });
         const nodes = byId(group('outer', 0, 0, 1400, 900), nested, node('hidden', 3000, 3000), node('loose', 60, 80));
-        const result = arrangeGroupMembers('outer', nodes, {});
+        const result = arrange('outer', nodes);
         if ('refused' in result) {
             throw new Error(result.refused);
         }
@@ -76,7 +80,7 @@ describe('arranging the members of a group', () => {
     test('a node landing in the expanded rect of a collapsed group stays out of it, since that group spells out its members', () => {
         const hiding = group('c', 300, -100, 300, 40, { collapsed: true, memberIds: ['m'], expandedHeight: 400 });
         const nodes = byId(group('g', 0, 0, 500, 400), hiding, node('m', 3000, 3000), node('a', 20, 60), node('b', 20, 170), node('d', 20, 280));
-        expect(arrangeGroupMembers('g', nodes, {})).not.toEqual({ refused: 'membership' });
+        expect(arrange('g', nodes)).not.toEqual({ refused: 'membership' });
     });
 
     test('the command is offered for an open group on an unlocked canvas only', () => {
@@ -99,6 +103,25 @@ describe('arranging the members of a group', () => {
         expect(store.getState().edges).toBe(edges);
         store.getState().undo();
         expect(store.getState().nodes).toEqual(before);
+    });
+
+    test.each([false, true])('a line in a nested group goes along with it, also when the group lists its members: %p', (listed) => {
+        const store = createCanvasStore();
+        const line = { id: 'line', x: 800, y: 700, endX: 900, endY: 720, stroke: 'ink' as const, strokeWidth: 2 as const, strokeStyle: 'solid' as const };
+        const nodes = byId(
+            group('outer', 0, 0, 1400, 900),
+            group('inner', 700, 400, 500, 400, listed ? { memberIds: ['inside', 'line'], membersListed: true } : {}),
+            node('inside', 740, 480),
+            node('loose', 60, 80)
+        );
+        store.setState({ nodes, order: Object.keys(nodes), texts: {}, lines: { line } });
+        expect(store.getState().arrangeGroup('outer')).toMatchObject({ moved: expect.arrayContaining(['inner', 'inside', 'line']) });
+        const { nodes: placed, lines } = store.getState();
+        const shift = { x: placed.inner!.x - 700, y: placed.inner!.y - 400 };
+        expect(shift).not.toEqual({ x: 0, y: 0 });
+        expect(lines.line).toEqual({ ...line, x: 800 + shift.x, y: 700 + shift.y, endX: 900 + shift.x, endY: 720 + shift.y });
+        store.getState().undo();
+        expect(store.getState().lines).toEqual({ line });
     });
 
     test('a locked canvas refuses', () => {

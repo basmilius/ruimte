@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { LastProjectStorage } from '@/clients/project/last-project';
+import type { KeyValueStorage } from '@/state/stored-json';
 import { TransportError } from '@/transport-api/transport';
+import { memoryStorage } from '../../testing/memory-storage';
 import { pruneInlineEdits } from './inline-edit-prune';
 import { inlineEditFor, saveInlineEdit, type InlineEditRecord } from './inline-edit-record';
 
 const DAY = 24 * 60 * 60 * 1000;
-let items: Map<string, string>;
-let storage: LastProjectStorage;
+let storage: KeyValueStorage;
 
 function record(path: string, createdAt: number): InlineEditRecord {
     return {
@@ -24,12 +24,7 @@ function record(path: string, createdAt: number): InlineEditRecord {
 }
 
 beforeEach(() => {
-    items = new Map();
-    storage = {
-        getItem: (key) => items.get(key) ?? null,
-        setItem: (key, value) => void items.set(key, value),
-        removeItem: (key) => void items.delete(key)
-    };
+    storage = memoryStorage();
 });
 
 describe('pruning old inline edits', () => {
@@ -76,6 +71,24 @@ describe('pruning old inline edits', () => {
         });
         expect(gone).toBe(true);
         expect(inlineEditFor('local', '/a.ts', storage)).toBeNull();
+        expect(inlineEditFor('local', '/b.ts', storage)).toBeNull();
+    });
+
+    test('keeps the record of a chat the machine failed to remove, and goes on with the next', async () => {
+        saveInlineEdit('local', record('/a.ts', 0), storage);
+        saveInlineEdit('local', record('/b.ts', 1), storage);
+
+        await pruneInlineEdits('local', {
+            now: () => 8 * DAY,
+            remove: async (_projectId, viewId) => {
+                if (viewId === 'chat-/a.ts') {
+                    throw new TransportError('timeout', 'No answer');
+                }
+            },
+            storage
+        });
+
+        expect(inlineEditFor('local', '/a.ts', storage)).not.toBeNull();
         expect(inlineEditFor('local', '/b.ts', storage)).toBeNull();
     });
 });

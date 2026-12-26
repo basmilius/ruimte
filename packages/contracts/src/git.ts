@@ -18,6 +18,7 @@ export const WorktreeAddResultSchema = z.object({
     // False when the branch already had a worktree and that one was answered.
     created: z.boolean(),
     // The submodules left empty, relative to the worktree: ones the checkout it came from never initialized or could not hand over.
+    // One that is there but could not be put on the worktree's branch, or given a push address of its own, is named too.
     skipped: z.array(z.string()).optional()
 });
 
@@ -86,7 +87,6 @@ export type WorktreeSet = z.infer<typeof WorktreeSetSchema>;
 export const WorktreeSetsResultSchema = z.object({
     sets: z.array(WorktreeSetSchema)
 });
-export type WorktreeSetsResult = z.infer<typeof WorktreeSetsResultSchema>;
 
 export const WorktreeSetRemovePayloadSchema = z.object({
     folder: z.string().min(1),
@@ -266,7 +266,9 @@ export const GitCommitSchema = z.object({
     // A daemon from before these leaves them out.
     authorEmail: z.string().optional(),
     // The names in `refs` that are remote-tracking branches, such as `origin/main`.
-    remoteRefs: z.array(z.string()).optional()
+    remoteRefs: z.array(z.string()).optional(),
+    // The message after the subject, empty when there is none. Only a log asked for `withBody` carries it.
+    body: z.string().optional()
 });
 export type GitCommit = z.infer<typeof GitCommitSchema>;
 
@@ -325,16 +327,19 @@ export const GitIdentityPayloadSchema = z.object({
     paths: z.array(z.string().min(1)).max(50)
 });
 
+// A client refuses a longer list, so this never grows.
+export const GIT_IDENTITY_MAX_COMMITS = 50;
+
 export const GitIdentitySchema = z.object({
     path: z.string(),
     // The commits of HEAD that have no parent.
-    rootCommits: z.array(z.string()).max(50),
+    rootCommits: z.array(z.string()).max(GIT_IDENTITY_MAX_COMMITS),
     // The URL of `origin` without any credentials in it; absent without that remote.
     remoteUrl: z.string().optional(),
     // Absent on a detached HEAD.
     branch: z.string().optional(),
     // HEAD first, then the tip of every local branch.
-    heads: z.array(z.string()).max(50)
+    heads: z.array(z.string()).max(GIT_IDENTITY_MAX_COMMITS)
 });
 export type GitIdentity = z.infer<typeof GitIdentitySchema>;
 
@@ -416,7 +421,9 @@ export const GitLogPayloadSchema = z.object({
     cwd: z.string().min(1),
     limit: z.number().int().positive().max(200).optional(),
     // What a previous answer handed back; opaque to the client, it names where the next page starts.
-    cursor: z.string().optional()
+    cursor: z.string().optional(),
+    // Adds the `body` of each commit, which a list of commits does not draw.
+    withBody: z.boolean().optional()
 });
 
 export const GitLogResultSchema = z.object({
@@ -540,8 +547,6 @@ export type GitCloneResult = z.infer<typeof GitCloneResultSchema>;
 
 // The largest file the client copies from the ignored files of one checkout into a clone of it on another machine.
 export const IGNORED_COPY_MAX_BYTES = 1024 * 1024;
-
-export const GitIgnoredFilesPayloadSchema = z.object({ cwd: z.string().min(1) });
 
 /*
  * `git.ignoredFiles`: the files git ignores in a checkout, a folder ignored whole (`node_modules/`) left
@@ -712,8 +717,6 @@ export const WorktreeMergeResultSchema = GitActionResultSchema.extend({
     // The checkout the merge ran in, where a conflict waits and `git.worktree-abort` acts.
     cwd: z.string().optional(),
     into: z.string().optional(),
-    // Files that conflict; the merge waits in `cwd` for a person to resolve or abort it.
-    conflicts: z.array(z.string()).optional(),
     removed: z.boolean().optional(),
     branchDeleted: z.boolean().optional(),
     // Why the worktree stayed although removing it was asked for.
@@ -958,7 +961,7 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.action': { payload: GitActionPayloadSchema, result: GitActionResultSchema },
     'git.cancel': { payload: GitCancelPayloadSchema, result: EmptySchema },
     'git.clone': { payload: GitClonePayloadSchema, result: GitCloneResultSchema },
-    'git.ignoredFiles': { payload: GitIgnoredFilesPayloadSchema, result: GitIgnoredFilesResultSchema },
+    'git.ignoredFiles': { payload: GitCwdPayloadSchema, result: GitIgnoredFilesResultSchema },
     'git.conflicts': { payload: GitCwdPayloadSchema, result: GitConflictsResultSchema },
     'git.conflict': { payload: GitConflictPayloadSchema, result: GitConflictResultSchema },
     'git.resolve': { payload: GitResolvePayloadSchema, result: GitResolveResultSchema },

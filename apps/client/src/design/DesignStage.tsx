@@ -1,27 +1,17 @@
-import { Button, EmptyState, Icon, Menu, PromptDialog, Segmented, Separator, ZoomControls, useNow } from '@adecore/ui';
+import { Button, EmptyState, Icon, Menu, PromptDialog, Segmented, Separator, ZoomControls, messageOf, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
-import type { ChatAttachmentUpload, FsEntry } from '@ruimte/contracts';
+import type { ChatAttachmentUpload } from '@ruimte/contracts';
 import { ChevronDown, FileCode2, MessageSquarePlus, MousePointer2, PenLine, Send, SquareMousePointer, Trash2, TriangleAlert } from 'lucide-react';
 import { useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import type { Camera } from '@/canvas-model/math';
-import { useFolderWatch } from '@/controllers/fs-watch';
 import { createBoardCamera } from '@/design/board-camera';
-import { editsCss, editsOf, withEdits, withTweakValues, type DesignEdits } from '@/design/design-file';
+import { editsAfter, editsCss, editsOf, withEdits, withTweakValues, type DesignEdits } from '@/design/design-file';
+import { useDesignListing } from '@/design/design-files';
 import { bakePrompt, commentsPrompt, drawPrompt, textEditPrompt, type DesignComment } from '@/design/design-messages';
-import {
-    changeReaches,
-    designFiles,
-    designScope,
-    listingOf,
-    pageMtime,
-    pageName,
-    pagesByChange,
-    scopedListingAfter,
-    type ScopedListing
-} from '@/design/design-page';
+import { designFiles, pageMtime, pageName, pagesByChange, type DesignListing, type Rect } from '@/design/design-page';
 import {
     DESIGN_METHODS,
     designMessage,
@@ -32,7 +22,7 @@ import {
     type Tweaks,
     type TweakValue
 } from '@/design/design-protocol';
-import { listDesignFolder, readDesignAsset, readDesignText, rewriteDesignFile } from '@/design/design-read';
+import { readDesignAsset, readDesignText, rewriteDesignFile } from '@/design/design-read';
 import { runtimeAssets } from '@/design/design-runtime';
 import { DesignCommentPopover } from '@/design/DesignCommentPopover';
 import { DesignDrawLayer } from '@/design/DesignDrawLayer';
@@ -40,16 +30,16 @@ import { DesignEditPanel } from '@/design/DesignEditPanel';
 import { DesignPageFrame } from '@/design/DesignPageFrame';
 import { DesignTweaks } from '@/design/DesignTweaks';
 import { useEndpointId } from '@/state/current-endpoint';
-import { designCameraKey, useDesignChat, type PageFollow } from '@/state/design-chat';
+import { designPageKey, useDesignChat, type PageFollow } from '@/state/design-chat';
 import { useToasts } from '@/state/toasts';
 import { CellViewContext } from '@/state/workspace-stores';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 import { focusCellOfView } from '@/surface/guest-focus';
 import { NodeNotice } from '@/surface/nodes/NodeNotice';
 import { DesignScene } from '@/ui/EmptyScenes';
-import { useTransport } from '@/workspace/context';
 
 const MINUTE_MS = 60_000;
+const NO_COMMENTS: readonly DesignComment[] = [];
 
 const TOOL_ICONS = { view: MousePointer2, comment: MessageSquarePlus, edit: SquareMousePointer, draw: PenLine } as const;
 
@@ -108,20 +98,15 @@ interface StageProps {
 export function DesignStage({ designId, chatId, folder, watched, pinned, follow = 'every', onEscape }: StageProps) {
     const { t } = useTranslation('shell');
     const endpointId = useEndpointId();
-    const transport = useTransport();
     const cellView = useContext(CellViewContext);
-    const [scoped, setScoped] = useState<ScopedListing | null>(null);
-    const scope = designScope(endpointId, folder);
-    // The listing of another folder is none: the pages kept through a failed read are those of this folder only.
-    const readListing = listingOf(scoped, scope);
-    const listing = readListing ?? { entries: null, problem: null };
-    const listed = readListing !== null;
+    const { listing, retry } = useDesignListing(endpointId, folder, watched);
+    const { entries, problem } = listing ?? { entries: null, problem: null };
+    const listed = listing !== null;
     const shownPage = useDesignChat((state) => state.pages[designId] ?? null);
     const chosen = pinned ?? shownPage;
     const showPage = useDesignChat((state) => state.showPage);
     const pickPage = useDesignChat((state) => state.pickPage);
     const followNewPage = useDesignChat((state) => state.followNewPage);
-    const [version, setVersion] = useState(0);
     const [reloads, setReloads] = useState(0);
     const [tool, setTool] = useState<DesignTool>('view');
     const [zoom, setZoom] = useState(1);
@@ -129,7 +114,8 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     const [tweaks, setTweaks] = useState<Tweaks | null>(null);
     const [values, setValues] = useState<Record<string, TweakValue>>({});
     const [picked, setPicked] = useState<DesignElement | null>(null);
-    const [comments, setComments] = useState<DesignComment[]>([]);
+    const [queued, setQueued] = useState<Readonly<Record<string, readonly DesignComment[]>>>({});
+    const [sendingComments, setSendingComments] = useState(false);
     const [edits, setEdits] = useState<DesignEdits>({});
     const [heldFor, setHeldFor] = useState<string | null>(null);
     const [deleting, setDeleting] = useState<string | null>(null);
@@ -142,17 +128,20 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     const assets = useRef<{ opened: string; read: (path: string) => Promise<Blob | null> } | null>(null);
     const known = useRef<{ folder: string; pages: Set<string> } | null>(null);
 
-    const { entries, problem } = listing;
     const files = entries === null ? null : designFiles(entries);
-    const found = entries !== null;
 
-    // The folder may not be there yet, so the project's watch is the one that sees the chat make it.
-    useFolderWatch(endpointId, watched);
+    // A pinned page that went shows nothing rather than another page under its card; without a choice the page last worked on opens.
+    const recent = entries === null ? [] : pagesByChange(entries).map((file) => ({ file, changed: pageMtime(entries, file) ?? 0 }));
+    const latest = recent[0]?.file ?? null;
+    const active = chosen !== null && files?.includes(chosen) ? chosen : pinned === undefined ? latest : null;
+    const mtime = active === null || entries === null ? null : pageMtime(entries, active);
+    const opened = `${active}:${mtime}:${reloads}`;
+    // Comments wait on the page they were made on, also while another page is in front.
+    const comments = (active === null ? undefined : queued[designPageKey(designId, active)]) ?? NO_COMMENTS;
 
     // A page that came since the last listing is the one the chat just made, unless a person still has work queued on the page in front.
-    const onListed = useEffectEvent((found: FsEntry[] | null): void => {
-        // No listing is a folder not made yet, or a read that failed: the pages known stay, or every one of them would
-        // arrive at the next listing.
+    const onListed = useEffectEvent(({ entries: found }: DesignListing): void => {
+        // A folder not made yet, or not read so far: the pages known stay, or every one of them would arrive at the next listing.
         if (found === null) {
             if (known.current?.folder !== folder) {
                 known.current = { folder, pages: new Set() };
@@ -173,41 +162,10 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         }
     });
 
-    useEffect(() => {
-        let current = true;
-
-        void listDesignFolder(endpointId, folder).then((read) => {
-            if (current) {
-                setScoped((before) => scopedListingAfter(before, scope, read));
-                onListed(read.kind === 'listed' ? read.entries : null);
-            }
-        });
-
-        return () => {
-            current = false;
-        };
-    }, [endpointId, folder, scope, version]);
-
-    useEffect(
-        () =>
-            transport.on('fs.changed', (payload) => {
-                if (payload.paths.some((changed) => changeReaches(changed, folder, found))) {
-                    setVersion((previous) => previous + 1);
-                }
-            }),
-        [transport, folder, found]
-    );
-
-    // A pinned page that went shows nothing rather than another page under its card; without a choice the page last worked on opens.
-    const recent = entries === null ? [] : pagesByChange(entries).map((file) => ({ file, changed: pageMtime(entries, file) ?? 0 }));
-    const latest = recent[0]?.file ?? null;
-    const active = chosen !== null && files?.includes(chosen) ? chosen : pinned === undefined ? latest : null;
-    const mtime = active === null || entries === null ? null : pageMtime(entries, active);
-    const opened = `${active}:${mtime}:${reloads}`;
-
-    // What a person tweaked or edited and did not save belongs to the page it was done on.
+    // What a person picked, tweaked or edited and did not save belongs to the page it was done on.
     if (heldFor !== active) {
         setHeldFor(active);
+        setPicked(null);
         setValues({});
         setEdits({});
     }
@@ -219,6 +177,13 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         }
     }, [pinned, listed, designId, active, showPage]);
 
+    // After the effect above, which would put the page last worked on back over the one that came.
+    useEffect(() => {
+        if (listing !== null) {
+            onListed(listing);
+        }
+    }, [listing]);
+
     const frameWindow = (): Window | null => frameBox.current?.querySelector('iframe')?.contentWindow ?? null;
 
     const send = (method: (typeof DESIGN_METHODS)[keyof typeof DESIGN_METHODS], params?: object): void => {
@@ -226,7 +191,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     };
 
     const failed = (error: unknown): void => {
-        useToasts.getState().show({ kind: 'error', title: t('design.failedAction'), description: error instanceof Error ? error.message : String(error) });
+        useToasts.getState().show({ kind: 'error', title: t('design.failedAction'), description: messageOf(error) });
     };
 
     const tell = async (prompt: string, attachments?: ChatAttachmentUpload[]): Promise<boolean> => {
@@ -256,7 +221,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         switch (message.method) {
             case DESIGN_METHODS.ready: {
                 const declared = tweaksOf(message.params.tweaks);
-                const kept = useDesignChat.getState().cameras[designCameraKey(designId, active)];
+                const kept = useDesignChat.getState().cameras[designPageKey(designId, active)];
                 const held = heldTweakValues(declared, values);
                 setCanvas(message.params.canvas);
                 setTweaks(declared);
@@ -351,7 +316,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         setZoom(camera.zoom);
 
         if (active !== null) {
-            useDesignChat.getState().keepCamera(designCameraKey(designId, active), camera);
+            useDesignChat.getState().keepCamera(designPageKey(designId, active), camera);
         }
     });
 
@@ -390,10 +355,24 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         send(DESIGN_METHODS.clear);
     };
 
+    const queueComments = (file: string, change: (waiting: readonly DesignComment[]) => readonly DesignComment[]): void => {
+        const key = designPageKey(designId, file);
+
+        setQueued((previous) => ({ ...previous, [key]: change(previous[key] ?? NO_COMMENTS) }));
+    };
+
     const sendComments = async (): Promise<void> => {
-        if (active !== null && comments.length > 0 && (await tell(commentsPrompt(active, comments)))) {
-            setComments([]);
+        if (active === null) {
+            return;
         }
+
+        setSendingComments(true);
+
+        if (await tell(commentsPrompt(active, comments))) {
+            queueComments(active, (waiting) => waiting.filter((comment) => !comments.includes(comment)));
+        }
+
+        setSendingComments(false);
     };
 
     const saveEdits = async (): Promise<void> => {
@@ -403,7 +382,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
 
         try {
             await rewriteDesignFile(endpointId, folder, active, (html) => withEdits(html, edits));
-            setEdits({});
+            setEdits((previous) => editsAfter(previous, edits));
         } catch (error) {
             failed(error);
         }
@@ -444,7 +423,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         }
     };
 
-    const locate = (rect: { x: number; y: number; width: number; height: number }): Promise<DesignElement[]> =>
+    const locate = (rect: Rect): Promise<DesignElement[]> =>
         new Promise((resolve) => {
             located.current = resolve;
             send(DESIGN_METHODS.locate, rect);
@@ -457,7 +436,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
             }, 800);
         });
 
-    const sendDrawing = async (image: ChatAttachmentUpload, rect: { x: number; y: number; width: number; height: number }, note: string): Promise<boolean> =>
+    const sendDrawing = async (image: ChatAttachmentUpload, rect: Rect, note: string): Promise<boolean> =>
         active !== null && tell(drawPrompt(active, await locate(rect), note), [image]);
 
     // The listing reads again once the page went, and the stage moves on to the page last worked on.
@@ -477,8 +456,6 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
         }
     };
 
-    const readAgain = (): void => setVersion((previous) => previous + 1);
-
     if (!listed) {
         return (
             <EmptyState busy className="grow">
@@ -495,7 +472,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                     icon={TriangleAlert}
                     className="grow select-text"
                     action={
-                        <Button size="sm" variant="secondary" onClick={readAgain}>
+                        <Button size="sm" variant="secondary" onClick={retry}>
                             {t('design.readAgain')}
                         </Button>
                     }
@@ -555,7 +532,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                     </Menu.Root>
                 )}
                 {comments.length > 0 && (
-                    <Button size="sm" variant="secondary" onClick={() => void sendComments()}>
+                    <Button size="sm" variant="secondary" disabled={sendingComments} onClick={() => void sendComments()}>
                         <Icon icon={Send} size={14} />
                         {t('design.comment.sendAll', { count: comments.length })}
                     </Button>
@@ -590,7 +567,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                 {/* Keyed on the page and when it was written: the frame takes a page only as it opens, so another page or a write of this one opens it again, and nothing else in the folder does. */}
                 <DesignPageFrame key={opened} endpointId={endpointId} designId={designId} folder={folder} file={active} />
                 {problem !== null && (
-                    <NodeNotice tone="error" onRetry={readAgain}>
+                    <NodeNotice tone="error" onRetry={retry}>
                         {t('design.listFailed', { reason: problem })}
                     </NodeNotice>
                 )}
@@ -599,7 +576,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                         element={picked}
                         onCancel={dismiss}
                         onQueue={(text) => {
-                            setComments((previous) => [...previous, { element: picked, text }]);
+                            queueComments(active, (waiting) => [...waiting, { element: picked, text }]);
                             dismiss();
                         }}
                     />

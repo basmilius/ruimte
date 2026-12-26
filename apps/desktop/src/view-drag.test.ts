@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ScreenPoint } from './tab-drag';
-import { HELD_BELOW_TOP, createViewDrag, type ViewDragWindow } from './view-drag';
+import { createViewDrag, type ViewDragWindow } from './view-drag';
 
 interface FakeWindow extends ViewDragWindow {
     positions: ScreenPoint[];
@@ -74,13 +74,13 @@ describe('a view dragged out of its window', () => {
         const { drag, dragged, scene, tick } = setup();
 
         expect(drag.start('local:p1\u001fw1')).toBe(true);
-        expect(dragged.positions).toEqual([{ x: 500 - 480, y: 300 - HELD_BELOW_TOP }]);
+        expect(dragged.positions).toEqual([{ x: 500 - 480, y: 300 - 23 }]);
         expect(dragged.ignores).toBe(true);
 
         scene.cursor = { x: 640, y: 420 };
         tick();
 
-        expect(dragged.positions.at(-1)).toEqual({ x: 640 - 400, y: 420 - HELD_BELOW_TOP });
+        expect(dragged.positions.at(-1)).toEqual({ x: 640 - 400, y: 420 - 23 });
         expect(dragged.opacity).toBe(1);
     });
 

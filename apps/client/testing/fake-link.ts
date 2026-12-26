@@ -3,16 +3,23 @@ import type { Endpoint } from '@/state/endpoints';
 import type { ConnectionState, TransportStatus } from '@/transport-api/transport';
 import type { PooledTransport } from '@/transport/pool';
 
-export function endpoint(id: string): Endpoint {
+/* A machine of the account by its daemon id, with what a test needs different on top. */
+export function endpoint(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
     return {
         id,
         label: id,
         httpBaseUrl: `http://${id}`,
         wsBaseUrl: `ws://${id}`,
         reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
+        daemonId: id,
+        daemonPublicKey: null,
+        ...overrides
     };
+}
+
+/* A row for a machine `connectFakeMachine` stands in for. Its address refuses, so a URL a view builds from it asks nobody. */
+export function remoteEndpoint(id: string, label: string): Endpoint {
+    return endpoint(id, { label, httpBaseUrl: 'http://127.0.0.1:2', wsBaseUrl: 'ws://127.0.0.1:2' });
 }
 
 /* A transport that answers nothing and tells its status handlers when a test moves its status. */
@@ -47,10 +54,6 @@ export class FakeLink implements PooledTransport {
             this.#handlers.delete(handler);
         };
     }
-
-    switchTo(_address?: unknown): void {}
-
-    retarget(_address?: unknown): void {}
 
     reconnect(): void {}
 

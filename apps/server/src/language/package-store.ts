@@ -26,6 +26,18 @@ interface PackageStoreOptions {
     arch?: string;
 }
 
+interface InstallPackagesOptions {
+    runtime: LanguageRuntime;
+    run: RunCommand;
+    folder: string;
+    /* Where the packages end up, which an error names: the folder itself, unless it is a staging folder. */
+    destination: string;
+    dependencies: Record<string, string>;
+    /* Paths below `node_modules`. */
+    entries: readonly string[];
+    log: (line: string) => void;
+}
+
 /* `set.json`: what a set was installed from, written last so a set without it was never finished. */
 interface PackageSetRecord {
     format: 1;
@@ -33,8 +45,6 @@ interface PackageSetRecord {
     platform: string;
     arch: string;
     installedAt: number;
-    files: number;
-    bytes: number;
 }
 
 /* What adoption did with the packages of an install that held its own: moved into a new set, replaced by a link to an identical set, or left alone because the set differs. */
@@ -169,14 +179,6 @@ export class PackageStore {
         return this.exclusive.run(() => this.adoptFolder(folder));
     }
 
-    async readRecord(setId: string): Promise<PackageSetRecord | null> {
-        try {
-            return JSON.parse(await readFile(join(this.folderOf(setId), SET_FILE), 'utf8')) as PackageSetRecord;
-        } catch {
-            return null;
-        }
-    }
-
     private async adoptFolder(folder: string): Promise<Adoption | null> {
         const modules = join(folder, 'node_modules');
         const dependencies = await readDependencies(folder);
@@ -239,11 +241,14 @@ export class PackageStore {
             await symlink(this.linkOf(from, setId), join(from, 'node_modules'), 'dir');
         }
 
-        const { files, bytes } = await measure(join(set, 'node_modules'));
-        const record: PackageSetRecord = { format: 1, dependencies, platform: this.platform, arch: this.arch, installedAt: this.options.now(), files, bytes };
-
-        await writeFile(join(set, SET_FILE), `${JSON.stringify(record)}\n`);
+        await this.writeRecord(set, dependencies);
         await rm(join(this.directory, JOURNAL, `${setId}.json`), { force: true });
+    }
+
+    private async writeRecord(folder: string, dependencies: Record<string, string>): Promise<void> {
+        const record: PackageSetRecord = { format: 1, dependencies, platform: this.platform, arch: this.arch, installedAt: this.options.now() };
+
+        await writeFile(join(folder, SET_FILE), `${JSON.stringify(record)}\n`);
     }
 
     /* A crash between the two renames of a link adoption leaves the packages aside; they become the link's target again or go. */
@@ -271,12 +276,12 @@ export class PackageStore {
     private async replay(setId: string): Promise<void> {
         const journal = join(this.directory, JOURNAL, `${setId}.json`);
         const set = this.folderOf(setId);
-        const { from } = JSON.parse(await readFile(journal, 'utf8').catch(() => '{}')) as { from?: string };
+        const from = await readJournal(journal);
         const folder = from === undefined ? null : join(this.options.root, from);
         const dependencies = folder === null ? null : await readDependencies(folder);
 
         if (folder !== null && dependencies !== null) {
-            const modules = (await lstat(join(folder, 'node_modules')).catch(() => null)) ?? null;
+            const modules = await lstat(join(folder, 'node_modules')).catch(() => null);
             const moved = (await lstat(join(set, 'node_modules')).catch(() => null)) !== null;
 
             // Moved, and what is left of the install is nothing or a link: the remaining steps are safe to run again.
@@ -340,41 +345,10 @@ export class PackageStore {
             await mkdir(staging, { recursive: true });
             await writeFile(join(staging, 'package.json'), `${JSON.stringify({ name: SET_NAME, private: true, dependencies }, null, 2)}\n`);
 
-            log(
-                `Installing ${Object.entries(dependencies)
-                    .map(([name, version]) => `${name}@${version}`)
-                    .join(', ')}`
-            );
+            const { runtime, run } = this.options;
 
-            const { runtime } = this.options;
-
-            const code = await this.options.run(
-                { command: runtime.command, args: [...runtime.args, 'install', '--ignore-scripts'], cwd: staging, env: runtime.env },
-                log
-            );
-
-            if (code !== 0) {
-                throw new Error(`The installer exited with code ${code}`);
-            }
-
-            for (const entry of entries) {
-                if (!(await fileExists(join(staging, 'node_modules', entry)))) {
-                    throw new Error(`The install did not leave ${join(this.folderOf(setId), 'node_modules', entry)}`);
-                }
-            }
-
-            const { files, bytes } = await measure(join(staging, 'node_modules'));
-            const record: PackageSetRecord = {
-                format: 1,
-                dependencies,
-                platform: this.platform,
-                arch: this.arch,
-                installedAt: this.options.now(),
-                files,
-                bytes
-            };
-
-            await writeFile(join(staging, SET_FILE), `${JSON.stringify(record)}\n`);
+            await installPackages({ runtime, run, folder: staging, destination: this.folderOf(setId), dependencies, entries, log });
+            await this.writeRecord(staging, dependencies);
             await this.publish(setId, staging, entries);
         } finally {
             await rm(staging, { recursive: true, force: true });
@@ -415,24 +389,27 @@ export class PackageStore {
     }
 }
 
-/* The files below a folder and their size, with links counted as entries and not followed. */
-async function measure(folder: string): Promise<{ files: number; bytes: number }> {
-    let files = 0;
-    let bytes = 0;
+/* `bun install` of the `package.json` in a folder, without scripts, which fails when an entry a server runs from is missing. */
+export async function installPackages(options: InstallPackagesOptions): Promise<void> {
+    const { runtime, folder, dependencies, log } = options;
 
-    for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
-        if (entry.isDirectory()) {
-            continue;
-        }
+    log(
+        `Installing ${Object.entries(dependencies)
+            .map(([name, version]) => `${name}@${version}`)
+            .join(', ')}`
+    );
 
-        files++;
+    const code = await options.run({ command: runtime.command, args: ['install', '--ignore-scripts'], cwd: folder, env: runtime.env }, log);
 
-        if (entry.isFile()) {
-            bytes += (await lstat(join(entry.parentPath, entry.name))).size;
-        }
+    if (code !== 0) {
+        throw new Error(`The installer exited with code ${code}`);
     }
 
-    return { files, bytes };
+    for (const entry of options.entries) {
+        if (!(await fileExists(join(folder, 'node_modules', entry)))) {
+            throw new Error(`The install did not leave ${join(options.destination, 'node_modules', entry)}`);
+        }
+    }
 }
 
 async function readDependencies(folder: string): Promise<Record<string, string> | null> {
@@ -442,6 +419,15 @@ async function readDependencies(folder: string): Promise<Record<string, string> 
         return dependencies ?? null;
     } catch {
         return null;
+    }
+}
+
+/* The install a move started from. Undefined for a journal cut off while it was written, which is before the packages moved. */
+async function readJournal(journal: string): Promise<string | undefined> {
+    try {
+        return (JSON.parse(await readFile(journal, 'utf8')) as { from?: string }).from;
+    } catch {
+        return undefined;
     }
 }
 

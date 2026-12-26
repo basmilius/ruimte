@@ -40,8 +40,8 @@ export function refuseOwnView(view: OwnView, cannot: string, lines: string[] = [
 }
 
 /*
- * The refusal for ids a canvas does not carry, whichever of the two they are. An id that names
- * nothing at all keeps the sentence it has always had, since that is the other case entirely.
+ * The refusal for ids a canvas does not carry: a view of its own is named as one, anything else is an
+ * unknown node.
  */
 export function refuseMissingNodes(
     content: Pick<ProjectContent, 'views'>,

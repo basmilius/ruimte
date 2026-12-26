@@ -24,7 +24,7 @@ import UIKit
                 Self.latestToken = Data(repeating: 0xA5, count: 32)
             }
         #endif
-        let background = NotificationBackgroundLease(name: "Restore notification delivery")
+        let background = BackgroundTaskLease(name: "Restore notification delivery")
         Task { @MainActor in
             defer { background.end() }
             // Push-to-start wakes the application without creating a SwiftUI screen.
@@ -185,7 +185,6 @@ struct NotificationDestination: Identifiable, Hashable {
     var problem: String?
     var busy = false
     var destination: NotificationDestination?
-    private var tokenObservers: [NSObjectProtocol] = []
     private var activityTasks: [String: Task<Void, Never>] = [:]
     private var activityDiscoveryTask: Task<Void, Never>?
     private var startTokenTask: Task<Void, Never>?
@@ -202,7 +201,6 @@ struct NotificationDestination: Identifiable, Hashable {
 
     private var restored = false
     private var revision = 0
-    private var follows: [String: [String]]
     var machines: [Machine] { runtime?.machines ?? [] }
 
     init(
@@ -217,7 +215,6 @@ struct NotificationDestination: Identifiable, Hashable {
         approvals = defaults.object(forKey: "ruimte.push.approvals") as? Bool ?? true
         activities = defaults.object(forKey: "ruimte.push.activities") as? Bool ?? true
         preferences = NotificationPreferences.load(defaults) ?? NotificationPreferences()
-        follows = (defaults.dictionary(forKey: "ruimte.push.follows") as? [String: [String]]) ?? [:]
         super.init()
         observePreferences()
     }
@@ -243,20 +240,18 @@ struct NotificationDestination: Identifiable, Hashable {
         restored = true
         UNUserNotificationCenter.current().setNotificationCategories(NotificationActions.categories())
         await NotificationAppDelegate.attach(self)
-        tokenObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: NotificationAppDelegate.tokenChanged, object: nil, queue: .main
-            ) { [weak self] event in
-                guard let token = event.object as? Data else { return }
-                Task { @MainActor in await self?.register(token) }
-            })
-        tokenObservers.append(
-            NotificationCenter.default.addObserver(
-                forName: NotificationAppDelegate.tokenFailed, object: nil, queue: .main
-            ) { [weak self] event in
-                let message = event.object as? String
-                Task { @MainActor in self?.problem = message }
-            })
+        NotificationCenter.default.addObserver(
+            forName: NotificationAppDelegate.tokenChanged, object: nil, queue: .main
+        ) { [weak self] event in
+            guard let token = event.object as? Data else { return }
+            Task { @MainActor in await self?.register(token) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NotificationAppDelegate.tokenFailed, object: nil, queue: .main
+        ) { [weak self] event in
+            let message = event.object as? String
+            Task { @MainActor in self?.problem = message }
+        }
         do { try await removeRetiredDevices() } catch { problem = error.localizedDescription }
         guard enabled else { return }
         startActivityObservers()
@@ -395,7 +390,8 @@ struct NotificationDestination: Identifiable, Hashable {
         guard let runtime else { return }
         let chosen = NotificationPreferences.load(defaults) != nil
         var adoptKinds = !chosen
-        var next = preferences
+        let before = preferences
+        var next = before
         var outdated = Set<String>()
         for machine in runtime.machines {
             let session = runtime.session(for: machine)
@@ -407,13 +403,15 @@ struct NotificationDestination: Identifiable, Hashable {
             next.adopt(result, machineID: machine.id, kinds: adoptKinds)
             if result["subscribed"] == .bool(true) { adoptKinds = false }
         }
-        if next != preferences { preferences = next }
+        // A cancelled read got no answer from the machines it had not asked yet.
+        guard !Task.isCancelled else { return }
+        // What a person chose while the machines answered goes before what they do.
+        if preferences == before, next != before { preferences = next }
         if outdated != machinesWithoutQuietHours { machinesWithoutQuietHours = outdated }
     }
 
     func disable(accountDeleted: Bool = false) async {
         revision += 1
-        defaults.removeObject(forKey: "ruimte.push.activity-target")
         enabled = false
         defaults.set(false, forKey: "ruimte.push.enabled")
         stopActivityObservers()
@@ -468,8 +466,6 @@ struct NotificationDestination: Identifiable, Hashable {
         if preferences.quietHours?.on == true { await readPreferences() }
     }
 
-    func startBackgroundActivityDelivery() { startActivityObservers() }
-
     private func stopActivityObservers() {
         startTokenTask?.cancel()
         startTokenTask = nil
@@ -479,7 +475,7 @@ struct NotificationDestination: Identifiable, Hashable {
         activityTasks.removeAll()
     }
 
-    private func startActivityObservers() {
+    func startActivityObservers() {
         guard enabled, activities, supportsActivities else { return }
         for activity in Activity<RuimteActivityAttributes>.activities { observe(activity) }
         if activityDiscoveryTask == nil {
@@ -550,8 +546,7 @@ struct NotificationDestination: Identifiable, Hashable {
             activity.activityState == .active || activity.activityState == .stale
         else { return }
         guard knowsMachine(activity.attributes.machineId),
-            activity.attributes.collapseId
-                == Self.collapseID(machineID: activity.attributes.machineId, nodeID: Self.machineActivityNode),
+            activity.attributes.collapseId == Self.collapseID(machineID: activity.attributes.machineId),
             !Activity<RuimteActivityAttributes>.activities.contains(where: {
                 $0.id != activity.id && activityTasks[$0.id] != nil && $0.attributes == activity.attributes
                     && ($0.activityState == .active || $0.activityState == .stale)
@@ -600,7 +595,7 @@ struct NotificationDestination: Identifiable, Hashable {
     private func uploadActivityToken(_ token: Data, activity: Activity<RuimteActivityAttributes>) async -> Bool {
         let machineID = activity.attributes.machineId
         let collapseID = activity.attributes.collapseId
-        let background = NotificationBackgroundLease(name: "Register activity updates")
+        let background = BackgroundTaskLease(name: "Register activity updates")
         defer { background.end() }
         for attempt in 0..<3 {
             do {
@@ -608,7 +603,7 @@ struct NotificationDestination: Identifiable, Hashable {
                     let access = try await runtime?.vault?.accessToken(),
                     !Task.isCancelled, enabled, activities, supportsActivities, knowsMachine(machineID),
                     activity.activityState == .active || activity.activityState == .stale,
-                    Self.collapseID(machineID: machineID, nodeID: Self.machineActivityNode) == collapseID
+                    Self.collapseID(machineID: machineID) == collapseID
                 else { return false }
                 try await api.activity(
                     handle: context.handle, machineID: machineID, collapseID: collapseID, token: Self.hex(token),
@@ -670,22 +665,17 @@ struct NotificationDestination: Identifiable, Hashable {
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let machine = parts.queryItems?.first(where: { $0.name == "machine" })?.value,
             let collapse = parts.queryItems?.first(where: { $0.name == "collapse" })?.value,
-            runtime?.machines.contains(where: { $0.id == machine }) == true
+            runtime?.machines.contains(where: { $0.id == machine }) == true,
+            collapse == Self.collapseID(machineID: machine)
         else { return }
-        if collapse == Self.collapseID(machineID: machine, nodeID: Self.machineActivityNode) {
-            if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
-                !node.isEmpty, node.count <= 256,
-                let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
-                target == "terminal" || target == "chat"
-            {
-                destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
-            } else {
-                destination = NotificationDestination(machineID: machine, nodeID: "", target: "machine")
-            }
-        } else if let node = follows[machine]?.first(where: {
-            Self.collapseID(machineID: machine, nodeID: $0) == collapse
-        }) {
-            destination = NotificationDestination(machineID: machine, nodeID: node, target: "unknown")
+        if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
+            !node.isEmpty, node.count <= 256,
+            let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
+            target == "terminal" || target == "chat"
+        {
+            destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
+        } else {
+            destination = NotificationDestination(machineID: machine, nodeID: "", target: "machine")
         }
     }
 
@@ -730,7 +720,7 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     fileprivate func respond(data: Data, response: NotificationResponse) async {
-        let background = NotificationBackgroundLease(name: "Answer a notification")
+        let background = BackgroundTaskLease(name: "Answer a notification")
         defer { background.end() }
         let push: OpenedPush
         do { push = try open(data) } catch {
@@ -861,7 +851,7 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     private func answer(
-        _ alert: PushAlertContent, machineID: String, decision: NotificationDecision,
+        _ alert: PushAlertContent, machineID: String, decision: ApprovalDecision,
         attempt: NotificationAnswerAttempt
     ) async throws {
         // Only a chat's request is answered from a notification; a terminal's stays in its TUI.
@@ -894,8 +884,8 @@ struct NotificationDestination: Identifiable, Hashable {
 
     private static let machineActivityNode = "__ruimte_machine_activity__"
     private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
-    private static func collapseID(machineID: String, nodeID: String) -> String {
-        let bytes = try! JSONValue.array([.string(machineID), .string(nodeID)]).encoded()
+    private static func collapseID(machineID: String) -> String {
+        let bytes = try! JSONValue.array([.string(machineID), .string(machineActivityNode)]).encoded()
         return Base64URL.encode(Data(SHA256.hash(data: bytes)))
     }
 }
@@ -918,22 +908,5 @@ struct NotificationDestination: Identifiable, Hashable {
         }.map { $0.request.identifier }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
         try await center.setBadgeCount(store.attentionKeys().count)
-    }
-}
-
-@MainActor private final class NotificationBackgroundLease {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
-
-    init(name: String) {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in self?.end() }
-        }
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        let current = identifier
-        identifier = .invalid
-        UIApplication.shared.endBackgroundTask(current)
     }
 }

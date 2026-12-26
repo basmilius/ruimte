@@ -115,6 +115,8 @@ struct RoutineDetailPage: View {
                     ContentUnavailableView(
                         String(localized: "This routine was removed"), lucideIcon: "calendar-x",
                         description: Text("It is no longer on \(machineName)."))
+                } else if let feed, let problem = feed.problem {
+                    RoutinesUnreadView(problem: problem) { await feed.refresh() }
                 } else {
                     MobileLoadingRow(String(localized: "Connecting to your machine"))
                 }
@@ -162,7 +164,7 @@ struct RoutineDetailPage: View {
             }
             field(String(localized: "Runs on"), value: machineName)
             if let next = entry.nextDate, entry.pausedAt == nil {
-                field(String(localized: "Next run"), value: nextWords(next))
+                field(String(localized: "Next run"), value: RoutineEntry.nextWords(next, now: .now))
             }
         }
     }
@@ -232,8 +234,7 @@ struct RoutineDetailPage: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(MobileSpacing.large)
-            .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
-            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+            .cardPanel()
             .padding(.horizontal, MobileSpacing.large)
             .padding(.top, MobileSpacing.medium)
             .pageListLoose()
@@ -273,18 +274,6 @@ struct RoutineDetailPage: View {
         return nil
     }
 
-    /// Today and tomorrow by name and a time, further off its day as well.
-    private func nextWords(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) {
-            return String(localized: "Today \(Format.clock(date))", comment: "%@ is a time")
-        }
-        if calendar.isDateInTomorrow(date) {
-            return String(localized: "Tomorrow \(Format.clock(date))", comment: "%@ is a time")
-        }
-        return Format.weekdayClock(date)
-    }
-
     @ViewBuilder private func actions(_ entry: RoutineEntry) -> some View {
         Group {
             if RoutineApproval.card(entry, read: read) == nil {
@@ -318,7 +307,8 @@ struct RoutineDetailPage: View {
 
     @ViewBuilder private func runRow(_ entry: RoutineEntry, _ run: RoutineRun) -> some View {
         let label = PageRow(title: runMoment(run.dueDate), subtitle: run.words()) {
-            MobileStatusGlyph(tone: tone(run), symbol: run.icon).frame(width: PageMetrics.glyph)
+            MobileStatusGlyph(tone: tone(run), symbol: run.state == .skipped ? "skip-forward" : nil)
+                .frame(width: PageMetrics.glyph)
                 .accessibilityHidden(true)
         } trailing: {
             if run.chatId != nil { PageChevron() }

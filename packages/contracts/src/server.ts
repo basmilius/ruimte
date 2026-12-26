@@ -1,6 +1,5 @@
+import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
-
-export const ServerHelloPayloadSchema = z.object({});
 
 export const ServerHelloResultSchema = z.object({
     version: z.string(),
@@ -12,14 +11,12 @@ export const ServerHelloResultSchema = z.object({
 });
 export type ServerHelloResult = z.infer<typeof ServerHelloResultSchema>;
 
-export const ServerPingPayloadSchema = z.object({});
-
 // The daemon's own clock in epoch milliseconds; the client times the round trip itself.
 export const ServerPingResultSchema = z.object({
     time: z.number()
 });
 
 export const SERVER_REQUEST_SCHEMAS = {
-    'server.hello': { payload: ServerHelloPayloadSchema, result: ServerHelloResultSchema },
-    'server.ping': { payload: ServerPingPayloadSchema, result: ServerPingResultSchema }
+    'server.hello': { payload: EmptySchema, result: ServerHelloResultSchema },
+    'server.ping': { payload: EmptySchema, result: ServerPingResultSchema }
 } as const;

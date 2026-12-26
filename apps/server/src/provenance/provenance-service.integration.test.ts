@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentEvent } from '@adecore/agents/host';
@@ -57,13 +57,14 @@ interface Setup {
     write(name: string, text: string): Promise<void>;
 }
 
-async function setup(options: { project?: boolean; git?: boolean } = {}): Promise<Setup> {
-    const repo = options.git === false ? await mkdtemp(join(tmpdir(), 'provenance-plain-')) : await template.copy();
+async function setup(options: { project?: boolean; git?: boolean; open?: (repo: string, home: string) => Promise<string> } = {}): Promise<Setup> {
+    const folder = options.git === false ? await mkdtemp(join(tmpdir(), 'provenance-plain-')) : await template.copy();
     if (options.git === false) {
-        await writeFile(join(repo, 'score.ts'), SCORE);
+        await writeFile(join(folder, 'score.ts'), SCORE);
     }
     const home = await mkdtemp(join(tmpdir(), 'provenance-home-'));
-    cleanups.push(repo, home);
+    cleanups.push(folder, home);
+    const repo = options.open === undefined ? folder : await options.open(folder, home);
     const checkpoints = new Checkpoints(home, new MachineHome(home));
     const trees = new Map<string, string>();
     const prompts = new Map<string, string>();
@@ -331,6 +332,33 @@ describe('a folder without git', () => {
     });
 });
 
+describe('a project opened through a symlink', () => {
+    test.each(['', 'packages/app'])('gets the shell edits of its checkpoints and gives up what a commit holds (folder "%s")', async (inside) => {
+        const t = await setup({
+            open: async (repo, home) => {
+                await mkdir(join(repo, inside), { recursive: true });
+                await writeFile(join(repo, inside, 'score.ts'), SCORE);
+                await gitIn(repo, ['add', '.']);
+                await gitIn(repo, ['commit', '--quiet', '--allow-empty', '--message', 'app']);
+                await symlink(join(repo, inside), join(home, 'linked'));
+
+                return join(home, 'linked');
+            }
+        });
+        await t.startTurn('turn-1');
+        await t.write('score.ts', SCORE.replace('    return list;', '    return [...list];'));
+        await t.endTurn('turn-1');
+        await t.service.idle();
+        const path = join(t.repo, 'score.ts');
+        const { runs } = await t.service.read('p1', path);
+        expect(spans(runs)).toEqual([[6, 6]]);
+        expect(runs[0]).toMatchObject({ via: 'checkpoint', before: ['    return list;'] });
+
+        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'copy']);
+        expect((await t.service.read('p1', path)).runs).toEqual([]);
+    });
+});
+
 describe('what happens to a run afterwards', () => {
     async function withRun(): Promise<Setup & { path: string }> {
         const t = await setup();
@@ -369,6 +397,33 @@ describe('what happens to a run afterwards', () => {
         const t = await withRun();
         await unlink(t.path);
         expect(await t.service.read('p1', t.path)).toEqual({ mtime: 0, lines: 0, runs: [] });
+    });
+
+    // Windows keeps no read permission a mode could take away.
+    test.skipIf(process.platform === 'win32')('a file or a record that cannot be read for a moment keeps its runs and what a person decided', async () => {
+        const t = await withRun();
+        const [run] = (await t.service.read('p1', t.path)).runs;
+        await t.service.review('p1', t.path, [run!.id], 'kept');
+        const store = new ProvenanceStore(t.home);
+        const [stored] = await store.list('p1');
+        const failed = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            for (const path of [t.path, join(t.home, 'provenance', 'p1', stored!.name)]) {
+                await chmod(path, 0o000);
+                t.edit('turn-1', '    return list;', '    return sorted;');
+                await t.service.idle();
+                await expect(t.service.read('p1', t.path)).rejects.toMatchObject({ code: 'EACCES' });
+                expect(failed).toHaveBeenCalledWith(`Noting ${t.path} failed:`, expect.stringContaining('EACCES'));
+                failed.mockClear();
+                expect(await store.list('p1')).toHaveLength(path === t.path ? 1 : 0);
+                await chmod(path, 0o600);
+            }
+        } finally {
+            failed.mockRestore();
+        }
+
+        expect((await t.service.read('p1', t.path)).runs.map((entry) => [entry.id, entry.review])).toEqual([[run!.id, 'kept']]);
     });
 
     test('a review sets the state of every piece of a run and tells the clients', async () => {

@@ -1,21 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import { textCheck } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { useSettings } from '@/state/settings';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas } from '../../testing/project-fixtures';
 
 const CWD = '/work/atlas';
 const FILE = `${CWD}/src/cart.ts`;
 const OLD = 'head\nkeep\nold\ntail\n';
 const NEW = 'head\nkeep\nfresh\ntail\n';
 const PATCH = 'diff --git a/src/cart.ts b/src/cart.ts\n--- a/src/cart.ts\n+++ b/src/cart.ts\n@@ -1,4 +1,4 @@\n head\n keep\n-old\n+fresh\n tail\n';
-const JUMP = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
-const CANVAS = { kind: 'canvas', id: 'canvas', name: 'Canvas', nodes: [], edges: [], texts: [], groups: [] };
+const CANVAS = emptyCanvas('canvas', 'Canvas');
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -57,7 +56,7 @@ beforeEach(async () => {
     machine = new FakeMachine();
     machine.answer('git.diff', () => ({ path: 'src/cart.ts', diff: PATCH, added: 1, deleted: 1, binary: false, oldText: OLD, newText: NEW }));
     machine.answer('fs.read', () => ({ kind: 'text', text: NEW, encoding: 'utf-8', size: NEW.length, mtime: 1, language: 'typescript' }) as never);
-    workspace = await openFakeWorkspace(machine, { views: [CANVAS] } as never, { activeViewId: CANVAS.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [CANVAS] }, { activeViewId: CANVAS.id, views: {} });
     page = mount();
     await page.renderApp();
 });
@@ -74,7 +73,7 @@ describe('a diff opens its file at the line of the caret', () => {
 
         expect(fileRead()).toBe(false);
 
-        await pressKey(input, 'ArrowDown', JUMP);
+        await pressKey(input, 'ArrowDown', MOD);
         await until(fileRead);
         await until(() => document.body.textContent?.includes('Ln 3, Col 3') === true);
         // The keyboard is in the file's editor, so the line can be edited at once.
@@ -83,7 +82,7 @@ describe('a diff opens its file at the line of the caret', () => {
 
     test('a removed line opens on the line that took its place', async () => {
         const input = await caretAt(2, 1);
-        await pressKey(input, 'ArrowDown', JUMP);
+        await pressKey(input, 'ArrowDown', MOD);
         await until(fileRead);
         await until(() => document.body.textContent?.includes('Ln 3, Col 1') === true);
     });
@@ -144,7 +143,7 @@ describe('a diff opens its file at the line of the caret', () => {
 
         expect(machine.requests('git.diff')[0]).toMatchObject({ path: 'src/cart.ts', omitNewText: true });
 
-        await pressKey(input, 'ArrowDown', JUMP);
+        await pressKey(input, 'ArrowDown', MOD);
         await until(fileRead);
         await until(() => document.body.textContent?.includes('Ln 3, Col 3') === true);
     });

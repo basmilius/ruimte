@@ -1,4 +1,4 @@
-/* Whether a key landed where a person is typing, so a bare key is theirs and not a shortcut. */
+/* Whether an event landed where a person types, so a bare key or dropped text is the field's own. */
 export function isTypingTarget(el: EventTarget | null): boolean {
     if (!(el instanceof HTMLElement)) {
         return false;

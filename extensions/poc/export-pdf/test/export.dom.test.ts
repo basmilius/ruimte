@@ -7,11 +7,20 @@ const FILE = { path: '/work/a/notes/plan.md', name: 'plan.md', extension: 'md' }
 
 describe('POC export PDF', () => {
     test('offers the export only for a markdown file, in the editor and on the canvas', async () => {
-        const host = await createTestHost();
+        const host = await createTestHost({
+            project: {
+                nodes: [
+                    { id: 'readme', kind: 'file', title: 'README.MD', path: 'docs/README.MD' },
+                    { id: 'main', kind: 'file', title: 'main.ts', path: 'main.ts' }
+                ]
+            }
+        });
         const action = host.action('export-pdf');
 
         expect(host.slot(action, 'editorMenu', { file: FILE, files: [FILE] })?.title).toBe('Export to PDF…');
         expect(host.slot(action, 'editorMenu', { file: { ...FILE, path: '/work/a/main.ts', name: 'main.ts', extension: 'ts' }, files: [] })).toBeNull();
+        expect(host.slot(action, 'nodeMenu', { node: { id: 'readme' } })?.title).toBe('Export to PDF…');
+        expect(host.slot(action, 'nodeMenu', { node: { id: 'main' } })).toBeNull();
     });
 
     test('saves the PDF where the person points the dialog, on A4 in the theme they picked', async () => {
@@ -36,6 +45,18 @@ describe('POC export PDF', () => {
         ]);
         expect(host.saved).toEqual([{ name: 'plan.pdf', mime: 'application/pdf', bytes: PDF, path: '/Users/someone/plan.pdf' }]);
         expect(host.toasts).toEqual([{ title: 'Exporting plan.md…', state: 'done', text: 'Saved plan.pdf', announced: true, reveal: true }]);
+    });
+
+    test('gives the dialog a file name for a path of a Windows machine', async () => {
+        const host = await createTestHost({
+            project: { folder: 'C:\\work\\a' },
+            answers: { render: () => PDF, saveFile: '/Users/someone/plan.pdf' }
+        });
+
+        await exportPdf('C:\\work\\a\\notes\\plan.md', { orientation: 'portrait', theme: 'light' }, 'dialog');
+
+        expect(host.saved).toMatchObject([{ name: 'plan.pdf' }]);
+        expect(host.toasts).toMatchObject([{ title: 'Exporting plan.md…' }]);
     });
 
     test('writes the PDF next to the markdown file, over one that is there', async () => {

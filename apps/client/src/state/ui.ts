@@ -10,18 +10,12 @@ export type SettingsSectionId = string;
 /* The kind of a panel, as registered by the feature that draws it (`registry/panels.ts`), or an extension's `extension:<id>`. */
 export type PanelKind = string;
 
-const PANEL_KINDS: readonly PanelKind[] = ['files', 'git', 'processes', 'devices'];
-
 const storedSidebar = storedText('ruimte.sidebar');
 const storedSidebarWidth = storedText('ruimte.sidebar.width');
 const storedChosenLaunches = storedJson(
     'ruimte.launches.chosen',
     z.custom<Record<string, string>>((stored) => stored !== null && typeof stored === 'object' && !Array.isArray(stored))
 );
-
-/* Where the panels lived before they were per project: read as a new project's defaults, never written. */
-const LEGACY_PANEL_KEY = 'ruimte.panel';
-const LEGACY_PANEL_WIDTH_KEY = 'ruimte.panel.width';
 
 export interface PanelState {
     open: boolean;
@@ -44,18 +38,7 @@ export function shownPanel(panel: PanelState, scratch: boolean): PanelState {
     return panel.open && panelHidden(panel.kind, scratch) ? { ...panel, open: false } : panel;
 }
 
-/* The kind on its own for an open panel, `closed:` in front for one that is not, so a toggle still
-   knows which panel it reopens. The shape the legacy key was written in. */
-export function parsePanel(raw: string | null): PanelState {
-    if (!raw) {
-        return CLOSED_PANEL;
-    }
-    const open = !raw.startsWith('closed:');
-    const kind = (open ? raw : raw.slice('closed:'.length)) as PanelKind;
-    return PANEL_KINDS.includes(kind) ? { open, kind } : CLOSED_PANEL;
-}
-
-/* A width the legacy key holds, in whole pixels; null is "no width of the person's own". */
+/* A stored width in whole pixels; null is "no width of the person's own". */
 export function parseWidth(raw: string | null): number | null {
     const stored = raw === null ? Number.NaN : Number.parseInt(raw, 10);
     return Number.isFinite(stored) && stored > 0 ? stored : null;
@@ -70,8 +53,8 @@ export interface PanelDefaults {
 
 /* What a project whose local file says nothing about the panels opens with. */
 export const PANEL_DEFAULTS: PanelDefaults = {
-    panel: parsePanel(storedText(LEGACY_PANEL_KEY).read()),
-    panelWidth: parseWidth(storedText(LEGACY_PANEL_WIDTH_KEY).read()),
+    panel: CLOSED_PANEL,
+    panelWidth: null,
     planAnchor: null,
     planWidth: null
 };
@@ -102,7 +85,7 @@ interface UiStore {
     /* The width a person dragged the session list to, null for the default; like `sidebarOpen` it belongs to the app, not a project. */
     sidebarWidth: number | null;
     /* Which canvases the sidebar has folded open, per project, or null until the list seeds itself.
-       It rides the project's machine-local file with the panels (`project/panels-port.ts`). */
+       It rides the project's machine-local file with the panels (`clients/project/panels-port.ts`). */
     sidebarExpanded: string[] | null;
     /* Text the palette opens with; a path puts it straight into folder browsing. */
     paletteSeed: string;
@@ -157,7 +140,7 @@ interface UiStore {
 }
 
 /* Which app-level dialog is up; nothing here belongs to a node. The panels do belong to a project.
-   They are loaded from and saved to its machine-local file by `project/panels-port.ts`. */
+   They are loaded from and saved to its machine-local file by `clients/project/panels-port.ts`. */
 export const useUi = create<UiStore>((set, get) => {
     const openPaletteIn = (paletteMode: PaletteMode, seed: string): void => {
         set({ paletteOpen: true, paletteMode, paletteSeed: seed, filePick: null });

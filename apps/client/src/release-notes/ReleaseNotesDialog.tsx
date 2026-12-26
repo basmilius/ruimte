@@ -17,6 +17,7 @@ import {
 } from '@/state/release-notes';
 import { useSettings } from '@/state/settings';
 import { updateTrackOf, useUpdates } from '@/state/updates';
+import { closeOnEscape } from '@/surface/close-on-escape';
 
 function dateOf(iso: string): string {
     const date = new Date(iso);
@@ -94,18 +95,7 @@ export function ReleaseNotesDialog() {
 
     return (
         <Dialog.Root open={open} onOpenChange={(next) => (next ? undefined : closeReleaseNotes())}>
-            <Dialog.Popup
-                nested
-                className="flex h-[640px] w-[520px] flex-col"
-                onKeyDown={(e) => {
-                    // Every open dialog root listens for Escape on the document, and this one is not
-                    // nested in the settings' tree, so without this one press would close both.
-                    if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        closeReleaseNotes();
-                    }
-                }}
-            >
+            <Dialog.Popup nested className="flex h-[640px] w-[520px] flex-col" onKeyDown={closeOnEscape(closeReleaseNotes)}>
                 <div className="flex items-center gap-4 border-b border-border px-5 py-4">
                     <Dialog.Title className="grow">{t('releaseNotes.title')}</Dialog.Title>
                     <CloseButton label={t('releaseNotes.close')} dialog />

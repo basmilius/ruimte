@@ -9,8 +9,8 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { activeViewId } from '@/state/document';
 import { useUi } from '@/state/ui';
 import { VIEW_SHORTCUTS } from '@/surface/canvas/shortcuts';
+import { revealFile } from '@/surface/reveal-file';
 import { transportFor } from '@/transport';
-import { fireAndForget } from '@/transport-api/transport';
 import { withActiveView } from '@/views/active-view';
 
 function creating(kind: Parameters<typeof createViewAction>[0]): CommandBehavior {
@@ -49,8 +49,10 @@ export const VIEW_BEHAVIORS = defineBehaviors({
     },
     'view-reveal': {
         run: withActiveView(({ workingFolder }) => {
-            if (workingFolder !== null) {
-                void fireAndForget('fs.reveal', transportFor(currentEndpointId())?.request('fs.reveal', { path: workingFolder }));
+            const transport = transportFor(currentEndpointId());
+
+            if (workingFolder !== null && transport !== null) {
+                revealFile(transport, workingFolder);
             }
         })
     },

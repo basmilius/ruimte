@@ -17,7 +17,10 @@ import { artifactTabKey, useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
-import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
+import { enterWorkspace } from '@/workspace/connections';
+import { openContextMenu } from '../../testing/canvas-page';
+import { clickOn, closeMenus, filterBy, mount, openFilters, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { button, buttonWithText, dialog, menuItemNamed, menuLabels, treeRow } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -85,21 +88,17 @@ function infoRow(label: string): string | undefined {
     return term?.nextElementSibling?.textContent ?? undefined;
 }
 
-function barButton(label: string): HTMLElement | null {
-    return page.host.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
-}
-
 function compareRange(): string | null {
     return page.host.querySelector('[role="group"][aria-label^="From v"]')?.getAttribute('aria-label') ?? null;
 }
 
 async function openOrigin(): Promise<void> {
-    await clickOn(barButton('Origin'));
+    await clickOn(button('Origin'));
     await until(() => infoRow('Made by') !== undefined);
 }
 
 async function openVersions(): Promise<void> {
-    await clickOn(barButton('Versions'));
+    await clickOn(button('Versions'));
     await until(() => document.querySelectorAll('[role="menu"] [role="menuitemradio"]').length > 0);
 }
 
@@ -113,48 +112,13 @@ async function pickVersion(start: string): Promise<void> {
 }
 
 async function openMore(): Promise<void> {
-    await clickOn(barButton('More'));
+    await clickOn(button('More'));
     await until(() => document.querySelector('[role="menu"]') !== null);
-}
-
-function buttonWithText(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
-function menuItem(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[]).find((item) => item.textContent?.includes(label)) ?? null;
-}
-
-async function openFilters(): Promise<void> {
-    await clickOn(document.querySelector('button[aria-label="Filters"]'));
-    await until(() => document.querySelector('[role="menu"]') !== null);
-}
-
-async function filterBy(title: string, choice: string): Promise<void> {
-    await openFilters();
-    await openSubmenu(title);
-    await clickOn(menuItem(choice));
-    // A pick leaves the menu open for the next filter, so Escape closes it, a submenu at a time.
-    while (document.querySelector('[role="menu"]') !== null) {
-        const menus = document.querySelectorAll('[role="menu"]');
-        await pressKey(menus[menus.length - 1]!, 'Escape');
-    }
 }
 
 async function rightClick(target: Element | null | undefined): Promise<void> {
     expect(target ?? null).not.toBeNull();
-    await act(async () => {
-        target!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
-}
-
-function menuItems(): string[] {
-    return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
-}
-
-function menuItemNamed(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === label) ?? null;
+    await openContextMenu(target!, { x: 10, y: 10 });
 }
 
 function panelRow(title: string): HTMLElement | undefined {
@@ -162,9 +126,8 @@ function panelRow(title: string): HTMLElement | undefined {
 }
 
 async function confirmDialog(label: string): Promise<void> {
-    await until(() => document.querySelector('[role="dialog"]') !== null);
-    const dialog = document.querySelector('[role="dialog"]')!;
-    await clickOn(([...dialog.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null);
+    await until(() => dialog() !== null);
+    await clickOn(buttonWithText(label, dialog()!));
 }
 
 async function clickWith(element: Element | undefined, modifiers: Pick<MouseEventInit, 'metaKey' | 'shiftKey'>): Promise<void> {
@@ -221,10 +184,7 @@ describe('the Output panel', () => {
         await openFilters();
         await openSubmenu('Project');
         expect([...document.querySelectorAll('[role="menuitemradio"]')].map((item) => item.textContent?.trim())).toEqual(['This project', 'All projects']);
-        while (document.querySelector('[role="menu"]') !== null) {
-            const menus = document.querySelectorAll('[role="menu"]');
-            await pressKey(menus[menus.length - 1]!, 'Escape');
-        }
+        await closeMenus();
         await filterBy('Project', 'All projects');
         await until(() => text().includes('Beacon build'));
         expect(text()).toContain('All projects');
@@ -232,6 +192,26 @@ describe('the Output panel', () => {
         expect(text()).toContain('3 shown');
         await clickOn(buttonWithText('Reset'));
         await until(() => !text().includes('Beacon build'));
+        expect(buttonWithText('Reset')).toBeNull();
+    });
+
+    test('a switch to another project shows the output of that project, with nothing selected', async () => {
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickWith(panelRow('Dependency report'), { metaKey: true });
+        await until(() => text().includes('1 selected'));
+
+        const { current } = useProject.getState();
+        machine.answer('project.open', () => ({
+            summary: { ...current!, projectId: 'project-beacon', name: 'Beacon' },
+            document: { version: 3 as const, rev: 1, name: 'Beacon', color: '#000', views: [MAIN] },
+            local: { activeViewId: MAIN.id, views: {}, panels: { panel: { open: true, kind: 'files' as const }, outputPanel: true } }
+        }));
+        await act(async () => enterWorkspace('fake-machine', { projectId: 'project-beacon' }));
+        await until(() => useProject.getState().current?.projectId === 'project-beacon' && text().includes('Beacon build'));
+
+        expect(text()).not.toContain('Dependency report');
+        expect(text()).toContain('1 shown');
         expect(buttonWithText('Reset')).toBeNull();
     });
 
@@ -248,7 +228,7 @@ describe('the Output panel', () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
         await rightClick(panelRow('Dependency report'));
-        expect(menuItems()).toEqual(['Open', 'Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Remove…']);
+        expect(menuLabels()).toEqual(['Open', 'Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Remove…']);
 
         await clickOn(menuItemNamed('Remove…'));
         await until(() => (document.querySelector('[role="dialog"]')?.textContent ?? '').includes('Remove Dependency report?'));
@@ -286,7 +266,7 @@ describe('the Output panel', () => {
     test('Select turns a click into a pick, and Select all takes only what the filters show', async () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
-        await clickOn(barButton('Select'));
+        await clickOn(button('Select'));
         await clickOn(panelRow('Nightly screenshots') ?? null);
         await until(() => text().includes('1 selected'));
         expect(useFiles.getState().tabs.some((tab) => tab.key === artifactTabKey('shots'))).toBe(false);
@@ -295,7 +275,7 @@ describe('the Output panel', () => {
         await until(() => text().includes('2 selected'));
         expect(text()).not.toContain('Beacon build');
 
-        await clickOn(barButton('Select'));
+        await clickOn(button('Select'));
         await until(() => text().includes('shown'));
         expect(text()).not.toContain('selected');
     });
@@ -305,7 +285,7 @@ describe('the Output panel', () => {
         await act(async () => machine.answersOnly(all.filter((type) => type !== 'artifact.removeMany')));
         await openPanel();
         await until(() => text().includes('Dependency report'));
-        expect(barButton('Select')).toBeNull();
+        expect(button('Select')).toBeNull();
         await clickWith(panelRow('Dependency report'), { metaKey: true });
         await until(() => useFiles.getState().tabs.some((tab) => tab.key === artifactTabKey('deps')));
     });
@@ -331,16 +311,14 @@ describe('the artifact view', () => {
     async function openDependencies(): Promise<void> {
         await openPanel();
         await until(() => text().includes('Dependency report'));
-        await clickOn(
-            ([...page.host.querySelectorAll('section button')] as HTMLElement[]).find((button) => button.textContent?.startsWith('Dependency report')) ?? null
-        );
-        await until(() => barButton('Versions') !== null && text().includes('9 behind'));
+        await clickOn(panelRow('Dependency report') ?? null);
+        await until(() => button('Versions') !== null && text().includes('9 behind'));
     }
 
     test('shows the latest version across the bar, and its record behind Origin with a chat that is gone', async () => {
         await openDependencies();
-        expect(barButton('Versions')!.textContent).toStartWith('v2, ');
-        expect(barButton('Versions')!.textContent).toContain('Latest');
+        expect(button('Versions')!.textContent).toStartWith('v2, ');
+        expect(button('Versions')!.textContent).toContain('Latest');
         expect(infoRow('Made by')).toBeUndefined();
         await openOrigin();
         // A version saved before the machine noted the CLI and the model says only that an agent made it.
@@ -348,6 +326,31 @@ describe('the artifact view', () => {
         expect(document.body.textContent).toContain('Chat removed');
         expect(document.body.textContent).toContain('Agents cannot change it.');
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'deps', versionId: 'v-new', file: 0 });
+    });
+
+    test('a read the machine could not answer says why, and leaves what is on screen standing', async () => {
+        const changed = () => act(async () => machine.emit('artifact.changed', { artifactId: 'deps', projectId: 'project-atlas' }));
+        const fail = (): never => {
+            throw new TransportError('internal', 'The register could not be read');
+        };
+
+        machine.answer('artifact.get', fail);
+        await openPanel();
+        await until(() => text().includes('Dependency report'));
+        await clickOn(panelRow('Dependency report') ?? null);
+        await until(() => text().includes('The register could not be read'));
+        expect(text()).not.toContain('No longer in Output.');
+
+        machine.answer('artifact.get', () => DEPENDENCIES);
+        await changed();
+        await until(() => text().includes('9 behind'));
+
+        const asked = machine.requests('artifact.get').length;
+        machine.answer('artifact.get', fail);
+        await changed();
+        await until(() => machine.requests('artifact.get').length > asked);
+        expect(text()).toContain('9 behind');
+        expect(text()).not.toContain('The register could not be read');
     });
 
     test('names the model an agent ran as the machine names it, beside the mark of its CLI', async () => {
@@ -373,17 +376,17 @@ describe('the artifact view', () => {
         const three = [version('v-new', 3, NOW), version('v-old', 2, NOW - 7 * DAY), version('v-first', 1, NOW - 14 * DAY)];
         machine.answer('artifact.get', () => ({ ...DEPENDENCIES, versions: three }));
         await openDependencies();
-        await clickOn(barButton('Compare'));
-        await until(() => barButton('Compare with')?.textContent === 'Compare with v2');
+        await clickOn(button('Compare'));
+        await until(() => button('Compare with')?.textContent === 'Compare with v2');
         await until(() => compareRange() === 'From v2 to v3');
         expect(text()).toContain('+1');
         expect(text()).toContain('-1');
 
-        await clickOn(barButton('Compare with'));
+        await clickOn(button('Compare with'));
         await until(() => radioRows().length === 2);
         expect(radioRows().map((row) => row.slice(0, 3))).toEqual(['v2,', 'v1,']);
         await clickOn(([...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[]).find((row) => row.textContent?.startsWith('v1, ')) ?? null);
-        await until(() => barButton('Compare with')?.textContent === 'Compare with v1');
+        await until(() => button('Compare with')?.textContent === 'Compare with v1');
         await until(() => compareRange() === 'From v1 to v3');
         delete REPORTS['v-first'];
     });
@@ -393,8 +396,8 @@ describe('the artifact view', () => {
         machine.answer('artifact.get', () => ({ ...DEPENDENCIES, versions: [version('v-more', 3, NOW), version('v-new', 2, NOW - DAY)] }));
         await openDependencies();
         await pickVersion('v2, ');
-        await clickOn(barButton('Compare'));
-        await until(() => barButton('Compare with')?.textContent === 'Compare with v3');
+        await clickOn(button('Compare'));
+        await until(() => button('Compare with')?.textContent === 'Compare with v3');
         await until(() => compareRange() === 'From v2 to v3');
         const range = document.querySelector('[role="group"][aria-label="From v2 to v3"]')!;
         expect(range.textContent).toBe('v2v3');
@@ -413,7 +416,7 @@ describe('the artifact view', () => {
         await until(() => text().includes('8 behind'));
         await openMore();
         await openSubmenu('Pin to canvas');
-        await clickOn(([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === 'Main') ?? null);
+        await clickOn(menuItemNamed('Main'));
         await until(() => liveCanvas('main') !== null);
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'artifact'));
         const node = Object.values(liveCanvas('main')!.nodes).find((candidate) => candidate.kind === 'artifact')!;
@@ -457,7 +460,7 @@ describe('the artifact view', () => {
         await act(async () => machine.answersOnly(all.filter((type) => type !== 'artifact.remove')));
         await openDependencies();
         await openMore();
-        expect(menuItems()).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar']);
+        expect(menuLabels()).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar']);
     });
 
     test('a right click in the text offers Copy and Select all over what the artifact can be asked', async () => {
@@ -465,9 +468,9 @@ describe('the artifact view', () => {
         const words = [...page.host.querySelectorAll<HTMLElement>('*')].findLast((element) => element.textContent?.includes('9 behind'));
         await rightClick(words);
         // The first two end in the platform's shortcut.
-        expect(menuItems()[0]).toStartWith('Copy');
-        expect(menuItems()[1]).toStartWith('Select all');
-        expect(menuItems().slice(2)).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Download', 'Remove…']);
+        expect(menuLabels()[0]).toStartWith('Copy');
+        expect(menuLabels()[1]).toStartWith('Select all');
+        expect(menuLabels().slice(2)).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Download', 'Remove…']);
     });
 
     test('Copy to project shows the folders of the project in a tree of its own height', async () => {
@@ -486,8 +489,7 @@ describe('the artifact view', () => {
         const tree = document.querySelector<HTMLElement>('[role="dialog"] .adecore-file-tree')!;
         // A tree only draws the rows its own height holds; under a parent that only caps it, it had none.
         expect(tree.className).toContain('h-56');
-        const host = tree.querySelector('.adecore-file-tree-host');
-        await until(() => ((host?.shadowRoot ?? host)?.querySelector('[data-item-path="atlas/"]') ?? null) !== null);
+        await until(() => treeRow('atlas/', tree) !== null);
         expect(machine.requests('fs.list')[0]).toEqual({ path: '/work/atlas', depth: 1, hidden: true });
     });
 
@@ -527,34 +529,37 @@ describe('a version drawn by what its files are', () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
         await clickOn(panelRow('Dependency report') ?? null);
-        await until(() => barButton('Versions') !== null);
+        await until(() => button('Versions') !== null);
     }
 
-    test('an HTML file of a report draws in the sandboxed frame of an agent page, not as a file without a preview', async () => {
-        // happy-dom lays nothing out, and the frame opens only once its box has a width.
-        const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
-        // The sandbox host page is served by Vite or the shell, neither of which runs here.
-        const settings = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM.settings;
-        settings.disableIframePageLoading = true;
-        try {
+    describe('an HTML file in its frame', () => {
+        let width: PropertyDescriptor;
+
+        // happy-dom lays nothing out and loads no sandbox host page, so the frame gets a width and a stand-in window.
+        beforeEach(() => {
+            width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+            Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
+            frameSettings().disableIframePageLoading = true;
+        });
+
+        afterEach(() => {
+            frameSettings().disableIframePageLoading = false;
+            Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
+        });
+
+        function frameSettings(): { disableIframePageLoading: boolean } {
+            return (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM.settings;
+        }
+
+        test('of a report draws in the sandboxed frame of an agent page, not as a file without a preview', async () => {
             const html = '<h1>Rapport</h1>';
             await openWith('report', [{ name: 'rapport.html', mime: 'text/html', size: html.length, sha256: 'h' }], { 0: html });
             await until(() => page.host.querySelector('iframe[title="Dependency report"]') !== null);
             expect(page.host.querySelector('iframe[title="Dependency report"]')!.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
             expect(text()).not.toContain('No preview.');
-        } finally {
-            settings.disableIframePageLoading = false;
-            Object.defineProperty(HTMLElement.prototype, 'clientWidth', width!);
-        }
-    });
+        });
 
-    test('an HTML file whose read failed says why, and reading it again shows the page', async () => {
-        const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
-        const settings = (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM.settings;
-        settings.disableIframePageLoading = true;
-        try {
+        test('whose read failed says why, and reading it again shows the page', async () => {
             const html = '<h1>Rapport</h1>';
             let reads = 0;
             machine.answer('artifact.get', () => ({
@@ -579,30 +584,7 @@ describe('a version drawn by what its files are', () => {
             await clickOn(buttonWithText('Read again'));
             await until(() => page.host.querySelector('iframe[title="Dependency report"]') !== null);
             expect(text()).not.toContain('Could not show');
-        } finally {
-            settings.disableIframePageLoading = false;
-            Object.defineProperty(HTMLElement.prototype, 'clientWidth', width!);
-        }
-    });
-
-    describe('an HTML file in its frame', () => {
-        let width: PropertyDescriptor;
-
-        // happy-dom lays nothing out and loads no sandbox host page, so the frame gets a width and a stand-in window.
-        beforeEach(() => {
-            width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
-            Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
-            frameSettings().disableIframePageLoading = true;
         });
-
-        afterEach(() => {
-            frameSettings().disableIframePageLoading = false;
-            Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
-        });
-
-        function frameSettings(): { disableIframePageLoading: boolean } {
-            return (window as unknown as { happyDOM: { settings: { disableIframePageLoading: boolean } } }).happyDOM.settings;
-        }
 
         async function openVersion(files: Array<{ name: string; mime: string; body: string }>): Promise<void> {
             machine.answer('artifact.get', () => ({

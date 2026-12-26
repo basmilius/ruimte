@@ -52,7 +52,7 @@ export function BrowserNodeBody({ id, active }: NodeBodyProps) {
 export function ChatViewBody({ view, focused }: { view: ProjectView; focused: boolean }) {
     return (
         <div className="chat-column flex h-full w-full flex-col">
-            <ChatBody id={view.id} focused={focused} accessories={{ title: view.name }} />
+            <ChatBody id={view.id} focused={focused} accessories />
         </div>
     );
 }

@@ -86,8 +86,6 @@ const GROUP_NAMES: Record<ProcessGroup['kind'], string> = {
     other: 'Everything else'
 };
 
-type UsageOutput = ActionOutput<'usage.summary'>;
-
 /* Cost adds up only over what has a price, so a sum of unknowns stays unknown rather than zero. */
 function addCost(total: number | null, cost: number | null): number | null {
     return cost === null ? total : (total ?? 0) + cost;
@@ -98,8 +96,8 @@ function isUsageProvider(word: string): word is UsageProvider {
 }
 
 // A provider of a newer machine has no name in what an action answers, so its rows stay out.
-function usageOf(summary: FromMachine<UsageSummaryResult>): UsageOutput {
-    const providers = new Map<string, { tokens: number; costUsd: number | null }>();
+function usageOf(summary: FromMachine<UsageSummaryResult>): ActionOutput<'usage.summary'> {
+    const providers = new Map<UsageProvider, { tokens: number; costUsd: number | null }>();
     const known = summary.models.filter((model): model is typeof model & { provider: UsageProvider } => isUsageProvider(model.provider));
     for (const model of known) {
         const sum = providers.get(model.provider) ?? { tokens: 0, costUsd: null };
@@ -114,7 +112,7 @@ function usageOf(summary: FromMachine<UsageSummaryResult>): UsageOutput {
         tokens: models.reduce((sum, model) => sum + model.tokens, 0),
         costUsd: models.reduce<number | null>((sum, model) => addCost(sum, model.costUsd), null),
         sessions: summary.sessions,
-        providers: [...providers].map(([provider, totals]) => ({ provider: provider as UsageOutput['providers'][number]['provider'], ...totals })),
+        providers: [...providers].map(([provider, totals]) => ({ provider, ...totals })),
         models: models.slice(0, TOP_ROWS),
         projects: [...summary.projects]
             .sort((left, right) => right.costUsd - left.costUsd)
@@ -262,8 +260,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
         },
         'usage.summary': async ({ from, to }) => {
             const now = machine.now();
+            const last = to === null ? now : new Date(`${to}T00:00`);
             const payload: UsageSummaryPayload = {
-                from: from ?? dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))),
+                from: from ?? dayOf(new Date(last.getFullYear(), last.getMonth(), last.getDate() - (DEFAULT_DAYS - 1))),
                 to: to ?? dayOf(now),
                 resolution: 'day',
                 timeZone: machine.timeZone()

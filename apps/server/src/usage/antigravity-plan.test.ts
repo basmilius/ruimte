@@ -39,6 +39,7 @@ const USAGE = {
                 },
                 {
                     name: 'Claude and GPT models',
+                    // A window that has not started, which agy dates at the epoch.
                     buckets: [{ id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' }]
                 }
             ]
@@ -105,12 +106,6 @@ describe('the usage agy prints', () => {
             ],
             cost: null
         });
-    });
-
-    test('has no reset for a window that has not started, which agy dates at the epoch', () => {
-        const groups = [{ name: 'Gemini Models', buckets: [{ id: 'gemini-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' }] }];
-
-        expect(readAntigravityUsage({ command: { data: { groups } } })).toMatchObject({ windows: [{ used: 0, resetsAt: null, durationMs: FIVE_HOURS_MS }] });
     });
 
     test('keeps a window it does not know, without a length', () => {

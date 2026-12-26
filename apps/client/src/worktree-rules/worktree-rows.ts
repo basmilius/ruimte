@@ -1,6 +1,6 @@
 import { designNodeChats, type ProjectFileTabView, type Worktree, type WorktreeRemoveResult, type WorktreeWork } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { isUnderFolder } from '@/paths/file-path';
+import { isInFolder } from '@/paths/file-path';
 
 /* The branch the commits are counted against, in words; a worktree the register does not know was measured against the base. */
 function targetOf(worktree: Worktree): string {
@@ -150,8 +150,8 @@ export function worktreeOfPath(worktrees: readonly Worktree[], path: string | un
     if (!path) {
         return null;
     }
-    const trimmed = path.replace(/[/\\]+$/, '');
-    return worktrees.find((worktree) => !worktree.missing && (trimmed === worktree.path || isUnderFolder(trimmed, worktree.path))) ?? null;
+
+    return worktrees.find((worktree) => !worktree.missing && isInFolder(path, worktree.path)) ?? null;
 }
 
 interface NodeLike {

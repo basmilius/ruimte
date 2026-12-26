@@ -326,12 +326,11 @@ struct ChatChangedFilesRow: View {
     private func load() async {
         guard stored == nil, !fetchedOnce, let item, item.checkpoint != nil, !work.loading else { return }
         await work.read { stillTheLatest in
-            let result = try await client.request(
-                .chatTurnDiff,
-                payload: .object(["chatId": .string(chatID), "turnId": .string(item.turnId ?? item.id)]))
+            let diff = try await ChatWholeReads.turnDiff(
+                client: client, chatID: chatID, turnID: item.turnId ?? item.id)
             try stillTheLatest()
+            fetched = diff
             // A turn whose diff is empty still counts as read: a second attempt would answer the same.
-            fetched = try? result["diff"]?.decoded(as: ChatTurnItemCheckpointDiff.self)
             fetchedOnce = true
         }
     }

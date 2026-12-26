@@ -7,7 +7,6 @@ import {
     type GitStash,
     type GitWorkingAgent,
     type Worktree,
-    type WorktreeSet,
     absoluteOf
 } from '@ruimte/contracts';
 import i18next from 'i18next';
@@ -122,7 +121,7 @@ export function GitPanel() {
     const projectNodes = useProjectNodes();
     const { repos, truncated: reposTruncated, reload: reloadRepos } = useProjectRepos(folder);
     const targets = useMemo(() => gitTargets(groupsOfKeys(groupKeys), worktrees, folder, repos, sets), [groupKeys, worktrees, folder, repos, sets]);
-    /* The worktree the panel is in, if it is in one: that is the whole list then, the way it always was. */
+    /* The worktree the panel is in, if it is in one: that is the whole list then. */
     const { worktree, following } = gitPlace(derived, picked, targets);
     const followedNode = following ? followed : null;
     /* A set the panel is in stands for its repositories, each its own section the way the folder's are. */
@@ -249,16 +248,11 @@ export function GitPanel() {
     }, [transport, probe, textModel?.provider]);
 
     /* One action on one checkout: it runs, it says how it went, and that checkout is read again after. */
-    const actOn = async (
-        target: string,
-        kind: GitActionKind,
-        extra: Record<string, unknown> = {},
-        done?: Parameters<typeof run.run>[1]
-    ): Promise<ActionOutcome> => {
+    const actOn = async (target: string, kind: GitActionKind, extra: Record<string, unknown> = {}): Promise<ActionOutcome> => {
         setBusy(true);
         setDialog(null);
         try {
-            const outcome = await run.run({ cwd: target, kind, ...extra }, done);
+            const outcome = await run.run({ cwd: target, kind, ...extra });
             await refresh(target);
             // A merge, a pull or a rebase that ended in conflicts opens where they are resolved.
             if (outcome.ok && (outcome.result.conflicts?.length ?? 0) > 0) {
@@ -292,8 +286,8 @@ export function GitPanel() {
     };
 
     /* An action on one repository, with the second question a failure can raise. */
-    const act = async (path: string, kind: GitActionKind, extra: Record<string, unknown> = {}, done?: Parameters<typeof run.run>[1]): Promise<boolean> => {
-        const outcome = await actOn(path, kind, extra, done);
+    const act = async (path: string, kind: GitActionKind, extra: Record<string, unknown> = {}): Promise<boolean> => {
+        const outcome = await actOn(path, kind, extra);
         if (outcome.ok) {
             return true;
         }
@@ -527,15 +521,8 @@ export function GitPanel() {
         worktreeLists.reload(endpointId, folder);
     };
 
-    const enterWorktree = (entry: Worktree): void => {
+    const enterWorktree = (entry: { path: string }): void => {
         const next = targets.find((candidate) => candidate.cwd === entry.path);
-        if (next) {
-            pickTarget(next);
-        }
-    };
-
-    const enterSet = (set: WorktreeSet): void => {
-        const next = targets.find((candidate) => candidate.cwd === set.path);
         if (next) {
             pickTarget(next);
         }
@@ -591,7 +578,7 @@ export function GitPanel() {
                 }
 
                 // Focus moving between controls inside the panel is not the panel gaining it.
-                if (folder !== null && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
                     worktreeLists.refreshCounts(endpointId, folder);
                 }
             }}
@@ -632,7 +619,7 @@ export function GitPanel() {
                     }}
                     onOpenMenu={openBranchMenu}
                     onEnterWorktree={enterWorktree}
-                    onEnterSet={enterSet}
+                    onEnterSet={enterWorktree}
                     onLeaveWorktree={leaveWorktree}
                     onShowRepos={() => useGit.getState().setHiddenRepos([])}
                     onMergeWorktrees={() =>
@@ -668,8 +655,6 @@ export function GitPanel() {
                             useGit.getState().setCollapsedDirs(checkouts.flatMap((checkout) => allCollapseKeys(checkout.status?.files ?? [], checkout.path)))
                         }
                     >
-                        {/* One repository keeps the menu it always had; over several, what acts on one
-                        of them sits on its row in the list and in its own level of the branch menu. */}
                         {!named && cwd !== null ? repoActions(cwd) : undefined}
                     </ActionsMenu>
                 </PanelHeaderActions>
@@ -1045,9 +1030,9 @@ interface ActionsMenuProps {
 }
 
 /*
- * Everything that is not the push button next to it. A folder with a single repository has the menu it
- * always had; over several, the three that make sense for the whole folder stay here and everything
- * that names one repository sits on that repository's row and in its own level of the branch menu.
+ * Everything that is not the push button next to it. A folder with a single repository has that
+ * repository's actions here. Over several, only pull, sync and fetch for all of them are here, and what
+ * names one repository sits on that repository's row and in its own level of the branch menu.
  */
 function ActionsMenu({ busy, foldable, onOpen, onAll, onRefresh, onExpandAll, onCollapseAll, children }: ActionsMenuProps) {
     const { t } = useTranslation('panels');

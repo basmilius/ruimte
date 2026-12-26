@@ -2,13 +2,12 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The open projects of every machine: as a card per machine on the iPhone, or in the iPad's sidebar as one list
-/// under Projects, each with the views that move in it under it and the view in the content among them.
+/// The open projects of every machine in the iPad's sidebar, each machine's under its name as the iPhone's Projects tab
+/// lists them, a machine that does not answer grayed at the bottom. Under a project stand the views that move in it and
+/// the view in the content.
 struct ProjectGroupsList: View {
     let runtime: AppRuntime
     let groups: [ProjectMachineGroup]
-    /// A card per machine as the iPhone's Projects tab draws them, instead of the rows of the iPad's sidebar.
-    var cards = false
     var board: NowBoard?
     var shown: SidebarShownView?
     @Environment(\.openMobileWorkspace) private var openWorkspace
@@ -16,18 +15,6 @@ struct ProjectGroupsList: View {
     @Environment(PadRouter.self) private var padRouter: PadRouter?
 
     var body: some View {
-        if cards {
-            ProjectMachineCards(groups: groups, session: runtime.session(for:)) { overview in
-                openWorkspace(overview.row.workspace(runtime))
-            }
-        } else {
-            sidebarRows
-        }
-    }
-
-    /// Each machine's projects under its name, as the iPhone's Projects tab lists them, a machine that does not answer
-    /// greyed at the bottom.
-    private var sidebarRows: some View {
         Section {
             ForEach(groups) { group in
                 // A row and not the section's header: a plain list pins its headers, and they piled up under the bar.
@@ -135,57 +122,7 @@ struct SidebarShownView: Identifiable, Equatable {
     }
 }
 
-/// The open projects of every machine as cards, each under the machine's name and how it is reached. The name is a
-/// row of the list, not a section's header, so it scrolls with its card instead of pinning under the bar.
-struct ProjectMachineCards: View {
-    let groups: [ProjectMachineGroup]
-    let session: (Machine) -> SharedMachineSession
-    let open: (ProjectOverviewRow) -> Void
-
-    var body: some View {
-        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-            Section {
-                ProjectMachineHeading(machine: group.machine, session: session(group.machine), reach: group.reach)
-                    .listRowInsets(
-                        EdgeInsets(
-                            top: index == 0 ? 0 : MobileSpacing.large, leading: MobileSpacing.margin, bottom: 0,
-                            trailing: MobileSpacing.margin))
-                ProjectCardRows(rows: group.rows, session: session, offline: group.reach == .offline, open: open)
-            }
-        }
-    }
-}
-
-/// The rows of one card of projects. A machine that does not answer offers Reconnect on its first row.
-struct ProjectCardRows: View {
-    let rows: [ProjectOverviewRow]
-    let session: (Machine) -> SharedMachineSession
-    var offline = false
-    let open: (ProjectOverviewRow) -> Void
-
-    var body: some View {
-        MobileRowGroup(items: rows) { overview in
-            let machineSession = session(overview.row.machine)
-            HStack(spacing: 0) {
-                Button {
-                    open(overview)
-                } label: {
-                    ProjectCardRow(overview: overview, session: machineSession, offline: offline)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(overview.accessibilityID)
-                if offline && overview.id == rows.first?.id {
-                    Button("Reconnect") { machineSession.reconnect() }
-                        .buttonStyle(.mobileCapsuleSmall)
-                        .padding(.trailing, MobileSpacing.cardPadding)
-                }
-            }
-        }
-        .listRowInsets(NowSections.cardInsets)
-    }
-}
-
-/// A machine's name over its card, with its round trip while it answers and since when it is gone once it does not.
+/// A machine's name over its projects, with its round trip while it answers and since when it is gone once it does not.
 struct ProjectMachineHeading: View {
     let machine: Machine
     let session: SharedMachineSession
@@ -240,64 +177,6 @@ struct ProjectMachineHeading: View {
     }
 }
 
-/// A project in its machine's card: its mark, its name, and the branch with what waits and works, with a dot for
-/// each node that waits and the spinner while one works. Chats counts its chats instead.
-struct ProjectCardRow: View {
-    let overview: ProjectOverviewRow
-    let session: SharedMachineSession
-    var offline = false
-    @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
-    @ScaledMetric(relativeTo: .caption) private var branchGlyph = 11.0
-
-    var body: some View {
-        MobileCardRow {
-            ProjectBadge(
-                summary: overview.row.summary, session: session, chats: overview.isChats, size: column.rounded(),
-                tile: false
-            )
-            .opacity(offline ? 0.6 : 1)
-            .frame(width: column)
-            .centeredOnFirstLine(of: .subheadline)
-        } text: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: overview.title).font(.subheadline.weight(overview.isChats ? .regular : .semibold))
-                    .foregroundStyle(offline ? MobileStyle.muted : MobileStyle.text)
-                    .lineLimit(1).truncationMode(.tail)
-                if !overview.isChats, let detail = overview.detail {
-                    HStack(spacing: MobileSpacing.xSmall) {
-                        if overview.git?.branch != nil {
-                            LucideIcon(name: "git-branch", size: branchGlyph).accessibilityHidden(true)
-                        }
-                        Text(verbatim: detail).lineLimit(1).truncationMode(.middle)
-                    }
-                    .font(.caption).foregroundStyle(MobileStyle.muted)
-                }
-            }
-        } trailing: {
-            trailing
-        }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        if overview.isChats {
-            if let chats = overview.activity?.chats, chats > 0 {
-                MobileRowValue(text: Format.number(Double(chats)))
-            }
-        } else if !offline, let activity = overview.activity {
-            HStack(spacing: 3) {
-                ForEach(0..<min(activity.needsYou, 3), id: \.self) { _ in
-                    Circle().fill(MobileStyle.statusNeedsYou).frame(width: 7, height: 7)
-                }
-                if activity.working > 0 {
-                    Spinner(size: 12, label: String(localized: "Working")).foregroundStyle(MobileStyle.statusRunning)
-                        .padding(.leading, activity.needsYou > 0 ? 3 : 0)
-                }
-            }
-            .accessibilityHidden(true)
-        }
-    }
-}
-
 /// A project's mark at the size of a list row: its initial on its own color, the symbol picked for it, or the image
 /// its folder declares.
 struct ProjectBadge: View {
@@ -321,7 +200,7 @@ struct ProjectBadge: View {
             } else if case .lucide(let icon) = summary.icon {
                 Image(lucide: icon.value, size: size).foregroundStyle(projectColor)
             } else {
-                Text(initial)
+                Text(summary.initial)
                     .font(.system(size: (size * 0.8).rounded(), weight: .bold))
                     .foregroundStyle(Color(projectHex: summary.color) ?? MobileStyle.accent)
             }
@@ -345,7 +224,7 @@ struct ProjectBadge: View {
                     .foregroundStyle(projectColor)
                     .frame(width: size, height: size)
             } else {
-                Text(initial)
+                Text(summary.initial)
                     .font(.system(size: (size * 0.5).rounded(), weight: .bold)).foregroundStyle(.white)
                     .frame(width: size, height: size)
                     .background(
@@ -357,10 +236,12 @@ struct ProjectBadge: View {
     }
 
     private var projectColor: Color { Color(projectHex: summary.color) ?? MobileStyle.text }
+}
 
-    private var initial: String {
-        let picked: String
-        if case .initial(let icon) = summary.icon { picked = icon.value } else { picked = "" }
-        return picked.isEmpty ? String(summary.name.prefix(1)).uppercased() : picked
+extension ProjectSummary {
+    /// The letter a project without a symbol or picture shows: the one picked for it, else the first of its name.
+    var initial: String {
+        if case .initial(let icon) = icon, !icon.value.isEmpty { return icon.value }
+        return String(name.prefix(1)).uppercased()
     }
 }

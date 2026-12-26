@@ -24,6 +24,12 @@ describe('deviceTargetOf', () => {
             name: 'iPhone 18 Pro'
         });
         expect(deviceTargetOf('xcodebuild -scheme App build')).toBeNull();
+        expect(deviceTargetOf("xcodebuild test -scheme App -destination 'platform=macOS,name=My Mac'")).toBeNull();
+    });
+
+    test('reads a quoted value written against its flag up to the closing quote', () => {
+        expect(deviceTargetOf('npx expo run:ios --device="iPhone 18 Pro"')).toEqual({ platform: 'ios', id: 'iPhone 18 Pro', name: 'iPhone 18 Pro' });
+        expect(deviceTargetOf("npx react-native run-ios --simulator='iPhone 18 Pro' --port 8081")).toEqual({ platform: 'ios', name: 'iPhone 18 Pro' });
     });
 
     test('reads the device of expo run on either platform', () => {

@@ -11,7 +11,7 @@ import { askDaemonWork, clearVoiceKey, handVoiceKey } from './daemon-proof';
 import { electron } from './electron';
 import { LAUNCHER_PIPE_VARIABLE } from './launcher-pipe';
 import { moveLegacyStorage } from './legacy-storage';
-import { MACHINE_ARGUMENT } from './machine-argument';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { installCaptureControls } from './main/capture-controls';
@@ -43,6 +43,7 @@ import { quitQuestion } from './quit-question';
 import { runSmoke } from './smoke';
 import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
+import { OPENING_WIDTH } from './view-drag';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
@@ -159,17 +160,22 @@ function guardAppNavigation(contents: Electron.WebContents): void {
     });
 }
 
-const power = installPower(ipc);
+installPower(ipc);
+
 const agentActivity = installAgentActivity(ipc);
 const captureHolds = installCaptureHolds(ipc, {
-    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
 const interfaceLanguage = installLanguage(ipc);
 
+/* The language of a native question: the interface's, or the system's first until a page said which. */
+function shellLanguage(): string | undefined {
+    return interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0];
+}
+
 /* A window that closes or reloads takes what it asked for with it; its page asks again once it is back. */
 function dropWindowShares(windowId: number): void {
-    power.drop(windowId);
     agentActivity.drop(windowId);
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
@@ -199,7 +205,7 @@ if (launcherPipe !== undefined) {
 async function askBeforeQuit(stopsMachine = machine.stopsOnQuit()): Promise<boolean> {
     const survives = machine.controller.survivesQuit(stopsMachine);
     const question = quitQuestion({
-        language: interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+        language: shellLanguage(),
         survives,
         elsewhere: !localMachine,
         windows: agentActivity.total(),
@@ -270,7 +276,7 @@ function createWindow(
     const aux = key !== null && splitAuxWindowKey(key) !== null;
     const window = new BrowserWindow({
         ...bounds,
-        ...(aux && origin === 'opened' ? { width: Math.min(bounds.width, 960), height: Math.min(bounds.height, 640) } : {}),
+        ...(aux && origin === 'opened' ? { width: Math.min(bounds.width, OPENING_WIDTH), height: Math.min(bounds.height, 640) } : {}),
         ...(aux ? { minWidth: 360, minHeight: 240 } : { minWidth: 800, minHeight: 500 }),
         show: false,
         ...theme.windowOptions(),
@@ -286,11 +292,11 @@ function createWindow(
             // `app.getLocale()` is the bundle's language, `en-US` even on a Dutch Mac; these follow the
             // Region setting and the language order of System Settings.
             additionalArguments: [
-                `--ruimte-system-locale=${app.getSystemLocale()}`,
-                `--ruimte-system-languages=${app.getPreferredSystemLanguages().join(',')}`,
+                `${LOCALE_ARGUMENT}${app.getSystemLocale()}`,
+                `${LANGUAGES_ARGUMENT}${app.getPreferredSystemLanguages().join(',')}`,
                 `${MACHINE_ARGUMENT}${machineMode}`,
                 // Under `bun dev` the page reaches its machine through Vite's proxy on its own origin instead.
-                ...(localMachine && !devUrl ? [`--ruimte-daemon-url=${daemonUrl}`] : [])
+                ...(localMachine && !devUrl ? [`${DAEMON_URL_ARGUMENT}${daemonUrl}`] : [])
             ]
         }
     });
@@ -311,7 +317,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    // Reset client-owned state on main-frame reload; subframe loads must not release the power block.
+    // Reset client-owned state on main-frame reload; a subframe that loads leaves it alone.
     contents.on('did-start-loading', () => {
         if (!contents.isLoadingMainFrame()) {
             return;
@@ -389,17 +395,13 @@ function sealAppSession(): void {
         );
     });
     // A window's `getDisplayMedia()` gets what it armed (`page-capture.ts`) and nothing else: no picker,
-    // no screen, no audio. Null refuses it with an AbortError in the page. Without this handler no
-    // capture is armed at all.
-    if (typeof own.setDisplayMediaRequestHandler === 'function') {
-        own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
-        guests.capture.useDisplayMedia();
-    }
+    // no screen, no audio. Null refuses it with an AbortError in the page.
+    own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
 }
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
 const guestQuestions = installGuestQuestions(ipc, {
-    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    language: shellLanguage,
     windowOf: (contents) => windows.fromContents(contents)
 });
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
@@ -415,7 +417,7 @@ const secrets = installSecrets(
 );
 installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.send(channel, payload), windows: () => windows.all() });
 installPageAccess(ipc, {
-    language: () => interfaceLanguage.current() ?? app.getPreferredSystemLanguages()[0],
+    language: shellLanguage,
     windowOf: (contents) => windows.fromContents(contents)
 });
 const login = installLogin(ipc);
@@ -463,6 +465,8 @@ function followDisplays(): void {
 /* One window on what the page remembers, whatever the last session left open. */
 async function runSmokeWindow(): Promise<void> {
     const window = windows.open(null);
+    // Before the wait: the preload has already run once the page has loaded.
+    window.webContents.on('preload-error', (_event, path, error) => console.log(`smoke: preload error in ${path}: ${error.message}`));
     await new Promise<void>((resolve) => window.webContents.once('did-finish-load', () => resolve()));
     await runSmoke(window, {
         appUrl: scheme.url,
@@ -519,7 +523,8 @@ if (!app.requestSingleInstanceLock()) {
 
             if (!quits) {
                 quitConfirmed = false;
-                machine.keepOnQuit();
+                // A quit that was turned down stops nothing at the next one.
+                machine.stopOnQuit(false);
                 windowChannels.setLeaving(false);
                 return false;
             }
@@ -541,7 +546,6 @@ if (!app.requestSingleInstanceLock()) {
         sealPreviewSession();
         render.sealSession();
         browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, guestQuestions);
-        power.followPowerSource();
         followDisplays();
         await startApp({
             localMachine,

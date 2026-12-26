@@ -73,7 +73,7 @@ const BY_POOL = 'default';
 
 /*
  * A figure per CLI on this machine, such as a cat of your own for Claude and another for Codex. A CLI
- * on Default takes its pets from the figures switched on, as every CLI did before.
+ * on Default takes its pets from the figures switched on.
  */
 function AgentFigures({ sprites }: { sprites: readonly CustomPetSprite[] }) {
     const { t } = useLocale();
@@ -83,7 +83,7 @@ function AgentFigures({ sprites }: { sprites: readonly CustomPetSprite[] }) {
     const customIds = sprites.map((sprite) => sprite.id);
 
     const figureItems = (figures: readonly DrawnSprite[]) =>
-        figures.map((figure) => ({ value: `${FIGURE_PET_PREFIX}${figure.id}`, label: t(`pets.sprite.figures.${figure.id}` as 'pets.sprite.figures.nox') }));
+        figures.map((figure) => ({ value: `${FIGURE_PET_PREFIX}${figure.id}`, label: t(`pets.sprite.figures.${figure.id}`) }));
 
     // A pack, then one fixed figure of any pack, then a figure a person added.
     const items = [
@@ -225,7 +225,7 @@ export default function PetsPane() {
                                     choice={{ kind: 'built-in', set }}
                                     name={t(`pets.sprite.sets.${set}`)}
                                     detail={packFigures(set)
-                                        .map((figure) => t(`pets.sprite.figures.${figure.id}` as 'pets.sprite.figures.nox'))
+                                        .map((figure) => t(`pets.sprite.figures.${figure.id}`))
                                         .join(', ')}
                                     on={picked.includes(set)}
                                     last={picked.length === 1}

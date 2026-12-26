@@ -1,23 +1,18 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { parsePlanDraft, parsePlanMarkdown, progressText, type PlanApplied, type PlanRefusal } from '@adecore/plan';
 import type { ActionActor, ActionHandlers, ActionName } from '@ruimte/actions';
-import type { Plan, PlanActor, PlanOp } from '@ruimte/contracts';
+import type { Plan, PlanOp } from '@ruimte/contracts';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
-import { callerKind } from '../agent-calls/tasks.ts';
-import { youAre, type ServerActionContext } from './context.ts';
+import { requireChatCaller, type ServerActionContext } from './context.ts';
 import { parseJson } from './json-input.ts';
 
-/* The plan store holds a person-only step against anyone who is not a person, whoever runs the action. */
-function planActorOf(actor: ActionActor): PlanActor {
-    return actor.kind === 'person' ? 'person' : 'agent';
-}
-
 /* The chat the caller is: a plan is kept beside a chat's record, and a terminal has none. */
-async function callerChat({ host, place }: ServerActionContext, caller: string): Promise<string> {
-    const kind = callerKind(await host.projects.read(place.projectId), caller);
-    if (kind !== 'chat') {
-        throw new ToolRefusal('plan-needs-chat', `A plan belongs to a chat, and you are ${youAre(kind)}: only a chat has a record to keep a plan beside`);
-    }
+async function callerChat(context: ServerActionContext, caller: string): Promise<string> {
+    await requireChatCaller(
+        context,
+        caller,
+        (you) => new ToolRefusal('plan-needs-chat', `A plan belongs to a chat, and you are ${you}: only a chat has a record to keep a plan beside`)
+    );
     return caller;
 }
 
@@ -46,8 +41,6 @@ async function refused(host: AgentHost, chatId: string, refusal: PlanRefusal): P
             return new ToolRefusal(refusal.code, refusal.message, [
                 'see\tplan_note <stepId> text T\ta note is always yours to add; or ask the person in the chat'
             ]);
-        case 'plan-invalid':
-            return new ToolRefusal(refusal.code, refusal.message);
         default:
             return new ToolRefusal(refusal.code, refusal.message);
     }
@@ -56,7 +49,7 @@ async function refused(host: AgentHost, chatId: string, refusal: PlanRefusal): P
 /* Operations of the caller on its own plan, all or nothing, or the store's refusal with what to do instead. */
 async function applyOps(actor: ActionActor, context: ServerActionContext, planId: string | null, ops: PlanOp[]): Promise<PlanApplied> {
     const chatId = await callerChat(context, actor.id);
-    const applied = await context.host.plans.apply(chatId, planId ?? undefined, ops, planActorOf(actor));
+    const applied = await context.host.plans.apply(chatId, planId ?? undefined, ops, 'agent');
     if (!applied.ok) {
         throw await refused(context.host, chatId, applied);
     }
@@ -153,7 +146,7 @@ export const planActions: ActionHandlers<ServerActionContext> = {
     'plan.setStatus': async ({ planId, text }, { actor, context }) => changed(await applyOps(actor, context, planId, [{ op: 'meta', status: text }])),
     'plan.delete': async ({ planId }, { actor, context }) => {
         const chatId = await callerChat(context, actor.id);
-        const deleted = await context.host.plans.delete(chatId, planId, planActorOf(actor));
+        const deleted = await context.host.plans.delete(chatId, planId, 'agent');
         if (!deleted.ok) {
             throw await refused(context.host, chatId, deleted);
         }

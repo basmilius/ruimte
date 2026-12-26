@@ -70,6 +70,24 @@ describe('the bundles one machine sends', () => {
         expect(() => store.admit('client-1', 'fifth-one')).toThrow(expect.objectContaining({ code: 'bundle-limit' }));
     });
 
+    test('a client that goes takes what was written for it along, read halfway or not, and nothing of another client', async () => {
+        const store = new BundleStore(home);
+        for (const [id, clientId] of [
+            ['read-halfway', 'client-1'],
+            ['never-read', 'client-1'],
+            ['of-another', 'client-2']
+        ] as const) {
+            await Bun.write(store.pathOf(id), piece(10));
+            await store.keep(id, clientId);
+        }
+        await store.made('read-halfway');
+
+        await store.letGo('client-1');
+
+        expect(await Promise.all(['read-halfway', 'never-read', 'of-another'].map((id) => written(store, id)))).toEqual([false, false, true]);
+        expect(store.heldBy('client-1')).toBe(0);
+    });
+
     test('sending the same bundle again replaces it instead of adding another', async () => {
         const store = new BundleStore(home, 'machine-a', { bundles: 2, bytes: 1000 });
         const id = bundleIdFor('task-1');

@@ -83,10 +83,6 @@ actor DirectFrameDecoder {
 
     func close() {
         closed = true
-        reset()
-    }
-
-    func reset() {
         text = FrameAssembler()
         binary = .binary
         deflated = .deflated

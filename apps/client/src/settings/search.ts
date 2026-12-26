@@ -5,12 +5,13 @@ import { allSettingsSections, sectionDescription, sectionLabel } from '@/setting
 import { shortcutRowId, type ShortcutGroup } from '@/settings/shortcuts';
 import { useContributions } from '@/state/extension-registry';
 import type { SettingsSectionId } from '@/state/ui';
+import { holdsTerms, searchTerms } from '@/surface/search-terms';
 
 /*
  * The rows a search can find: each section names its own (`registry/settings-sections.ts`), since a pane draws
  * only while it is open and the rows cannot be read off the screen.
  */
-export function settingsIndex(): readonly SettingsSearchRow[] {
+export function settingsIndex(): readonly (SettingsSearchRow & { section: SettingsSectionId })[] {
     // The section that lists a row draws it, whatever pane its id names: a row keeps its words where a tab moved it.
     return settingsSectionRegistry.all().flatMap((section) => section.rows.map((row) => ({ ...row, section: section.id })));
 }
@@ -22,14 +23,6 @@ export interface SearchResult {
     id: string | null;
     label: string;
     description: string;
-}
-
-/* Case and accents fold away, so "e" finds "é" and a capital in the query changes nothing. */
-function fold(text: string): string {
-    return text
-        .normalize('NFD')
-        .replace(/\p{Diacritic}/gu, '')
-        .toLowerCase();
 }
 
 function withoutBraces(text: string): string {
@@ -47,11 +40,6 @@ function englishWords(key: string | undefined): string {
         return '';
     }
     return withoutBraces(i18next.getFixedT('en')(key));
-}
-
-function matches(terms: readonly string[], ...texts: string[]): boolean {
-    const haystack = fold(texts.join(' '));
-    return terms.every((term) => haystack.includes(term));
 }
 
 export function shortcutSearchRows(groups: readonly ShortcutGroup[], apple: boolean): SearchResult[] {
@@ -78,7 +66,7 @@ function sectionEnglish(id: SettingsSectionId): string {
 
 /* `built` holds the rows whose words exist only at run time, like the shortcuts. */
 export function searchSettings(query: string, built: readonly SearchResult[] = []): SearchResult[] {
-    const terms = fold(query).split(/\s+/).filter(Boolean);
+    const terms = searchTerms(query);
     if (terms.length === 0) {
         return [];
     }
@@ -92,7 +80,7 @@ export function searchSettings(query: string, built: readonly SearchResult[] = [
             description: sectionDescription(meta.id),
             english: sectionEnglish(meta.id)
         }))
-        .filter((result) => matches(terms, result.label, result.description, result.english));
+        .filter((result) => holdsTerms(terms, result.label, result.description, result.english));
     const order = sections.map((meta) => meta.id);
     const contributedRows = contributed.flatMap((section) =>
         (section.search ?? []).map((row) => ({
@@ -113,7 +101,7 @@ export function searchSettings(query: string, built: readonly SearchResult[] = [
             english: `${englishWords(entry.label)} ${englishWords(entry.description)}`
         }));
     const rows = [...indexed, ...contributedRows, ...built]
-        .filter((result) => matches(terms, result.label, result.description, result.english ?? ''))
+        .filter((result) => holdsTerms(terms, result.label, result.description, result.english ?? ''))
         .sort((a, b) => order.indexOf(a.section) - order.indexOf(b.section));
     return [...panes, ...rows];
 }

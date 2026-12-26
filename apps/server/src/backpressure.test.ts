@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { ANSWER_TIMEOUT_MS, decodeLiveFrame, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
 import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, ReplyTurns, type BackpressuredSocket } from './backpressure.ts';
+import { turnOver } from './testing/settle.ts';
 import { realTimers } from './timers.ts';
 
 class FakeSocket implements BackpressuredSocket {
@@ -564,11 +565,6 @@ class FakeChannel {
     }
 }
 
-// Fake timers leave setImmediate alone, so every turn that began has settled by then.
-function settled(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 function replyTurns() {
     const channel = new FakeChannel();
     const turns = new ReplyTurns(realTimers);
@@ -591,12 +587,12 @@ describe('ReplyTurns', () => {
         const { channel, begun, take } = replyTurns();
         channel.buffered = HIGH_WATER_MARK;
         take('read');
-        await settled();
+        await turnOver();
         expect(begun).toEqual([]);
 
         channel.buffered = 0;
         channel.drain();
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['read']);
     });
 
@@ -604,11 +600,11 @@ describe('ReplyTurns', () => {
         const { channel, turns, begun, take } = replyTurns();
         take('first');
         take('second');
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first']);
 
         turns.done(channel.id);
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first', 'second']);
     });
 
@@ -620,17 +616,17 @@ describe('ReplyTurns', () => {
         channel.buffered = 0;
         channel.drain();
         channel.drain();
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first']);
 
         channel.buffered = HIGH_WATER_MARK;
         turns.done(channel.id);
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first']);
 
         channel.buffered = 0;
         channel.drain();
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first', 'second']);
     });
 
@@ -639,11 +635,11 @@ describe('ReplyTurns', () => {
         channel.buffered = HIGH_WATER_MARK;
         take('read');
         jest.advanceTimersByTime(ANSWER_TIMEOUT_MS - 1);
-        await settled();
+        await turnOver();
         expect(begun).toEqual([]);
 
         jest.advanceTimersByTime(1);
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['read']);
     });
 
@@ -653,7 +649,7 @@ describe('ReplyTurns', () => {
         take('first');
         take('second');
         turns.drop(channel.id);
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['first', 'second']);
         expect(channel.drains.size).toBe(0);
         expect(jest.getTimerCount()).toBe(0);
@@ -664,7 +660,7 @@ describe('ReplyTurns', () => {
         channel.buffered = HIGH_WATER_MARK;
         channel.closed = true;
         take('late');
-        await settled();
+        await turnOver();
         expect(begun).toEqual(['late']);
         expect(channel.drains.size).toBe(0);
         expect(jest.getTimerCount()).toBe(0);

@@ -108,7 +108,7 @@ export async function workedFolders(items: readonly ChatItem[], options: WorkedF
             }
         }
         const folder = root ?? (isWithin(home, path) ? topUnderHome(home, touched) : directory);
-        if (folder === null || folder === home || folder === parse(folder).root || isWithin(ruimteHome, folder)) {
+        if (folder === null || folder === parse(folder).root || isWithin(ruimteHome, folder)) {
             continue;
         }
         counts.set(folder, (counts.get(folder) ?? 0) + 1);

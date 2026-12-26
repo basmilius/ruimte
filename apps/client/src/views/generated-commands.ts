@@ -8,7 +8,6 @@ export const VIEW_GENERATED: readonly GeneratedCommands[] = [
     {
         prefix: GO_VIEW_PREFIX,
         usage: 'goView',
-        palette: false,
         icon: Layers,
         run: (rest) => {
             const view = viewAtIndex(Number(rest));

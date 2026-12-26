@@ -191,7 +191,6 @@ export const PairingOriginSchema = z.enum(['link', 'statement']);
 export const AuthSessionSchema = z.object({
     id: z.string().min(1),
     label: z.string(),
-    // Optional: a daemon from before statements answers without one, and all of its clients came in on a link.
     origin: PairingOriginSchema.optional(),
     // Set when this session is another machine of the account that works here (a peer) rather than a client.
     machineId: z.string().min(1).optional(),
@@ -240,7 +239,7 @@ export const AuthRevokePayloadSchema = z.object({
     id: z.string().min(1)
 });
 
-// `POST /auth/challenge`. The daemon's signature over the nonce makes its id a proof, not a string off the wire.
+// The daemon's signature over the nonce makes its id a proof, not a string off the wire.
 export const AuthChallengeResultSchema = z.object({
     challenge: z.string().min(1),
     daemon: z.object({
@@ -251,7 +250,7 @@ export const AuthChallengeResultSchema = z.object({
 });
 export type AuthChallengeResult = z.infer<typeof AuthChallengeResultSchema>;
 
-// `POST /auth/ticket`: a signed challenge, for a short-lived credential this one connection uses.
+// A signed challenge, for a short-lived credential this one connection uses.
 export const AuthTicketPayloadSchema = z.object({
     publicKey: z.string().min(1),
     challenge: z.string().min(1),

@@ -4,22 +4,10 @@ import type { AgentStatus, ChatInfo, Task } from '@ruimte/contracts';
 import { childWaitOf, openChildTasks } from '@/state/delegation';
 import type { SessionState } from '@/state/sessions';
 import { chatInfoOf } from '../../testing/chat-info';
+import { taskOf } from '../../testing/task';
 
 function task(id: string, childId: string, patch: Partial<Task> = {}): Task {
-    return {
-        id,
-        projectId: 'p1',
-        parentId: 'lead',
-        childId,
-        title: `Task ${id}`,
-        prompt: '',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending',
-        ...patch
-    };
+    return taskOf(id, { childId, title: `Task ${id}`, ...patch });
 }
 
 function chat(id: string, status: AgentStatus, patch: Partial<ChatInfo> = {}): Pick<ChatState, 'info'> {

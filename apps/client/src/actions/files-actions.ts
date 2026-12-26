@@ -1,7 +1,7 @@
 import { ActionRefusal, FILE_READ_MAX_LINES, type ActionActorKind, type ActionHandlers } from '@ruimte/actions';
 import { absoluteOf, isAbsolutePath, isPathBelow, relativeTo } from '@ruimte/contracts';
 import type { FileLocation } from '@ruimte/contracts';
-import { refusing, type Requester } from '@/actions/refusal';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { copyTextOrRefuse } from '@/clipboard';
 import { desktop } from '@/desktop/bridge';
 import { basenameOf } from '@/paths/file-path';
@@ -65,10 +65,7 @@ const LIVE_MACHINE: FilesMachine = {
     },
     move: async (from, to) => {
         const endpointId = currentEndpointId();
-        const transport = machineFor(endpointId)?.transport;
-        if (transport === undefined) {
-            throw new ActionRefusal('no-machine', "This project's machine is not connected.");
-        }
+        const transport = connectedTo(machineFor(endpointId)?.transport ?? null);
         await moveFile(transport, endpointId, useProject.getState().current?.projectId ?? null, from, to, { edits: true });
     },
     reveal: (path) => useFiles.getState().revealInFiles(path)
@@ -122,13 +119,7 @@ function outermostPaths(machine: FilesMachine, paths: readonly string[], actor: 
 export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandlers<void> {
     const machine: FilesMachine = { ...LIVE_MACHINE, ...overrides };
 
-    const connected = (): Requester => {
-        const transport = machine.transport();
-        if (transport === null) {
-            throw new ActionRefusal('no-machine', "This project's machine is not connected.");
-        }
-        return transport;
-    };
+    const connected = (): Requester => connectedTo(machine.transport());
 
     const projectFolder = (): string => {
         const folder = machine.folder();
@@ -171,7 +162,9 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
             let text = wanted.join('\n');
             const cut = text.length > MAX_READ_CHARACTERS;
             if (cut) {
-                text = text.slice(0, MAX_READ_CHARACTERS);
+                // At the last whole line, so a read from `toLine + 1` skips nothing; only a first line too long by itself is cut inside.
+                const end = text.lastIndexOf('\n', MAX_READ_CHARACTERS);
+                text = text.slice(0, end === -1 ? MAX_READ_CHARACTERS : end);
             }
             const toLine = from - 1 + (cut ? text.split('\n').length : wanted.length);
             return {
@@ -233,7 +226,7 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
             const from = resolvedPath(machine, path, actor.kind);
             const target = resolvedPath(machine, to, actor.kind);
             await refusing(machine.move(from, target));
-            return { output: { path: target, to: target } };
+            return { output: { path: target } };
         },
         'file.copyPath': async ({ path, relative }, { actor }) => {
             const absolute = resolvedPath(machine, path, actor.kind);

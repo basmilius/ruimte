@@ -1,9 +1,12 @@
+import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
+import { isNotFound } from '@adecore/utils/errors';
 import { isBelow, isWithin } from '@adecore/utils/path';
 import { homeFolder } from '@ruimte/service/home';
 import { isChatVisualsPath, openHomeFolders } from './agent-folders.ts';
+import { toPosix } from './posix-path.ts';
 import { realOfNearest, realOrSelf } from './real-path.ts';
 
 export class MachineHomeError extends CodedError<'machine-state'> {}
@@ -25,7 +28,15 @@ function holdsOpenFolder(home: string, folder: string): boolean {
 }
 
 async function machineStateUnder(home: string, folder: string): Promise<string[]> {
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    let entries: Dirent[];
+
+    try {
+        entries = await readdir(folder, { withFileTypes: true });
+    } catch (e) {
+        // A folder that cannot be read may still hold state, so it stays out whole.
+        return isNotFound(e) ? [] : [folder];
+    }
+
     const found = await Promise.all(
         entries.map(async (entry) => {
             const path = join(folder, entry.name);
@@ -93,7 +104,7 @@ export class MachineHome {
         const tops = [...new Set([resolve(folder), real])];
         const found = new Set<string>();
 
-        const relativeTo = (top: string, path: string): string => relative(top, path).split(sep).join('/');
+        const relativeTo = (top: string, path: string): string => toPosix(relative(top, path));
 
         for (const top of tops) {
             for (const home of policy.homes.filter((candidate) => isWithin(top, candidate))) {

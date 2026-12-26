@@ -1,3 +1,4 @@
+import type { LoginCallback } from '@ruimte/desktop-bridge';
 import { randomToken, sha256, type ProviderId } from '@ruimte/pulsar';
 import i18next from 'i18next';
 
@@ -39,12 +40,6 @@ export function loginStartUrl(start: LoginStart): string {
         ...(start.link === undefined ? {} : { link: start.link })
     }).toString();
     return url.toString();
-}
-
-export interface LoginCallback {
-    code: string | null;
-    state: string | null;
-    error: string | null;
 }
 
 export class LoginError extends Error {

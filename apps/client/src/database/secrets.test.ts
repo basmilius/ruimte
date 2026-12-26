@@ -98,18 +98,17 @@ describe('passwords beside the connections', () => {
         expect(await databaseSecretStore(null).persistence()).toBe('page');
     });
 
-    test('the shell says whether a password outlasts the app, and one from before is taken to keep them', async () => {
-        const shell = (persistent?: boolean): DesktopBridge =>
+    test('the shell says whether a password outlasts the app', async () => {
+        const shell = (persistent: boolean): DesktopBridge =>
             ({
                 databaseSecrets: {
                     read: async () => null,
                     write: async () => undefined,
-                    ...(persistent === undefined ? {} : { persistent: async () => persistent })
+                    persistent: async () => persistent
                 }
             }) as unknown as DesktopBridge;
         expect(await databaseSecretStore(shell(true)).persistence()).toBe('kept');
         expect(await databaseSecretStore(shell(false)).persistence()).toBe('app');
-        expect(await databaseSecretStore(shell()).persistence()).toBe('kept');
     });
 });
 

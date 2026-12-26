@@ -55,7 +55,7 @@ function privateFieldsAmong(fields: Iterable<string>): string[] {
  * private file declares, and every one found in the overlay. Known keys are filtered out of both, so a
  * newer Ruimte cannot turn a field this version relies on private.
  */
-export function privateFieldsOf(file: ProjectPrivateFile): string[] {
+function privateFieldsOf(file: ProjectPrivateFile): string[] {
     return privateFieldsAmong([...(file.overlayFields ?? []), ...Object.values(file.overlay).flatMap((entry) => Object.keys(entry))]);
 }
 
@@ -330,7 +330,7 @@ function isEmptySql(sql: ProjectSql): boolean {
     return sql.default === undefined && Object.keys(sql.files ?? {}).length === 0;
 }
 
-export interface ProjectSplit {
+interface ProjectSplit {
     shared: ProjectSharedFile;
     private: ProjectPrivateFile;
 }
@@ -417,17 +417,14 @@ function orderedViews(shared: ProjectView[], rest: ProjectView[], order: readonl
     for (const id of order) {
         take(id);
     }
-    let after = views.length;
     for (const [index, view] of shared.entries()) {
         if (placed.has(view.id)) {
-            after = views.indexOf(view) + 1;
             continue;
         }
         const previous = shared[index - 1];
-        const at = previous && placed.has(previous.id) ? views.indexOf(previous) + 1 : after;
+        const at = previous ? views.indexOf(previous) + 1 : views.length;
         placed.add(view.id);
         views.splice(at, 0, view);
-        after = at + 1;
     }
     for (const view of rest) {
         take(view.id);

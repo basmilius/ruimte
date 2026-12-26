@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { hasErrorCode, isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import type { SpeechState } from '@ruimte/desktop-bridge';
 
@@ -47,7 +48,7 @@ export class SpeechSetting {
         try {
             this.#update({ enabled: JSON.parse(await readFile(this.#settings, 'utf8')).enabled === true });
         } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            if (!isNotFound(error)) {
                 this.#update({ phase: 'error', error: error instanceof Error ? error.message : String(error) });
             }
         }
@@ -71,7 +72,7 @@ export class SpeechSetting {
             await rmdir(this.#models);
         } catch (error) {
             // A models folder that holds something else, or never existed, stays as it is.
-            if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+            if (!hasErrorCode(error, 'ENOENT', 'ENOTEMPTY', 'EEXIST')) {
                 console.warn('The retired speech model could not be removed:', error);
             }
         }

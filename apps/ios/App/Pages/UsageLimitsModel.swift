@@ -48,9 +48,9 @@ import RuimteTransport
             let attempt = limitReads
             let snapshot = try? await client.request(.usageLimits).decoded(as: UsageLimits.self)
             guard generation == self.generation, self.client === client, !Task.isCancelled else { return }
-            if attempt == limitReads, let snapshot {
-                limits = snapshot
-                problem = nil
+            if attempt == limitReads {
+                if let snapshot { limits = snapshot }
+                problem = snapshot == nil ? Self.unread : nil
             }
         }
         let accounts = try? await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
@@ -58,8 +58,12 @@ import RuimteTransport
         else { return }
         if let accounts {
             self.accounts = ProviderAccountList(accounts)
+        } else if problem == nil {
+            problem = String(localized: "Could not read the accounts of this machine.")
         }
     }
+
+    private static var unread: String { String(localized: "Could not read limits. Try again.") }
 
     func refresh() async {
         guard connected, !reading else { return }
@@ -79,7 +83,7 @@ import RuimteTransport
         } catch is CancellationError {
         } catch {
             guard generation == self.generation, attempt == limitReads, self.client === client else { return }
-            problem = String(localized: "Could not read limits. Try again.")
+            problem = Self.unread
         }
     }
 }

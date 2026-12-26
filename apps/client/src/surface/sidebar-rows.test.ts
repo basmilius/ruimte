@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { AgentStatus, Task } from '@ruimte/contracts';
+import type { AgentStatus } from '@ruimte/contracts';
 import type { ChildWait } from '@/state/delegation';
+import { taskOf } from '../../testing/task';
 import {
     buildCombinedSidebar,
     type SidebarGroup,
@@ -9,6 +10,7 @@ import {
     gapIndex,
     heaviestStatus,
     heaviestWork,
+    nodePositions,
     rowAfterArrow,
     rowOrder,
     snoozeTargetOf,
@@ -114,21 +116,7 @@ function project(views: SidebarView[], activeViewId: string | null): SidebarProj
 }
 
 function childWaits(childId: string, since: number): ChildWait {
-    const task: Task = {
-        id: `task-${childId}`,
-        projectId: 'p1',
-        parentId: 'lead',
-        childId,
-        title: childId,
-        prompt: '',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending'
-    };
-
-    return { kind: 'needs-you', task, since };
+    return { kind: 'needs-you', task: taskOf(`task-${childId}`, { childId, title: childId }), since };
 }
 
 function build(views: SidebarView[], activeViewId: string | null, expanded: string[]) {
@@ -183,6 +171,7 @@ describe('buildSidebar', () => {
         expect(tightly([separator('gap'), subheader('agents'), frontend])).toEqual([true, false, false]);
         // Only a separator ever says it, and only when the heading is the very next row.
         expect(tightly([separator('gap'), frontend, subheader('agents')])).toEqual([false, false, false]);
+        expect(tightly([separator('gap'), { ...standalone('fresh'), hidden: true }, subheader('agents')])).toEqual([true, false]);
     });
 
     test('a view that is one node carries that node on its own row and never unfolds', () => {
@@ -315,6 +304,38 @@ describe('combined sidebar', () => {
         expect(new Set(rows.map((row) => row.rowId)).size).toBe(rows.length);
         expect(rows[0]!.target).toEqual({ endpointId: 'one', projectId: 'project', viewId: 'main', nodeId: 'same-node' });
         expect(rows[1]!.target?.endpointId).toBe('two');
+    });
+
+    test('held rows stay where they stood in each list of one project on two machines', () => {
+        const drawn = (endpointId: string, ...ids: string[]): SidebarGroup => {
+            const base = group(endpointId);
+
+            return {
+                ...base,
+                project: {
+                    ...base.project,
+                    views: [
+                        view(
+                            'main',
+                            ids.map((id, index) => ({ ...node(id), activity: 10 - index }))
+                        )
+                    ]
+                }
+            };
+        };
+
+        const nodesOf = (sections: ReturnType<typeof buildCombinedSidebar>): string[][] =>
+            sections.map((section) => section.rows.flatMap((row) => (row.type === 'node' ? [row.node.id] : [])));
+
+        const groups = [drawn('one', 'first', 'second'), drawn('two', 'second', 'first')];
+        const held = nodePositions(buildCombinedSidebar(groups, { sort: 'recent', then: 'recent' }));
+        // The canvas order of the second list is the other way around, so a tie between its rows would swap them.
+        const later = [groups[0]!, { ...groups[1]!, project: { ...groups[1]!.project, views: [view('main', [node('first'), node('second')])] } }];
+
+        expect(nodesOf(buildCombinedSidebar(later, { sort: 'recent', then: 'recent', held }))).toEqual([
+            ['first', 'second'],
+            ['second', 'first']
+        ]);
     });
 
     test('offline and failed projects never count cached waiting statuses as current', () => {

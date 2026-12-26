@@ -16,4 +16,11 @@ describe('renderPage', () => {
         const page = renderPage('https://ruimte.app', 'a'.repeat(BROWSER_TEXT_MAX_CHARS));
         expect(page).toContain(`first ${BROWSER_TEXT_MAX_CHARS} characters`);
     });
+
+    test('the tail of a page that ran into the cap says it is not the end of the page', () => {
+        const page = renderPage('https://ruimte.app', `${'a'.repeat(BROWSER_TEXT_MAX_CHARS - 4)}\nTwo`, 1);
+        expect(page).toBe(
+            `# Page: https://ruimte.app\n\nTwo\n\nThe page is longer than this: these are the last lines of its first ${BROWSER_TEXT_MAX_CHARS} characters.`
+        );
+    });
 });

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { setWindowControlsSource, type WindowControlsSource } from '@adecore/ui';
 import type { DesktopBridge, WindowControlsState } from '@ruimte/desktop-bridge';
-import { connectWindowControls } from './bridge';
+import { connectWindowControls, openInSystemBrowser } from './bridge';
 
-const scope = globalThis as unknown as { window?: { ruimteDesktop?: Partial<DesktopBridge> } };
+const scope = globalThis as unknown as { window?: { ruimteDesktop?: Partial<DesktopBridge>; open?: (...tab: unknown[]) => void } };
 
 const NO_SOURCE: WindowControlsSource = { inset: () => null, subscribe: () => () => {} };
 
@@ -54,5 +54,34 @@ describe('the room for the window controls', () => {
         const source = connectedSource();
         shell.push({ inset: null });
         expect(source.inset()).toBeNull();
+    });
+});
+
+describe('a link out of the app', () => {
+    const URL = 'https://example.com/docs';
+
+    afterEach(() => {
+        delete scope.window;
+    });
+
+    function openedIn(shell: boolean): { browser: string[]; tabs: unknown[][] } {
+        const browser: string[] = [];
+        const tabs: unknown[][] = [];
+
+        scope.window = {
+            open: (...tab) => tabs.push(tab),
+            ...(shell ? { ruimteDesktop: { openExternal: async (url) => void browser.push(url) } } : {})
+        };
+        openInSystemBrowser(URL);
+
+        return { browser, tabs };
+    }
+
+    test('opens in the system browser on the desktop', () => {
+        expect(openedIn(true)).toEqual({ browser: [URL], tabs: [] });
+    });
+
+    test('opens in a tab of its own anywhere else, which cannot reach back to this page', () => {
+        expect(openedIn(false)).toEqual({ browser: [], tabs: [[URL, '_blank', 'noopener,noreferrer']] });
     });
 });

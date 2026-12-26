@@ -6,10 +6,15 @@
         "couldNotOpen": "Kon dat niet openen",
         "projectNotSaved": "Kon het project niet opslaan",
         "reopenFailed": "Kon het project niet opnieuw openen",
-        "idsTaken": "Dit canvas is al open vanuit een andere checkout. Sluit dat project eerst, anders delen ze terminals en chats."
+        "idsTaken": "Dit canvas is al open vanuit een andere checkout. Sluit dat project eerst, anders delen ze terminals en chats.",
+        "noCheckout": "Deze node werkt niet in een git-checkout.",
+        "noCanvas": "Er is geen canvas om de node op te zetten.",
+        "transferChanged": "De overdracht veranderde tijdens het versturen. Probeer het opnieuw.",
+        "transferLost": "De andere machine raakte een deel van de overdracht kwijt. Probeer het opnieuw."
     },
     "close": {
         "idle": "Er draait niets. Het gaat naar Recent zoals je het achterliet.",
+        "unknown": "De machine liet niet weten wat er draait. Sluiten beëindigt elke lopende sessie: terminals verliezen hun scrollback en agents stoppen.",
         "ending_one": "Sluiten beëindigt de lopende sessie. Terminals verliezen hun scrollback en agents stoppen.",
         "ending_other": "Sluiten beëindigt de {{count}} lopende sessies. Terminals verliezen hun scrollback en agents stoppen.",
         "held_one": "Dit project is nog open op een ander apparaat, dus er stopt niets. Het gaat alleen hier naar Recent.",

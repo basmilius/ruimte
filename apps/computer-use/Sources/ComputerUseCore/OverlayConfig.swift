@@ -28,7 +28,6 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
         "done": "Done",
         "takeover": "You have control",
         "paused": "Paused",
-        "tap": "Tapping {target}",
     ]
 
     public init() {}

@@ -109,6 +109,11 @@ enum DesignBoard {
         world.id = 'ruimte-design-world';
         while (body.firstChild) { world.appendChild(body.firstChild); }
         body.appendChild(world);
+        // The styles a person set by hand name an element as the file has it, without the world, as in the runtime.
+        var edits = document.getElementById('ruimte-edits');
+        if (edits) {
+            edits.textContent = edits.textContent.replace(/(^|[\\s}])body > (?!#ruimte-design-world)/g, '$1body > #ruimte-design-world > ');
+        }
         var extent = document.createElement('div');
         body.appendChild(extent);
         var style = document.createElement('style');

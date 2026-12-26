@@ -21,7 +21,7 @@ function sameSkills(held: readonly HostSkill[], skills: readonly SkillEntry[]): 
     );
 }
 
-export const useHostSkills = create<HostSkillStore>((set, get) => ({
+const useHostSkills = create<HostSkillStore>((set, get) => ({
     byEndpoint: {},
     receive(endpointId, skills) {
         const held = get().byEndpoint[endpointId] ?? NO_SKILLS;

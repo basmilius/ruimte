@@ -1,7 +1,9 @@
 import { join } from 'node:path';
 import { RecordDirectory } from '@adecore/agents';
+import { KeyedSerializer } from '@adecore/utils/async';
 import { RuntimeModeSchema, type AgentKind, type ProjectView, type RuntimeMode } from '@ruimte/contracts';
 import { z } from 'zod';
+import { bestEffort } from '../best-effort.ts';
 import { launchedMode } from '../providers/launch.ts';
 import { approvalHash, terminalsOf } from './command-approvals.ts';
 
@@ -20,9 +22,15 @@ type Approval = z.infer<typeof ApprovalSchema>;
  */
 export class ModeApprovals {
     private readonly approvals: RecordDirectory<Approval>;
+    private readonly writes = new KeyedSerializer();
 
-    constructor(home: string) {
-        this.approvals = new RecordDirectory({ dir: join(home, 'mode-approvals'), schema: ApprovalSchema, idOf: (approval) => approval.hash });
+    constructor(home: string, options: { writeRecord?: (path: string, text: string) => Promise<void> } = {}) {
+        this.approvals = new RecordDirectory({
+            dir: join(home, 'mode-approvals'),
+            schema: ApprovalSchema,
+            idOf: (approval) => approval.hash,
+            ...(options.writeRecord ? { write: options.writeRecord } : {})
+        });
     }
 
     /* Reads what an earlier run of the daemon wrote down. Call before any session is made. */
@@ -35,11 +43,30 @@ export class ModeApprovals {
         return this.approvals.get(approvalHash(folder, nodeId))?.mode ?? null;
     }
 
-    async approve(folder: string, nodeId: string, mode: RuntimeMode): Promise<void> {
-        if (this.modeOf(folder, nodeId) === mode) {
+    /* One at a time per node, since a write that fails goes back to the approval before it, which must be one that landed. */
+    approve(folder: string, nodeId: string, mode: RuntimeMode): Promise<void> {
+        const hash = approvalHash(folder, nodeId);
+
+        return this.writes.run(hash, () => this.write(hash, mode));
+    }
+
+    private async write(hash: string, mode: RuntimeMode): Promise<void> {
+        const previous = this.approvals.get(hash);
+
+        if (previous?.mode === mode) {
             return;
         }
-        await this.approvals.write({ hash: approvalHash(folder, nodeId), mode, approvedAt: Date.now() });
+
+        const approval: Approval = { hash, mode, approvedAt: Date.now() };
+
+        try {
+            await this.approvals.write(approval);
+        } catch (e) {
+            // The directory holds a record in memory before its file lands, so a write that failed goes back to what the disk still says.
+            await bestEffort('taking back a mode approval', previous === undefined ? this.approvals.remove(hash) : this.approvals.write(previous));
+
+            throw e;
+        }
     }
 }
 

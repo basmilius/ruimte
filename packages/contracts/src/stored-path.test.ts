@@ -25,6 +25,9 @@ describe('relativeTo and absoluteOf', () => {
         expect(relativeTo('/repo/', '/repo')).toBe('');
         expect(relativeTo('C:\\repo', 'C:\\repo')).toBe('');
         expect(absoluteOf('/repo', relativeTo('/repo', '/repo'))).toBe('/repo');
+        expect(absoluteOf('/', '')).toBe('/');
+        expect(absoluteOf('C:\\', '')).toBe('C:\\');
+        expect(absoluteOf('/', 'etc/hosts')).toBe('/etc/hosts');
     });
 
     test('a trailing separator on the root changes nothing', () => {
@@ -40,16 +43,9 @@ describe('storedPathOf', () => {
         expect(storedPathOf(null, '/etc/hosts')).toBe('/etc/hosts');
     });
 
-    test('speaks POSIX about a Windows folder', () => {
-        expect(storedPathOf('C:\\code\\app', 'C:\\code\\app\\src\\main.ts')).toBe('src/main.ts');
-    });
-
-    /* The whole point of the promise: what a file outside the folder stores has to resolve back to
-       the file itself, and a sibling folder read as inside resolved to a path in the project. */
+    /* What a file outside the folder stores has to resolve back to the file itself. */
     test('a file in a folder beside the project keeps its absolute path, both ways', () => {
-        expect(storedPathOf('/Users/bas/repo', '/Users/bas/repo-old/src/a.ts')).toBe('/Users/bas/repo-old/src/a.ts');
         expect(resolveStoredPath('/Users/bas/repo', storedPathOf('/Users/bas/repo', '/Users/bas/repo-old/src/a.ts'))).toBe('/Users/bas/repo-old/src/a.ts');
-        expect(storedPathOf('C:\\code\\app', 'C:\\code\\app-old\\src\\main.ts')).toBe('C:\\code\\app-old\\src\\main.ts');
         expect(resolveStoredPath('C:\\code\\app', storedPathOf('C:\\code\\app', 'C:\\code\\app-old\\src\\main.ts'))).toBe('C:\\code\\app-old\\src\\main.ts');
     });
 });
@@ -74,6 +70,9 @@ describe('isPathBelow', () => {
 
     test('leaves out the base itself and a sibling that only shares its start', () => {
         expect(isPathBelow('C:\\repo', 'C:\\repo')).toBe(false);
+        expect(isPathBelow('/', '/')).toBe(false);
+        expect(isPathBelow('/', '/etc')).toBe(true);
+        expect(isPathBelow('C:\\', 'C:\\')).toBe(false);
         expect(isPathBelow('C:\\repo', 'C:\\repo-old\\a.ts')).toBe(false);
         expect(isPathBelow('/repo', '/repo-old/a.ts')).toBe(false);
     });

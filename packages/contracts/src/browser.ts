@@ -43,6 +43,8 @@ const PointerInputSchema = z.object({
     y: BrowserCoordinateSchema,
     button: z.enum(['left', 'middle', 'right']).optional(),
     buttons: z.number().int().min(0).max(7).optional(),
+    /* Which press of a double or triple click a press or a release belongs to; absent is a single click. */
+    clickCount: z.number().int().min(1).max(3).optional(),
     modifiers: BrowserModifiersSchema
 });
 
@@ -185,7 +187,7 @@ export type BrowserPageState = z.infer<typeof BrowserPageStateSchema>;
 export type BrowserDriveEvent = z.infer<typeof BrowserDriveEventSchema>;
 export type BrowserDriveResult = z.infer<typeof BrowserDriveResultPayloadSchema>;
 
-// Shared by terminal links and the desktop request guard, after WHATWG URL normalization.
+// Whether an address reaches the computer that opens it, matched on the hostname as WHATWG URL parsing normalizes it.
 export function isLoopbackBrowserUrl(value: string): boolean {
     const url = URL.parse(value);
     if (!url) {

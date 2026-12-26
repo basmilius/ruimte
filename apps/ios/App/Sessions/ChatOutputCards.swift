@@ -115,7 +115,9 @@ enum ChatOutputCards {
                 ).decoded(as: ArtifactListResult.self)
             else { return }
             let items = answer.artifacts
-            for item in items where item.versionCount > 1 {
+            let several = Set(items.filter { $0.versionCount > 1 }.map(\.id))
+            var versions = versions.filter { several.contains($0.key) }
+            for item in items where several.contains(item.id) {
                 guard
                     let read = try? await client.request(
                         .artifactGet, payload: .object(["artifactId": .string(item.id)])
@@ -124,6 +126,7 @@ enum ChatOutputCards {
                 versions[item.id] = read.versions
             }
             guard !Task.isCancelled else { return }
+            self.versions = versions
             deliver(ChatOutputCards.saved(chatID: chatID, items: items, versions: versions))
         }
     }

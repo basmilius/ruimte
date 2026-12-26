@@ -1,16 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clampTabLeft, gapLeft, positionAfterLifting, wantsNewTab } from './tab-drop';
-
-describe('positionAfterLifting', () => {
-    test('shifts the gaps behind the dragged tab down by one, and leaves them alone for a tab from elsewhere', () => {
-        const ids = ['a', 'b', 'c'];
-        expect(positionAfterLifting(ids, 1, 'b')).toBe(1);
-        expect(positionAfterLifting(ids, 2, 'b')).toBe(1);
-        expect(positionAfterLifting(ids, 3, 'b')).toBe(2);
-        expect(positionAfterLifting(ids, 2, 'x')).toBe(2);
-        expect(positionAfterLifting(ids, 3, null)).toBe(3);
-    });
-});
+import { clampTabLeft, gapLeft, wantsNewTab } from './tab-drop';
 
 describe('wantsNewTab', () => {
     test('is Cmd on macOS and Ctrl elsewhere', () => {

@@ -13,6 +13,8 @@ import { useSnoozes } from '@/state/snooze';
 import { enterWorkspace } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { dialogTitled } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -55,7 +57,7 @@ let previousUnseen: Record<string, true>;
 let disconnectRemote: (() => void) | null;
 
 function dialog(): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((element) => element.textContent?.includes('Attention queue')) ?? null;
+    return dialogTitled('Attention queue');
 }
 
 async function openQueue(): Promise<void> {
@@ -394,15 +396,7 @@ describe('the attention queue', () => {
         }));
         infos[APPROVAL.id] = chatInfoOf(APPROVAL.id);
         infos[QUESTION.id] = chatInfoOf(QUESTION.id);
-        useEndpoints.getState().add({
-            id: REMOTE,
-            label: 'Review machine',
-            httpBaseUrl: 'http://127.0.0.1:2',
-            wsBaseUrl: 'ws://127.0.0.1:2',
-            reachability: 'lan',
-            daemonId: null,
-            daemonPublicKey: null
-        });
+        useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Review machine'));
         disconnectRemote = connectFakeMachine(there, REMOTE);
         const remoteView = {
             ...emptyCanvas('remote-view', 'Review'),

@@ -1,38 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
+import { rm } from 'node:fs/promises';
+import { ChatStore } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatTurnItem, ProjectCanvasView, ProjectContent, ProjectNode, RuntimeMode } from '@ruimte/contracts';
-import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
+import { MAX_OPENED_PER_CALLER } from '@ruimte/actions';
+import type { ProjectCanvasView, RuntimeMode } from '@ruimte/contracts';
+import { MAX_AGENT_DEPTH } from '../agent-calls/depth.ts';
+import { sayAndSettle, writeTranscript } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
+import { canvasContent, chatNode } from '../testing/canvas-content.ts';
+import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 
-function chatNode(id: string, title: string, x: number): ProjectNode {
-    return { id, kind: 'chat', title, x, y: 0, w: 560, h: 640, provider: 'claude', providerFixed: true };
-}
-
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [chatNode('chat-lead', 'Lead', 0), chatNode('chat-kid', 'Lexer', 600), chatNode('chat-other', 'Parser', 1200)],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
-
-function turnsOf(daemon: TestDaemon, chatId: string): ChatTurnItem[] {
-    return (daemon.chats.get(chatId)?.thread.list() ?? []).filter((item): item is ChatTurnItem => item.kind === 'turn');
-}
+const CONTENT = canvasContent([chatNode('chat-lead', 'Lead', 0), chatNode('chat-kid', 'Lexer', 600), chatNode('chat-other', 'Parser', 1200)]);
 
 describe('fork', () => {
     let root: string;
@@ -43,7 +21,7 @@ describe('fork', () => {
     let daemon: TestDaemon;
 
     beforeEach(async () => {
-        ({ root, home, folder, store, projectId } = await releasedProject('ruimte-fork-tool-', content()));
+        ({ root, home, folder, store, projectId } = await releasedProject('ruimte-fork-tool-', CONTENT));
         daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
     });
 
@@ -56,17 +34,8 @@ describe('fork', () => {
     /* A chat with one finished turn, and the transcript Claude Code would have written for it. */
     const chatWithTurn = async (chatId: string, runtimeMode: RuntimeMode): Promise<void> => {
         await daemon.chats.create({ chatId, provider: 'claude', cwd: folder, runtimeMode });
-        await daemon.chats.send(chatId, 'alpha');
-        await daemon.until(() => daemon.chats.get(chatId)?.info.activeTurnId === null && turnsOf(daemon, chatId).length === 1);
-        const sessionId = daemon.chats.get(chatId)!.info.agentSessionId!;
-        const [turn] = turnsOf(daemon, chatId);
-        const lines = [
-            { type: 'user', uuid: 'prompt-0', isSidechain: false, sessionId, message: { role: 'user', content: 'alpha' } },
-            { type: 'assistant', uuid: turn!.native!.lastUuid, isSidechain: false, sessionId, message: { content: [{ type: 'text', text: 'echo' }] } }
-        ];
-        const dir = join(daemon.chats.claudeProjectsDir, claudeProjectSlug(folder));
-        await mkdir(dir, { recursive: true });
-        await writeFile(join(dir, `${sessionId}.jsonl`), lines.map((entry) => JSON.stringify(entry)).join('\n'));
+        await sayAndSettle(daemon, chatId, 'alpha');
+        await writeTranscript(daemon, folder, turnsOf(daemon, chatId), { chatId });
     };
 
     /* The lead a person opened, in a narrower mode than the child it opened earlier runs in. */

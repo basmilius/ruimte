@@ -5336,45 +5336,12 @@
         }
       }
     },
-    "5 hours %@ used" : {
-      "comment" : "A CLI account's session window",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 uur %@ verbruikt"
-          }
-        }
-      }
-    },
-    "5 hours %@ used, week %@ used" : {
-      "comment" : "A CLI account's two limit windows as VoiceOver reads them",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5 uur %1$@ verbruikt, week %2$@ verbruikt"
-          }
-        }
-      }
-    },
     "A run waits for you. The next one is skipped until you answer." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Een run wacht op jou. De volgende wordt overgeslagen tot je antwoordt."
-          }
-        }
-      }
-    },
-    "Account status unavailable" : {
-      "comment" : "Under a machine's limits when it could not list its accounts",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accountstatus niet beschikbaar"
           }
         }
       }
@@ -5816,6 +5783,16 @@
         }
       }
     },
+    "Enter a name without a slash" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vul een naam zonder schuine streep in"
+          }
+        }
+      }
+    },
     "Enter a file name without a slash" : {
       "localizations" : {
         "nl" : {
@@ -6002,16 +5979,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Groot"
-          }
-        }
-      }
-    },
-    "Later" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Later"
           }
         }
       }
@@ -6253,17 +6220,6 @@
         }
       }
     },
-    "n/a" : {
-      "comment" : "In place of a limit window the CLI does not have",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "n.v.t."
-          }
-        }
-      }
-    },
     "No match" : {
       "localizations" : {
         "nl" : {
@@ -6325,6 +6281,16 @@
         }
       }
     },
+    "Not scheduled" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gepland"
+          }
+        }
+      }
+    },
     "Not started" : {
       "localizations" : {
         "nl" : {
@@ -6361,17 +6327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tekst van de melding"
-          }
-        }
-      }
-    },
-    "%@ run" : {
-      "comment" : "A routine's run by the time it was due, such as 07:00 run",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run van %@"
           }
         }
       }
@@ -6464,34 +6419,12 @@
         }
       }
     },
-    "Tonight" : {
-      "comment" : "Routines that run before tomorrow noon",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vannacht"
-          }
-        }
-      }
-    },
     "Package name" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pakketnaam"
-          }
-        }
-      }
-    },
-    "Snoozed · %@" : {
-      "comment" : "A node put aside until a moment, then where it stands",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gesnoozed · %@"
           }
         }
       }
@@ -6887,16 +6820,6 @@
         }
       }
     },
-    "skips while waiting" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "slaat over zolang hij wacht"
-          }
-        }
-      }
-    },
     "Starting" : {
       "localizations" : {
         "nl" : {
@@ -7101,16 +7024,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hij verliest toegang bij de volgende verbinding, en inloggen via een account laat hem er niet meer in."
-          }
-        }
-      }
-    },
-    "It loses access the next time it connects." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hij verliest toegang bij de volgende verbinding."
           }
         }
       }
@@ -7718,17 +7631,6 @@
         }
       }
     },
-    "Top: 5 hours · Bottom: week · percent used" : {
-      "comment" : "Explains the two bars of each account on a machine card",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Boven: 5 uur · Onder: week · procent verbruikt"
-          }
-        }
-      }
-    },
     "Through your account" : {
       "comment" : "A machine reached through the broker",
       "localizations" : {
@@ -7965,17 +7867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wacht tot %@ op een verbruikslimiet"
-          }
-        }
-      }
-    },
-    "Week %@ used" : {
-      "comment" : "A CLI account's weekly window",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Week %@ verbruikt"
           }
         }
       }
@@ -8282,23 +8173,6 @@
         }
       }
     },
-    "%@ against %@. %@" : {
-      "comment" : "%1$@ and %2$@ are git refs, %3$@ the sentence on how many files conflict",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ against %2$@. %3$@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ tegen %@. %@"
-          }
-        }
-      }
-    },
     "%@ already had a worktree." : {
       "localizations" : {
         "nl" : {
@@ -8322,23 +8196,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ en %@"
-          }
-        }
-      }
-    },
-    "%@ and %@." : {
-      "comment" : "Two counts of what was found, joined",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ and %2$@."
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ en %@."
           }
         }
       }
@@ -8899,18 +8756,6 @@
           }
         }
       }
-    },
-    "%@: \"%@\"" : {
-      "comment" : "Where a fork goes on, then the prompt of that turn",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@: \"%2$@\""
-          }
-        }
-      },
-      "shouldTranslate" : false
     },
     "%@: %@" : {
       "localizations" : {
@@ -9777,46 +9622,6 @@
         }
       }
     },
-    "%lld files conflict" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 file conflicts"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld files conflict"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand met een conflict"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden met een conflict"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld files conflict in the next commit." : {
       "localizations" : {
         "en" : {
@@ -9857,46 +9662,6 @@
         }
       }
     },
-    "%lld files conflict." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 file conflicts."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld files conflict."
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand heeft een conflict."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden hebben een conflict."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld files left." : {
       "localizations" : {
         "en" : {
@@ -9930,46 +9695,6 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Nog %lld bestanden."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld folders" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 folder"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld folders"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 map"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld mappen"
                 }
               }
             }
@@ -11855,6 +11580,27 @@
         }
       }
     },
+    "Could not check" : {
+      "comment" : "Whether a machine holds an OpenAI key could not be read",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet controleren"
+          }
+        }
+      }
+    },
+    "Could not close the project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon het project niet sluiten"
+          }
+        }
+      }
+    },
     "Could not compact" : {
       "localizations" : {
         "nl" : {
@@ -12696,42 +12442,6 @@
         }
       }
     },
-    "After the last turn" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Na de laatste turn"
-          }
-        }
-      }
-    },
-    "After this turn" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Na deze turn"
-          }
-        }
-      }
-    },
-    "After turn %lld of %lld" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "After turn %1$lld of %2$lld"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Na turn %1$lld van %2$lld"
-          }
-        }
-      }
-    },
     "Agent" : {
       "localizations" : {
         "nl" : {
@@ -12850,16 +12560,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle branches"
-          }
-        }
-      }
-    },
-    "All caught up" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je bent helemaal bij"
           }
         }
       }
@@ -13567,16 +13267,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bijlage"
-          }
-        }
-      }
-    },
-    "At most 10 MiB in total per message." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hoogstens 10 MiB in totaal per bericht."
           }
         }
       }
@@ -14300,16 +13990,6 @@
         }
       }
     },
-    "Choose up to 8 files per message." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kies maximaal 8 bestanden per bericht."
-          }
-        }
-      }
-    },
     "Choose up to 16 conversations." : {
       "localizations" : {
         "nl" : {
@@ -14569,46 +14249,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Commit"
-          }
-        }
-      }
-    },
-    "Commit %lld files" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Commit 1 file"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Commit %lld files"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand committen"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden committen"
-                }
-              }
-            }
           }
         }
       }
@@ -15412,6 +15052,16 @@
         }
       }
     },
+    "Cost per hour" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosten per uur"
+          }
+        }
+      }
+    },
     "Could not connect to your machine." : {
       "localizations" : {
         "nl" : {
@@ -15510,12 +15160,23 @@
         }
       }
     },
-    "Could not load drawing" : {
+    "Could not load routines" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kon de tekening niet laden"
+            "value" : "Kon de routines niet laden"
+          }
+        }
+      }
+    },
+    "Could not search all of %@." : {
+      "comment" : "One or more project names",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon niet alles van %@ doorzoeken."
           }
         }
       }
@@ -16259,16 +15920,6 @@
         }
       }
     },
-    "Discard changes" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wijzigingen weggooien"
-          }
-        }
-      }
-    },
     "Discard changes in %@?" : {
       "localizations" : {
         "nl" : {
@@ -16658,22 +16309,22 @@
         }
       }
     },
-    "Drawing and diagram renderer" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weergave van tekeningen en diagrammen"
-          }
-        }
-      }
-    },
     "Drawing canvas" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tekencanvas"
+          }
+        }
+      }
+    },
+    "Drawing renderer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weergave van tekeningen"
           }
         }
       }
@@ -17277,17 +16928,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mislukt"
-          }
-        }
-      }
-    },
-    "Failed · exit %@" : {
-      "comment" : "%@ is the exit code of a process",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mislukt · exit %@"
           }
         }
       }
@@ -18242,16 +17882,6 @@
         }
       }
     },
-    "Notifications off" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meldingen uit"
-          }
-        }
-      }
-    },
     "Hide" : {
       "localizations" : {
         "nl" : {
@@ -18912,16 +18542,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Het proces is beëindigd."
-          }
-        }
-      }
-    },
-    "Notifications on" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meldingen aan"
           }
         }
       }
@@ -20291,33 +19911,12 @@
         }
       }
     },
-    "Needs your attention" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vraagt je aandacht"
-          }
-        }
-      }
-    },
     "Never asks for approval" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vraagt nooit om goedkeuring"
-          }
-        }
-      }
-    },
-    "new" : {
-      "comment" : "A file git does not track yet",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nieuw"
           }
         }
       }
@@ -20476,26 +20075,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geen agent-CLI op deze machine."
-          }
-        }
-      }
-    },
-    "Coming up" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Straks"
-          }
-        }
-      }
-    },
-    "No agents are working or waiting for you on this machine." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Op deze machine is geen agent bezig en wacht er geen op jou."
           }
         }
       }
@@ -20990,16 +20569,6 @@
         }
       }
     },
-    "Not running" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draait niet"
-          }
-        }
-      }
-    },
     "Not signed in" : {
       "localizations" : {
         "nl" : {
@@ -21066,16 +20635,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verder heeft niets toegang tot deze machine."
-          }
-        }
-      }
-    },
-    "Nothing finished while you were away." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Er is niets klaargekomen terwijl je weg was."
           }
         }
       }
@@ -21150,22 +20709,12 @@
         }
       }
     },
-    "Ruimte saves nothing until you import. What you import counts as your approval on this machine." : {
+    "Ruimte saves nothing until you import. Before a launch first runs, this machine asks for your approval." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ruimte slaat niets op tot je importeert. Wat je importeert, telt als jouw goedkeuring op deze machine."
-          }
-        }
-      }
-    },
-    "Nothing is working." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Er is niets bezig."
+            "value" : "Ruimte slaat niets op tot je importeert. Voordat een launch voor het eerst draait, vraagt deze machine om je goedkeuring."
           }
         }
       }
@@ -21466,16 +21015,6 @@
         }
       }
     },
-    "On which machine?" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Op welke machine?"
-          }
-        }
-      }
-    },
     "On, not running" : {
       "localizations" : {
         "nl" : {
@@ -21537,7 +21076,7 @@
       }
     },
     "Open" : {
-      "comment" : "A conflict that still needs an answer\nA plan step\nOpens a view\nShow the steps of a plan that are still open",
+      "comment" : "A plan step\nOpens a view\nShow the steps of a plan that are still open",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -21875,23 +21414,6 @@
         }
       }
     },
-    "Paired with a link %@ · last seen %@" : {
-      "comment" : "%1$@ is a date, %2$@ a relative time",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Paired with a link %1$@ · last seen %2$@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Via een link gekoppeld op %1$@ · laatst gezien %2$@"
-          }
-        }
-      }
-    },
     "Pan" : {
       "comment" : "Drawing tool",
       "localizations" : {
@@ -21942,17 +21464,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "geslaagd · %@"
-          }
-        }
-      }
-    },
-    "Passed %@" : {
-      "comment" : "%@ is a relative time, like 5 minutes ago",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geslaagd %@"
           }
         }
       }
@@ -25418,16 +24929,6 @@
         }
       }
     },
-    "Starting…" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Starten…"
-          }
-        }
-      }
-    },
     "Starts the checked launches together." : {
       "localizations" : {
         "nl" : {
@@ -25650,17 +25151,6 @@
         }
       }
     },
-    "Stopped %@" : {
-      "comment" : "%@ is a relative time, like 5 minutes ago",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gestopt %@"
-          }
-        }
-      }
-    },
     "stopped %@ ago" : {
       "comment" : "%@ is a duration",
       "localizations" : {
@@ -25718,16 +25208,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "stopt"
-          }
-        }
-      }
-    },
-    "Stopping…" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stoppen…"
           }
         }
       }
@@ -26480,6 +25960,46 @@
         }
       }
     },
+    "The first %lld files" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The first file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The first %lld files"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Het eerste bestand"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "De eerste %lld bestanden"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "The first %lld matches in %lld files. Narrow the search for the rest." : {
       "localizations" : {
         "en" : {
@@ -26636,6 +26156,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De launches zijn elders gewijzigd. Kijk opnieuw voordat je iets verwijdert."
+          }
+        }
+      }
+    },
+    "Also ends any agents it opened. Their nodes and work so far stay on the canvas." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopt ook eventuele agents die het opende. Hun nodes en werk tot nu toe blijven op het canvas."
+          }
+        }
+      }
+    },
+    "Stopped on a limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestopt op een limiet"
+          }
+        }
+      }
+    },
+    "The limit has reset. Send a message to go on." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De limiet is gereset. Stuur een bericht om verder te gaan."
           }
         }
       }
@@ -27342,16 +26892,6 @@
         }
       }
     },
-    "This file changed on the machine since you opened it. Your edits are still here." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dit bestand is op de machine gewijzigd sinds je het opende. Je bewerkingen staan er nog."
-          }
-        }
-      }
-    },
     "This file is empty." : {
       "localizations" : {
         "nl" : {
@@ -27388,6 +26928,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niet elke repository in deze map staat in de lijst."
+          }
+        }
+      }
+    },
+    "Could not read the folder, so the fork works in the same folder." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de map niet lezen, dus de fork werkt in dezelfde map."
           }
         }
       }
@@ -28013,17 +27563,6 @@
         }
       }
     },
-    "Turn %@" : {
-      "comment" : "%@ is the state of the turn as the machine names it",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Turn %@"
-          }
-        }
-      }
-    },
     "Turn on notifications" : {
       "localizations" : {
         "nl" : {
@@ -28226,27 +27765,6 @@
         }
       }
     },
-    "Unstaged" : {
-      "comment" : "Git state of a file",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unstaged"
-          }
-        }
-      }
-    },
-    "Unsupported document kind." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dit soort document wordt niet ondersteund."
-          }
-        }
-      }
-    },
     "Untitled" : {
       "localizations" : {
         "nl" : {
@@ -28263,17 +27781,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Naamloos project"
-          }
-        }
-      }
-    },
-    "Untracked" : {
-      "comment" : "Git state of a file",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Untracked"
           }
         }
       }
@@ -28761,16 +28268,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wacht in de terminal"
-          }
-        }
-      }
-    },
-    "Waiting on you" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wacht op jou"
           }
         }
       }
@@ -31043,6 +30540,16 @@
         }
       }
     },
+    "Could not read the accounts of this machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de accounts van deze machine niet lezen."
+          }
+        }
+      }
+    },
     "Could not read the source." : {
       "localizations" : {
         "nl" : {
@@ -32545,16 +32052,6 @@
         }
       }
     },
-    "Discard the changes to this file?" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De wijzigingen in dit bestand weggooien?"
-          }
-        }
-      }
-    },
     "Errors" : {
       "localizations" : {
         "nl" : {
@@ -33217,22 +32714,12 @@
         }
       }
     },
-    "Turn off" : {
+    "Turn on %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uitzetten"
-          }
-        }
-      }
-    },
-    "Turn on" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aanzetten"
+            "value" : "%@ aanzetten"
           }
         }
       }

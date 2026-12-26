@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import type { EventMap, EventType, ProjectCanvasView, RequestMap, RequestType, Worktree } from '@ruimte/contracts';
+import type { ProjectCanvasView, Worktree, WorktreeSet } from '@ruimte/contracts';
 import { act, Profiler } from 'react';
-import { useGroupWorktrees } from '@/controllers/worktrees';
+import { useGroupWorktrees, useWorktreeSets, worktreeLists } from '@/controllers/worktrees';
 import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import { WorkspaceEndpointContext } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
-import type { Transport } from '@/transport-api/transport';
+import { TransportError } from '@/transport-api/transport';
 import type { Connection } from '@/workspace/connections';
 import { ConnectionContext } from '@/workspace/context';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { FakeLink } from '../../testing/fake-link';
 
 const WORKTREES: Worktree[] = [
     { path: '/repo/.worktrees/alpha', branch: 'feat/alpha' },
@@ -16,18 +17,10 @@ const WORKTREES: Worktree[] = [
 ];
 
 function fakeConnection(endpointId: string): Connection {
-    const transport: Transport = {
-        status: 'open',
-        request: <T extends RequestType>(_type: T, _payload: RequestMap[T]['payload']) =>
-            Promise.resolve({ worktrees: WORKTREES } as unknown as RequestMap[T]['result']),
-        on:
-            <E extends EventType>(_event: E, _handler: (payload: EventMap[E]) => void) =>
-            () =>
-                undefined,
-        subscribeStatus: () => () => undefined
-    };
+    const transport = new FakeLink();
+    transport.request = async () => ({ worktrees: WORKTREES }) as never;
 
-    return { endpointId, transport } as Connection;
+    return { endpointId, transport } as unknown as Connection;
 }
 
 let page: Mounted | null = null;
@@ -37,6 +30,41 @@ afterEach(async () => {
     page = null;
     useProject.setState({ current: null } as never);
     defaultCanvases.keep([]);
+});
+
+describe('useWorktreeSets', () => {
+    test('keeps the sets it read when a later read fails', async () => {
+        const sets: WorktreeSet[] = [{ path: '/worktrees/feat', branch: 'feat/set', members: [], skipped: [] }];
+        const transport = new FakeLink();
+        transport.connection = { ...transport.connection, features: ['git.worktreeSets'] };
+        let failure: TransportError | null = null;
+        let asked = 0;
+        transport.request = async (type) => {
+            if (type === 'git.worktreeSets') {
+                asked += 1;
+                if (failure !== null) {
+                    throw failure;
+                }
+            }
+            return { worktrees: [], sets } as never;
+        };
+
+        function Probe() {
+            const read = useWorktreeSets(transport, 'sets-test', '/repo');
+
+            return <p>{read.map((entry) => entry.branch).join(',')}</p>;
+        }
+
+        page = mount();
+        await page.render(<Probe />);
+        await until(() => page?.host.textContent === 'feat/set');
+
+        failure = new TransportError('timeout', 'No answer');
+        await act(async () => worktreeLists.reload('sets-test', '/repo'));
+
+        expect(asked).toBe(2);
+        expect(page.host.textContent).toBe('feat/set');
+    });
 });
 
 describe('useGroupWorktrees', () => {

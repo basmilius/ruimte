@@ -21,7 +21,7 @@ import { confirmAccount, dismissAccountConfirmation, linkedConfirmation, signedI
 import { desktopPulsar, type PulsarPlatform } from './desktop';
 import { linkIdentity, signIn } from './login';
 import { AccessTokens } from './session';
-import { beginWebLogin, completeWebLogin, webPulsar } from './web';
+import { beginWebLogin, completeWebLogin, startedInAccountSection, webPulsar } from './web';
 
 interface AccountState {
     status: AccountStatus;
@@ -57,7 +57,7 @@ let platform: PulsarPlatform | null = null;
 let tokens: AccessTokens | null = null;
 let book: Promise<AddressBookClient> | null = null;
 
-/* The Remote pane, where the account section says how a sign-in it started went, even when the dialog was closed meanwhile. */
+/* The Account pane, where the account section says how a sign-in it started went, even when the dialog was closed meanwhile. */
 function openAccountSection(): void {
     useUi.getState().setSettings({ open: true, section: 'machines' });
 }
@@ -94,11 +94,10 @@ async function finishWebSignIn(given: PulsarPlatform, web: NonNullable<PulsarPla
     const query = new URLSearchParams(location.search);
     history.replaceState(null, '', '/');
     usePulsarAccount.setState({ status: 'signing-in', error: null, notice: null });
-    // Known once the pending login is read, which spends it, so a reload of this page confirms nothing twice.
-    let confirm = false;
+    const fromSection = startedInAccountSection(web.storage);
     try {
-        const { code, verifier, redirectUri, link, provider, confirm: fromSection } = completeWebLogin(web.storage, query);
-        confirm = fromSection;
+        // Spends the pending login, so a reload of this page confirms nothing twice.
+        const { code, verifier, redirectUri, link, provider, confirm } = completeWebLogin(web.storage, query);
         if (link) {
             await finishWebLink(given, provider, { code, codeVerifier: verifier, redirectUri });
             return;
@@ -114,7 +113,7 @@ async function finishWebSignIn(given: PulsarPlatform, web: NonNullable<PulsarPla
     } catch (e) {
         const restored = await orNull('given.keeper.restore', given.keeper.restore());
         usePulsarAccount.setState({ status: restored ? 'signed-in' : 'signed-out', account: restored?.account ?? null, error: messageOf(e), notice: null });
-        if (confirm) {
+        if (fromSection) {
             openAccountSection();
         }
     }
@@ -175,15 +174,14 @@ export async function startPulsarAccount(given: PulsarPlatform | null = desktopP
 }
 
 /*
- * `confirm` is for a sign-in started in the account section: the Remote pane opens with how it went.
+ * `confirm` is for a sign-in started in the account section: the Account pane opens with how it went.
  * A flow with a step of its own after signing in (approving a machine, picking one) leaves it off.
  */
-export async function signInToPulsar(provider: ProviderId = 'github', options: { confirm?: boolean } = {}): Promise<void> {
+export async function signInToPulsar(provider: ProviderId, { confirm }: { confirm: boolean }): Promise<void> {
     if (!platform || !tokens) {
         return;
     }
     const { web, redirect } = platform;
-    const confirm = options.confirm === true;
     dismissAccountConfirmation();
     usePulsarAccount.setState({ status: 'signing-in', error: null, notice: null });
     if (web) {
@@ -221,11 +219,23 @@ export async function signInToPulsar(provider: ProviderId = 'github', options: {
     }
 }
 
+/* What the last refresh said went wrong, the only error a refresh may take away or write over. */
+let refreshFailure: string | null = null;
+
+/* Leaves how a sign-in or an added provider went on screen, since opening the pane that says it refreshes. */
 export async function refreshPulsarIdentities(): Promise<void> {
+    let failure: string | null = null;
     try {
-        applyAccountResult(await withAccessToken((client, token) => client.account(token)));
+        const { account, identities } = await withAccessToken((client, token) => client.account(token));
+        usePulsarAccount.setState({ account, identities });
     } catch (e) {
-        usePulsarAccount.setState({ error: messageOf(e) });
+        failure = messageOf(e);
+    }
+
+    const { error } = usePulsarAccount.getState();
+    if (error === null || error === refreshFailure) {
+        usePulsarAccount.setState({ error: failure });
+        refreshFailure = failure;
     }
 }
 

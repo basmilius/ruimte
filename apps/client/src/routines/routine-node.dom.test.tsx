@@ -1,52 +1,30 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { zonedTime, type ArtifactGetResult, type ProjectCanvasView, type ProjectNode, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
+import { zonedTime, type ArtifactGetResult, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { setRunsHidden } from '@/routines/runs-hidden';
 import { liveCanvas } from '@/state/canvas';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { windowWorkspace } from '@/workspace/window';
+import { openContextMenu, savedNodes } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOut, layOutChat, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { pointerEvent } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { AMS, NOW, routineEntry, routineRun } from '../../testing/routine-fixtures';
 
-const AMS = 'Europe/Amsterdam';
-// Sunday 25 October 2026, 14:20 on the machine's clock.
-const NOW = zonedTime(2026, 10, 25, 14, 20, AMS);
 const REPORT = '# Morning\n\nAll green\n';
 
-function run(runId: string, day: number, patch: Partial<RoutineRun> & Pick<RoutineRun, 'state'>): RoutineRun {
-    const due = zonedTime(2026, 10, day, 9, 0, AMS);
-    return { runId, routineId: 'morning', projectId: 'project-atlas', kind: 'scheduled', due, at: due, endedAt: due + 180_000, ...patch };
-}
-
-const MORNING: RoutineEntry = {
-    routine: {
-        id: 'morning',
-        kind: 'agent',
-        title: 'Morning summary',
-        schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' },
-        outputKey: 'morning',
-        prompt: 'Summarize what changed on main.',
-        provider: 'claude',
-        mode: 'supervised',
-        perRun: 'new'
-    },
-    projectId: 'project-atlas',
-    projectName: 'Atlas',
+const MORNING = routineEntry('morning', 'Morning summary', {
     shared: true,
-    local: {},
-    digest: 'digest-morning',
-    approved: true,
-    next: zonedTime(2026, 10, 26, 9, 0, AMS),
     runs: [
-        run('fri', 23, { state: 'skipped', skipped: 'overlap' }),
-        run('thu', 22, { state: 'done', waited: true, chatId: 'chat-thu' }),
-        run('wed', 21, { state: 'done', kind: 'caught-up', artifactId: 'art-1', versionId: 'ver-14', versionNumber: 14 })
+        routineRun('fri', 23, { state: 'skipped', skipped: 'overlap' }),
+        routineRun('thu', 22, { state: 'done', waited: true, chatId: 'chat-thu' }),
+        routineRun('wed', 21, { state: 'done', kind: 'caught-up', artifactId: 'art-1', versionId: 'ver-14', versionNumber: 14 })
     ],
     artifactId: 'art-1'
-};
+});
 
 const ARTIFACT: ArtifactGetResult = {
     artifact: { artifactId: 'art-1', projectId: 'project-atlas', projectName: 'Atlas', title: 'Morning summary', kind: 'report', createdAt: 0 },
@@ -166,11 +144,7 @@ describe('a routine node', () => {
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'routine'));
         await act(async () => windowWorkspace()!.connection.projects.flush());
         await until(() => machine.requests('project.save').length > 0);
-        const view = machine
-            .requests('project.save')
-            .at(-1)
-            ?.content.views.find((candidate) => candidate.id === 'main');
-        expect(view?.kind === 'canvas' ? view.nodes[0] : null).toMatchObject({ kind: 'routine', routine: 'morning', title: 'Morning summary' });
+        expect(savedNodes(machine)[0]).toMatchObject({ kind: 'routine', routine: 'morning', title: 'Morning summary' });
     });
 
     test("a right-click on the canvas places one of the project's routines there", async () => {
@@ -178,10 +152,7 @@ describe('a routine node', () => {
         await until(() => liveCanvas('main') !== null);
         await act(async () => liveCanvas('main')!.setViewport({ w: 1280, h: 800 }));
         const surface = page.host.querySelector('[data-canvas-surface]')!;
-        await act(async () => {
-            surface.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300, button: 2 }));
-        });
-        await until(() => document.querySelector('[role="menu"]') !== null);
+        await openContextMenu(surface, { x: 400, y: 300 });
         await openSubmenu('Routine');
         const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
         expect(items().some((item) => item.textContent?.trim() === 'New routine…')).toBe(true);
@@ -189,11 +160,7 @@ describe('a routine node', () => {
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'routine'));
         await act(async () => windowWorkspace()!.connection.projects.flush());
         await until(() => machine.requests('project.save').length > 0);
-        const view = machine
-            .requests('project.save')
-            .at(-1)
-            ?.content.views.find((candidate) => candidate.id === 'main');
-        expect(view?.kind === 'canvas' ? view.nodes[0] : null).toMatchObject({ kind: 'routine', routine: 'morning', title: 'Morning summary' });
+        expect(savedNodes(machine)[0]).toMatchObject({ kind: 'routine', routine: 'morning', title: 'Morning summary' });
     });
 });
 
@@ -320,19 +287,17 @@ describe('beside a routine node', () => {
         await until(() => card('Output') !== undefined);
         await act(async () => liveCanvas('main')!.setCamera({ x: 0, y: 0, zoom: 1 }));
         const surface = page.host.querySelector('[data-canvas-surface]')!;
-        const at = (type: string, x: number, y: number): PointerEvent =>
-            new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
         // Just right of the first run's line (472 + 440, 0 to 40), which offers only that edge.
         await act(async () => {
-            surface.dispatchEvent(at('pointermove', 918, 20));
+            surface.dispatchEvent(pointerEvent('pointermove', 918, 20));
         });
         await until(() => page.host.querySelector('[data-resize-node="derived:node-1:run:fri"]') !== null);
         const handle = page.host.querySelector('[data-resize-node="derived:node-1:run:fri"]')!;
         expect(handle.getAttribute('data-resize')).toBe('e');
         await act(async () => {
-            handle.dispatchEvent(at('pointerdown', 918, 20));
-            surface.dispatchEvent(at('pointermove', 1017, 20));
-            surface.dispatchEvent(at('pointerup', 1017, 20));
+            handle.dispatchEvent(pointerEvent('pointerdown', 918, 20));
+            surface.dispatchEvent(pointerEvent('pointermove', 1017, 20));
+            surface.dispatchEvent(pointerEvent('pointerup', 1017, 20));
         });
         // 539 wide by the pointer, 536 on the grid, for every run and the Output beside them.
         expect(card('Morning summary · Fri, Oct 23')!.style.width).toBe('536px');
@@ -377,19 +342,17 @@ describe('beside a routine node', () => {
         await until(() => card('Output') !== undefined);
         await act(async () => liveCanvas('main')!.setCamera({ x: 0, y: 0, zoom: 1 }));
         const surface = page.host.querySelector('[data-canvas-surface]')!;
-        const at = (type: string, x: number, y: number): PointerEvent =>
-            new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
         // Just past the card's bottom-right corner (984 + 440, 480), where the canvas offers its corner handle.
         await act(async () => {
-            surface.dispatchEvent(at('pointermove', 1430, 486));
+            surface.dispatchEvent(pointerEvent('pointermove', 1430, 486));
         });
         await until(() => page.host.querySelector('[data-resize-node="derived:node-1:output"]') !== null);
         const handle = page.host.querySelector('[data-resize-node="derived:node-1:output"]')!;
         expect(handle.getAttribute('data-resize')).toBe('se');
         await act(async () => {
-            handle.dispatchEvent(at('pointerdown', 1430, 486));
-            surface.dispatchEvent(at('pointermove', 1491, 526));
-            surface.dispatchEvent(at('pointerup', 1491, 526));
+            handle.dispatchEvent(pointerEvent('pointerdown', 1430, 486));
+            surface.dispatchEvent(pointerEvent('pointermove', 1491, 526));
+            surface.dispatchEvent(pointerEvent('pointerup', 1491, 526));
         });
         // 501 wide by the pointer, 504 on the grid.
         expect(card('Output')!.style.width).toBe('504px');

@@ -11,16 +11,11 @@ import UIKit
 /// to PNG files to hold beside the design. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder
 /// (`TEST_RUNNER_RUIMTE_DESIGN_SNAPSHOTS` through `xcodebuild`), since it waits on layout.
 @Suite(.serialized) @MainActor struct DesignScreenSnapshots {
-    private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
-
-    @Test(.enabled(if: folder != nil)) func home() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func home() async throws {
         let domain = "DesignScreenSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let design = DesignMachines(
-            order: ["MacBook Pro", "Mac mini"],
-            answers: ["MacBook Pro": DesignSample.macBook, "Mac mini": DesignSample.macMini],
-            offline: ["Studio", "Old MacBook Air"])
+        let design = DesignMachines.pair(offline: ["Studio", "Old MacBook Air"])
         defer { design.shutdown() }
         for machine in design.machines {
             guard let known = DesignSample.offlineProjects[machine.name] else { continue }
@@ -41,15 +36,7 @@ import UIKit
         let now = NowModel()
         let router = PhoneRouter()
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
-        window.rootViewController = UIHostingController(
-            rootView: PhoneHome(
-                runtime: design.runtime, projects: projects, now: now, router: router, showSettings: {},
-                addMachine: {}))
-        window.isHidden = false
+        let window = design.showPhoneHome(projects: projects, now: now, router: router)
         defer { window.isHidden = true }
         projects.reconcile(runtime: design.runtime)
         now.reconcile(runtime: design.runtime)
@@ -76,7 +63,7 @@ import UIKit
         try await Task.sleep(for: .milliseconds(1500))
         // A list lays its rows out as it scrolls, so its height grows on the way down; a few steps reach the end.
         for _ in 0..<4 {
-            for scroll in Self.views(in: window).compactMap({ $0 as? UICollectionView }) where !scroll.isHidden {
+            for scroll in window.allViews.compactMap({ $0 as? UICollectionView }) where !scroll.isHidden {
                 scroll.layoutIfNeeded()
                 let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
                 if bottom > 0 { scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false) }
@@ -251,12 +238,7 @@ import UIKit
                         jump: { _ in }, fork: { _ in }))
             ),
         ]
-        // A launch's output, its editor and the approval a changed command waits on.
-        let launches = ProjectLaunches(
-            client: workspace.client, projectID: "ruimte", folder: "/Users/design/Development/Projects/ruimte")
-        launches.start()
-        defer { launches.stop() }
-        try await Task.sleep(for: .milliseconds(1500))
+        // The approval of a changed launch, as its card opens it and over the chat.
         let held = LaunchHeld(
             launchId: "release-check", command: "bun run check", cwd: "~/Development/Projects/ruimte",
             env: ["CI": "1"])
@@ -268,9 +250,6 @@ import UIKit
         let proposals = ProposalStore(client: workspace.client)
         proposals.setLaunches(LaunchApprovals(approvals: .array([try JSONValue(encoding: card)])))
         let launchPages: [(String, AnyView)] = [
-            ("L2", AnyView(NavigationStack { LaunchOutputPage(store: launches, launchID: "dev") })),
-            ("L3", AnyView(LaunchEditorSheet(store: launches, launchID: "dev"))),
-            ("L4", AnyView(LaunchApprovalSheet(held: [held], onApprove: {}, onCancel: {}))),
             ("L5", AnyView(LaunchCardSheet(store: unread, card: card))),
             (
                 "L6",
@@ -303,32 +282,40 @@ import UIKit
         subagents.dismiss(animated: false)
         try await Task.sleep(for: .milliseconds(500))
         try await canvasStates(workspace: workspace, in: window)
-        print("design-unanswered \(design.unanswered.sorted())")
-        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+        design.report()
     }
 
-    /// The canvas Main in the states a gesture puts it in: a node selected, two selected while selecting more, a line
-    /// on its way, adding, a node opened over it and the canvas as a list.
+    /// The canvas Main in the states a gesture puts it in: a node selected, two selected while selecting more, a node
+    /// showing the ports a line leaves from, adding, a node opened over it and the canvas as a list.
     private func canvasStates(workspace: MobileWorkspace, in window: UIWindow) async throws {
         let main = try #require(workspace.item("main"))
+        let queue = try #require(workspace.item("composer-queue"))
         let states: [(String, CanvasPreset)] = [
             ("V2", CanvasPreset(selection: ["composer-queue"])),
             ("V3", CanvasPreset(selection: ["composer-queue", "ideas"], selectingMore: true)),
-            ("V4", CanvasPreset(line: CanvasLinePreset(from: "composer-queue", to: "release-check"))),
+            ("V4", CanvasPreset(selection: ["composer-queue"])),
             ("V5", CanvasPreset()),
-            ("V6", CanvasPreset(opened: "composer-queue")),
+            ("V6", CanvasPreset()),
             ("V7", CanvasPreset(listed: true)),
         ]
         for (name, preset) in states {
             let host = UIHostingController(
                 rootView: Pushed {
-                    ProjectItemPage(workspace: workspace, item: main, showsProject: true, canvasPreset: preset)
+                    if name == "V6" {
+                        ProjectItemPage(workspace: workspace, item: queue, canvasName: main.name)
+                    } else {
+                        ProjectItemPage(workspace: workspace, item: main, showsProject: true, canvasPreset: preset)
+                    }
                 }
                 .environment(\.colorScheme, .dark))
             host.overrideUserInterfaceStyle = .dark
             host.modalPresentationStyle = .fullScreen
             window.rootViewController?.present(host, animated: false)
             try await Task.sleep(for: .milliseconds(2500))
+            if name == "V4" {
+                let canvas = try #require(host.view.descendant(of: CanvasScrollView.self))
+                canvas.setSelection(preset.selection, line: true)
+            }
             if name == "V5" {
                 let sheet = UIHostingController(
                     rootView: CanvasAddSheet(workspace: workspace, viewID: "main", center: nil) { _ in }
@@ -346,17 +333,10 @@ import UIKit
     }
 
     private func save(_ window: UIWindow, name: String) throws {
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
-        let fields = Self.views(in: window).compactMap { $0 as? UISearchTextField }.filter { field in
+        try window.saveDesign(name)
+        let fields = window.allViews.compactMap { $0 as? UISearchTextField }.filter { field in
             sequence(first: field as UIView, next: \.superview).allSatisfy { !$0.isHidden && $0.alpha > 0.01 }
         }
         print("design-search \(name): \(fields.map { $0.convert($0.bounds, to: window) })")
     }
-
-    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
 }

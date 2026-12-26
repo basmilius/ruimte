@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
+import { escapeHtml } from '../escape-html';
 import {
+    AnswerTracker,
     ChunkedBody,
     forwardedHead,
     framingOf,
@@ -39,24 +41,24 @@ interface ProxyConnectionOptions {
     /*
      * How long the connection may take to send a whole request head that carries the secret, counted from
      * the connection and not from its first byte, so a process that drips bytes holds its slot no longer
-     * than one that sends none. Without it the connection waits as long as the page does.
+     * than one that sends none. Without it the connection waits as long as the page does. A refused connection
+     * gets as long again to read its answer and close.
      */
     headTimeoutMs?: number;
 }
 
 type Mode = 'head' | 'length' | 'chunked' | 'upgrading' | 'tunnel' | 'closing';
 
-const REASONS: Record<number, string> = {
+const REASONS = {
     400: 'Bad Request',
     403: 'Forbidden',
     407: 'Proxy Authentication Required',
     431: 'Request Header Fields Too Large',
-    501: 'Not Implemented',
     502: 'Bad Gateway'
 };
 
 /* What a page outside the machine's local servers gets, in the words the node uses. */
-export const REFUSED_TEXT = "This page shows only the local servers of the project's machine, over http and WebSocket. Other addresses do not open here.";
+const REFUSED_TEXT = "This page shows only the local servers of the project's machine, over http and WebSocket. Other addresses do not open here.";
 
 function sameSecret(given: string | undefined, secret: string): boolean {
     if (given === undefined) {
@@ -69,12 +71,8 @@ function sameSecret(given: string | undefined, secret: string): boolean {
     return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-}
-
 /* A plain page, since the page of a browser node is where a person reads it. */
-export function answerPage(title: string, text: string): string {
+function answerPage(title: string, text: string): string {
     return [
         '<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">',
         `<title>${escapeHtml(title)}</title></head>`,
@@ -104,25 +102,19 @@ export class ProxyConnection {
     private blocked = false;
     private remaining = 0;
     private chunks = new ChunkedBody();
+    private answers = new AnswerTracker();
     private responseHead: Buffer = Buffer.alloc(0);
     private over = false;
     private deadline: ReturnType<typeof setTimeout> | null = null;
 
     constructor(options: ProxyConnectionOptions) {
         this.options = options;
-
-        if (options.headTimeoutMs !== undefined) {
-            this.deadline = setTimeout(() => {
-                this.deadline = null;
-                this.over = true;
-                options.socket.destroy();
-            }, options.headTimeoutMs);
-        }
+        this.startDeadline();
     }
 
-    /* Between requests with a stream it no longer uses: the one to let go when the machine has no room for another. */
+    /* Between requests, the last one answered in full, with a stream it no longer uses: the one to let go when the machine has no room for another. */
     get idle(): boolean {
-        return !this.over && !this.opening && this.mode === 'head' && this.input.length === 0 && this.stream !== null;
+        return !this.over && !this.opening && this.mode === 'head' && this.input.length === 0 && this.stream !== null && !this.answers.waiting;
     }
 
     receive(chunk: Uint8Array): void {
@@ -142,6 +134,18 @@ export class ProxyConnection {
         this.stream = null;
     }
 
+    private startDeadline(): void {
+        if (this.options.headTimeoutMs === undefined) {
+            return;
+        }
+
+        this.deadline = setTimeout(() => {
+            this.deadline = null;
+            this.over = true;
+            this.options.socket.destroy();
+        }, this.options.headTimeoutMs);
+    }
+
     private stopDeadline(): void {
         if (this.deadline !== null) {
             clearTimeout(this.deadline);
@@ -153,11 +157,10 @@ export class ProxyConnection {
         while (!this.over && !this.opening && this.input.length > 0) {
             switch (this.mode) {
                 case 'head':
-                    if (!this.readHead()) {
-                        return;
-                    }
+                    // Input left after the head goes on from `withStream`, once the request has its stream.
+                    this.readHead();
 
-                    break;
+                    return;
                 case 'length': {
                     const take = Math.min(this.remaining, this.input.length);
 
@@ -195,18 +198,17 @@ export class ProxyConnection {
         }
     }
 
-    /* False when the head is not complete yet or the request is being answered or opened. */
-    private readHead(): boolean {
+    private readHead(): void {
         const parsed = parseRequestHead(this.input);
 
         if (parsed.kind === 'need-more') {
-            return false;
+            return;
         }
 
         if (parsed.kind === 'bad') {
             this.fail(parsed.status, 'Bad request', parsed.reason);
 
-            return false;
+            return;
         }
 
         this.input = parsed.rest;
@@ -215,35 +217,33 @@ export class ProxyConnection {
         if (!sameSecret(headerValues(head.headers, 'proxy-authorization')[0], this.options.secret)) {
             this.fail(407, "Not this page's proxy", 'This proxy belongs to one page of Ruimte.', { 'Proxy-Authenticate': `Basic realm="${PROXY_REALM}"` });
 
-            return false;
+            return;
         }
 
         // A whole head that carries the secret is a page; from here the page sets the pace.
         this.stopDeadline();
 
         if (head.method === 'CONNECT') {
-            return this.connect(head);
+            this.connect(head);
+        } else {
+            this.request(head);
         }
-
-        return this.request(head);
     }
 
-    private connect(head: RequestHead): boolean {
+    private connect(head: RequestHead): void {
         const authority = this.allowed(head.target);
 
         if (authority === null) {
-            return false;
+            return;
         }
 
         this.withStream(authority, () => {
             this.options.socket.write(Buffer.from('HTTP/1.1 200 Connection Established\r\n\r\n'));
             this.mode = 'tunnel';
         });
-
-        return false;
     }
 
-    private request(head: RequestHead): boolean {
+    private request(head: RequestHead): void {
         const target = parseAbsoluteTarget(head.target);
 
         if (target === null) {
@@ -253,7 +253,7 @@ export class ProxyConnection {
                 this.fail(400, 'Bad request', 'A proxy request carries an absolute http address.');
             }
 
-            return false;
+            return;
         }
 
         const claimed = headerValues(head.headers, 'host');
@@ -261,7 +261,7 @@ export class ProxyConnection {
         if (claimed.length > 1 || (claimed.length === 1 && claimed[0]!.toLowerCase() !== target.authority.text)) {
             this.fail(400, 'Bad request', 'The Host header names another authority than the address.');
 
-            return false;
+            return;
         }
 
         const framing = framingOf(head.headers);
@@ -269,7 +269,7 @@ export class ProxyConnection {
         if (framing.kind === 'bad') {
             this.fail(400, 'Bad request', framing.reason);
 
-            return false;
+            return;
         }
 
         const upgrade = headerValues(head.headers, 'upgrade').length > 0 && framing.kind === 'none';
@@ -281,7 +281,13 @@ export class ProxyConnection {
             if (upgrade) {
                 this.mode = 'upgrading';
                 this.responseHead = Buffer.alloc(0);
-            } else if (framing.kind === 'length') {
+
+                return;
+            }
+
+            this.answers.asked(head.method);
+
+            if (framing.kind === 'length') {
                 this.mode = 'length';
                 this.remaining = framing.bytes;
             } else if (framing.kind === 'chunked') {
@@ -289,8 +295,6 @@ export class ProxyConnection {
                 this.chunks = new ChunkedBody();
             }
         });
-
-        return false;
     }
 
     /* Null after answering a refusal. */
@@ -316,6 +320,7 @@ export class ProxyConnection {
 
         this.stream?.close();
         this.stream = null;
+        this.answers = new AnswerTracker();
         this.opening = true;
         this.options.socket.pause();
 
@@ -402,7 +407,13 @@ export class ProxyConnection {
             return;
         }
 
-        this.options.socket.write(bytes, consumed);
+        const { answers } = this;
+
+        // Followed only once written, so a connection whose page still misses the end of an answer is not idle.
+        this.options.socket.write(bytes, () => {
+            answers.feed(bytes);
+            consumed();
+        });
     }
 
     private serviceEnded(reason: string | null): void {
@@ -416,14 +427,20 @@ export class ProxyConnection {
         this.over = true;
 
         if (reason === null) {
-            this.options.socket.end();
+            this.endSocket();
         } else {
             this.options.socket.destroy();
         }
     }
 
+    private endSocket(): void {
+        this.options.socket.end();
+        // A paused socket never sees the page close its side, and stays open for good.
+        this.options.socket.resume();
+    }
+
     /* Answers a request the proxy will not pass on and ends the connection: nothing after it can be trusted to line up. */
-    private fail(status: number, title: string, text: string, headers: Record<string, string> = {}): void {
+    private fail(status: keyof typeof REASONS, title: string, text: string, headers: Record<string, string> = {}): void {
         if (this.over) {
             return;
         }
@@ -435,7 +452,7 @@ export class ProxyConnection {
 
         const body = Buffer.from(answerPage(title, text));
         const lines = [
-            `HTTP/1.1 ${status} ${REASONS[status] ?? 'Error'}`,
+            `HTTP/1.1 ${status} ${REASONS[status]}`,
             'Content-Type: text/html; charset=utf-8',
             `Content-Length: ${body.byteLength}`,
             'Cache-Control: no-store',
@@ -444,6 +461,7 @@ export class ProxyConnection {
         ];
 
         this.options.socket.write(Buffer.concat([Buffer.from(`${lines.join('\r\n')}\r\n\r\n`, 'latin1'), body]));
-        this.options.socket.end();
+        this.endSocket();
+        this.startDeadline();
     }
 }

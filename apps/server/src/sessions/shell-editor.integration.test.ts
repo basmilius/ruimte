@@ -14,7 +14,7 @@ test.skipIf(process.platform === 'win32')('startup read plus forged OSC is never
     try {
         await waitFor(() => f.output().includes('forged prompt'), 'startup read');
         expect(await holdsForeground(f.session.pid)).toBe(true);
-        expect(await f.session.shellPrompt.workingDirectory()).toEqual({ state: 'unknown' });
+        expect(await f.session.shellPrompt.inspect()).toBeNull();
         expect((await f.preview()).targets).toEqual([]);
         await expect(access(join(f.home, 'input-consumed'))).rejects.toThrow();
         f.manager.write('shell', 'X', 'person');
@@ -48,7 +48,7 @@ test.skipIf(process.platform === 'win32')('cwd is read after late precmd hooks a
     try {
         await f.ready();
         const actual = join(f.home, 'other');
-        expect(await f.session.shellPrompt.workingDirectory()).toMatchObject({ state: 'known', cwd: actual });
+        expect(await f.session.shellPrompt.inspect()).toMatchObject({ cwd: actual });
         expect((await f.preview()).targets).toEqual([]);
         f.setCwd(actual);
         const preview = await f.preview('pwd > actual-cwd');
@@ -77,7 +77,7 @@ for (const change of ['buffer', 'cwd'] as const) {
             if (change === 'buffer') {
                 expect(await f.session.plainText()).toContain('echo prior;');
             }
-            expect(await f.session.shellPrompt.workingDirectory()).toMatchObject({ state: 'known', cwd: change === 'cwd' ? join(f.home, 'other') : f.home });
+            expect(await f.session.shellPrompt.inspect()).toMatchObject({ cwd: change === 'cwd' ? join(f.home, 'other') : f.home });
         } finally {
             await f.cleanup();
         }
@@ -115,7 +115,7 @@ test.skipIf(process.platform === 'win32')('a stale preview cannot follow the she
         const preview = await f.preview();
         f.queuedInput('read -k 1 value; print -r -- "$value" > consumed\r');
         await waitFor(() => f.session.shellPrompt.snapshot() === null, 'ZLE exit');
-        expect(await f.session.shellPrompt.workingDirectory()).toEqual({ state: 'unknown' });
+        expect(await f.session.shellPrompt.inspect()).toBeNull();
         await expect(f.prepare.prepare('owner', preview.targets[0]!.token, f.client)).rejects.toThrow();
         await expect(access(join(f.home, 'consumed'))).rejects.toThrow();
         f.manager.write('shell', 'X', 'person');
@@ -150,7 +150,7 @@ zle -N zle-line-init
             await f.ready();
             f.manager.write('shell', command + '\r', 'person');
             await waitForAsync(async () => (await readFile(join(f.home, 'editor-context'), 'utf8')).trim() === context, 'secondary editor entering', 1000);
-            expect(await f.session.shellPrompt.workingDirectory()).toEqual({ state: 'unknown' });
+            expect(await f.session.shellPrompt.inspect()).toBeNull();
             expect((await f.preview()).targets).toEqual([]);
             expect(await f.session.plainText()).not.toContain('echo chosen');
         } finally {

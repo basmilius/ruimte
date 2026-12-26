@@ -1,23 +1,8 @@
 import { applyPlanOps } from '@adecore/plan';
 import { ActionRefusal } from '@ruimte/actions';
 import type { Plan, PlanPersonOp } from '@ruimte/contracts';
-import { usePlans } from '@/plan/plans';
-import { endpointKey } from '@/state/keys';
+import { findPlan, usePlans } from '@/plan/plans';
 import { TransportError, type Transport } from '@/transport-api/transport';
-
-/* What a plan write needs of the stores, so a test hands in its own. */
-export interface PlanWriteSink {
-    current(endpointId: string, chatId: string, planId: string): Plan | undefined;
-    put(endpointId: string, chatId: string, plan: Plan): void;
-    /* Puts the plan back over the tick it showed, at the rev it had, older than that tick. */
-    restore(endpointId: string, chatId: string, plan: Plan): void;
-}
-
-const storeSink: PlanWriteSink = {
-    current: (endpointId, chatId, planId) => usePlans.getState().byChat[endpointKey(endpointId, chatId)]?.find((plan) => plan.id === planId),
-    put: (endpointId, chatId, plan) => usePlans.getState().putPlan(endpointId, chatId, plan),
-    restore: (endpointId, chatId, plan) => usePlans.getState().restorePlan(endpointId, chatId, plan)
-};
 
 /*
  * A person's changes to a plan. The tick shows at once, from the same rules the daemon runs, and the
@@ -26,16 +11,10 @@ const storeSink: PlanWriteSink = {
  */
 export class PlanClient {
     private readonly transport: (endpointId: string) => Pick<Transport, 'request'> | null;
-    private readonly sink: PlanWriteSink;
     private readonly now: () => string;
 
-    constructor(
-        transport: (endpointId: string) => Pick<Transport, 'request'> | null,
-        sink: PlanWriteSink = storeSink,
-        now: () => string = () => new Date().toISOString()
-    ) {
+    constructor(transport: (endpointId: string) => Pick<Transport, 'request'> | null, now: () => string = () => new Date().toISOString()) {
         this.transport = transport;
-        this.sink = sink;
         this.now = now;
     }
 
@@ -44,22 +23,22 @@ export class PlanClient {
         if (transport === null) {
             throw new ActionRefusal('offline', 'The machine of this project is not connected.');
         }
-        const before = this.sink.current(endpointId, chatId, planId);
-        if (before === undefined) {
+        const before = findPlan(endpointId, chatId, planId);
+        if (!before) {
             throw new ActionRefusal('plan-not-found', `This chat has no plan ${planId}.`);
         }
         const local = applyPlanOps(before, ops, { actor: 'person', now: this.now() });
         if (!local.ok) {
             throw new ActionRefusal(local.code, local.message);
         }
-        this.sink.put(endpointId, chatId, local.plan);
+        usePlans.getState().putPlan(endpointId, chatId, local.plan);
         try {
             const { plan } = await transport.request('plan.apply', { chatId, planId, ops });
-            this.sink.put(endpointId, chatId, plan);
+            usePlans.getState().putPlan(endpointId, chatId, plan);
             return plan;
         } catch (error) {
-            if (this.sink.current(endpointId, chatId, planId) === local.plan) {
-                this.sink.restore(endpointId, chatId, before);
+            if (findPlan(endpointId, chatId, planId) === local.plan) {
+                usePlans.getState().restorePlan(endpointId, chatId, before);
             }
             throw error instanceof TransportError ? new ActionRefusal(error.code, error.message) : error;
         }

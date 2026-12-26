@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { CodedError } from '@adecore/agents';
+import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import {
@@ -64,7 +65,7 @@ export class CustomLanguageServers {
     private damaged = false;
     /* Extensions whose servers were removed while the file may still hold them. */
     private readonly retired = new Set<string>();
-    private writing: Promise<unknown> = Promise.resolve();
+    private readonly writes = new Serializer();
 
     constructor(options: { path: string; resolve?: ResolveCommand }) {
         this.path = options.path;
@@ -136,11 +137,9 @@ export class CustomLanguageServers {
     async saveFor(extension: string, input: CustomLanguageServerInput): Promise<CustomLanguageServer> {
         this.assertWritable();
 
-        const name = input.name.trim();
-
         return this.mutate((servers) => {
             // A person made it theirs, so loading the extension again neither changes it nor adds a second.
-            const approved = listed(servers).find((server) => server.extension === undefined && server.name === name);
+            const approved = listed(servers).find((server) => server.extension === undefined && server.name === input.name);
 
             if (approved !== undefined) {
                 return { next: null, result: approved };
@@ -148,7 +147,7 @@ export class CustomLanguageServers {
 
             this.assertRunnable(input);
 
-            const known = servers.find((server) => server.extension === extension && server.name === name);
+            const known = servers.find((server) => server.extension === extension && server.name === input.name);
             const server = serverOf(input, known?.id ?? newServerId(), extension);
 
             return { next: replaced(servers, server), result: server };
@@ -201,15 +200,15 @@ export class CustomLanguageServers {
 
     private assertRunnable(input: CustomLanguageServerInput): void {
         for (const pattern of input.patterns) {
-            if (!isValidFilePattern(pattern.trim())) {
+            if (!isValidFilePattern(pattern)) {
                 throw new CustomServerError(LANGUAGE_ERROR_CODES.invalidServer, `${pattern} is not a file pattern`);
             }
         }
 
-        if (this.resolve(input.command.trim()) === null) {
+        if (this.resolve(input.command) === null) {
             throw new CustomServerError(
                 LANGUAGE_ERROR_CODES.invalidServer,
-                `${input.command.trim()} is not an executable on this machine. Give an absolute path, or a command that is on the PATH Ruimte runs with.`
+                `${input.command} is not an executable on this machine. Give an absolute path, or a command that is on the PATH Ruimte runs with.`
             );
         }
     }
@@ -226,7 +225,7 @@ export class CustomLanguageServers {
      * retired server is gone from it at once; the next write that lands leaves it out of the file too.
      */
     private mutate<T>(change: (servers: StoredServer[]) => { next: StoredServer[] | null; result: T }): Promise<T> {
-        const run = this.writing.then(async () => {
+        return this.writes.run(async () => {
             const { next, result } = change(this.active());
 
             if (next !== null) {
@@ -238,9 +237,6 @@ export class CustomLanguageServers {
 
             return result;
         });
-        this.writing = run.catch(() => undefined);
-
-        return run;
     }
 }
 
@@ -252,12 +248,12 @@ function serverOf(input: CustomLanguageServerInput, id: string, extension: strin
     return {
         id,
         ...(extension === undefined ? {} : { extension }),
-        name: input.name.trim(),
-        command: input.command.trim(),
+        name: input.name,
+        command: input.command,
         args: [...input.args],
         env: { ...input.env },
-        languages: [...new Set(input.languages.map((language) => language.trim().toLowerCase()))],
-        patterns: [...new Set(input.patterns.map((pattern) => pattern.trim()))],
+        languages: [...new Set(input.languages.map((language) => language.toLowerCase()))],
+        patterns: [...new Set(input.patterns)],
         ...(input.initializationOptions === undefined ? {} : { initializationOptions: input.initializationOptions }),
         ...(input.projects === undefined || input.projects.length === 0 ? {} : { projects: [...new Set(input.projects)] })
     };

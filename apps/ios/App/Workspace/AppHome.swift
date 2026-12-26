@@ -5,7 +5,7 @@ import UIKit
 
 struct AppHome: View {
     @Bindable var runtime: AppRuntime
-    @State private var projects = UnifiedProjects()
+    @State private var projects: UnifiedProjects
     @State private var window: UIWindow?
     @State private var settings = false
     @State private var addingMachine = false
@@ -84,17 +84,9 @@ struct AppHome: View {
             projects.reconcile(runtime: runtime)
             now.reconcile(runtime: runtime)
         }
-        .onChange(of: now.entries) { _, entries in
-            if now.loaded {
-                ProjectWidgetRecorder.record(entries)
-                ChatTargetRecorder.record(now)
-                NotificationSounds.recordNodes(
-                    entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
-            }
-        }
-        .onChange(of: now.board) { _, board in
-            if now.loaded { NeedsYouWidgetRecorder.record(board) }
-        }
+        .onChange(of: now.entries) { recordNow() }
+        // A machine whose last project closed while this phone was away answers without changing the entries.
+        .onChange(of: now.unheard) { recordNow() }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
         .modifier(
             AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
@@ -111,7 +103,7 @@ struct AppHome: View {
                 runtime.notifications.openActivityURL(url)
             }
         }
-        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        .preferredColorScheme(appearance.colorScheme)
         .onChange(of: runtime.account?.id) { _, _ in
             router = PhoneRouter()
             padRouter = PadRouter()
@@ -139,16 +131,25 @@ struct AppHome: View {
             if current == .active {
                 Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
                 // A quiet board changes nothing, and its widget would look older than it is.
-                if now.loaded { NeedsYouWidgetRecorder.record(now.board) }
+                if now.loaded { NeedsYouWidgetRecorder.record(now) }
             }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
         .onDisappear {
             projects.stop()
             now.stop()
-            runtime.voice.sceneClosed(sceneID)
+            runtime.voice.stop(scene: sceneID)
             runtime.connections.setScene(sceneID, foreground: false)
         }
+    }
+
+    private func recordNow() {
+        guard now.loaded else { return }
+        ProjectWidgetRecorder.record(now)
+        NeedsYouWidgetRecorder.record(now)
+        ChatTargetRecorder.record(now)
+        NotificationSounds.recordNodes(
+            now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)
     }
 
     private var voicePanel: Binding<Bool> {
@@ -276,16 +277,13 @@ private struct ProjectMachineGlyph: View {
 
 private struct ProjectHomeGlyph: View {
     let summary: ProjectSummary
-    private var initial: String {
-        if case .initial(let icon) = summary.icon { return icon.value }
-        return String(summary.name.prefix(1)).uppercased()
-    }
+
     var body: some View {
         Group {
             if case .lucide(let icon) = summary.icon {
                 LucideIcon(name: icon.value, size: 20).foregroundStyle(MobileStyle.accent)
             } else {
-                Text(initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
+                Text(summary.initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
             }
         }
         .frame(width: 32, height: 32)
@@ -293,7 +291,8 @@ private struct ProjectHomeGlyph: View {
     }
 }
 
-private struct PresentationWindow: UIViewRepresentable {
+/// Reports the window it stands in, which SwiftUI does not name.
+struct PresentationWindow: UIViewRepresentable {
     let found: (UIWindow?) -> Void
     func makeUIView(context: Context) -> Reader {
         let view = Reader()

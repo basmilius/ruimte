@@ -97,7 +97,6 @@
     "copyHere": {
         "action": "Copy to this machine",
         "copying": "Copying",
-        "tip": "Keeps a copy in Output of {{project}} here.",
         "copied": "Copied to this machine",
         "copiedDetail": "In Output of {{project}}.",
         "failed": "Not copied",

@@ -1,10 +1,6 @@
 import { extname } from 'node:path';
-import type { DeviceAction } from '@ruimte/contracts';
+import { DEVICE_MEDIA_IMAGES, DEVICE_MEDIA_VIDEOS, type DeviceAction } from '@ruimte/contracts';
 import { DeviceError } from './device-error.ts';
-
-/* What the photos app of either platform imports. */
-const MEDIA_IMAGES: readonly string[] = ['.png', '.jpg', '.jpeg', '.heic', '.gif'];
-const MEDIA_VIDEOS: readonly string[] = ['.mp4', '.mov'];
 
 /* The paths on the machine a device action reads, which the daemon checks before any backend sees them. */
 export function actionPaths(action: DeviceAction): string[] {
@@ -29,10 +25,10 @@ export function requireExtension(path: string, allowed: readonly string[], takes
 
 export function requireMedia(paths: readonly string[]): void {
     for (const path of paths) {
-        requireExtension(path, [...MEDIA_IMAGES, ...MEDIA_VIDEOS], 'png, jpg, jpeg, heic, gif, mp4 or mov');
+        requireExtension(path, [...DEVICE_MEDIA_IMAGES, ...DEVICE_MEDIA_VIDEOS], 'png, jpg, jpeg, heic, gif, mp4 or mov');
     }
 }
 
 export function isVideo(path: string): boolean {
-    return MEDIA_VIDEOS.includes(extname(path).toLowerCase());
+    return DEVICE_MEDIA_VIDEOS.includes(extname(path).toLowerCase());
 }

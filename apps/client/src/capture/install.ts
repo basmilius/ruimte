@@ -7,8 +7,6 @@ import { openCapturePicker } from '@/capture/picker-state';
 import { provideCaptureServices, type CaptureSources } from '@/capture/ports';
 import { captureRecorder } from '@/capture/recorder';
 import { aimAtPoint, aimRect, labelOf, openerFor, screenshotOf } from '@/capture/sources/sources';
-import { desktop } from '@/desktop/bridge';
-import { IS_STATION } from '@/station';
 
 /* The sources of this window, each opened with the settings a person has at the moment they start. */
 const liveSources: CaptureSources = {
@@ -34,13 +32,9 @@ export function installCapture(): void {
 }
 
 /*
- * The recorder, the sources and where a screenshot goes, for a window with a shell; `wiring` calls it once
- * at boot. A window without one (Station, a browser tab) gets none, so nothing offers a capture there.
+ * The recorder, the sources and where a screenshot goes. `wiring` calls it once at boot, and only in a
+ * window with a shell: without one (Station, a browser tab) nothing offers a capture.
  */
 export function installCaptureServices(): void {
-    if (IS_STATION || desktop() === null) {
-        return;
-    }
-
     provideCaptureServices({ recorder: captureRecorder(), sources: liveSources, output: captureOutput() });
 }

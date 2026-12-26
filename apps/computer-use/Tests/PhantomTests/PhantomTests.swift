@@ -1,7 +1,7 @@
 import AppKit
 import ComputerUseCore
 import Foundation
-import Phantom
+@testable import Phantom
 import Testing
 
 struct OutlineTests {
@@ -21,12 +21,12 @@ struct OutlineTests {
     }
 
     @Test func pointsAreSpreadEvenlyAlongTheOutline() {
-        let points = PhantomForm.finger.outline.points
+        // A circle, since a corner would cut one of the steps.
+        let points = PhantomOutline.sample(CGPath(ellipseIn: CGRect(x: -6, y: -6.5, width: 20, height: 20), transform: nil)).points
         let gaps = points.indices.map { index in
             let next = points[(index + 1) % points.count]
             return hypot(next.x - points[index].x, next.y - points[index].y)
         }
-        // A chord over a curve is a little shorter than its arc; corners cut a step shorter still.
         #expect(gaps.max()! - gaps.min()! < 0.05)
     }
 
@@ -107,17 +107,15 @@ struct MarkPlacementTests {
 }
 
 struct LookTests {
-    @Test func colorSitsOnlyInTheSigns() {
-        for state in PhantomState.allCases {
-            let look = PhantomLook.of(state)
-            if look.tone != nil {
-                #expect(look.glyph != nil || look.mark != nil, "\(state)")
-            }
+    @Test func aStateWithASignKeepsTheArrowAndPutsItInADisc() {
+        let signs: [(PhantomState, PhantomDisc)] = [(.think, .dots), (.waiting, .waiting), (.permission, .permission), (.error, .alert), (.paused, .paused), (.done, .done)]
+        for (state, sign) in signs {
+            #expect(PhantomLook.of(state).form == .arrow, "\(state)")
+            #expect(PhantomLook.of(state).mark == .disc(sign), "\(state)")
         }
-        #expect(PhantomLook.of(.error).mark == .disc(.alert))
-        for state in [PhantomState.think, .waiting, .permission, .paused] {
-            #expect(PhantomLook.of(state).form == .arrow, "\(state) keeps the arrow and puts its sign in a disc")
-        }
+    }
+
+    @Test func draggingAndTypingChangeTheForm() {
         #expect(PhantomLook.of(.drag).form == .hand)
         #expect(PhantomLook.of(.type).form == .beam)
     }
@@ -132,10 +130,10 @@ struct MenuBarTests {
 
     @Test func theHeadWidensForALongTitleAndKeepsItsTileAtTheTop() {
         let head = MenuHeadView()
-        head.update(title: "Ruimte is using Mail", line: "Reading the inbox · 2:14", state: .think)
+        head.update(title: "Ruimte is using Mail", line: "Reading the inbox · 2:14")
         let narrow = head.frame.size
         #expect(narrow.width == 260)
-        head.update(title: "Ruimte is using Microsoft Outlook in the background, all afternoon", line: "Ready · 2:15", state: .idle)
+        head.update(title: "Ruimte is using Microsoft Outlook in the background, all afternoon", line: "Ready · 2:15")
         #expect(head.frame.width > narrow.width)
         #expect(head.frame.height == narrow.height)
     }
@@ -157,6 +155,8 @@ struct SnapshotTests {
         let image = try #require(PhantomSnapshot.state(.idle, options: options))
         let pixel = try #require(Self.pixel(image, x: 66 + 6, y: 48 + 6))
         #expect(pixel.red < 0.2 && pixel.green < 0.2 && pixel.blue < 0.2)
+        let corner = try #require(Self.pixel(image, x: 159, y: 119))
+        #expect(corner.red > 0.9 && corner.green > 0.9 && corner.blue > 0.9)
     }
 
     static func pixel(_ image: CGImage, x: Int, y: Int) -> (red: CGFloat, green: CGFloat, blue: CGFloat)? {

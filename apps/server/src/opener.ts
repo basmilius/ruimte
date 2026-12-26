@@ -67,23 +67,6 @@ export function openerOf(stored: string): Opener {
     return { kind: 'node', id: stored };
 }
 
-export function storedOpener(opener: Opener): string {
-    switch (opener.kind) {
-        case 'node':
-            return opener.id;
-        case 'routine':
-            return routineOpener(opener.id);
-        case 'voice':
-            return voiceOpener(opener.sessionId);
-        case 'peer':
-            return peerOpener(opener.machineId, opener.parentId);
-        case 'extension':
-            return extensionOpener(opener.id);
-        case 'external':
-            return externalActorId(opener.credentialId);
-    }
-}
-
 /* Whether no project places the opener on a canvas: every kind but a node. */
 export function isPlaceless(opener: Opener): boolean {
     return opener.kind !== 'node';

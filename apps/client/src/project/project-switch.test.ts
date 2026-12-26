@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { TransportError } from '@/transport-api/transport';
+import { settleAll } from '../../testing/settle';
 import { ProjectSwitch, REVEAL_DELAY_MS, type SwitchClock, type SwitchContext, type SwitchRun, type SwitchTarget } from './project-switch';
 
 function fakeClock(): SwitchClock & { advance(ms: number): void } {
@@ -50,13 +51,7 @@ function controlledRun() {
     return { run, log, connect: (failure?: string) => connected(failure), open: (failure?: string) => opened(failure) };
 }
 
-const target: SwitchTarget = { endpointId: 'studio', summary: null, folder: null, name: null };
-
-async function flush(): Promise<void> {
-    for (let i = 0; i < 5; i += 1) {
-        await Promise.resolve();
-    }
-}
+const target: SwitchTarget = { endpointId: 'studio', summary: null, folder: null };
 
 describe('switching to a project', () => {
     test('a switch that finishes within the delay never shows anything', async () => {
@@ -69,7 +64,7 @@ describe('switching to a project', () => {
         expect(projectSwitch.state).toEqual({ kind: 'connecting', target, visible: false });
 
         connect();
-        await flush();
+        await settleAll();
         open();
 
         expect(await outcome).toBe('done');
@@ -90,7 +85,7 @@ describe('switching to a project', () => {
         clock.advance(1);
         expect(projectSwitch.state).toMatchObject({ kind: 'connecting', visible: true });
         connect();
-        await flush();
+        await settleAll();
         expect(projectSwitch.state).toMatchObject({ kind: 'opening', visible: true });
         open();
         expect(await outcome).toBe('done');
@@ -104,7 +99,7 @@ describe('switching to a project', () => {
         void projectSwitch.start(target, () => run);
         clock.advance(200);
         connect();
-        await flush();
+        await settleAll();
         expect(projectSwitch.state).toMatchObject({ kind: 'opening', visible: false });
         clock.advance(100);
         expect(projectSwitch.state).toMatchObject({ kind: 'opening', visible: true });
@@ -160,10 +155,10 @@ describe('switching to a project', () => {
         const outcome = projectSwitch.start(target, () => run);
         clock.advance(REVEAL_DELAY_MS);
         connect();
-        await flush();
+        await settleAll();
         projectSwitch.cancel();
         expect(projectSwitch.state).toEqual({ kind: 'returning', target, visible: true });
-        await flush();
+        await settleAll();
         expect(log).toEqual(['connect', 'open']);
         open();
         expect(await outcome).toBe('cancelled');
@@ -177,7 +172,7 @@ describe('switching to a project', () => {
         let made = 0;
         const first = projectSwitch.start(target, () => runs[made++]!.run);
         runs[0]!.connect();
-        await flush();
+        await settleAll();
         runs[0]!.open('The project folder is gone');
         expect(await first).toBe('failed');
         expect(projectSwitch.state).toEqual({ kind: 'failed', target, reason: 'The project folder is gone', step: 'opening' });
@@ -185,7 +180,7 @@ describe('switching to a project', () => {
         expect(made).toBe(2);
         expect(projectSwitch.state).toMatchObject({ kind: 'connecting', target });
         runs[1]!.connect();
-        await flush();
+        await settleAll();
         runs[1]!.open();
         expect(await second).toBe('done');
         expect(runs.map((entry) => entry.log)).toEqual([
@@ -200,7 +195,7 @@ describe('switching to a project', () => {
         const { run, log, connect, open } = controlledRun();
         const outcome = projectSwitch.start(target, () => run);
         connect();
-        await flush();
+        await settleAll();
         open('That folder is gone');
         expect(await outcome).toBe('failed');
         const going = projectSwitch.back();
@@ -215,7 +210,7 @@ describe('switching to a project', () => {
         const projectSwitch = new ProjectSwitch(clock);
         const first = controlledRun();
         const second = controlledRun();
-        const other: SwitchTarget = { endpointId: 'attic', summary: null, folder: null, name: null };
+        const other: SwitchTarget = { endpointId: 'attic', summary: null, folder: null };
         const firstOutcome = projectSwitch.start(target, () => first.run);
         clock.advance(REVEAL_DELAY_MS);
         const secondOutcome = projectSwitch.start(other, () => second.run);
@@ -223,7 +218,7 @@ describe('switching to a project', () => {
         expect(first.log).toEqual(['connect']);
         expect(projectSwitch.state).toEqual({ kind: 'connecting', target: other, visible: false });
         second.connect();
-        await flush();
+        await settleAll();
         second.open();
         expect(await secondOutcome).toBe('done');
         expect(projectSwitch.state).toEqual({ kind: 'idle' });

@@ -9,7 +9,7 @@ import type { ProjectState } from '@/state/project';
 
 /*
  * The stores of the open project. A window shows one project, so the app holds one set on module
- * level; a test that wants isolation makes a set of its own (`createWorkspaceStores`). The types come
+ * level; a test that wants isolation makes its own (`testing/workspace-stores.ts`). The types come
  * in type-only, so nothing here imports a store at runtime and the store modules can import this one.
  */
 export interface WorkspaceStores {

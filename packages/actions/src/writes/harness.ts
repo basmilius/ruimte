@@ -75,7 +75,7 @@ function describeWrite<Name extends ActionName>(name: Name, writeCase: WriteCase
                 const host = fakeHost();
                 const registry = new ActionRegistry<Context>(host.handlers);
                 const result: unknown = await registry.execute(name, writeCase.input, call(kind));
-                expect(result).toEqual({ status: 'completed', action: name, output: sampleOf(definition.output as z.ZodType) });
+                expect(result).toEqual({ status: 'completed', action: name, output: sampleOf(definition.output) });
                 expect(host.calls).toEqual([{ action: name, input: writeCase.input, actor: actor(kind), context: CONTEXT, confirmed: false }]);
             }
         });

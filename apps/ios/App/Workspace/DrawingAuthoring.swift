@@ -118,14 +118,21 @@ enum DrawingTool: String, CaseIterable, Identifiable {
 }
 
 enum DrawingGeometry {
-    static func box(_ element: JSONValue, rotated: Bool = true) -> CGRect {
+    static func box(_ element: JSONValue) -> CGRect {
         let rect = CGRect(
             x: element.number("x"), y: element.number("y"), width: element.number("w"), height: element.number("h")
         ).standardized
-        guard rotated, element.number("angle") != 0 else { return rect }
+        guard element.number("angle") != 0 else { return rect }
         let pivot = center(of: element)
         let points = corners(rect).map { rotate($0, around: pivot, angle: element.number("angle")) }
         return bounds(points)
+    }
+    /// The points of a line or stroke, relative to the element's own corner.
+    static func points(_ element: JSONValue) -> [CGPoint] {
+        element.list("points").compactMap { value in
+            guard let row = value.arrayValue, row.count >= 2 else { return nil }
+            return CGPoint(x: row[0].numberValue ?? 0, y: row[1].numberValue ?? 0)
+        }
     }
     static func center(of element: JSONValue) -> CGPoint {
         CGPoint(x: element.number("x") + element.number("w") / 2, y: element.number("y") + element.number("h") / 2)
@@ -243,10 +250,7 @@ enum DrawingGeometry {
         let point = rotate(point, around: center(of: element), angle: -element.number("angle"))
         let local = CGPoint(x: point.x - element.number("x"), y: point.y - element.number("y"))
         if ["freehand", "line"].contains(element.text("kind")) {
-            let points = element.list("points").compactMap { value -> CGPoint? in
-                guard let row = value.arrayValue, row.count >= 2 else { return nil }
-                return CGPoint(x: row[0].numberValue ?? 0, y: row[1].numberValue ?? 0)
-            }
+            let points = points(element)
             if points.count == 1 { return hypot(local.x - points[0].x, local.y - points[0].y) <= tolerance }
             return zip(points, points.dropFirst()).contains { start, end in
                 let dx = end.x - start.x

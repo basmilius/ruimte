@@ -5,6 +5,8 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ExtensionManifest } from '@ruimte/contracts';
+import { NO_MACHINE } from '../testing/extensions.ts';
+import { turnOver } from '../testing/settle.ts';
 import { ExtensionHost, type ExtensionHostFiles } from './extension-host.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
 
@@ -12,7 +14,7 @@ import type { ExtensionStore, StoredExtension } from './store.ts';
 const MAX_IDLE_TURNS = 200;
 const DRAIN_IDLE_TURNS = 20;
 
-export interface Hold {
+interface Hold {
     label: string;
     subject: string;
     release(): void;
@@ -80,10 +82,6 @@ class Gates {
     }
 }
 
-export function turnOver(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 /* A `server/` that does what the host tells it only once the test lets its steps go. */
 class GatedChild extends EventEmitter {
     readonly stdin = new PassThrough();
@@ -105,9 +103,18 @@ class GatedChild extends EventEmitter {
         this.stdin.setEncoding('utf8');
         this.stdin.on('data', (chunk: string) => {
             for (const line of chunk.split('\n').filter((each) => each !== '')) {
-                const message = JSON.parse(line) as { type: string };
+                const message = JSON.parse(line) as { type: string; id: number };
 
                 this.told.push(message);
+
+                // Answered once the test lets it, with the number of the call.
+                if (message.type === 'call') {
+                    void this.gates.hold('process.answer', id, () => {
+                        if (!this.killed) {
+                            this.say({ type: 'result', id: message.id, result: message.id });
+                        }
+                    });
+                }
 
                 if (this.killed && message.type === 'event') {
                     this.toldAfterKill.push(line);
@@ -250,6 +257,7 @@ export class GatedHost {
         };
 
         this.host = new ExtensionHost({
+            ...NO_MACHINE,
             store: store as unknown as ExtensionStore,
             files,
             now: () => 0,
@@ -303,20 +311,6 @@ export class GatedHost {
 
             this.plans.get(id)?.onLoad?.(child);
             child.say({ type: 'ready' });
-        });
-        // A call is answered once the test lets it, with the number of the call.
-        child.stdin.on('data', (chunk: string) => {
-            for (const line of chunk.split('\n').filter((each) => each !== '')) {
-                const message = JSON.parse(line) as { type: string; id: number };
-
-                if (message.type === 'call') {
-                    void this.gates.hold('process.answer', id, () => {
-                        if (!child.killed) {
-                            child.say({ type: 'result', id: message.id, result: message.id });
-                        }
-                    });
-                }
-            }
         });
 
         return child;

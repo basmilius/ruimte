@@ -1,13 +1,9 @@
-import { z } from 'zod';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, stringList } from '@/state/stored-json';
 
 /* Five fills the first screen of an empty palette without pushing "Jump to" out of sight. */
 export const RECENT_LIMIT = 5;
 
-const storedRecents = storedJson(
-    'ruimte.palette.recents',
-    z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'))
-);
+const storedRecents = storedJson('ruimte.palette.recents', stringList);
 
 /* Ids only: a command's label and what it does are rebuilt from `appCommands()` every time, so a
    remembered row can never run something that has since changed. */

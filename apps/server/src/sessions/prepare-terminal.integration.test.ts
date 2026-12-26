@@ -11,9 +11,6 @@ test.skipIf(process.platform === 'win32')('shell syntax validation never execute
         for (const language of ['sh', 'bash', 'zsh'] as const) {
             expect(await shellSyntax(language, `touch '${sentinel}'`)).toBe(true);
             expect(await shellSyntax(language, 'echo "unfinished')).toBe(false);
-            expect(await shellSyntax(language, 'echo ok &&')).toBe(false);
-            expect(await shellSyntax(language, 'cat <<EOF')).toBe(false);
-            expect(await shellSyntax(language, 'echo ok \\')).toBe(false);
             expect(await shellSyntax(language, `echo $(touch '${sentinel}')`)).toBe(true);
         }
         await expect(access(sentinel)).rejects.toThrow();

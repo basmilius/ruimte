@@ -7,7 +7,7 @@ import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { RuimteMark } from '@/ui/RuimteMark';
 import { barOf, type Bar } from './bars';
 import { diskOf, formatBytes, formatPercent, formatRate } from './format';
-import type { OutlineProject, Totals } from './outline';
+import { sumOf, type OutlineProject, type Totals } from './outline';
 
 /* As wide as the logos beside it. */
 const SWATCH = 'size-3 shrink-0 rounded-xs';
@@ -76,11 +76,7 @@ export function ProcessBars({
     const nameOf = (key: string): string => projects.find((project) => keyOf(project) === key)?.summary?.name ?? t('processes.ruimteItself');
     const partsOf = (measure: (totals: Totals) => number | null) =>
         projects.map((project) => ({ key: keyOf(project), color: project.summary?.color ?? null, value: measure(project.totals) }));
-    const sum = (measure: (totals: Totals) => number | null): number | null =>
-        projects.reduce<number | null>((total, project) => {
-            const value = measure(project.totals);
-            return value === null ? total : (total ?? 0) + value;
-        }, null);
+    const ruimte = sumOf(projects);
     const cpuShare = (totals: Totals): number | null => (totals.cpu === null ? null : totals.cpu / machine.cores);
     const machineDisk = diskOf(machine);
 
@@ -89,7 +85,7 @@ export function ProcessBars({
             <UsageBar
                 label={t('processes.column.cpu')}
                 headline={formatPercent(machine.cpu)}
-                ruimte={formatPercent(sum(cpuShare))}
+                ruimte={formatPercent(cpuShare(ruimte))}
                 bar={barOf(partsOf(cpuShare), machine.cpu, 100)}
                 nameOf={nameOf}
                 format={formatPercent}
@@ -97,7 +93,7 @@ export function ProcessBars({
             <UsageBar
                 label={t('processes.column.memory')}
                 headline={t('processes.memoryHeadline', { used: formatBytes(machine.memoryUsed), total: formatBytes(machine.memoryTotal) })}
-                ruimte={formatBytes(sum((totals) => totals.memory))}
+                ruimte={formatBytes(ruimte.memory)}
                 bar={barOf(
                     partsOf((totals) => totals.memory),
                     machine.memoryUsed,
@@ -115,7 +111,7 @@ export function ProcessBars({
                     </Tooltip>
                 }
                 headline={formatRate(machineDisk)}
-                ruimte={formatRate(sum((totals) => totals.disk))}
+                ruimte={formatRate(ruimte.disk)}
                 bar={barOf(
                     partsOf((totals) => totals.disk),
                     machineDisk,

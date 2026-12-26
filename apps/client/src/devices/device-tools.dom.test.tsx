@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { button, buttonWithText } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { button, buttonWithText, typeInto } from '../../testing/dom-helpers';
+import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
-const PIXEL: ProjectView = { kind: 'device', id: 'pixel', name: FAKE_EMULATOR.name, device: referenceOf(FAKE_EMULATOR) };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
+const PIXEL: ProjectView = { kind: 'device', id: 'pixel', name: FAKE_EMULATOR.name, device: deviceReferenceOf(FAKE_EMULATOR) };
 
 let machine: FakeMachine;
 let devices: FakeDevices;
@@ -113,11 +113,7 @@ describe('the status bar, biometrics and permissions of a device', () => {
         await until(() => machine.requests('device.action').length === 2);
         const permissions = [...document.body.querySelectorAll('section')].find((section) => section.querySelector('h3')?.textContent === 'Permissions')!;
         const appField = permissions.querySelector<HTMLInputElement>('input')!;
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(appField, 'com.example.app');
-            appField.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(appField, 'com.example.app');
         await clickOn(buttonWithText('Grant all'));
         await until(() => machine.requests('device.action').length === 3);
 
@@ -126,6 +122,26 @@ describe('the status bar, biometrics and permissions of a device', () => {
             { action: 'biometric', sensor: 'face', event: 'match' },
             { action: 'setAllPermissions', appId: 'com.example.app', decision: 'grant' }
         ]);
+    });
+});
+
+describe('a link sent to a device', () => {
+    test('stays in its field while the device refuses it, and goes once it opened', async () => {
+        machine.answer('device.action', () => {
+            throw new Error('No app opens this link');
+        });
+        await openTools(PHONE);
+        const field = document.body.querySelector<HTMLInputElement>('input[placeholder^="https"]')!;
+        await until(() => !field.disabled);
+        await typeInto(field, 'https://example.com/a/long/path');
+
+        await clickOn(buttonWithText('Open'));
+        await until(() => document.body.textContent!.includes('No app opens this link') && !field.disabled);
+        expect(field.value).toBe('https://example.com/a/long/path');
+
+        machine.answer('device.action', ({ backendId, platform, deviceId }) => ({ backendId, platform, deviceId, settings: {} }));
+        await clickOn(buttonWithText('Open'));
+        await until(() => field.value === '');
     });
 });
 
@@ -183,11 +199,7 @@ describe('the camera of a simulator', () => {
         const camera = [...document.body.querySelectorAll('section')].find((section) => section.querySelector('h3')?.textContent === 'Camera')!;
         expect(camera.querySelector<HTMLButtonElement>('button')?.disabled).toBe(true);
         const appField = camera.querySelector<HTMLInputElement>('input')!;
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(appField, 'com.example.scan');
-            appField.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(appField, 'com.example.scan');
 
         await clickOn(buttonWithText('Test pattern'));
         await until(() => machine.requests('device.action').length === 1);
@@ -234,6 +246,21 @@ describe('capturing a device', () => {
 
         expect(machine.requests('device.record').map((request) => request.mode)).toEqual(['start', 'stop']);
         expect(downloads[0]).toMatch(/^Pixel 9 .*\.mp4$/);
+        expect(recordingBadge()).toBeNull();
+    });
+
+    test('a stop that never reached the machine leaves the recording on the screen', async () => {
+        await openTools(PIXEL);
+        await clickOn(buttonWithText('Record'));
+        await until(() => button('Stop recording') !== null);
+
+        await act(async () => machine.drop());
+        await clickOn(button('Stop recording'));
+        await act(async () => machine.reopen());
+        expect(recordingBadge()).not.toBeNull();
+
+        await clickOn(button('Stop recording'));
+        await until(() => downloads.length === 1);
         expect(recordingBadge()).toBeNull();
     });
 

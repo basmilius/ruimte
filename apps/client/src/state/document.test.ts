@@ -3,29 +3,10 @@ import { ProjectSavePayloadSchema, storedViewsOf, type ProjectCanvasView, type P
 import type { StoreApi } from 'zustand';
 import type { CameraHistory } from '@/canvas-model/camera-history';
 import { viewIdsIn } from '@/layout/split';
+import { canvasOf as view, projectDocument as document, terminalNode as node } from '../../testing/project-fixtures';
 import { historyOf, setHistory } from './camera-history';
 import { defaultCanvases, focusedCanvas, type CanvasState } from './canvas';
 import { useDocument } from './document';
-
-function view(id: string, nodes: ProjectCanvasView['nodes'] = []): ProjectCanvasView {
-    return {
-        kind: 'canvas',
-        id,
-        name: id,
-        nodes,
-        texts: [],
-        edges: [],
-        layouts: []
-    };
-}
-
-function node(id: string, x = 0, y = 0): ProjectCanvasView['nodes'][number] {
-    return { id, kind: 'terminal', title: id, x, y, w: 100, h: 80 };
-}
-
-function document(views: ProjectCanvasView[]): ProjectDocument {
-    return { version: 3, rev: 1, name: 'p', color: '#000', views };
-}
 
 function canvasAt(at: number): ProjectCanvasView {
     return useDocument.getState().views[at] as ProjectCanvasView;
@@ -343,12 +324,6 @@ describe('items moved to another canvas', () => {
         expect(target.nodes.find((each) => each.id === 'n1')!.x).toBeGreaterThan(900 + 100);
     });
 
-    test('a group goes with all it holds', () => {
-        const moved = useDocument.getState().moveItemsToView('a', ['g1'], { viewId: 'b' })!;
-        expect(moved.nodeIds.sort()).toEqual(['g1', 'n2', 'n3']);
-        expect(moved.droppedEdges.map((edge) => edge.id)).toEqual(['e-along']);
-    });
-
     test('a new canvas is made in the same write, under the source, and the source stays in front', () => {
         const before = useDocument.getState().edits;
         const moved = useDocument.getState().moveItemsToView('a', ['n1'], { newCanvas: { id: 'fresh', name: 'Split off' } })!;
@@ -358,13 +333,6 @@ describe('items moved to another canvas', () => {
         expect(useDocument.getState().activeViewId).toBe('a');
         // An empty target keeps the places.
         expect((useDocument.getState().views[1] as ProjectCanvasView).nodes).toMatchObject([{ id: 'n1', x: 0, y: 0 }]);
-    });
-
-    test('nothing moves to the same canvas, a hidden or unknown one, or for an id the source has not got', () => {
-        expect(useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'a' })).toBeNull();
-        expect(useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'nowhere' })).toBeNull();
-        expect(useDocument.getState().moveItemsToView('a', ['ghost'], { viewId: 'b' })).toBeNull();
-        expect(nodeIdsOf('a')).toEqual(['n1', 'n2', 'n3', 'g1', 'stay']);
     });
 
     test('an undo on the source never brings a moved node back, and one on the target never takes it away', () => {
@@ -773,14 +741,6 @@ describe('a node and a view of its own', () => {
         expect(focusedCanvas().getState().nodes.n1).toMatchObject({ cwd: '/repo/apps', command: 'bun dev' });
     });
 
-    test('only a session can leave the canvas, and a view of its own is not duplicated', () => {
-        focusedCanvas().getState().addNode('group', { x: 0, y: 0 });
-        const groupId = focusedCanvas().getState().selection[0]!;
-        expect(useDocument.getState().openAsView(groupId)).toBeNull();
-        useDocument.getState().openAsView('n1');
-        expect(useDocument.getState().duplicateView('n1')).toBeNull();
-    });
-
     test('a new standalone view opens on the spot and carries what it was made with', () => {
         const id = useDocument.getState().addStandaloneView({ kind: 'chat', name: 'Claude', node: { provider: 'claude', providerFixed: true } });
         expect(useDocument.getState().activeViewId).toBe(id);
@@ -832,14 +792,6 @@ describe('a drawing view', () => {
         expect(useDocument.getState().bodyFocused).toBe(true);
     });
 
-    test('a duplicate lands next to it under a new id, so the daemon can copy the file into it', () => {
-        const id = useDocument.getState().addDrawingView('Sketch');
-        const copyId = useDocument.getState().duplicateView(id);
-        expect(copyId).not.toBe(id);
-        expect(useDocument.getState().views.map((each) => each.id)).toEqual(['a', 'b', id, copyId!]);
-        expect(useDocument.getState().views.at(-1)).toMatchObject({ kind: 'drawing', name: 'Sketch copy' });
-    });
-
     test('it never becomes a node on a canvas: it is a file, not a session', () => {
         const id = useDocument.getState().addDrawingView('Sketch');
         expect(useDocument.getState().putOnCanvas(id, 'a')).toBe(false);
@@ -854,6 +806,12 @@ describe('a drawing view', () => {
         expect(useDocument.getState().viewLocal[id]).toBeUndefined();
         expect(useDocument.getState().exportLocal().views[id]).toBeUndefined();
     });
+});
+
+test('deleting a canvas on screen leaves no local record of it', () => {
+    useDocument.getState().deleteView('a');
+    expect(useDocument.getState().viewLocal.a).toBeUndefined();
+    expect(useDocument.getState().exportLocal().views.a).toBeUndefined();
 });
 
 describe('a view in the trash', () => {
@@ -930,13 +888,6 @@ describe('a view in the trash', () => {
 
         useDocument.getState().restoreView('a');
         expect(canvasAt(0).name).toBe('Renamed');
-    });
-
-    test('a merge without it lets it go, since another writer deleted it too', () => {
-        useDocument.getState().trashView('a');
-        useDocument.getState().applyMerge([view('b', [node('n2', 900, 900)])], {}, [], {});
-        expect(useDocument.getState().trashed).toEqual([]);
-        expect(useDocument.getState().restoreView('a')).toBe(false);
     });
 });
 

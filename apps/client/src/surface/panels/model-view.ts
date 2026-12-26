@@ -49,7 +49,7 @@ export function fitCamera(bounds: ModelBounds | null, verticalFov: number, aspec
     const center = sphere.center;
     const radius = sphere.radius * MARGIN;
     const halfVertical = (verticalFov * Math.PI) / 360;
-    const halfHorizontal = Math.atan(Math.tan(halfVertical) * (aspect > 0 && Number.isFinite(aspect) ? aspect : 1));
+    const halfHorizontal = Math.atan(Math.tan(halfVertical) * aspect);
     const distance = radius / Math.sin(Math.min(halfVertical, halfHorizontal));
     return {
         target: center,

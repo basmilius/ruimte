@@ -10,11 +10,11 @@ import {
     type ProviderId
 } from '@ruimte/pulsar';
 import type { Env } from './env.ts';
-import { clientIp, failure, json, readBody, signInAgain } from './http.ts';
+import { failure, json, readBody, signInAgain } from './http.ts';
 import type { ProviderIdentity } from './oauth-provider.ts';
 import { PROVIDERS } from './providers.ts';
-import { LIMITS, overAnyLimit, sessionWithinLimits } from './rate-limit.ts';
-import { accountDisplayNameSql, accountLoginSql, accountProviderSql, authenticate, type AccountRow, type SessionContext } from './sessions.ts';
+import { bodyWithinLimit, LIMITS, sessionWithinLimits } from './rate-limit.ts';
+import { accountColumnsSql, accountOf, authenticate, type AccountColumns, type SessionContext } from './sessions.ts';
 
 // The start URL is opened the moment the token comes back; a token nobody used by then is worth dropping.
 const LINK_REQUEST_LIFETIME_MS = 5 * 60_000;
@@ -92,18 +92,12 @@ function ownerOf(db: D1Database, provider: ProviderId, subject: string): Promise
         .then((row) => row?.account_id ?? null);
 }
 
-export async function accountResult(db: D1Database, accountId: string): Promise<AccountResult | null> {
+async function accountResult(db: D1Database, accountId: string): Promise<AccountResult | null> {
     const [accountRows, identityRows] = await db.batch([
-        db
-            .prepare(
-                `SELECT account.id, ${accountProviderSql('account.id')} AS provider, ${accountLoginSql('account.id')} AS login,
-                     ${accountDisplayNameSql('account.id')} AS display_name
-                 FROM account WHERE account.id = ?1`
-            )
-            .bind(accountId),
+        db.prepare(`SELECT account.id, ${accountColumnsSql('account.id')} FROM account WHERE account.id = ?1`).bind(accountId),
         db.prepare('SELECT provider, login, display_name, created_at FROM identity WHERE account_id = ?1 ORDER BY created_at, provider').bind(accountId)
     ]);
-    const account = (accountRows?.results ?? [])[0] as (Omit<AccountRow, 'displayName'> & { display_name: string | null }) | undefined;
+    const account = (accountRows?.results ?? [])[0] as (AccountColumns & { id: string }) | undefined;
     if (!account) {
         return null;
     }
@@ -115,7 +109,7 @@ export async function accountResult(db: D1Database, accountId: string): Promise<
         displayName: row.display_name,
         createdAt: row.created_at
     }));
-    return { account: { id: account.id, provider: account.provider, login: account.login, displayName: account.display_name }, identities };
+    return { account: accountOf(account.id, account), identities };
 }
 
 async function answerAccount(db: D1Database, session: SessionContext): Promise<Response> {
@@ -157,7 +151,7 @@ export async function startIdentityLink(request: Request, env: Env): Promise<Res
     return json({ linkToken, expiresAt });
 }
 
-export interface LinkStart {
+interface LinkStart {
     accountId: string;
     sessionId: string;
 }
@@ -230,11 +224,7 @@ export async function completeIdentityLink(request: Request, env: Env): Promise<
     if (!session) {
         return signInAgain();
     }
-    const limited = await overAnyLimit(env, [[`ip:${clientIp(request)}:session`, LIMITS.sessionIp]]);
-    if (limited) {
-        return limited;
-    }
-    const body = await readBody(request, IdentityLinkCompletePayloadSchema);
+    const body = await bodyWithinLimit(request, env, ['session', LIMITS.sessionIp], IdentityLinkCompletePayloadSchema);
     if ('response' in body) {
         return body.response;
     }

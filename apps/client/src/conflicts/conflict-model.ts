@@ -72,13 +72,9 @@ function lineOffsets(lines: readonly string[]): number[] {
     return offsets;
 }
 
-/*
- * A file with some of its conflicts answered, without an editor. This is what an answer lands in
- * for every file but the one on screen: the same draft the editor would have built, with the
- * answered stretches in place and settled.
- */
-export function draftWith(file: ConflictFile, answered: ReadonlyMap<number, readonly string[]>): ConflictDraft {
-    const draft = draftOf(file.blocks, answered);
+/* The draft an editor would open the file with, every conflict still open. */
+function mergedDraft(file: ConflictFile): ConflictDraft {
+    const draft = draftOf(file.blocks);
     const offsets = lineOffsets(draft.lines);
     return {
         text: draft.lines.join('\n'),
@@ -87,7 +83,7 @@ export function draftWith(file: ConflictFile, answered: ReadonlyMap<number, read
             kind: span.kind,
             from: offsets[span.from] ?? 0,
             to: offsets[span.to] ?? 0,
-            settled: span.kind !== 'conflict' || answered.has(span.block)
+            settled: span.kind !== 'conflict'
         }))
     };
 }
@@ -120,7 +116,7 @@ export function replacementOf(
  * A file never opened starts from its merged draft.
  */
 export function answerInto(draft: ConflictDraft | undefined, file: ConflictFile, answered: ReadonlyMap<number, readonly string[]>): ConflictDraft {
-    let { text, spans } = draft ?? draftWith(file, new Map());
+    let { text, spans } = draft ?? mergedDraft(file);
     for (const [block, lines] of answered) {
         const span = spans.find((candidate) => candidate.block === block);
         if (span === undefined || span.kind !== 'conflict' || span.settled) {

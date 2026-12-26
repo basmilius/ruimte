@@ -8,7 +8,7 @@ import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
 import type { OpenedFile, OpenFileRequest } from './open-file.ts';
-import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
@@ -22,7 +22,7 @@ export interface WindowPoint {
 
 /*
  * Electron's context-menu params, trimmed to what a row needs, plus the guest that asked. A click on
- * an editable field stays in the shell for a native menu, so `isEditable` is false in all of these.
+ * an editable field stays in the shell for a native menu.
  */
 export interface BrowserContextParams {
     webContentsId: number;
@@ -38,14 +38,12 @@ export interface BrowserContextParams {
     linkText: string;
     srcURL: string;
     mediaType: string;
-    isEditable: boolean;
     selectionText: string;
-    editFlags: { canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
-    pageURL: string;
+    editFlags: { canCopy: boolean };
 }
 
 /* What only the shell can carry out on a guest page, once the client knows which row was picked. */
-export type BrowserShellAction = 'copy' | 'select-all' | 'copy-image' | 'save-image' | 'inspect' | 'open-external';
+type BrowserShellAction = 'copy' | 'select-all' | 'copy-image' | 'save-image' | 'inspect' | 'open-external';
 
 export interface BrowserContextAction {
     webContentsId: number;
@@ -160,15 +158,22 @@ export interface CaptureControlsState {
     /* When the first usable frame came, in epoch milliseconds, so the timer counts from there. */
     startedAt: number;
 
-    /* What is being recorded, as the picker named it. */
+    /* What is being recorded, as the picker named it, or a warning about the recording. */
     label: string;
+}
+
+/* What the address book sent the browser back with. The client checks the state; the shell only carries it. */
+export interface LoginCallback {
+    code: string | null;
+    state: string | null;
+    error: string | null;
 }
 
 /*
  * Signing in to the Pulsar address book. The answers are unknown because they crossed a process
  * boundary; `pulsar/desktop.ts` in the client parses each one.
  */
-export interface PulsarBridge {
+interface PulsarBridge {
     addressBook(): Promise<string>;
     /* Opens a loopback listener for the login redirect; a second call gives up on the first. */
     listen(): Promise<{ redirectUri: string }>;
@@ -208,7 +213,7 @@ export interface OpenAiLiveSession {
     transport: { type: 'webrtc'; sdp: string };
 }
 
-export interface OpenAiBridge {
+interface OpenAiBridge {
     credentialStatus(): Promise<OpenAiCredentialStatus>;
     saveApiKey(apiKey: string): Promise<OpenAiCredentialStatus>;
     clearApiKey(): Promise<OpenAiCredentialStatus>;
@@ -365,12 +370,6 @@ export interface DesktopBridge {
     postToWindow?(to: string, message: string): Promise<boolean>;
     /* `from` is the key the shell holds for the window that posted. */
     onWindowMessage?(listener: (from: string, message: string) => void): () => void;
-    /* Superseded by `requestKeepAwake`, and still what a shell from before that one understands. The
-       shell drops the block on a reload or when the window goes. */
-    setKeepAwake?(keep: boolean): void;
-    /* What the client wants held, or null for nothing. The shell weighs it against the power source
-       it sees, live, and ignores it off macOS. */
-    requestKeepAwake?(request: KeepAwakeRequest | null): void;
     /* Whether the person used this computer in the last `thresholdSeconds`, in any app, or locked it. */
     idleState?(thresholdSeconds: number): Promise<SystemIdleState>;
     /* Counted by the client (`state/attention.ts`), since only it knows which node holds an agent. The

@@ -48,7 +48,7 @@ const VERB_LOOKS: Record<ContextVerb, VerbLook> = {
     ui: { name: 'Help', from: 0 },
     worktree: { name: 'Worktree', from: 1 },
     operation: { name: 'Task', from: 1 },
-    tool: { name: 'Using an extension tool', from: 2 },
+    tool: { name: 'Extension tools', from: 2 },
     launches: { name: 'Launches', from: 1 },
     routine: { name: 'Routines', from: 1 },
     secret: { name: 'Secrets', from: 1 },
@@ -231,7 +231,7 @@ function notifyOutcome({ state, output }: Pick<CommandLookCall, 'state' | 'outpu
     return { state: at === 'now' ? 'delivered' : 'waiting', ...(title === undefined || title === '' ? {} : { title }) };
 }
 
-/* A `notify` call as the message it sent, with its text read the way the machine reads it; stdin comes as it is. */
+/* A `notify` call as the message it sent, with the escapes of its text read; stdin comes as it is. */
 export function sentByNotify(call: CommandLookCall): CommandLookSent | null {
     if (call.args[0] !== 'notify') {
         return null;

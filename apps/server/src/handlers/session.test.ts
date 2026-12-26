@@ -161,9 +161,7 @@ describe('a node that runs on another machine', () => {
     async function ask(type: string, payload: unknown): Promise<ServerFrame> {
         const guarded = new Dispatcher();
         sessionArea(sessionDepsWith(harness.manager, { machineOf: (nodeId) => (nodeId === 'remote' ? 'machine-b' : null) })).handlers?.(guarded);
-        const frames: ServerFrame[] = [];
-        await guarded.handle({ id: 'client', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));
-        return frames[0]!;
+        return askOnce(guarded, { id: 'client' }, type, payload);
     }
 
     test('gets no shell here, and nothing to attach to, while every other node is left alone', async () => {

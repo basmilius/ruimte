@@ -1,6 +1,6 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 
-type FactsProvider = (host: MenuHost) => Partial<MenuFacts>;
+type FactsProvider = () => Partial<MenuFacts>;
 
 const providers: FactsProvider[] = [];
 
@@ -10,6 +10,6 @@ export function registerMenuFacts(...added: readonly FactsProvider[]): void {
 }
 
 /* The features' facts of this moment, to lay beside the window's own. */
-export function menuFactsOf(host: MenuHost): Partial<MenuFacts> {
-    return Object.assign({}, ...providers.map((provider) => provider(host)));
+export function menuFactsOf(): Partial<MenuFacts> {
+    return Object.assign({}, ...providers.map((provider) => provider()));
 }

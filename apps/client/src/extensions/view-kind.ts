@@ -1,5 +1,5 @@
 import type { ProjectView } from '@ruimte/contracts';
-import { ExtensionViewKindBody } from '@/extensions/ExtensionViewKindBody';
+import { ExtensionViewBody } from '@/extensions/ExtensionNodeBody';
 import { viewKind } from '@/registry/view-kinds';
 import { extensionKeyOf } from '@/state/extension-registry';
 
@@ -9,5 +9,5 @@ type UnknownView = Extract<ProjectView, { kind: 'unknown' }>;
 export const EXTENSION_VIEW_KIND = viewKind({
     id: 'extension',
     owns: (view): view is UnknownView => view.kind === 'unknown' && extensionKeyOf(view.raw) !== null,
-    body: ExtensionViewKindBody
+    body: ExtensionViewBody
 });

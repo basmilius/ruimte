@@ -1,4 +1,4 @@
-export interface BarPart {
+interface BarPart {
     key: string;
     /* The project's color; null for Ruimte itself, which is drawn in gray. */
     color: string | null;

@@ -5,7 +5,6 @@ import { useWindow, windowWorkspace } from '@/workspace/window';
 interface WindowProject {
     endpointId: string;
     projectId: string;
-    folder: string | null;
     transport: Transport;
 }
 
@@ -19,7 +18,6 @@ function windowProject(): WindowProject | null {
     return {
         endpointId: workspace.connection.endpointId,
         projectId: project.projectId,
-        folder: project.folder ?? null,
         transport: workspace.connection.transport
     };
 }

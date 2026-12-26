@@ -53,8 +53,6 @@ struct Eclipse: View {
     /// The global y of the eclipse; nil while what it centers on is not on screen.
     let anchor: CGFloat?
     var interaction: EclipseInteraction?
-    /// The page a fading sky runs out into.
-    var ground: Color = MobileStyle.canvas
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +68,7 @@ struct Eclipse: View {
                 let palette = colorScheme == .dark ? EclipsePalette.dark : EclipsePalette.light
                 ZStack {
                     Canvas { context, _ in
-                        layout.drawSky(in: &context, palette: palette, ground: ground)
+                        layout.drawSky(in: &context, palette: palette)
                     }
                     TimelineView(
                         .animation(
@@ -179,7 +177,7 @@ private struct EclipseLayout {
         }
     }
 
-    func drawSky(in context: inout GraphicsContext, palette: EclipsePalette, ground: Color) {
+    func drawSky(in context: inout GraphicsContext, palette: EclipsePalette) {
         let bounds = CGRect(origin: .zero, size: size)
         switch scene.sky {
         case .full:
@@ -194,7 +192,8 @@ private struct EclipseLayout {
                 radii: CGSize(width: box.width * 0.7, height: box.height * 0.9),
                 stops: [
                     .init(color: palette.fadeCore, location: 0), .init(color: palette.fadeDeep, location: 0.6),
-                    .init(color: ground, location: 1),
+                    // The page's own ground, which the sky runs out into.
+                    .init(color: MobileStyle.canvas, location: 1),
                 ])
         }
     }

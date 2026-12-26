@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLog } from './log.ts';
 import { nativePath } from './native-path.ts';
-import { parseWorktreeBranches } from './refs.ts';
+import { parseWorktreeList } from './refs.ts';
 import { FIELD } from './run.ts';
 
 describe('the log', () => {
@@ -29,11 +29,9 @@ describe('the log', () => {
 describe('refs', () => {
     test('a worktree paragraph names the branch it has out', () => {
         const output = 'worktree /a/main\nHEAD abc\nbranch refs/heads/main\n\nworktree /a/side\nHEAD def\nbranch refs/heads/side\n';
-        expect(parseWorktreeBranches(output)).toEqual(
-            new Map([
-                ['main', nativePath('/a/main')],
-                ['side', nativePath('/a/side')]
-            ])
-        );
+        expect(parseWorktreeList(output)).toMatchObject([
+            { branch: 'main', path: nativePath('/a/main') },
+            { branch: 'side', path: nativePath('/a/side') }
+        ]);
     });
 });

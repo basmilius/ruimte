@@ -69,7 +69,7 @@ describe('handoffText', () => {
             'Ruimte: you take over a conversation that ran with Claude Code on another machine (Studio), in node "Lexer", forked after its turn 6 of 6'
         );
         expect(text).toContain('Folder: /Users/b/lexer, a checkout of the same project on this machine.');
-        expect(text).not.toContain('ruimte-context');
+        expect(text).not.toContain('context_read');
         expect(text).toContain('What follows is all of it, as text.');
         expect(text).toEndWith("Continue from here. The person's next message follows.");
     });
@@ -78,7 +78,6 @@ describe('handoffText', () => {
 describe('handoffBudget', () => {
     test.each([
         [null, HANDOFF_FLOOR_BYTES],
-        [Number.NaN, HANDOFF_FLOOR_BYTES],
         [32_000, HANDOFF_FLOOR_BYTES],
         [200_000, 20_000],
         [1_000_000, HANDOFF_CEILING_BYTES]

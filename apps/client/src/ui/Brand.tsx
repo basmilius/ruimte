@@ -7,13 +7,13 @@ import icon256 from '@/ui/app-icon/app-icon-256.png';
 const SOURCES = `${icon64} 64w, ${icon128} 128w, ${icon256} 256w`;
 
 interface BrandSymbolProps {
-    size?: number;
+    size: number;
     className?: string;
 }
 
 /* The app icon on its own, sized in whole pixels. It is decorative wherever it appears. The word next
    to it, or the label of the pane it sits in, is what a screen reader reads. */
-export function BrandSymbol({ size = 24, className }: BrandSymbolProps) {
+export function BrandSymbol({ size, className }: BrandSymbolProps) {
     return (
         <img src={icon128} srcSet={SOURCES} sizes={`${size}px`} width={size} height={size} alt="" draggable={false} className={clsx('shrink-0', className)} />
     );
@@ -32,9 +32,9 @@ export function Brand({ className }: BrandProps) {
     );
 }
 
-export function BrandIntro({ className }: { className?: string }) {
+export function BrandIntro() {
     return (
-        <header className={clsx('flex flex-col items-center gap-4 py-6 text-center', className)}>
+        <header className="flex flex-col items-center gap-4 py-6 text-center">
             <BrandSymbol size={88} />
             <div className="flex flex-col items-center gap-1">
                 <h1 className="font-brand text-4xl font-semibold text-text">Ruimte</h1>

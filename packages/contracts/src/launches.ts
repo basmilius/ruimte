@@ -319,7 +319,7 @@ export function readLaunchEntries(entries: readonly unknown[]): LaunchFileEntry[
 
 export const LAUNCHES_REQUEST_SCHEMAS = {
     'launches.read': { payload: LaunchesTargetPayloadSchema, result: LaunchesDocumentSchema },
-    // A person's save; it approves on this machine every launch it adds or changes.
+    // A person's save; it approves on this machine every launch it adds or changes, except the ids in `imported`.
     'launches.save': { payload: LaunchesSavePayloadSchema, result: LaunchesSaveResultSchema },
     'launches.detect': { payload: LaunchesDetectPayloadSchema, result: LaunchesDetectResultSchema },
     // A person's choice, which approves the task for the project's worktrees as it stands now.

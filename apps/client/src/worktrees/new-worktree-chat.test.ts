@@ -7,6 +7,15 @@ describe('branchFromTitle', () => {
         expect(branchFromTitle('feature/x')).toBe('feature/x');
         expect(branchFromTitle('???')).toBe('work');
     });
+
+    test('leaves out the dots and slashes git refuses', () => {
+        expect(branchFromTitle('Fix login...')).toBe('fix-login');
+        expect(branchFromTitle('Docs/')).toBe('docs');
+        expect(branchFromTitle('.env cleanup')).toBe('env-cleanup');
+        expect(branchFromTitle('v1..v2')).toBe('v1.v2');
+        expect(branchFromTitle('docs//.github')).toBe('docs/github');
+        expect(branchFromTitle('bun.lock')).toBe('bun-lock');
+    });
 });
 
 describe('proposedBranch', () => {

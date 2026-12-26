@@ -9,14 +9,7 @@ import {
     type VisualTheme
 } from '../../../packages/contracts/src/index.ts';
 import { VISUAL_HOST_HEADERS } from '../../../packages/csp/src/index.ts';
-import { writeGenerated } from './generated.ts';
-
-function swiftString(value: string): string {
-    if ([...value].some((char) => char.charCodeAt(0) < 0x20)) {
-        throw new Error(`A control character cannot go into a Swift literal: ${JSON.stringify(value)}`);
-    }
-    return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
-}
+import { swiftString, writeGenerated } from './generated.ts';
 
 const fragmentKey = /^#([^=]+)=/.exec(visualThemeFragment({ appearance: 'light', variables: {} }))?.[1];
 if (fragmentKey === undefined) {

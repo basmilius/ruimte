@@ -1,40 +1,23 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test';
-import type { MachinePortsRequest } from '@ruimte/desktop-bridge';
+import type { MachinePortsOpened, MachinePortsRequest } from '@ruimte/desktop-bridge';
 import { endpointKey } from '@/state/keys';
 import { useServers } from '@/state/server';
 import { pool, type ConnectionState, type TransportStatus } from '@/transport';
+import { installWebviewDocument, keepGlobals, setGlobal, type FakeWebview } from '../../../testing/fake-webview';
+import { settleAll } from '../../../testing/settle';
 import { isMachinePageUrl, useMachinePartitions } from './machine-pages';
 import { localBrowserRouteAvailable } from './owner-route';
-import { browserRegistry } from './registry';
+import { browserRegistry, useBrowser } from './registry';
 
 const MACHINE = 'machine-b';
 const PARTITION = 'ruimte-machine-feed';
-const originalGlobals = new Map(['window', 'document'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+const restoreGlobals = keepGlobals(['window', 'document']);
 const originalServers = useServers.getState().byEndpoint;
-
-class FakeWebview {
-    style = { opacity: '', width: '', height: '', backgroundColor: '' };
-    attributes = new Map<string, string>();
-    removed = false;
-
-    setAttribute(name: string, value: string): void {
-        this.attributes.set(name, value);
-    }
-
-    addEventListener(): void {}
-
-    getWebContentsId(): number {
-        return 100 + elements.indexOf(this);
-    }
-
-    remove(): void {
-        this.removed = true;
-    }
-}
 
 let elements: FakeWebview[];
 let opens: MachinePortsRequest[];
 let closes: string[];
+let openSession: () => Promise<MachinePortsOpened | null>;
 let statusListeners: Array<(status: TransportStatus) => void>;
 let spies: Array<Mock<(...args: never[]) => unknown>>;
 
@@ -46,36 +29,23 @@ beforeEach(() => {
     elements = [];
     opens = [];
     closes = [];
+    openSession = async () => ({ id: 'session-1', partition: PARTITION });
     statusListeners = [];
-    Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        value: {
-            ruimteDesktop: {
-                bindBrowserRoute: async () => true,
-                onBrowserRouteBlocked: () => () => {},
-                openMachinePorts: async (request: MachinePortsRequest) => {
-                    opens.push(request);
+    setGlobal('window', {
+        ruimteDesktop: {
+            bindBrowserRoute: async () => true,
+            onBrowserRouteBlocked: () => () => {},
+            openMachinePorts: async (request: MachinePortsRequest) => {
+                opens.push(request);
 
-                    return { id: 'session-1', partition: PARTITION };
-                },
-                closeMachinePorts: (id: string) => closes.push(id),
-                machinePortsSend: () => {},
-                onMachinePorts: () => () => {}
-            }
+                return openSession();
+            },
+            closeMachinePorts: (id: string) => closes.push(id),
+            machinePortsSend: () => {},
+            onMachinePorts: () => () => {}
         }
     });
-    Object.defineProperty(globalThis, 'document', {
-        configurable: true,
-        value: {
-            createElement: () => {
-                const element = new FakeWebview();
-
-                elements.push(element);
-
-                return element;
-            }
-        }
-    });
+    installWebviewDocument(elements);
     spies = [
         spyOn(pool, 'statusOf').mockImplementation((endpointId) => (endpointId === MACHINE ? answering(['port.open']) : answering([]))) as never,
         spyOn(pool, 'subscribeStatus').mockImplementation((_endpointId, listener) => {
@@ -92,27 +62,15 @@ afterEach(() => {
     useServers.setState({ byEndpoint: originalServers });
     spies.forEach((spy) => spy.mockRestore());
 
-    for (const [name, descriptor] of originalGlobals) {
-        if (descriptor) {
-            Object.defineProperty(globalThis, name, descriptor);
-        } else {
-            Reflect.deleteProperty(globalThis, name);
-        }
-    }
+    restoreGlobals();
 });
-
-async function settle(): Promise<void> {
-    for (let i = 0; i < 4; i += 1) {
-        await Promise.resolve();
-    }
-}
 
 /* What `usePage` does: ask, and ask again once the shell made the machine's session. */
 async function openPage(url: string): Promise<FakeWebview | undefined> {
     const key = endpointKey(MACHINE, 'page');
 
     browserRegistry.ensure(key, url);
-    await settle();
+    await settleAll();
     browserRegistry.ensure(key, url);
 
     return elements.at(-1);
@@ -160,6 +118,26 @@ describe('a local server of another machine', () => {
         expect(first?.removed).toBe(true);
         expect(closes).toEqual(['session-1']);
         expect(second.attributes.get('partition')).toBe('persist:ruimte');
+    });
+
+    test('says it has no route when the shell makes no session, and opens once it does', async () => {
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+        const cause = new Error('listen EADDRNOTAVAIL');
+        const row = () => useBrowser.getState().byKey[endpointKey(MACHINE, 'page')];
+
+        for (const refusal of [async () => null, () => Promise.reject(cause)]) {
+            openSession = refusal;
+            expect(await openPage('http://localhost:5173/')).toBeUndefined();
+            await settleAll();
+            expect(row()).toMatchObject({ url: 'http://localhost:5173/', loading: false, error: { url: 'http://localhost:5173/', ownerRoute: true } });
+            browserRegistry.destroy(endpointKey(MACHINE, 'page'));
+        }
+
+        expect(warned.mock.calls.map((call) => call.at(-1))).toEqual([cause, cause]);
+        warned.mockRestore();
+
+        openSession = async () => ({ id: 'session-1', partition: PARTITION });
+        expect((await openPage('http://localhost:5173/'))?.attributes.get('partition')).toBe(PARTITION);
     });
 
     test('goes when the link closes and comes back with the next session', async () => {

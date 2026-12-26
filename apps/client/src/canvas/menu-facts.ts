@@ -1,7 +1,7 @@
+import { canOpenAsView } from '@ruimte/contracts';
 import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import type { SplitDirection } from '@/layout/split';
-import { canOpenAsView } from '@/project/views';
 import { groupArrangeable } from '@/state/arrange-group';
 import { focusedCanvas, maximizedNodeOf, maximizeTargetOf, zoomNodeTargetOf } from '@/state/canvas';
 import { cameraHistoryStep } from '@/state/canvas-camera-history';
@@ -49,10 +49,10 @@ type CanvasFacts = Pick<
 
 const DIRECTIONS: SplitDirection[] = ['left', 'right', 'up', 'down'];
 
-export function canvasFacts(_host: MenuHost): CanvasFacts {
+export function canvasFacts(): CanvasFacts {
     const documentState = useDocument.getState();
     const canvas = focusedCanvas().getState();
-    const onCanvas = hasActiveCanvas(documentState) && documentState.views.some((view) => view.id === documentState.activeViewId && view.kind === 'canvas');
+    const onCanvas = hasActiveCanvas(documentState);
     const selected = canvas.selection.length === 1 ? canvas.nodes[canvas.selection[0]!] : undefined;
     const moveCount = onCanvas ? pickOf(focusedCanvas()).ids.length : 0;
 

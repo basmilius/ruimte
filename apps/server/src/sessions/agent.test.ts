@@ -153,7 +153,7 @@ describe('agent status via hooks', () => {
 
         expect(await harness.manager.applyHook('claude', token, hook('SessionEnd'))).toBe('applied');
         expect(harness.manager.list()[0]?.agent).toBeNull();
-        expect(await harness.agents.read('s1')).toBeNull();
+        expect(await harness.agents.readRecord('s1')).toBeNull();
     });
 
     test('a question stays needs-you while a background subagent works on', async () => {
@@ -206,7 +206,7 @@ describe('agent status via hooks', () => {
         await apply('Stop', { transcript_path: join(harness.home, 'other.jsonl') });
         expect(recorder.statusesOf('s1')).toEqual(['running', 'needs-you', 'running', 'idle', 'idle']);
         expect(writes).toHaveBeenCalledTimes(5);
-        expect((await harness.agents.read('s1'))?.transcriptPath).toBe(join(harness.home, 'other.jsonl'));
+        expect((await harness.agents.readRecord('s1'))?.agent.transcriptPath).toBe(join(harness.home, 'other.jsonl'));
     });
 
     test('the permission mode the hooks last reported is kept per session until the CLI leaves', async () => {
@@ -242,7 +242,7 @@ describe('agent status via hooks', () => {
         const info = await create('s2');
         await harness.manager.attach('s2', 'c1', 80, 24);
         await harness.manager.applyHook('claude', harness.manager.get('s2')!.hookToken, hook('UserPromptSubmit'));
-        expect(await harness.agents.read('s2')).toMatchObject({ agentSessionId: 'claude-1', live: true });
+        expect(await harness.agents.readRecord('s2')).toMatchObject({ agent: { agentSessionId: 'claude-1', live: true } });
         expect(info.pid).toBe(harness.adapter.forSession('s2').pid);
 
         await endShell('s2', 3);
@@ -250,7 +250,7 @@ describe('agent status via hooks', () => {
         expect(harness.manager.list()[0]?.agent).toMatchObject({ status: 'exited', live: false });
         expect(recorder.statusesOf('s2')).toEqual(['running', 'exited']);
         // The record outlives the shell: without it there is no id left to resume with.
-        expect(await harness.agents.read('s2')).toMatchObject({ agentSessionId: 'claude-1', status: 'exited', live: false });
+        expect(await harness.agents.readRecord('s2')).toMatchObject({ agent: { agentSessionId: 'claude-1', status: 'exited', live: false } });
 
         await create('s2');
         const restored = harness.manager.get('s2')!;
@@ -426,11 +426,25 @@ describe('agent status via hooks', () => {
     test('kill drops the agent record with the snapshot', async () => {
         await create('s5');
         await harness.manager.applyHook('codex', harness.manager.get('s5')!.hookToken, hook('SessionStart'));
-        expect(await harness.agents.read('s5')).toMatchObject({ kind: 'codex' });
+        expect(await harness.agents.readRecord('s5')).toMatchObject({ agent: { kind: 'codex' } });
         await harness.manager.kill('s5');
         await harness.adapter.forSession('s5').exited;
         expect(harness.manager.list()).toEqual([]);
-        expect(await harness.agents.read('s5')).toBeNull();
+        expect(await harness.agents.readRecord('s5')).toBeNull();
+    });
+
+    test('a hook between the delete of a node and the end of its shell writes no agent record back', async () => {
+        await create('s6');
+        const token = harness.manager.get('s6')!.hookToken;
+        await harness.manager.applyHook('claude', token, hook('UserPromptSubmit'));
+        const pty = harness.adapter.forSession('s6');
+        // A shell that traps SIGHUP.
+        pty.kill = () => undefined;
+        await harness.manager.kill('s6');
+        expect(await harness.manager.applyHook('claude', token, hook('Stop'))).toBe('applied');
+        pty.exit(0);
+        await harness.agents.settled();
+        expect(await harness.agents.readRecord('s6')).toBeNull();
     });
 });
 

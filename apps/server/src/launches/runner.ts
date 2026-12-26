@@ -37,7 +37,7 @@ export const realClock: LaunchClock = { now: () => Date.now(), ...realTimers };
 
 type LaunchProbe = (host: string, port: number) => Promise<boolean>;
 
-// A server that binds 0.0.0.0 or only one of the two loopbacks answers on one of these.
+// A server that binds 0.0.0.0, :: or only one of the two loopbacks answers on one of these.
 const LOOPBACKS = ['127.0.0.1', '::1'];
 
 function connects(host: string, port: number): Promise<boolean> {
@@ -54,7 +54,7 @@ function connects(host: string, port: number): Promise<boolean> {
 }
 
 async function tcpProbe(host: string, port: number): Promise<boolean> {
-    const hosts = ['localhost', '0.0.0.0', '127.0.0.1', '::1', '[::1]'].includes(host) ? LOOPBACKS : [host];
+    const hosts = ['localhost', '0.0.0.0', '::', '127.0.0.1', '::1'].includes(host) ? LOOPBACKS : [host];
     const answers = await Promise.all(hosts.map((candidate) => connects(candidate, port)));
     return answers.includes(true);
 }
@@ -220,7 +220,7 @@ export class LaunchRunner {
      * period, SIGTERM.
      */
     async stop(projectId: string, launchId: string, options: { force?: boolean } = {}): Promise<number> {
-        const members = await this.membersOf(projectId, launchId);
+        const { members } = await this.launchAndMembers(projectId, launchId);
         const running = members.flatMap((member) => {
             const run = this.runs.get(launchSessionIdOf(projectId, member.launch.id));
             return run && run.state !== 'exited' ? [run] : [];
@@ -504,10 +504,6 @@ export class LaunchRunner {
         }
     }
 
-    private async membersOf(projectId: string, launchId: string): Promise<ResolvedLaunch[]> {
-        return (await this.launchAndMembers(projectId, launchId)).members;
-    }
-
     private async launchAndMembers(projectId: string, launchId: string): Promise<{ launch: ResolvedLaunch; members: ResolvedLaunch[] }> {
         const launch = await this.store.resolve(projectId, launchId);
         if (launch.launch.kind !== 'group') {
@@ -534,7 +530,8 @@ export class LaunchRunner {
             endedAt: null,
             port: resolved.port,
             url: resolved.url,
-            host: resolved.url === null ? null : (URL.parse(resolved.url)?.hostname ?? null),
+            // A URL holds an IPv6 address in brackets, which no socket takes.
+            host: resolved.url === null ? null : (URL.parse(resolved.url)?.hostname.replace(/^\[|\]$/g, '') ?? null),
             stopped: false,
             worktree,
             exited,

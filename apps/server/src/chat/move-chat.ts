@@ -1,4 +1,4 @@
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { ChatError as AgentChatError } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { entryExists } from '@adecore/utils/fs';
@@ -10,11 +10,12 @@ import {
     type ChatMovePayload,
     type ChatMoveRefusal,
     type ChatMoveResult,
+    type ChatMoveTarget,
     type ProjectChatView,
     type ProjectContent,
     type ProjectSummary
 } from '@ruimte/contracts';
-import { realOrNull } from '../disk/real-path.ts';
+import { realOfNearest } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
@@ -35,6 +36,14 @@ const REFUSAL_SENTENCES: Record<ChatMoveRefusal['reason'], string> = {
     messages: 'Messages from other chats are waiting for this chat. It reads them in its next turn. Move it after that'
 };
 
+interface KnownProject {
+    projectId: string;
+    name: string;
+    folder: string;
+}
+
+type NewProject = Extract<ChatMoveTarget, { folder: string }>;
+
 export interface MoveChatDeps {
     /* `recheck` asks again under the lock of the Chats write: the chat is placed by two projects then and busy by the move itself, so only what the write would end is asked. */
     refusal(chatId: string, recheck?: boolean): ChatMoveRefusal | null;
@@ -44,7 +53,7 @@ export interface MoveChatDeps {
     /* Throws for a folder that holds the machine's own state (`MachineHome.refuse`). */
     refuseFolder(folder: string): Promise<void>;
     projects: {
-        known(): Promise<Array<{ projectId: string; name: string; folder: string }>>;
+        known(): Promise<KnownProject[]>;
         /* Makes the project of a folder, and the folder when asked; holds nothing, so a failed move leaves no watcher behind. */
         make(payload: { folder: string; name: string; createFolder: boolean }): Promise<{ projectId: string; name: string }>;
         mutate<T>(projectId: string, apply: MutationApply<T>): Promise<T>;
@@ -64,14 +73,14 @@ export interface MoveChatDeps {
     };
     lineage: Pick<AgentLineageStore, 'projectOf' | 'rehome'>;
     /* A snooze on the chat goes with it, since the Chats write would drop it. */
-    snoozes?: Pick<SnoozeStore, 'list' | 'set'>;
+    snoozes: Pick<SnoozeStore, 'list' | 'set'>;
     /* Written before the first step and dropped once the move is whole or put back, so a stop in between is finished at the next start (`move-repair.ts`). */
-    journal?: Pick<MoveJournal, 'begin' | 'end'>;
+    journal: Pick<MoveJournal, 'begin' | 'end'>;
     /*
      * Told once the chat is in its project, also when saving its new folder failed after: the move is done either way.
      * `project` names the project only for a move that ran through, told after the note of the move is in the chat.
      */
-    moved?(chatId: string, project?: string): void;
+    moved(chatId: string, project?: string): void;
     /* Seams for a test that makes a step fail; the file system's own by default. */
     moveTranscript?: typeof moveClaudeTranscript;
     moveOwnFiles?: typeof moveOwnFiles;
@@ -109,13 +118,6 @@ export async function fileTranscript(
     return move({ projectsDir, sessionId: info.agentSessionId, fromCwd: info.cwd, toCwd: folder });
 }
 
-function failWith(undo: () => void): (e: unknown) => never {
-    return (e) => {
-        undo();
-        throw e;
-    };
-}
-
 function chatViewOf(content: ProjectContent, chatId: string): ProjectChatView {
     const view = content.views.find((entry) => entry.id === chatId);
     if (view?.kind !== 'chat') {
@@ -124,12 +126,22 @@ function chatViewOf(content: ProjectContent, chatId: string): ProjectChatView {
     return view;
 }
 
-async function makeProject(payload: ChatMovePayload, folder: string, deps: MoveChatDeps): Promise<{ projectId: string; name: string }> {
-    if (!('folder' in payload.to)) {
-        throw new ChatError('move-failed', 'No folder to make a project in');
+/* The project a move goes to, or what to make one from when no project has the folder yet. */
+function destinationOf(to: ChatMoveTarget, known: readonly KnownProject[]): KnownProject | NewProject {
+    if ('projectId' in to) {
+        const chosen = known.find((project) => project.projectId === to.projectId);
+        if (chosen === undefined) {
+            throw new ChatError('move-failed', `No project ${to.projectId} on this machine`);
+        }
+        return chosen;
     }
-    const made = await deps.projects.make({ folder, name: payload.to.name, createFolder: payload.to.createFolder });
-    if (payload.to.initGit && !(await entryExists(join(folder, '.git')))) {
+    const folder = resolve(to.folder);
+    return known.find((project) => project.folder === folder) ?? { ...to, folder };
+}
+
+async function makeProject({ folder, name, createFolder, initGit }: NewProject, deps: MoveChatDeps): Promise<{ projectId: string; name: string }> {
+    const made = await deps.projects.make({ folder, name, createFolder });
+    if (initGit && !(await entryExists(join(folder, '.git')))) {
         await deps.initGit(folder).catch((e: unknown) => {
             throw new ChatError('move-failed', `A git repository could not be started in ${folder}: ${errorText(e)}`);
         });
@@ -150,15 +162,11 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     refuse(deps, chatId);
     const ownFolder = deps.ownFolder(chatId);
     const known = await deps.projects.known();
-    const { to } = payload;
-    const chosen = 'projectId' in to ? known.find((project) => project.projectId === to.projectId) : undefined;
-    if ('projectId' in to && chosen === undefined) {
-        throw new ChatError('move-failed', `No project ${to.projectId} on this machine`);
-    }
-    const folder = chosen?.folder ?? resolve('folder' in to ? to.folder : '');
+    const destination = destinationOf(payload.to, known);
+    const { folder } = destination;
     // Another chat's folder is no project: it would put the chat inside what Chats still owns.
     // By the resolved path as well, as `MachineHome.refuse` does: a link into Chats is Chats.
-    const [realFolder, realScratch] = await Promise.all([resolvedPath(folder), resolvedPath(deps.scratchFolder)]);
+    const [realFolder, realScratch] = await Promise.all([realOfNearest(folder), realOfNearest(deps.scratchFolder)]);
     if (isWithin(deps.scratchFolder, folder) || isWithin(realScratch, realFolder)) {
         throw new ChatError('move-failed', 'A chat cannot move into the folder of Chats');
     }
@@ -181,14 +189,20 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     if (putBack === null) {
         throw new ChatError('move-refused', REFUSAL_SENTENCES.working);
     }
-    const target = chosen ?? known.find((project) => project.folder === folder) ?? (await makeProject(payload, folder, deps).catch(failWith(putBack)));
+    const target =
+        'projectId' in destination
+            ? destination
+            : await makeProject(destination, deps).catch((e: unknown) => {
+                  putBack();
+                  throw e;
+              });
 
     const undo: Array<() => Promise<void>> = [];
     let leftAt: string | null = null;
     let whole = false;
     /* The journal is only a trace for the next start, so a failure to drop it never undoes a move. */
     const endJournal = (): Promise<void> =>
-        Promise.resolve(deps.journal?.end(chatId)).catch((e: unknown) => console.error(`Dropping the journal of a chat move failed: ${errorText(e)}`));
+        deps.journal.end(chatId).catch((e: unknown) => console.error(`Dropping the journal of a chat move failed: ${errorText(e)}`));
     /* Puts back every step, last first; false when one could not be, which leaves the journal for the next start. */
     const rollback = async (): Promise<boolean> => {
         let complete = true;
@@ -198,12 +212,11 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
                 console.error(`Putting back a step of a failed chat move failed: ${errorText(failure)}`);
             });
         }
-        undo.length = 0;
         return complete;
     };
     const during = async (): Promise<void> => {
         try {
-            await deps.journal?.begin({ chatId, to: target.projectId, folder });
+            await deps.journal.begin({ chatId, to: target.projectId, folder });
             const transcript = await fileTranscript(deps.chats, info, folder, deps.moveTranscript);
             if (transcript !== null) {
                 undo.push(() => transcript.undo());
@@ -237,10 +250,10 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
                 });
             }
 
-            const snooze = deps.snoozes?.list().find((entry) => entry.nodeId === chatId);
+            const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
             if (snooze !== undefined) {
-                deps.snoozes?.set(target.projectId, chatId, snooze.until);
-                undo.push(async () => deps.snoozes?.set(snooze.projectId, chatId, snooze.until));
+                deps.snoozes.set(target.projectId, chatId, snooze.until);
+                undo.push(async () => deps.snoozes.set(snooze.projectId, chatId, snooze.until));
             }
 
             let position = 0;
@@ -286,7 +299,7 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     } catch (e) {
         // Past this point the queue of the chat went on, so nothing is taken back: the journal stays and the next start finishes the move.
         if (whole) {
-            deps.moved?.(chatId);
+            deps.moved(chatId);
             throw new ChatError(
                 'move-failed',
                 `The chat is in the project, but the machine could not save its new folder (${errorText(e)}). It finishes the move the next time it starts`
@@ -306,7 +319,7 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
         .deliverNote(chatId, { noteId: `moved-${target.projectId}`, ...words })
         .catch((e: unknown) => console.error(`Leaving the note of a moved chat failed: ${errorText(e)}`));
     // After the note, so a turn this wakes hears the new folder in its preamble.
-    deps.moved?.(chatId, target.name);
+    deps.moved(chatId, target.name);
     // The move is done; a summary that cannot be read must not turn it into an error the window does not follow.
     const summary = await deps.projects.summary(target.projectId).catch(() => summaryOf(target, folder));
     return { summary, viewId: chatId, ownFilesLeftAt: leftAt };
@@ -333,14 +346,4 @@ function summaryOf(target: { projectId: string; name: string }, folder: string):
         icon: initialIconOf(target.name),
         nameSource: 'chosen'
     };
-}
-
-/* The path with every link in its existing part followed, for a folder that is not made yet. */
-async function resolvedPath(path: string): Promise<string> {
-    const real = await realOrNull(path);
-    if (real !== null) {
-        return real;
-    }
-    const parent = dirname(path);
-    return parent === path ? path : join(await resolvedPath(parent), basename(path));
 }

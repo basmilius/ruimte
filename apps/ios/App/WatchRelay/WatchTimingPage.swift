@@ -5,7 +5,6 @@
     /// How long the last commands of the watch took on this iPhone, to measure with a locked one. The words are not
     /// translated, since no build a person gets has this page.
     struct WatchTimingPage: View {
-        @State private var log = WatchTimingLog()
         @State private var entries: [WatchTiming] = []
 
         var body: some View {
@@ -29,8 +28,7 @@
         }
 
         private func read() {
-            log = WatchTimingLog()
-            entries = log.entries
+            entries = WatchTimingLog().entries
         }
 
         private static func line(_ timing: WatchTiming) -> String {

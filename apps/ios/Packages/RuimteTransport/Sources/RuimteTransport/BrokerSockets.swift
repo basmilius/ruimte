@@ -17,8 +17,8 @@ import RuimtePulsar
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
 
-    public init(url: URL, session: URLSession = .shared) {
-        socket = session.webSocketTask(with: url)
+    public init(url: URL) {
+        socket = URLSession.shared.webSocketTask(with: url)
         socket.maximumMessageSize = 65_536
     }
 
@@ -141,8 +141,6 @@ import RuimtePulsar
         self.scheduler = scheduler
         self.createSocket = createSocket
     }
-
-    public var socketCount: Int { open.count }
 
     public func join(url: URL, signer: any SessionSigner, member: Member) throws -> BrokerMembership {
         guard url.scheme == "wss", let host = url.host, url.user == nil, url.password == nil else {
@@ -274,9 +272,7 @@ import RuimtePulsar
             for member in Array(shared.members.values) { member.relayed(frame) }
         case .refused(let frame):
             let frameID = frame["id"]?.stringValue
-            if shared.peer.isReady, shared.iceID != nil,
-                frameID == shared.iceID || (frameID == nil && frame["code"]?.stringValue == "bad-frame")
-            {
+            if shared.peer.isReady, shared.iceID != nil, frameID == shared.iceID {
                 shared.reusable = false
                 settleIce(shared, frame: .object(["servers": .array([]), "expiresAt": .null]))
             } else if shared.peer.isReady, frameID != nil {
@@ -288,7 +284,6 @@ import RuimtePulsar
                             localized: "The connection service is limiting this device. Try again later.",
                             bundle: .module))
             }
-        case .delivered: break
         }
     }
 

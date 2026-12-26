@@ -3,6 +3,7 @@ import type { ProjectCanvasView, ProjectNode, ProviderInfo } from '@ruimte/contr
 import { useUi } from '@/state/ui';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -29,10 +30,6 @@ function terminal(id: string, provider: string): ProjectNode {
 
 function canvas(nodes: ProjectNode[]): ProjectCanvasView {
     return { kind: 'canvas', id: 'main', name: 'Main', nodes, texts: [], edges: [], layouts: [] };
-}
-
-function button(label: string): HTMLButtonElement | null {
-    return [...document.querySelectorAll('button')].find((element) => element.textContent?.trim() === label) ?? null;
 }
 
 let machine: FakeMachine;
@@ -76,14 +73,14 @@ describe('a node whose CLI is not on its machine', () => {
             () =>
                 page.host.querySelector('[data-split-cell][data-view-id="grok-chat"]')?.textContent?.includes('Grok is not installed on this machine.') === true
         );
-        expect(button('Install')).not.toBeNull();
+        expect(buttonWithText('Install')).not.toBeNull();
     });
 
     test('a CLI this machine does not offer at all is named, with nothing to install', async () => {
         await open([canvas([terminal('old-agent', 'gemini')])], 'main');
         const node = (): Element | null => page.host.querySelector('[data-node-id="old-agent"]');
         await until(() => node()?.textContent?.includes('gemini is not available on this machine.') === true);
-        expect(button('Install')).toBeNull();
+        expect(buttonWithText('Install')).toBeNull();
     });
 
     test('a chat on a provider that is gone goes on with an installed one from its notice', async () => {
@@ -105,12 +102,12 @@ describe('a node whose CLI is not on its machine', () => {
                 () => ({ info: chatInfoOf('forked', { provider: claude.kind }), nodeId: 'forked', viewId: 'forked', edgeId: null }) as never
             );
         });
-        await until(() => button('Continue with another provider') !== null);
+        await until(() => buttonWithText('Continue with another provider') !== null);
         expect(page.host.textContent).toContain('apple is not available on this machine.');
 
-        await clickOn(button('Continue with another provider'));
-        await until(() => button('Fork')?.disabled === false);
-        await clickOn(button('Fork'));
+        await clickOn(buttonWithText('Continue with another provider'));
+        await until(() => buttonWithText('Fork')?.disabled === false);
+        await clickOn(buttonWithText('Fork'));
         await until(() => machine.requests('chat.fork').length > 0);
 
         expect(machine.requests('chat.fork')[0]).toMatchObject({ chatId: 'apple-chat', turnId: 'turn-1', provider: claude.kind });

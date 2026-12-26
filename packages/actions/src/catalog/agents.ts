@@ -1,6 +1,6 @@
 import { AgentKindSchema, AgentStatusSchema, RuntimeModeSchema, TaskSchema } from '@ruimte/contracts';
 import { z } from 'zod';
-import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER } from '../limits.ts';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, START_REQUEST_ID_PATTERN } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
@@ -35,7 +35,7 @@ export const AGENTS_ACTIONS = {
                     id: z.string(),
                     name: z.string(),
                     view: z.string(),
-                    kind: z.enum(['chat', 'terminal']),
+                    kind: agentNodeKind,
                     status: z.union([AgentStatusSchema, z.literal('unknown')]),
                     working: z.boolean().nullable(),
                     selected: z.boolean(),
@@ -206,7 +206,7 @@ export const AGENTS_ACTIONS = {
             branch: agentField(z.string().min(1)).describe('The branch of that worktree instead of one named after the task or the title'),
             requestId: z
                 .string()
-                .regex(/^[A-Za-z0-9._:-]{1,128}$/)
+                .regex(START_REQUEST_ID_PATTERN)
                 .nullish()
                 .describe('An id of your choosing; a retry with the same id and the same input answers with what the first call made'),
             base: agentField(z.string().min(1)).describe('With a worktree: the branch, tag or commit a new branch starts at instead of HEAD'),

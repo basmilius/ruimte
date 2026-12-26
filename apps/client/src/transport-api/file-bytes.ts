@@ -15,7 +15,6 @@ export class FileBytesError extends Error {
 export interface FileBytes {
     bytes: Uint8Array;
     mime: string;
-    version: string;
 }
 
 /*
@@ -56,5 +55,5 @@ export async function readFileWithin(
         offset += piece.bytes.byteLength;
     } while (offset < whole.byteLength);
 
-    return { bytes: whole, mime, version: version ?? '' };
+    return { bytes: whole, mime };
 }

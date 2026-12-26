@@ -1,7 +1,5 @@
+import { ipcRenderer } from 'electron';
 import { CONTROLS_STATE_CHANNEL, CONTROLS_STOP_CHANNEL, formatElapsed, parseControlsState } from './capture-controls-page';
-
-// A plain require: the bundler's ESM interop copies enumerable keys, and electron's are getters.
-const { ipcRenderer } = require('electron') as typeof import('electron');
 
 /*
  * Draws the floating controls of a running recording into their page, which holds no script of its

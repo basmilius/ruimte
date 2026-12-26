@@ -10,7 +10,7 @@ import { useServers } from '@/state/server';
 import { useNodeHost } from '@/surface/nodes/node-host';
 import { useMachineAnswers } from '@/transport/features';
 
-/* The local machine's daemon id, which decides whether a page's route is open; a caller may only need the redraw. */
+/* The local machine's daemon id, which decides whether a page's route is open. */
 export function useLocalDaemonId(): string | null | undefined {
     return useEndpoints((store) => store.endpoints.find((endpoint) => endpoint.id === LOCAL_ENDPOINT_ID)?.daemonId);
 }

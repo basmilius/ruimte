@@ -9,12 +9,12 @@ import { moveConsequencesOf, moveToDialog, runConfirmedMove, type MoveQuestion }
  */
 export function MoveToDialog() {
     const { t } = useTranslation(['canvas', 'common']);
-    const question = moveToDialog.useRequest((request) => request);
+    const question = moveToDialog.useRequest();
     const naming = question !== null && question.target === null;
 
     const close = (): void => {
         question?.pending?.cancel();
-        moveToDialog.close();
+        moveToDialog.set(null);
     };
 
     const confirm = async (value: string): Promise<void> => {
@@ -36,7 +36,7 @@ export function MoveToDialog() {
 
         // A second question (the project changed meanwhile) took this one's place and stays up.
         if (moveToDialog.get() === question) {
-            moveToDialog.close();
+            moveToDialog.set(null);
         }
     };
 

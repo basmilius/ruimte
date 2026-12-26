@@ -1,5 +1,5 @@
 import type { TerminalViewHandle } from '@adecore/terminal';
-import { Button, ButtonGroup, cameThroughPortal, ContextMenu, copyText, Icon, Menu, PanelEmpty, useNow, messageOf, isApplePlatform } from '@adecore/ui';
+import { Button, ButtonGroup, ContextMenu, copyText, Icon, Menu, PanelEmpty, useNow, messageOf } from '@adecore/ui';
 import { formatAgo, formatDuration } from '@adecore/ui/format';
 import clsx from 'clsx';
 import i18next from 'i18next';
@@ -21,10 +21,10 @@ import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { NodeNotice } from '@/surface/nodes/NodeNotice';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
-import { isAppShortcut, isTerminalPaste, macMotionSequence } from '@/surface/terminal-keymap';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { MachineTerminal } from '@/terminal/MachineTerminal';
 import { TerminalMenu } from '@/terminal/TerminalMenu';
-import { drawSession, fittedGrid } from '@/terminal/xterm';
+import { bindTerminalKeys, drawSession, fittedGrid } from '@/terminal/xterm';
 import { LaunchesScene } from '@/ui/EmptyScenes';
 import { deviceClientFor, sessionClientFor } from '@/workspace/connections';
 
@@ -109,7 +109,7 @@ function LaunchPicker({ view }: { view: LaunchView }) {
                     aria-label={t('menu.open')}
                     className="flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 pl-2 text-left text-xs hover:bg-surface-hover data-[popup-open]:bg-surface-active"
                 >
-                    <LaunchStatusIcon view={view} size={14} />
+                    <LaunchStatusIcon view={view} />
                     <span className="min-w-0 truncate text-text">{view.launch.name}</span>
                     {detail !== '' && <span className="min-w-0 shrink-[4] truncate text-text-faint">{detail}</span>}
                     {others.count > 0 && (
@@ -127,7 +127,7 @@ function LaunchPicker({ view }: { view: LaunchView }) {
             </Menu.Root>
             <PanelHeaderActions>
                 <ButtonGroup>
-                    <LaunchButtons view={view} size="xs" />
+                    <LaunchButtons view={view} />
                 </ButtonGroup>
             </PanelHeaderActions>
         </PanelHeaderSlot>
@@ -187,15 +187,7 @@ function LaunchLineMenu({ command, address, reachable, className, children }: La
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                className={className}
-                onContextMenu={(event) => {
-                    // The device picker's menu is a child here as well, and a right-click in it is not one on the line.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger className={className} onContextMenu={ignorePortalContextMenu}>
                 {children}
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
@@ -295,27 +287,7 @@ function LaunchTerminal({ sessionId }: { sessionId: string }) {
         }
 
         // Typing reaches the launch, since some dev servers listen for a key; the app keeps the shortcuts it moves between views with.
-        term.attachCustomKeyEventHandler((e) => {
-            const apple = isApplePlatform();
-            if (isAppShortcut(e, apple)) {
-                return false;
-            }
-            e.stopPropagation();
-            if (e.type !== 'keydown') {
-                return true;
-            }
-            // Neither written nor prevented, so the browser's own paste lands in xterm's textarea.
-            if (isTerminalPaste(e, apple)) {
-                return false;
-            }
-            const motion = apple ? macMotionSequence(e, term.modes.applicationCursorKeysMode) : null;
-            if (motion) {
-                e.preventDefault();
-                sessions.write(sessionId, motion);
-                return false;
-            }
-            return true;
-        });
+        bindTerminalKeys(term, { write: (data) => sessions.write(sessionId, data), leaves: false, plainEnter: true });
 
         let cancelled = false;
         const stopDrawing = drawSession(sessions, sessionId, view);

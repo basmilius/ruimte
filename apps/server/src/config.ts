@@ -68,7 +68,7 @@ export function forgetInheritedSession(env: Record<string, string | undefined>):
     }
 }
 
-export const DEFAULT_HOST = '127.0.0.1';
+const DEFAULT_HOST = '127.0.0.1';
 
 /* The ` --port N` a command a person copies needs, empty on the default port. */
 export function portFlag(port: number): string {
@@ -76,18 +76,20 @@ export function portFlag(port: number): string {
 }
 
 // The door on the local network listens this far above the daemon's port: 4220 beside 4210, 4221 beside a dev daemon on 4211.
-const LAN_PORT_OFFSET = 10;
+export const LAN_PORT_OFFSET = 10;
 
 // The external MCP listener sits above the door: 4230 beside 4210, 4231 beside a dev daemon on 4211.
-const EXTERNAL_PORT_OFFSET = 20;
+export const EXTERNAL_PORT_OFFSET = 20;
 
-function defaultExternalPort(port: number): number {
-    return port === 0 || port + EXTERNAL_PORT_OFFSET > 65535 ? 0 : port + EXTERNAL_PORT_OFFSET;
+/* 0, so the system picks one, where that port does not exist or the daemon's own is one the system picked. */
+function portAbove(port: number, offset: number): number {
+    return port === 0 || port + offset > 65535 ? 0 : port + offset;
 }
 
-/* The door's port when no flag names one; a daemon on a port the system picked gets a door on one too. */
-function defaultLanPort(port: number): number {
-    return port === 0 || port + LAN_PORT_OFFSET > 65535 ? 0 : port + LAN_PORT_OFFSET;
+/* The system picks one where a flag gave that port to the door. */
+function defaultExternalPort(port: number, lanPort: number): number {
+    const above = portAbove(port, EXTERNAL_PORT_OFFSET);
+    return above === lanPort ? 0 : above;
 }
 
 /* `4330-4339` as the first and last port; one port on its own is a range of one. */
@@ -182,12 +184,12 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
         throw new Error(`Invalid --port: ${values.port}`);
     }
-    const lanPort = values['lan-port'] === undefined ? defaultLanPort(port) : Number(values['lan-port']);
+    const lanPort = values['lan-port'] === undefined ? portAbove(port, LAN_PORT_OFFSET) : Number(values['lan-port']);
     if (!Number.isInteger(lanPort) || lanPort < 0 || lanPort > 65535 || (lanPort !== 0 && lanPort === port)) {
         throw new Error(`Invalid --lan-port: ${values['lan-port']}`);
     }
 
-    const externalPort = values['external-port'] === undefined ? defaultExternalPort(port) : Number(values['external-port']);
+    const externalPort = values['external-port'] === undefined ? defaultExternalPort(port, lanPort) : Number(values['external-port']);
     if (
         !Number.isInteger(externalPort) ||
         externalPort < 0 ||

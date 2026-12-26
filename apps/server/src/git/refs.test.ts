@@ -24,12 +24,6 @@ test("a remote's default-branch pointer is left out, also where git shortens it 
     expect(refs[0]?.isDefault).toBe(true);
 });
 
-test('a line from before the full name has none', () => {
-    const line = ['main', '1700000000', '*', 'abc'].join(FIELD);
-
-    expect(parseRefs(line, 'local', new Map(), 'main')[0]).not.toHaveProperty('fullName');
-});
-
 describe('withOperationBranches', () => {
     let root: string;
 

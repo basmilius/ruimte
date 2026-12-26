@@ -11,7 +11,7 @@ import { FolderWatcher } from '../fs/watch.ts';
 import { realTimers } from '../timers.ts';
 import { bytesArea } from './bytes.ts';
 import { fsArea } from './fs.ts';
-import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
+import { askOnce, byteSourcesWith, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
 
 const GIF = new TextEncoder().encode('GIF89a and then some');
 
@@ -49,7 +49,7 @@ beforeEach(async () => {
         language: NO_LANGUAGE_SERVERS,
         timers: realTimers
     }).handlers?.(dispatcher);
-    bytesArea({ sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile }, machineHome }).handlers?.(dispatcher);
+    bytesArea({ sources: byteSourcesWith({ file: readServedFile }), machineHome }).handlers?.(dispatcher);
 });
 
 afterEach(async () => {
@@ -640,6 +640,23 @@ describe('bytes within a project', () => {
         const left = await readdir(project);
 
         expect(left.filter((name) => name.endsWith('.part') || name === 'aborted.bin' || name === 'theirs.bin')).toEqual([]);
+    });
+
+    test.each([
+        ['fs.writeStart', { path: 'left.txt', expectedMtime: 0, size: 1 }],
+        ['fs.writeBytesStart', { path: 'left.bin', size: 1 }]
+    ])('%s starts no upload for a client that closed while its target was judged', async (type, payload) => {
+        const frames: ServerFrame[] = [];
+        const client = { id: 'leaving', closed: false, send: (frame: ServerFrame) => void frames.push(frame) };
+        const handled = dispatcher.handle(
+            client,
+            JSON.stringify({ id: 'start', type, payload: { ...payload, path: join(project, payload.path), within: project } })
+        );
+
+        client.closed = true;
+        await handled;
+
+        expect(frames).toMatchObject([{ ok: false, error: { code: 'closed' } }]);
     });
 
     test('ends the uploads of a client whose channel closed', async () => {

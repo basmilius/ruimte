@@ -15,7 +15,7 @@ struct ChatLimitView: Equatable {
 /// kept in step with it by hand.
 enum ChatLimits {
     /// Nil while the last turn stopped on nothing, or a turn runs. `moment` writes a time a limit names.
-    static func view(info: ChatInfo?, moment: (Double) -> String) -> ChatLimitView? {
+    static func view(info: ChatInfo?, now: Date, moment: (Double) -> String) -> ChatLimitView? {
         guard let info, let limit = info.limit, info.activeTurnId == nil else { return nil }
         let resumes = info.resumeAt.map(moment)
         if limit.kind == .overload {
@@ -24,16 +24,22 @@ enum ChatLimits {
                 detail: resumes.map { String(localized: "Retries at \($0).") }
                     ?? String(localized: "Send a message to try again."))
         }
-        let resets = limit.resetsAt.map(moment)
+        // A kind of a newer machine says only that the turn stopped, never which limit it was.
+        guard limit.kind == .usage else {
+            return ChatLimitView(title: String(localized: "Stopped on a limit"), detail: nil)
+        }
+        let resets = limit.resetsAt.map { at in
+            Date(timeIntervalSince1970: at / 1000) <= now
+                ? String(localized: "The limit has reset. Send a message to go on.")
+                : String(localized: "The limit resets at \(moment(at)).")
+        }
         return ChatLimitView(
             title: String(localized: "Stopped on a usage limit"),
-            detail: resumes.map { String(localized: "Resumes at \($0).") }
-                ?? resets.map { String(localized: "The limit resets at \($0).") })
+            detail: resumes.map { String(localized: "Resumes at \($0).") } ?? resets)
     }
 
     static func moment(_ milliseconds: Double, now: Date = .now) -> String {
-        let date = Date(timeIntervalSince1970: milliseconds / 1000)
-        return Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
+        Format.moment(Date(timeIntervalSince1970: milliseconds / 1000), now: now)
     }
 
     /// With a choice of accounts the line names the one that ran into the limit.
@@ -71,7 +77,7 @@ extension ChatModel {
     var accountTint: Color? {
         let entry = accounts?.entries.first { $0.kind == provider && $0.id == accountID }
         if let color = RuimteColors.nodeAccent(entry?.color) { return color }
-        return accountChoice == nil ? nil : MachineUsagePage.color(provider)
+        return accountChoice == nil ? nil : ProviderMark.brand(provider)
     }
 
     /// Only before the chat spoke, as on the desktop: the next turn then starts a new CLI under the account picked.
@@ -131,19 +137,14 @@ extension ChatModel {
     }
 
     func setResumeAtReset(_ on: Bool) async {
-        do {
-            _ = try await client.request(.chatConfigure, payload: target(["resumeAtReset": .bool(on)]))
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
+        await perform(.chatConfigure, ["resumeAtReset": .bool(on)])
     }
 
     /// From the next turn on. On a machine without an order of accounts it is also the default for new agents of this
     /// CLI there, as a model pick is; one with an order starts where that order says.
     func chooseAccount(_ id: String) {
         let provider = provider
-        let ordered = (client as? MachineFeatures)?.answers(.accountsReorder) == true
+        let ordered = client.machineAnswers(.accountsReorder)
         Task {
             if await configure(["account": .string(id)]), !ordered {
                 ChatPreferences.shared.rememberAccount(id, provider: provider, machineID: machineID)
@@ -183,7 +184,9 @@ struct ChatLimitBanner: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            if let view = ChatLimits.view(info: model.info, moment: { ChatLimits.moment($0, now: context.date) }) {
+            let limit = ChatLimits.view(
+                info: model.info, now: context.date, moment: { ChatLimits.moment($0, now: context.date) })
+            if let view = limit {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
@@ -238,12 +241,13 @@ struct ChatLimitBanner: View {
         let name = target.name(provider: usageProviderName(model.provider))
         let window = ProviderAccountList.sessionWindow(model.limits, account: target.id)
         return HStack(spacing: 10) {
-            AccountDot(color: target.color, size: 8)
+            AccountDot(color: target.color)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.subheadline).lineLimit(1)
                 if let window {
                     Text(ChatLimits.sessionLine(window, now: now))
-                        .font(.caption).monospacedDigit().foregroundStyle(ChatRunSettings.tone(window.used))
+                        .font(.caption).monospacedDigit()
+                        .foregroundStyle(MobileMeter.color(window.used, below: MobileStyle.muted))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

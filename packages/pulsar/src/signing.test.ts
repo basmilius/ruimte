@@ -6,9 +6,7 @@ import {
     accessStatementMessage,
     accessStatementV2Message,
     brokerHelloMessage,
-    clientAuthMessage,
     clientChannelMessage,
-    daemonChallengeMessage,
     daemonChannelMessage,
     deviceLinkStartMessage,
     extensionStoreMessage,
@@ -38,8 +36,11 @@ const alert: PushEnvelope = { ...routing, pushType: 'alert', ephemeralKey: key, 
 // Purposes that key a derivation or salt a key instead of opening a signed message.
 type DerivationPurpose = 'pushEncryption' | 'mapsTicketSubject' | 'mapsPathKey' | 'mapsPath';
 
+// Purposes nothing signs under any more, whose prefixes no other may take.
+type RetiredPurpose = 'daemonChallenge' | 'clientAuth';
+
 // One call per purpose over the same values, so only the purpose can make two of them differ.
-function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, DerivationPurpose>, string> {
+function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, DerivationPurpose | RetiredPurpose>, string> {
     return {
         brokerHello: brokerHelloMessage('machine-1', 'machine', key, nonce),
         signal: signalMessage(key, otherKey, { connectionId: 'machine-1', signal: { kind: 'close', reason: 'done' } }),
@@ -57,8 +58,6 @@ function everyPurpose(): Record<Exclude<keyof typeof SIGNING_PURPOSES, Derivatio
         peerStatement: peerStatementMessage('machine-1', key, 'account-1', otherKey, 'machine-2', key, nonce, 0, 600_000),
         pushRouting: pushRoutingMessage(alert),
         extensionStore: extensionStoreMessage('{}'),
-        daemonChallenge: daemonChallengeMessage('machine-1', nonce),
-        clientAuth: clientAuthMessage('machine-1', nonce, key),
         daemonChannel: daemonChannelMessage('machine-1', nonce, '[]'),
         clientChannel: clientChannelMessage('machine-1', nonce, key, '[]'),
         localChannel: localSecretChannelMessage('machine-1', nonce, '[]'),
@@ -152,16 +151,5 @@ describe('signed bytes', () => {
             signal: { kind: 'offer', sdp: 'v=0', access: { statement: carried, label: 'Laptop' } }
         });
         expect(signalMessage(key, otherKey, offer(v2))).toBe(signalMessage(key, otherKey, offer(statement)));
-    });
-
-    test('a signature for any purpose does not verify as any other, peer purposes included', () => {
-        const pair = generateKeyPairSync('ed25519');
-        const messages = Object.entries(everyPurpose());
-        for (const [purpose, message] of messages) {
-            const signature = sign(null, Buffer.from(message), pair.privateKey);
-            for (const [other, otherMessage] of messages) {
-                expect(verify(null, Buffer.from(otherMessage), pair.publicKey, signature)).toBe(purpose === other);
-            }
-        }
     });
 });

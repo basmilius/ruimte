@@ -22,11 +22,22 @@ describe('a shortcut', () => {
     });
 
     test('matches only its own keys', () => {
-        const press = { key: 'k', metaKey: true, ctrlKey: false, shiftKey: false, altKey: true };
+        const press = { key: 'k', code: 'KeyK', metaKey: true, ctrlKey: false, shiftKey: false, altKey: true };
 
         expect(matchesExtensionShortcut('mod+alt+k', press, true)).toBe(true);
         expect(matchesExtensionShortcut('mod+k', press, true)).toBe(false);
         expect(matchesExtensionShortcut('mod+alt+k', press, false)).toBe(false);
+        expect(matchesExtensionShortcut('mod+k', { ...press, altKey: false, ctrlKey: true }, true)).toBe(false);
+    });
+
+    test('goes by the key where Option or Shift changes what it types, and takes a named key in any case', () => {
+        const held = { metaKey: true, ctrlKey: false, shiftKey: false, altKey: false };
+
+        expect(matchesExtensionShortcut('mod+alt+k', { ...held, altKey: true, key: '˚', code: 'KeyK' }, true)).toBe(true);
+        expect(matchesExtensionShortcut('mod+alt+u', { ...held, altKey: true, key: 'Dead', code: 'KeyU' }, true)).toBe(true);
+        expect(matchesExtensionShortcut('mod+shift+1', { ...held, shiftKey: true, key: '!', code: 'Digit1' }, true)).toBe(true);
+        expect(matchesExtensionShortcut('mod+enter', { ...held, key: 'Enter', code: 'Enter' }, true)).toBe(true);
+        expect(matchesExtensionShortcut('mod+enter', { ...held, key: 'e', code: 'KeyE' }, true)).toBe(false);
     });
 });
 

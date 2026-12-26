@@ -35,14 +35,14 @@ function StandaloneView({ view }: { view: ProjectView }) {
 }
 
 /* A loose view keeps its file controls in the cell toolbar and its editor in the stable view host. */
-function FilesSurface({ tabKey, ids }: { tabKey: string | null; ids: readonly string[] }) {
+function FilesSurface({ tabKey }: { tabKey: string }) {
     const { t } = useTranslation('shell');
     const focusRequest = useFiles((s) => s.focusRequest);
     const handled = useRef<number | null>(null);
     const bodyRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (tabKey === null || focusRequest === null || focusRequest.key !== tabKey || handled.current === focusRequest.nonce) {
+        if (focusRequest === null || focusRequest.key !== tabKey || handled.current === focusRequest.nonce) {
             return;
         }
         handled.current = focusRequest.nonce;
@@ -56,13 +56,12 @@ function FilesSurface({ tabKey, ids }: { tabKey: string | null; ids: readonly st
         <div
             ref={bodyRef}
             tabIndex={-1}
-            className={`absolute inset-0 flex flex-col bg-surface outline-none ${tabKey === null ? 'invisible' : ''}`}
-            inert={tabKey === null}
+            className="absolute inset-0 flex flex-col bg-surface outline-none"
             onPointerDownCapture={() => useDocument.getState().setBodyFocused(true)}
         >
             {/* The tabs stay in the bar above, so another file is one click away from a broken one. */}
             <ErrorBoundary label={t('filesView.failed')} resetKeys={[tabKey]} className="flex min-h-0 grow flex-col">
-                <FileViewer active={tabKey} ids={ids} />
+                <FileViewer tabKey={tabKey} />
             </ErrorBoundary>
         </div>
     );
@@ -76,7 +75,7 @@ export function ViewSurface({ view }: { view: CellView }) {
     const diagram = useDiagram((s) => s.content);
     return (
         <ErrorBoundary key={view.id} label={t('viewHost.failed')} resetKeys={[view.id, rev, drawing, diagram]}>
-            {isLooseView(view) ? <FilesSurface tabKey={view.id} ids={[view.id]} /> : isCanvasView(view) ? <Canvas /> : <StandaloneView view={view} />}
+            {isLooseView(view) ? <FilesSurface tabKey={view.id} /> : isCanvasView(view) ? <Canvas /> : <StandaloneView view={view} />}
         </ErrorBoundary>
     );
 }

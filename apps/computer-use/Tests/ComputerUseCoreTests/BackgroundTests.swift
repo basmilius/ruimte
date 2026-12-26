@@ -73,6 +73,8 @@ struct ValueMatchTests {
         #expect(ValueMatch.holds("1", wanted: "on", numeric: true))
         #expect(ValueMatch.holds("0", wanted: "false", numeric: true))
         #expect(!ValueMatch.holds("40", wanted: "50", numeric: true))
+        #expect(ValueMatch.holds("true", wanted: "on", numeric: true))
+        #expect(!ValueMatch.holds("false", wanted: "on", numeric: true))
         #expect(ValueMatch.number("maybe") == nil)
     }
 }

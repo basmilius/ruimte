@@ -1,9 +1,7 @@
+import { SAFE_MODE_PARAM } from '@ruimte/desktop-bridge';
 import type { DesktopIpc } from './ipc';
 
 const SAFE_MODE_ARGUMENT = '--safe-mode';
-
-/* The page starts without extensions and themes when its address has this (`apps/client/src/extensions/safe-mode.ts`). */
-const SAFE_MODE_PARAM = 'safe-mode';
 
 export function startsInSafeMode(argv: readonly string[]): boolean {
     return argv.includes(SAFE_MODE_ARGUMENT);

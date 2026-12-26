@@ -1,4 +1,5 @@
-import { PlanPanelRules, type PlanClock, type PlanPanelIo } from '@/plan/panel-rules';
+import { clampColumnSize } from '@adecore/ui';
+import { PlanPanelRules } from '@/plan/panel-rules';
 import { findPlan, subscribePlanCreated, usePlans } from '@/plan/plans';
 import { subscribeCanvases } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -6,41 +7,36 @@ import { useDocument } from '@/state/document';
 import { chatsInSight, liveSight } from '@/state/in-sight';
 import { endpointKey } from '@/state/keys';
 import { useUi } from '@/state/ui';
+import { MIN_CANVAS_WIDTH } from '@/surface/useWindowWidth';
 
 export const PLAN_MIN_WIDTH = 320;
-export const PLAN_DEFAULT_WIDTH = 360;
+const PLAN_DEFAULT_WIDTH = 360;
 
-const windowClock: PlanClock = {
-    setTimeout: (run, ms) => window.setTimeout(run, ms),
-    clearTimeout: (handle) => window.clearTimeout(handle as number)
-};
-
-let rules: PlanPanelRules | null = null;
-
-function uiIo(clock: PlanClock): PlanPanelIo {
-    return {
-        get: () => ({ anchor: useUi.getState().planAnchor, open: useUi.getState().planOpen }),
-        set: (state) => useUi.getState().setPlanPanel(state),
-        clock
-    };
+/* The project may have been on a wider window than this one, so its stored width is clamped on the way in. */
+export function drawnPlanWidth(stored: number | null, windowWidth: number): number {
+    return clampColumnSize({ min: PLAN_MIN_WIDTH, max: () => windowWidth - MIN_CANVAS_WIDTH }, stored ?? PLAN_DEFAULT_WIDTH);
 }
 
-/* Rules that exist before the watch starts, for a press in a test or before boot; they see no chat in sight. */
-function activeRules(): PlanPanelRules {
-    return (rules ??= new PlanPanelRules(uiIo(windowClock)));
-}
+const rules = new PlanPanelRules({
+    get: () => ({ anchor: useUi.getState().planAnchor, open: useUi.getState().planOpen }),
+    set: (state) => useUi.getState().setPlanPanel(state),
+    clock: {
+        setTimeout: (run, ms) => window.setTimeout(run, ms),
+        clearTimeout: (handle) => window.clearTimeout(handle as number)
+    }
+});
 
 export function openPlanFromPill(chatId: string, planId: string): void {
     usePlans.getState().markSeen(currentEndpointId(), chatId);
-    activeRules().pill(chatId, planId);
+    rules.pill(chatId, planId);
 }
 
 export function closePlanPanel(): void {
-    activeRules().close();
+    rules.close();
 }
 
 export function pickPlan(planId: string): void {
-    activeRules().pick(planId);
+    rules.pick(planId);
 }
 
 /*
@@ -48,15 +44,11 @@ export function pickPlan(planId: string): void {
  * and which were just made. The measuring runs once a frame at most, since a pan changes a canvas on
  * every pointer move.
  */
-export function startPlanPanelWatch(clock: PlanClock = windowClock): () => void {
-    rules?.dispose();
-    const own = new PlanPanelRules(uiIo(clock));
-    rules = own;
-
+export function startPlanPanelWatch(): () => void {
     const pass = (): void => {
         const ui = useUi.getState();
-        const planWidth = ui.planOpen ? Math.max(PLAN_MIN_WIDTH, ui.planWidth ?? PLAN_DEFAULT_WIDTH) : 0;
-        own.sight(chatsInSight(liveSight(), { planWidth }));
+        const planWidth = ui.planOpen ? drawnPlanWidth(ui.planWidth, window.innerWidth) : 0;
+        rules.sight(chatsInSight(liveSight(), { planWidth }));
         const { planAnchor, planOpen } = useUi.getState();
         if (planAnchor === null) {
             return;
@@ -64,7 +56,7 @@ export function startPlanPanelWatch(clock: PlanClock = windowClock): () => void 
         const endpointId = currentEndpointId();
         // Undefined is a machine that has not answered yet, which says nothing about the plan.
         if (findPlan(endpointId, planAnchor.chatId, planAnchor.planId) === null) {
-            own.gone();
+            rules.gone();
             return;
         }
         if (planOpen && usePlans.getState().unseen[endpointKey(endpointId, planAnchor.chatId)] === planAnchor.planId) {
@@ -87,7 +79,7 @@ export function startPlanPanelWatch(clock: PlanClock = windowClock): () => void 
     const offCreated = subscribePlanCreated((endpointId, chatId, planId) => {
         // Measured now rather than a frame ago, so a plan made the moment its chat came up still counts.
         pass();
-        if (endpointId !== currentEndpointId() || !own.created(chatId, planId)) {
+        if (endpointId !== currentEndpointId() || !rules.created(chatId, planId)) {
             usePlans.getState().markUnseen(endpointId, chatId, planId);
         }
     });
@@ -106,9 +98,6 @@ export function startPlanPanelWatch(clock: PlanClock = windowClock): () => void 
         offDocument();
         offPlans();
         offUi();
-        own.dispose();
-        if (rules === own) {
-            rules = null;
-        }
+        rules.dispose();
     };
 }

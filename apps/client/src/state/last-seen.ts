@@ -3,7 +3,9 @@ import { create } from 'zustand';
 import { storedJson } from '@/state/stored-json';
 import type { ConnectionState } from '@/transport-api/transport';
 
-const lastSeen = storedJson('ruimte.lastSeen', z.record(z.string(), z.number()));
+export const LAST_SEEN_STORAGE_KEY = 'ruimte.lastSeen';
+
+const lastSeen = storedJson(LAST_SEEN_STORAGE_KEY, z.record(z.string(), z.number()));
 
 interface LastSeenState {
     /* When each machine last had an open link here, epoch ms. */
@@ -13,8 +15,8 @@ interface LastSeenState {
 }
 
 /*
- * A machine that is not connected is no longer a failure to report, since most machines are closed
- * most of the time. When it last answered is what a person can still use, so it is kept across reloads.
+ * A machine that is not connected is no failure to report, since most machines are closed most of the
+ * time. When it last answered is what a person can still use, so it is kept across reloads.
  */
 export const useLastSeen = create<LastSeenState>((set, get) => ({
     byEndpoint: lastSeen.read() ?? {},
@@ -29,6 +31,10 @@ export const useLastSeen = create<LastSeenState>((set, get) => ({
         lastSeen.write(byEndpoint);
     }
 }));
+
+export function reloadLastSeen(): void {
+    useLastSeen.setState({ byEndpoint: lastSeen.read() ?? {} });
+}
 
 /* What the watch reads of the pool, so a test can hand it one in memory. */
 export interface LastSeenSource {

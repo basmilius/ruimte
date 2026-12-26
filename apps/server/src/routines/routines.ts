@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { narrowerMode } from '@adecore/agents/providers';
 import { isWithin } from '@adecore/utils/path';
@@ -31,11 +31,16 @@ import {
 import { PUBLISHED_INLINE_NOTE } from '../context/context-note.ts';
 import { errorText } from '../error-text.ts';
 import type { OutboxWork, RoutineRunEntry } from '../outbox/outbox.ts';
+import { freshId } from '../projects/ids.ts';
 import type { RoutineAuthorStore, RoutineRunStore } from './routine-runs.ts';
 import { RoutineError, type RoutinesDocument, type RoutineStore, type StoredRoutine } from './routine-store.ts';
 
 /* A run that comes this much after its time made up for a time the machine slept or was off through. */
 const CATCH_UP_AFTER_MS = 5 * 60_000;
+
+// How soon a due run whose files could not be read is tried again: each wait as long as the run is late, between these two.
+const REREAD_MIN_MS = 60_000;
+const REREAD_MAX_MS = 60 * 60_000;
 
 // How far back a list reads runs: the week a person looks at and the one before it.
 const LISTED_RUNS_MS = 15 * 24 * 60 * 60_000;
@@ -50,7 +55,7 @@ export interface AgentRunStart {
     routine: AgentRoutine;
     account?: string;
     prompt: string;
-    brief?: string;
+    brief: string;
 }
 
 export interface CommandResult {
@@ -59,7 +64,7 @@ export interface CommandResult {
 }
 
 interface RoutineDeps {
-    store: Pick<RoutineStore, 'read' | 'fresh' | 'put' | 'setLocal' | 'remove'>;
+    store: Pick<RoutineStore, 'read' | 'fresh' | 'toRun' | 'put' | 'setLocal' | 'remove'>;
     runs: RoutineRunStore;
     authors: RoutineAuthorStore;
     approvals: { has(folder: string, key: string, digest: string): boolean; approve(folder: string, key: string, digest: string): Promise<void> };
@@ -83,7 +88,7 @@ interface RoutineDeps {
     /* The accounts the project prefers and turns off, as its private file has them. */
     accountsOf(projectId: string): ProjectAccounts | undefined;
     commands: { run(cwd: string, command: string, capBytes: number): Promise<CommandResult> };
-    launches?: {
+    launches: {
         approved(projectId: string, launchId: string): Promise<boolean>;
         /* Starts a task as an agent would and resolves once it ended, with the text of its terminal. */
         run(projectId: string, launchId: string): Promise<{ outcome: 'started'; ended: Promise<CommandResult> } | { outcome: 'held' | 'busy' }>;
@@ -143,10 +148,6 @@ function runIdFor(target: string, due: number): string {
         .slice(0, 16)}`;
 }
 
-function freshId(prefix: string): string {
-    return `${prefix}-${Array.from(randomBytes(8), (byte) => (byte % 36).toString(36)).join('')}`;
-}
-
 const LIVE: ReadonlySet<RoutineRunState> = new Set(['starting', 'running', 'needs-you', 'limit']);
 const RESTARTED = 'The machine restarted during the run';
 
@@ -199,7 +200,7 @@ function dueHere({ due, timeZone: owedIn }: RoutineRunEntry['payload'], timeZone
 /* What a run of an agent routine says: the person's prompt as the message, and Ruimte's brief heard beside it. */
 export interface RunMessage {
     prompt: string;
-    brief?: string;
+    brief: string;
 }
 
 /*
@@ -233,9 +234,8 @@ function runBrief(
 export class Routines {
     private readonly deps: RoutineDeps;
     private readonly log: (line: string) => void;
-    // Command and launch runs this daemon started, which end with it, and what each owes once it ends.
+    // Command and launch runs this daemon started, which end with it.
     private readonly live = new Set<string>();
-    private readonly ending = new Set<Promise<void>>();
 
     constructor(deps: RoutineDeps) {
         this.deps = deps;
@@ -271,7 +271,12 @@ export class Routines {
         if (this.deps.agents.starting(chatId)) {
             return;
         }
-        const info = (await this.deps.agents.exists(chatId).catch(() => false)) ? this.deps.agents.info(chatId) : undefined;
+        const exists = await this.deps.agents.exists(chatId).catch((e: unknown) => {
+            this.log(`Opening the chat of routine run ${run.runId} after a restart failed: ${errorText(e)}`);
+
+            return false;
+        });
+        const info = exists ? this.deps.agents.info(chatId) : undefined;
         const now = info === undefined ? null : chatState(info, run);
         // An idle chat keeps the state the run had, which only holds while something will still open a turn in it.
         const goesOn = info !== undefined && (now?.state === 'limit' || !['settled', 'holding'].includes(chatActivity(info)));
@@ -396,7 +401,7 @@ export class Routines {
     /* A run now, by a person or an agent; only one approved as it stands, and never beside a run that is still going. */
     async runNow(projectId: string, routineId: string): Promise<RoutineRunNowResult> {
         const project = await this.projectOf(projectId);
-        const document = await this.deps.store.fresh(projectId);
+        const document = await this.deps.store.toRun(projectId, routineId);
         const stored = this.find(document, routineId);
         if (!this.approved(document.folder, stored)) {
             return { outcome: 'held' };
@@ -419,9 +424,13 @@ export class Routines {
         }
         let document: RoutinesDocument;
         try {
-            document = await this.deps.store.fresh(entry.projectId);
+            document = await this.deps.store.toRun(entry.projectId, routineId);
         } catch (e) {
             this.log(`Reading the routines of ${project.folder} failed: ${errorText(e)}`);
+            const now = this.deps.now();
+            const wait = Math.min(Math.max(now - due, REREAD_MIN_MS), REREAD_MAX_MS);
+            // Nothing else owes this routine a time: a file that reads as it did before counts as no change.
+            await this.deps.outbox.enqueue(entry.projectId, entry.target, { kind: 'routine-run', payload: entry.payload }, now + wait);
             return;
         }
         const stored = document.routines.find((candidate) => candidate.routine.id === routineId);
@@ -438,7 +447,7 @@ export class Routines {
         const late = now - due > CATCH_UP_AFTER_MS;
         const here = dueHere(entry.payload, this.deps.timeZone());
 
-        if (here > now) {
+        if (here > now || !this.hasTime(stored, entry.payload)) {
             await this.owe(entry.projectId, document.folder, stored, entry.id);
             this.deps.onChanged(entry.projectId);
             return;
@@ -466,13 +475,6 @@ export class Routines {
         this.deps.onChanged(entry.projectId);
     }
 
-    /* Resolves once every command or launch run that ended has delivered and been written down. */
-    async settled(): Promise<void> {
-        while (this.ending.size > 0) {
-            await Promise.all(this.ending);
-        }
-    }
-
     /* Notes what an agent run's chat does now: a wait on a person, its end, a limit. An observer only notes, so ending the CLI of a run that ended is owed to the outbox. */
     async observe(chatId: string, info: ChatInfo): Promise<void> {
         const run = this.deps.runs.ofChat(chatId);
@@ -485,8 +487,9 @@ export class Routines {
             return;
         }
         const ended = now.state === 'done' || now.state === 'failed';
+        const { limitUntil: _limitUntil, ...kept } = run;
         await this.deps.runs.put({
-            ...run,
+            ...kept,
             state: now.state,
             ...(waited ? { waited } : {}),
             ...(now.limitUntil === undefined ? {} : { limitUntil: now.limitUntil }),
@@ -522,7 +525,8 @@ export class Routines {
         const owed = this.deps.outbox.ofKind('routine-run').filter((entry) => entry.projectId === projectId);
         const known = new Set(document.routines.map((stored) => routineTarget(projectId, stored.routine.id)));
         for (const entry of owed) {
-            if (!known.has(entry.target)) {
+            // A routine missing from a broken file may be back once a person repairs it, with the time it is owed.
+            if (!known.has(entry.target) && !document.broken) {
                 await this.deps.outbox.remove(entry.id);
             }
         }
@@ -569,20 +573,19 @@ export class Routines {
             return undefined;
         }
 
-        const { schedule } = stored.routine;
         const timeZone = this.deps.timeZone();
-        const next = nextDue(schedule, now, timeZone);
+        const next = nextDue(stored.routine.schedule, now, timeZone);
 
         return owed.find(({ payload }) => {
-            if (dueHere(payload, timeZone) > now) {
-                return false;
-            }
+            const { due } = payload;
 
-            const { due, timeZone: owedIn = timeZone } = payload;
-
-            // The schedule may have changed since; a time it no longer has goes.
-            return due <= now || ((next === null || due < next) && nextDue(schedule, due - 1, owedIn) === due);
+            return dueHere(payload, timeZone) <= now && (due <= now || next === null || due < next) && this.hasTime(stored, payload);
         });
+    }
+
+    /* Whether the schedule, which may have changed since, still has an owed time, in the zone it was owed in. */
+    private hasTime(stored: StoredRoutine, { due, timeZone = this.deps.timeZone() }: RoutineRunEntry['payload']): boolean {
+        return nextDue(stored.routine.schedule, due - 1, timeZone) === due;
     }
 
     /* The next time a person is shown: the one owed from before a move, else the next one of the schedule. */
@@ -650,8 +653,8 @@ export class Routines {
                 return await this.beginCommand(base, routine.title, routine.outputKey, () => this.deps.commands.run(cwd, routine.command, OUTPUT_CAP_BYTES));
             }
             if (routine.kind === 'launch') {
-                const launches = this.deps.launches;
-                if (launches === undefined || !(await launches.approved(project.projectId, routine.launchId))) {
+                const { launches } = this.deps;
+                if (!(await launches.approved(project.projectId, routine.launchId))) {
                     const run: RoutineRun = { ...base, state: 'skipped', skipped: 'held' };
                     await this.deps.runs.put(run);
                     return run;
@@ -709,9 +712,10 @@ export class Routines {
 
     private async beginCommand(base: RoutineRun, title: string, outputKey: string, start: () => Promise<CommandResult>): Promise<RoutineRun> {
         const run: RoutineRun = { ...base, state: 'running' };
-        await this.deps.runs.put(run);
+        // Before the write, during which the run is already listed and would count as one a restart took down.
         this.live.add(run.runId);
-        const ending = start()
+        await this.deps.runs.put(run);
+        void start()
             .then(async (result) => {
                 await this.deps.output
                     .deliver({
@@ -734,12 +738,11 @@ export class Routines {
             .catch(async (e: unknown) => {
                 await this.deps.runs.put({ ...run, state: 'failed', endedAt: this.deps.now(), error: errorText(e) });
             })
+            .catch((e: unknown) => this.log(`Writing down the end of a routine run failed: ${errorText(e)}`))
             .finally(() => {
                 this.live.delete(run.runId);
-                this.ending.delete(ending);
                 this.deps.onChanged(run.projectId);
             });
-        this.ending.add(ending);
         return run;
     }
 

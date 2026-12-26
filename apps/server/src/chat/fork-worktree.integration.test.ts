@@ -4,7 +4,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatInfo, ChatTurnItem, ProjectCanvasView } from '@ruimte/contracts';
+import type { ChatTurnItem, ProjectCanvasView } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate, NO_WORKTREE_AGENTS } from '../git/test-repo.ts';
@@ -12,9 +12,8 @@ import { Worktrees } from '../git/worktrees.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
-import { turnsOf } from './chat-test-helpers.ts';
-import { leadProject, removeNodes, sayAndSettle, writeLeadTranscript } from './lead-chat-test-helpers.ts';
+import { bootTestDaemon, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { forkLead, leadProject, removeNodes, sayAndSettle, writeTranscript } from './lead-chat-test-helpers.ts';
 
 let template: RepoTemplate;
 let root: string;
@@ -56,10 +55,6 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-function turnsIn(chatId: string): ChatTurnItem[] {
-    return turnsOf(daemon.chats.get(chatId)?.thread.list() ?? []);
-}
-
 function say(chatId: string, text: string): Promise<void> {
     return sayAndSettle(daemon, chatId, text, (turn) => turn.checkpointAfter !== undefined);
 }
@@ -69,15 +64,9 @@ async function twoTurns(): Promise<ChatTurnItem[]> {
     await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
     await say('chat-lead', 'write: first.txt from turn one');
     await say('chat-lead', 'write: second.txt from turn two');
-    const turns = turnsIn('chat-lead');
-    await writeLeadTranscript(daemon, folder, turns);
+    const turns = turnsOf(daemon, 'chat-lead');
+    await writeTranscript(daemon, folder, turns);
     return turns;
-}
-
-async function fork(payload: Record<string, unknown>): Promise<{ nodeId: string; info: ChatInfo; worktree?: { path: string; branch: string } }> {
-    const answer = await daemon.request('chat.fork', { chatId: 'chat-lead', ...payload });
-    expect(answer).toMatchObject({ ok: true });
-    return (answer as { result: { nodeId: string; info: ChatInfo; worktree?: { path: string; branch: string } } }).result;
 }
 
 test('a handoff for a chat on another machine carries the turns up to the one asked, names the checkout there, and changes nothing here', async () => {
@@ -104,7 +93,7 @@ test('a fork after turn 1 in a worktree holds the files after turn 1, with the i
         result: { repository: true, branch: 'lexer-fork', filesAfterTurn: true, branches: ['main'] }
     });
 
-    const { nodeId, info, worktree } = await fork({ turnId: turns[0]!.id, worktree: {}, filesAfterTurn: true });
+    const { nodeId, info, worktree } = await forkLead(daemon, { turnId: turns[0]!.id, worktree: {}, filesAfterTurn: true });
     expect(worktree).toMatchObject({ branch: 'lexer-fork' });
     const path = worktree!.path;
     expect(info.cwd).toBe(path);
@@ -129,18 +118,18 @@ test('a fork after turn 1 in a worktree holds the files after turn 1, with the i
 
 test("a fork's own turn diff is its worktree alone", async () => {
     const turns = await twoTurns();
-    const { nodeId } = await fork({ turnId: turns[0]!.id, worktree: {}, filesAfterTurn: true });
+    const { nodeId } = await forkLead(daemon, { turnId: turns[0]!.id, worktree: {}, filesAfterTurn: true });
     await daemon.chats.create({ chatId: nodeId });
     await say(nodeId, 'hello');
     await say(nodeId, 'write: third.txt from the fork');
-    const diff = await daemon.chats.turnDiff(nodeId, turnsIn(nodeId).at(-1)!.id);
+    const diff = await daemon.chats.turnDiff(nodeId, turnsOf(daemon, nodeId).at(-1)!.id);
     expect(diff?.files.map((file) => file.path)).toEqual(['third.txt']);
     expect(existsSync(join(folder, 'third.txt'))).toBe(false);
 });
 
 test('without the files of the turn the worktree starts from HEAD', async () => {
     const turns = await twoTurns();
-    const { worktree, nodeId } = await fork({ turnId: turns[0]!.id, worktree: { branch: 'lexer/head' } });
+    const { worktree, nodeId } = await forkLead(daemon, { turnId: turns[0]!.id, worktree: { branch: 'lexer/head' } });
     expect(worktree?.branch).toBe('lexer/head');
     expect(existsSync(join(worktree!.path, 'first.txt'))).toBe(false);
     expect(await gitIn(worktree!.path, ['status', '--porcelain'])).toBe('');
@@ -164,7 +153,7 @@ test('a tree git collected is refused before a worktree is made, and the dialog 
 
 test('a fork deleted before anyone wrote in it takes its record and transcript copy along and leaves its worktree', async () => {
     const turns = await twoTurns();
-    const { nodeId, info, worktree } = await fork({ turnId: turns[1]!.id, worktree: {}, filesAfterTurn: true });
+    const { nodeId, info, worktree } = await forkLead(daemon, { turnId: turns[1]!.id, worktree: {}, filesAfterTurn: true });
     const copy = join(daemon.chats.claudeProjectsDir, claudeProjectSlug(worktree!.path), `${info.agentSessionId}.jsonl`);
     expect(existsSync(copy)).toBe(true);
 

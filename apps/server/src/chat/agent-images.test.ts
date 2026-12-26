@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { ACTION_DEFINITIONS } from '@ruimte/actions';
 import { AgentFiles } from '../agent-files/files.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { refusalCode, toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
+import { AgentImages } from './agent-images.ts';
 import { leadAndShellProject } from './lead-chat-test-helpers.ts';
 
 const MIB = 1024 * 1024;
@@ -46,13 +47,7 @@ beforeEach(async () => {
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function bootWithChat(): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({
@@ -208,14 +203,34 @@ describe('finding an agent image', () => {
 
     test('keeps the name the agent gave, however odd, and cuts one too long to be a file name', async () => {
         const daemon = await bootWithChat();
-        const names = ['Home screen (dark).png', 'a/b\\c ~ d?.png', 'häuser-🏠.png', 'x'.repeat(190), 'tab\tand\nnewline.png'];
-        for (const name of names) {
+        const names = [
+            ['Home screen (dark).png', 'Home screen (dark).png'],
+            ['a/b\\c ~ d?.png', 'a/b\\c ~ d?.png'],
+            ['häuser-🏠.png', 'häuser-🏠.png'],
+            ['x'.repeat(190), 'x'.repeat(160)],
+            ['tab\tand\nnewline.png', 'tabandnewline.png']
+        ] as const;
+        for (const [name, expected] of names) {
             const [, id, kept] = (await attach(daemon, 'chat-lead', PNG, name))[0]!.split('\t');
             const found = await daemon.chatManager.findAttachment('chat-lead', id!);
-            expect(found!.name).toBe(kept!);
-            expect(found!.name).toBe(name.length > 150 ? name.slice(0, found!.name.length) : name.replaceAll(/[\t\n]/g, ''));
+            expect(kept).toBe(expected);
+            expect(found!.name).toBe(expected);
             expect(Buffer.byteLength(basename(found!.path))).toBeLessThan(255);
         }
+    });
+
+    test('keeps an image whose name holds half of an emoji', async () => {
+        const daemon = await bootWithChat();
+        const [, id] = (await attach(daemon, 'chat-lead', PNG, 'shot \ud83d.png'))[0]!.split('\t');
+        expect((await daemon.chatManager.findAttachment('chat-lead', id!))!.name).toBe('shot \ufffd.png');
+    });
+
+    test('a folder that cannot be read is a failure, not a chat without images', async () => {
+        const unreadable = join(root, 'no-folder');
+        await writeFile(unreadable, '');
+        const images = new AgentImages({ folderOf: () => unreadable });
+        await expect(images.find('chat-lead', 'agent-00000000-0000-4000-8000-000000000000')).rejects.toThrow();
+        await expect(images.copyChat('chat-lead', 'chat-fork')).rejects.toThrow();
     });
 
     test('a fork gets the same images under the same ids, and the original keeps its own', async () => {

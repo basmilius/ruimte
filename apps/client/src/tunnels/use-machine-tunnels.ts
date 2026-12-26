@@ -9,8 +9,8 @@ import { useTunnels } from '@/tunnels/use-tunnels';
  */
 export function useMachineTunnels(endpoint: Endpoint, elsewhere: string) {
     const { t } = useTranslation('settings');
-    const tunnels = useTunnels(endpoint.id);
     const manages = endpoint.id === LOCAL_ENDPOINT_ID && machineMode() === 'local';
+    const tunnels = useTunnels(endpoint.id, manages);
     const { state } = tunnels;
     const waiting = !tunnels.open
         ? t('machine.notAnswering')

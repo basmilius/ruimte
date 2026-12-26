@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
@@ -7,6 +7,7 @@ import { writeAtomic } from '@adecore/utils/fs';
 import { PushSubscribePayloadSchema, type AuthSession, type PushSubscribePayload } from '@ruimte/contracts';
 import { isPublicKey } from '@ruimte/pulsar/verify-node';
 import { z } from 'zod';
+import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
 
 /*
@@ -31,7 +32,7 @@ const StoredRecordSchema = z.object({
     account: z.string().min(1).optional().catch(undefined),
     createdAt: z.number(),
     lastSeenAt: z.number(),
-    push: PushSubscribePayloadSchema.optional()
+    push: PushSubscribePayloadSchema.optional().catch(undefined)
 });
 
 interface SessionRecord {
@@ -278,11 +279,9 @@ export class AuthStore {
      */
     async leaveAccount(): Promise<string[]> {
         const revoked = await this.transition(async (state) => {
-            const left = state.account?.id;
-            const leaving = state.sessions.filter((record) => record.account === undefined || record.account === left);
-            await this.save({ ...state, sessions: state.sessions.filter((record) => !leaving.includes(record)), account: null });
+            await this.save({ ...state, sessions: [], account: null });
 
-            return leaving;
+            return state.sessions;
         });
 
         // Outside the transition, so a listener that asks the store something does not wait on itself.
@@ -321,18 +320,6 @@ export class AuthStore {
         return record.origin !== 'peer' || this.now() <= (record.attestedAt ?? record.createdAt) + PEER_ATTESTATION_TTL_MS;
     }
 
-    /* The machine a session is, or null for a client; a peer is a machine of the account and never an owner. */
-    async peerOf(sessionId: string): Promise<{ machineId: string; machinePublicKey: string } | null> {
-        const record = (await this.load()).sessions.find((entry) => entry.id === sessionId);
-
-        return record === undefined ? null : standingOf(record).peer;
-    }
-
-    /* Whether a session still has its access, which a credential handed out before a revoke has to ask again. */
-    async hasSession(sessionId: string): Promise<boolean> {
-        return (await this.standing(sessionId)) !== null;
-    }
-
     /* Whether a session still has its access and as what, read together; null once it is gone or ran out. */
     async standing(sessionId: string): Promise<SessionStanding | null> {
         const record = (await this.load()).sessions.find((entry) => entry.id === sessionId);
@@ -362,7 +349,7 @@ export class AuthStore {
                 return false;
             }
 
-            record.push = PushSubscribePayloadSchema.parse(subscription);
+            record.push = subscription;
             await this.save(state);
 
             return true;
@@ -387,7 +374,8 @@ export class AuthStore {
         return (await this.load()).sessions.map((entry) => ({
             id: entry.id,
             label: entry.label,
-            origin: entry.origin === 'peer' ? 'statement' : entry.origin,
+            // The wire has no `peer`: a machine is told apart by its `machineId`.
+            origin: 'statement',
             ...(entry.origin === 'peer' ? { machineId: entry.machineId } : {}),
             createdAt: entry.createdAt,
             lastSeenAt: entry.lastSeenAt,
@@ -421,29 +409,48 @@ export class AuthStore {
 
     // One read of the file per store, shared by every caller, so a late first read never replaces a change made since.
     private load(): Promise<State> {
-        this.state ??= this.read();
+        this.state ??= this.read().catch((e: unknown) => {
+            this.state = null;
+
+            throw e;
+        });
 
         return this.state;
     }
 
+    /*
+     * Throws when the file is there and cannot be read right now: the next change would write an empty
+     * state over it, and a revoked device would be let in again.
+     */
     private async read(): Promise<State> {
-        try {
-            const parsed = FileSchema.safeParse(JSON.parse(await readFile(this.path, 'utf8')));
+        let text: string;
 
-            return parsed.success
-                ? {
-                      sessions: parsed.data.sessions.flatMap((record) => statementRecord(record) ?? []),
-                      spentNonces: parsed.data.spentNonces ?? [],
-                      revokedKeys: parsed.data.revokedKeys ?? [],
-                      account: parsed.data.account
-                  }
-                : emptyState(null);
+        try {
+            text = await readFile(this.path, 'utf8');
         } catch (e) {
-            if (!isNotFound(e)) {
-                console.warn('The auth file would not parse; starting with no sessions:', errorText(e));
+            if (isNotFound(e)) {
+                return emptyState(undefined);
             }
 
-            return emptyState(isNotFound(e) ? undefined : null);
+            throw e;
+        }
+
+        try {
+            const stored = FileSchema.parse(JSON.parse(text));
+
+            return {
+                sessions: stored.sessions.flatMap((record) => statementRecord(record) ?? []),
+                spentNonces: stored.spentNonces ?? [],
+                revokedKeys: stored.revokedKeys ?? [],
+                account: stored.account
+            };
+        } catch (e) {
+            // Copied and left in place, since a start without the file takes a statement of any account.
+            const kept = `${this.path}.corrupt`;
+            await bestEffort('keep the unreadable auth file', copyFile(this.path, kept));
+            console.warn(`The auth file would not parse; starting with no sessions and keeping a copy as ${kept}:`, errorText(e));
+
+            return emptyState(null);
         }
     }
 

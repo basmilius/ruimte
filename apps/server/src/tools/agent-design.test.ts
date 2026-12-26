@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { refuseDesignStart } from '../agent-calls/design-agent.ts';
 import { agentHostFixture, type CanvasFixture, TOKENS } from './agent-host-fixture-test-helpers.ts';
@@ -49,6 +49,14 @@ describe('a design agent', () => {
         expect(second.lines).toContain('design\t.ruimte/private/designs/onboarding-screens-2\tthe folder its pages go in; its result names them');
     });
 
+    test('starts nothing while the folders of the designs cannot be read, since the one it picks may be taken', async () => {
+        await mkdir(join(fx.folder, '.ruimte', 'private'), { recursive: true });
+        await writeFile(join(fx.folder, '.ruimte', 'private', 'designs'), '');
+
+        await expect(fx.invoke('agent_start', DESIGN_START, 'chat')).rejects.toThrow('ENOTDIR');
+        expect(fx.started).toEqual([]);
+    });
+
     test('is refused anywhere but a hidden chat agent with a task, saying what the call would take', async () => {
         const refusals = await Promise.all([
             fx.invoke('agent_start', { ...DESIGN_START, terminal: true }, 'chat'),
@@ -75,33 +83,8 @@ describe('a design agent', () => {
         expect(lines[0]).toStartWith('refused\tnot-a-chat-parent\t');
         expect(fx.store.hiddenAgents.all()).toEqual([]);
     });
-});
 
-describe('the mode of a design agent', () => {
-    // RP-204: a design agent goes through the same start as any agent, so it carries the ceiling its lineage has.
-    test('carries the ceiling its lineage has, with and without mode', async () => {
-        fx.knobs.modes = { 'chat-1': 'auto' };
-        const plain = await fx.invoke('agent_start', DESIGN_START, 'chat');
-        const narrower = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'auto-accept-edits' }, 'chat');
-        const ids = [plain, narrower].map((answer) => answer.lines[0]!.split('\t')[0]!);
-
-        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(['auto', 'auto']);
-        expect(fx.started.map((start) => [start.nodeId, start.runtimeMode, start.ceiling])).toEqual([
-            [ids[0], undefined, 'auto'],
-            [ids[1], 'auto-accept-edits', 'auto']
-        ]);
-    });
-
-    test('in full access from a chat in full access starts in full access with that ceiling', async () => {
-        fx.knobs.modes = { 'chat-1': 'full-access' };
-        const { lines } = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'chat');
-        const nodeId = lines[0]!.split('\t')[0]!;
-
-        expect(fx.lineage.ceilingOf(nodeId)).toBe('full-access');
-        expect(fx.started.at(-1)).toMatchObject({ nodeId, runtimeMode: 'full-access', ceiling: 'full-access' });
-    });
-
-    test('wider than its chat is refused and makes no design agent', async () => {
+    test('in a mode wider than its chat is refused and makes no design agent', async () => {
         fx.knobs.modes = { 'chat-1': 'supervised' };
         const { lines } = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'chat');
 

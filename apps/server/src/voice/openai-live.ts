@@ -1,6 +1,5 @@
 import { CodedError } from '@adecore/agents';
 import {
-    isLiveSessionId,
     LiveMintError,
     mintLiveSession,
     OPENAI_API_URL,
@@ -55,16 +54,12 @@ export function openAiLive(options: OpenAiLiveOptions = {}): OpenAiLive {
     const socketBase = base.replace(/^http/, 'ws');
 
     const attach = (key: string, sessionId: string, handlers: SidebandHandlers, signal: AbortSignal): Promise<LiveSideband> => {
-        if (!isLiveSessionId(sessionId)) {
-            return Promise.reject(new LiveError('voice-mint-failed', 'OpenAI returned an invalid GPT-Live session'));
-        }
         if (signal.aborted) {
             return Promise.reject(aborted());
         }
         const socket = opener(`${socketBase}/v1/live/sessions/${sessionId}/attach`, key);
         return new Promise((resolve, reject) => {
             let settled = false;
-            let sideband: LiveSideband | null = null;
             const fail = (error: LiveError): void => {
                 if (!settled) {
                     settled = true;
@@ -82,14 +77,14 @@ export function openAiLive(options: OpenAiLiveOptions = {}): OpenAiLive {
                 }
                 settled = true;
                 signal.removeEventListener('abort', onAbort);
-                resolve(sideband!);
+                resolve(sideband);
             });
             // Before open, a close is a failed attach; after it, the sideband's own handler tells the session.
             socket.onClose(() => {
                 signal.removeEventListener('abort', onAbort);
                 fail(new LiveError('voice-attach-failed', 'The machine could not attach to the GPT-Live session'));
             });
-            sideband = new LiveSideband(socket, clock, handlers);
+            const sideband = new LiveSideband(socket, clock, handlers);
         });
     };
 

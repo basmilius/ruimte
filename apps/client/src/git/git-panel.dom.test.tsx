@@ -11,13 +11,15 @@ import {
 import { act } from 'react';
 import { COUNTS_QUIET_MS } from '@/controllers/worktrees';
 import { focusedCanvas } from '@/state/canvas';
-import { useServers } from '@/state/server';
+import { serverInfoOf, useServers } from '@/state/server';
+import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, menuItem } from '../../testing/dom-helpers';
+import { buttonWithText, chip, menuItem, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { gitStatus } from '../../testing/project-fixtures';
 
 const FOLDER = '/work/atlas';
 const API = `${FOLDER}/api`;
@@ -52,34 +54,30 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 
 function status(branch: string, behind = 0): GitStatus {
-    return {
-        repo: true,
-        root: null,
+    return gitStatus({
         branch,
-        detached: false,
         upstream: `origin/${branch}`,
-        ahead: 0,
         behind,
-        base: 'main',
-        mergeBase: null,
-        files: [{ path: 'README.md', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false }],
-        truncated: false,
-        live: true
-    };
-}
-
-/* The chip at the start of the panel's header, which opens the picker. */
-function chip(startsWith: string): HTMLElement | null {
-    return (
-        [...document.body.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')].find((candidate) => candidate.textContent?.startsWith(startsWith)) ??
-        null
-    );
+        files: [{ path: 'README.md', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false }]
+    });
 }
 
 async function refreshPanel(): Promise<void> {
     await clickOn(document.body.querySelector<HTMLElement>('button[aria-label="More git actions"]'));
     await until(() => menuItem('Refresh') !== null);
     await clickOn(menuItem('Refresh'));
+}
+
+/* Main checked out with a release branch beside it, and no stashes. */
+function answerRefs(): void {
+    machine.answer('git.refs', () => ({
+        refs: [
+            { name: 'main', kind: 'local' as const, current: true, isDefault: true, at: 0 },
+            { name: 'release', kind: 'local' as const, current: false, isDefault: false, at: 0 }
+        ],
+        current: 'main',
+        stashes: []
+    }));
 }
 
 /* The row under the header that says the panel is inside a worktree. */
@@ -134,19 +132,19 @@ describe('the git panel over a folder of two repositories', () => {
 
         const before = machine.requests('git.capabilities').length;
         const pending = Promise.withResolvers<GitCapabilitiesResult>();
-        const identity = { label: 'Mac', nameSource: 'default' as const, icon: null, agentsDeleteAnyView: false };
+        const identity = { ...serverInfoOf('fake-machine'), label: 'Mac' };
 
         machine.answer('git.capabilities', () => pending.promise);
-        await act(async () => useServers.getState().setIdentity('fake-machine', { ...identity, textModel: { provider: 'codex', model: null } }));
+        await act(async () => useServers.getState().setEndpoint('fake-machine', { ...identity, textModel: { provider: 'codex', model: null } }));
         await until(() => machine.requests('git.capabilities').length === before + 1);
         await act(async () =>
-            useServers.getState().setIdentity('fake-machine', { ...identity, keepAwake: 'always', textModel: { provider: 'codex', model: 'another-model' } })
+            useServers.getState().setEndpoint('fake-machine', { ...identity, keepAwake: 'always', textModel: { provider: 'codex', model: 'another-model' } })
         );
 
         expect(machine.requests('git.capabilities')).toHaveLength(before + 1);
 
         machine.answer('git.capabilities', () => ({ gh: false, messageProvider: 'claude', amend: true }));
-        await act(async () => useServers.getState().setIdentity('fake-machine', { ...identity, textModel: { provider: 'claude', model: null } }));
+        await act(async () => useServers.getState().setEndpoint('fake-machine', { ...identity, textModel: { provider: 'claude', model: null } }));
 
         const write = () => document.querySelector('button[aria-label="Writes for one repository at a time"]');
 
@@ -157,15 +155,35 @@ describe('the git panel over a folder of two repositories', () => {
         expect(machine.requests('git.capabilities')).toHaveLength(before + 2);
     });
 
-    test('rebasing a repository waits for the person to confirm and cancel leaves it alone', async () => {
-        machine.answer('git.refs', () => ({
-            refs: [
-                { name: 'main', kind: 'local' as const, current: true, isDefault: true, at: 0 },
-                { name: 'release', kind: 'local' as const, current: false, isDefault: false, at: 0 }
-            ],
-            current: 'main',
-            stashes: []
+    test('an amend starts from the whole message of the last commit, and from nothing on a machine that gives only its subject', async () => {
+        const amend = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="checkbox"][aria-label="Amend"]');
+        const message = (): string => document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!.value;
+        const last = { hash: 'a1', shortHash: 'a1', subject: 'feat: api work', author: 'Bas', at: COMMITTED_AT, refs: [] };
+        machine.answer('git.capabilities', () => ({ gh: false, messageProvider: null, amend: true }));
+        machine.answer('git.status', ({ cwd }) => ({
+            ...status('main'),
+            files: cwd === API ? [{ path: 'README.md', state: 'staged' as const, status: 'M', added: 1, deleted: 0, binary: false }] : []
         }));
+        await refreshPanel();
+        // The machine is asked again what it can do once its writer changes.
+        const identity = { ...serverInfoOf('fake-machine'), label: 'Mac' };
+        await act(async () => useServers.getState().setEndpoint('fake-machine', { ...identity, textModel: { provider: 'codex', model: null } }));
+        await until(() => amend() !== null);
+
+        machine.answer('git.log', () => ({ commits: [last], cursor: null }));
+        await clickOn(amend()!.closest('label'));
+        expect(machine.requests('git.log').at(-1)).toEqual({ cwd: API, limit: 1, withBody: true });
+        expect(message()).toBe('');
+        await clickOn(amend()!.closest('label'));
+
+        machine.answer('git.log', () => ({ commits: [{ ...last, body: 'Why it changed.\n\nRefs: #1' }], cursor: null }));
+        await clickOn(amend()!.closest('label'));
+        await until(() => message() !== '');
+        expect(message()).toBe('feat: api work\n\nWhy it changed.\n\nRefs: #1');
+    });
+
+    test('rebasing a repository waits for the person to confirm and cancel leaves it alone', async () => {
+        answerRefs();
         for (const approve of [false, true]) {
             await clickOn(chip('2 repos'));
             await openSubmenu('api');
@@ -268,10 +286,7 @@ describe('the git panel over a folder of two repositories', () => {
         await refreshPanel();
         const field = (): HTMLTextAreaElement | null => document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]');
         await until(() => field() !== null);
-        await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), 'fix: the readme');
-            field()!.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(field()!, 'fix: the readme');
         const more = (): HTMLButtonElement | null => document.body.querySelector<HTMLButtonElement>('button[aria-label="More ways to commit"]');
         await until(() => more()?.disabled === false);
         await clickOn(more());
@@ -316,6 +331,35 @@ describe('the git panel over a folder of two repositories', () => {
         await clickOn(menuItem('All repos', 'menuitemradio'));
         await until(() => document.body.textContent?.includes('feat: web work') === true);
     });
+
+    test('a further page of the log that fails says so and can be asked again', async () => {
+        const commit = (subject: string) => ({ hash: subject, shortHash: 'abc1234', subject, author: 'Bas', at: COMMITTED_AT, refs: [] });
+        let reachable = false;
+        machine.answer('git.log', ({ cursor }) => {
+            if (cursor === undefined) {
+                return { commits: [commit('feat: api work')], cursor: 'older' };
+            }
+            if (!reachable) {
+                throw new TransportError('git-failed', 'The history is locked');
+            }
+            return { commits: [commit('chore: start')], cursor: null };
+        });
+        // Another set of repositories is what reads the log again.
+        await clickOn(buttonWithText('All repos'));
+        await until(() => menuItem('api', 'menuitemradio') !== null);
+        await clickOn(menuItem('api', 'menuitemradio'));
+        await until(() => buttonWithText('Load more') !== null);
+
+        await clickOn(buttonWithText('Load more'));
+        await until(() => useToasts.getState().toasts.length > 0);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Could not read the history.', description: 'The history is locked' }]);
+        await until(() => buttonWithText('Load more') !== null);
+
+        reachable = true;
+        await clickOn(buttonWithText('Load more'));
+        await until(() => document.body.textContent?.includes('chore: start') === true);
+        expect(buttonWithText('Load more')).toBeNull();
+    });
 });
 
 describe('an agent in a turn in the checkout', () => {
@@ -342,14 +386,7 @@ describe('an agent in a turn in the checkout', () => {
     }
 
     beforeEach(() => {
-        machine.answer('git.refs', () => ({
-            refs: [
-                { name: 'main', kind: 'local' as const, current: true, isDefault: true, at: 0 },
-                { name: 'release', kind: 'local' as const, current: false, isDefault: false, at: 0 }
-            ],
-            current: 'main',
-            stashes: []
-        }));
+        answerRefs();
         machine.answer('git.workingAgents', () => ({ agents: [LEXER] }));
     });
 

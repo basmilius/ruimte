@@ -27,6 +27,9 @@ function memoryUploads(): ArtifactUploads & { held: Map<string, Uint8Array[]> } 
             held.set(upload, files);
 
             return files[index]!.length;
+        },
+        discardUpload: async (_caller, upload) => {
+            held.delete(upload);
         }
     };
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test, type Mock } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
-import type { AgentInfo, ProjectSummary, RequestMap, RequestType } from '@ruimte/contracts';
+import type { AgentInfo, RequestMap, RequestType } from '@ruimte/contracts';
 import { ProjectClient } from '@/clients/project/project-client';
 import { switchRun, type SwitchDeps } from '@/project/open';
 import { ProjectSwitch } from '@/project/project-switch';
@@ -11,9 +11,10 @@ import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { defaultWorkspaceStores } from '@/state/workspace';
 import { machineTransport, pool } from '@/transport/index';
-import { noteDaemonIdentity } from '@/workspace/identity';
 import { useWindow, windowWorkspace } from '@/workspace/window';
-import { dropMachine, enterWorkspace, leaveWorkspace, machineFor, showStart, startConnections } from './connections';
+import { projectSummary } from '../../testing/project-fixtures';
+import { settleAll } from '../../testing/settle';
+import { dropMachine, enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive } from './connections';
 
 // Past the pool's idle countdown, which is what closes a socket nobody holds.
 const PAST_IDLE_MS = 31_000;
@@ -31,17 +32,7 @@ const other: Endpoint = {
 
 const agent: AgentInfo = { kind: 'claude', agentSessionId: 'abc', transcriptPath: null, status: 'running', live: true, updatedAt: 1 };
 
-const project: ProjectSummary = {
-    projectId: 'project-1',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/work/atlas',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const project = projectSummary('project-1', 'Atlas', '/work/atlas');
 
 /* What a daemon answers a workspace with, so a project opens without a socket; `refuse` makes the open fail. */
 function answer(refuse: { open: boolean }) {
@@ -150,57 +141,6 @@ describe('a workspace and the link of its machine', () => {
         }
     });
 
-    test('a workspace whose machine learns its identity keeps and releases the original hold once', async () => {
-        const stop = startConnections();
-        const holds = countLive(pool, 'hold');
-        const renamedId = 'workspace-daemon';
-        try {
-            await enterWorkspace(other.id, { projectId: project.projectId });
-            const before = windowWorkspace()!.connection;
-            const link = pool.peek(other.id);
-            expect(link).not.toBeNull();
-            expect(holds.calls()).toEqual({ taken: 1, releases: 0 });
-
-            expect(
-                noteDaemonIdentity(other.id, {
-                    id: renamedId,
-                    label: other.label,
-                    platform: 'linux',
-                    version: '0.0.0',
-                    reachability: 'lan',
-                    authenticated: true
-                })
-            ).toBe(renamedId);
-            const renamed = windowWorkspace()!.connection;
-            expect(renamed).not.toBe(before);
-            expect(renamed.endpointId).toBe(renamedId);
-            expect(renamed.transport).toBe(before.transport);
-            expect(renamed.projects).toBe(before.projects);
-            expect(pool.peek(other.id)).toBeNull();
-            expect(pool.peek(renamedId)).toBe(link);
-            jest.advanceTimersByTime(PAST_IDLE_MS);
-            expect(pool.peek(renamedId)).toBe(link);
-            expect(holds.calls()).toEqual({ taken: 1, releases: 0 });
-
-            showStart();
-            showStart();
-            expect(useWindow.getState().content.kind).toBe('start');
-            expect(useProject.getState().current).toBeNull();
-            expect(holds.calls()).toEqual({ taken: 1, releases: 1 });
-            jest.advanceTimersByTime(29_999);
-            expect(pool.peek(renamedId)).toBe(link);
-            jest.advanceTimersByTime(1);
-            expect(pool.peek(renamedId)).toBeNull();
-        } finally {
-            showStart();
-            holds.restore();
-            stop();
-            dropMachine(renamedId);
-            pool.drop(renamedId);
-            useEndpoints.getState().remove(renamedId);
-        }
-    });
-
     test('a project that does not open leaves the window as it was and holds nothing', async () => {
         refuse.open = true;
         await expect(enterWorkspace(other.id, { projectId: project.projectId })).rejects.toThrow('That project is gone');
@@ -217,9 +157,11 @@ describe('a workspace and the link of its machine', () => {
             await enterWorkspace(other.id, { projectId: project.projectId });
             const shown = windowWorkspace();
             expect(events.live()).toBeGreaterThan(0);
+            expect(workspaceIsLive()).toBe(true);
 
             await leaveWorkspace();
             expect(windowWorkspace()).toBe(shown);
+            expect(workspaceIsLive()).toBe(false);
             expect(events.live()).toBe(0);
             expect(useProject.getState().switching).toBe(true);
         } finally {
@@ -261,6 +203,7 @@ describe('a workspace and the link of its machine', () => {
         /* Two picks through the switch, on a machine that opens a project only once the test says so. */
         const race = () => {
             const opens = new Map<string, Array<() => void>>();
+            const failures = new Map<string, () => void>();
             const released: string[] = [];
             const fallback = answer(refuse);
             (machineTransport(other.id).request as unknown as Mock<(type: RequestType, payload: unknown) => Promise<unknown>>).mockImplementation(
@@ -277,7 +220,10 @@ describe('a workspace and the link of its machine', () => {
                         document: { version: 3, rev: 1, name: projectId, color: '#000', views: [] },
                         local: { activeViewId: null, views: {} }
                     };
-                    return new Promise((resolve) => opens.set(projectId, [...(opens.get(projectId) ?? []), () => resolve(result)]));
+                    return new Promise((resolve, reject) => {
+                        opens.set(projectId, [...(opens.get(projectId) ?? []), () => resolve(result)]);
+                        failures.set(projectId, () => reject(new Error('That project is gone')));
+                    });
                 }
             );
             const deps: SwitchDeps = {
@@ -286,6 +232,7 @@ describe('a workspace and the link of its machine', () => {
                     const { current, currentEndpointId } = useProject.getState();
                     return windowWorkspace() && current && currentEndpointId ? { endpointId: currentEndpointId, projectId: current.projectId } : null;
                 },
+                live: workspaceIsLive,
                 leave: leaveWorkspace,
                 enter: enterWorkspace,
                 toStart: showStart,
@@ -293,31 +240,31 @@ describe('a workspace and the link of its machine', () => {
             };
             const projectSwitch = new ProjectSwitch({ schedule: () => () => undefined });
             const pick = (projectId: string) =>
-                projectSwitch.start({ endpointId: other.id, summary: null, folder: null, name: null }, () =>
+                projectSwitch.start({ endpointId: other.id, summary: null, folder: null }, () =>
                     switchRun({ kind: 'project', endpointId: other.id, projectId }, deps)
                 );
-            const settle = async (): Promise<void> => {
-                for (let i = 0; i < 50; i += 1) {
-                    await Promise.resolve();
-                }
-            };
             // The open asked for first answers first.
-            return { pick, settle, released, open: (projectId: string) => opens.get(projectId)?.shift()?.() };
+            return {
+                pick,
+                released,
+                open: (projectId: string) => opens.get(projectId)?.shift()?.(),
+                fail: (projectId: string) => failures.get(projectId)?.()
+            };
         };
 
         test('the first coming in first leaves one workspace behind, the later one', async () => {
-            const { pick, settle, released, open } = race();
+            const { pick, released, open } = race();
             const clientsDisposed = spyOn(ProjectClient.prototype, 'dispose');
             const documents = countLive(defaultWorkspaceStores.document, 'subscribe');
             try {
                 await enterWorkspace(other.id, { projectId: project.projectId });
                 const oneOpen = documents.live();
                 void pick('project-a');
-                await settle();
+                await settleAll();
                 const toB = pick('project-b');
-                await settle();
+                await settleAll();
                 open('project-a');
-                await settle();
+                await settleAll();
                 expect(useProject.getState().current?.projectId).toBe('project-a');
                 const overtaken = windowWorkspace()?.connection.projects;
                 open('project-b');
@@ -334,15 +281,15 @@ describe('a workspace and the link of its machine', () => {
         });
 
         test('the first coming in last never shows, and leaves the rows of the machine alone', async () => {
-            const { pick, settle, released, open } = race();
+            const { pick, released, open } = race();
             const documents = countLive(defaultWorkspaceStores.document, 'subscribe');
             try {
                 await enterWorkspace(other.id, { projectId: project.projectId });
                 const oneOpen = documents.live();
                 const toA = pick('project-a');
-                await settle();
+                await settleAll();
                 const toB = pick('project-b');
-                await settle();
+                await settleAll();
                 open('project-b');
                 expect(await toB).toBe('done');
                 const shown = windowWorkspace();
@@ -361,15 +308,31 @@ describe('a workspace and the link of its machine', () => {
             }
         });
 
+        test('the later one failing leaves the rows of the one on screen alone', async () => {
+            const { open, fail } = race();
+            const toA = enterWorkspace(other.id, { projectId: 'project-a' });
+            const toB = enterWorkspace(other.id, { projectId: 'project-b' });
+            await settleAll();
+            open('project-a');
+            await toA;
+            useSessions.getState().setAttached(endpointKey(other.id, 'terminal-9'), true);
+            fail('project-b');
+
+            await expect(toB).rejects.toThrow('That project is gone');
+            expect(useProject.getState().current?.projectId).toBe('project-a');
+            expect(workspaceIsLive()).toBe(true);
+            expect(useSessions.getState().byKey[endpointKey(other.id, 'terminal-9')]?.attached).toBe(true);
+        });
+
         test('the same project picked twice stays held on the machine', async () => {
-            const { pick, settle, released, open } = race();
+            const { pick, released, open } = race();
             await enterWorkspace(other.id, { projectId: project.projectId });
             void pick('project-a');
-            await settle();
+            await settleAll();
             const again = pick('project-a');
-            await settle();
+            await settleAll();
             open('project-a');
-            await settle();
+            await settleAll();
             open('project-a');
             expect(await again).toBe('done');
             expect(released).not.toContain('project-a');

@@ -1,7 +1,8 @@
 import i18next from 'i18next';
 import { useEndpoints } from '@/state/endpoints';
 import { rowForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
-import { pool } from '@/transport/index';
+import { TransportError, type Transport } from '@/transport-api/transport';
+import { pool, transportFor } from '@/transport/index';
 import { openAccountMachine } from '@/workspace/account-machines';
 import { MachineLinks } from './ensure-machine';
 
@@ -27,4 +28,16 @@ const links = new MachineLinks({
  */
 export function ensureMachine(id: string, signal?: AbortSignal): Promise<string> {
     return links.ensure(id, signal);
+}
+
+/* The row id and the transport of a machine that was brought up; refuses when its link went again in the meantime. */
+export async function connectedTransport(id: string): Promise<{ endpointId: string; transport: Transport }> {
+    const endpointId = await ensureMachine(id);
+    const transport = transportFor(endpointId);
+
+    if (!transport) {
+        throw new TransportError('not-connected', i18next.t('project:error.machineDisconnected'));
+    }
+
+    return { endpointId, transport };
 }

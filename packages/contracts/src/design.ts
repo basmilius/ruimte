@@ -12,7 +12,6 @@ export const DesignPagePayloadSchema = z.object({
     // With the bootstrap of a visual in its head, for a client that draws the page and has no bootstrap of its own to add.
     bootstrap: z.boolean().optional()
 });
-export type DesignPagePayload = z.infer<typeof DesignPagePayloadSchema>;
 
 /*
  * The page standing on its own, held by the machine for the client that asked. A page may be as large as a
@@ -60,11 +59,9 @@ export const DesignAgentPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     agentId: z.string().min(1)
 });
-export type DesignAgentPayload = z.infer<typeof DesignAgentPayloadSchema>;
 
 /* The folder a hidden design agent works in, absolute, which `design.page` takes the agent's id for; null for any other agent. */
 export const DesignAgentResultSchema = z.object({ folder: z.string().nullable() });
-export type DesignAgentResult = z.infer<typeof DesignAgentResultSchema>;
 
 /* Keeps the design of a hidden design agent as a design of the project, on the same folder and with the agent's chat as its first. */
 export const DesignKeepPayloadSchema = z.object({
@@ -72,11 +69,9 @@ export const DesignKeepPayloadSchema = z.object({
     agentId: z.string().min(1),
     name: z.string().trim().min(1).max(120)
 });
-export type DesignKeepPayload = z.infer<typeof DesignKeepPayloadSchema>;
 
 /* The design that stands on the agent's folder, by its id: the one this made, or the one that was there. */
 export const DesignKeepResultSchema = z.object({ designId: z.string().min(1) });
-export type DesignKeepResult = z.infer<typeof DesignKeepResultSchema>;
 
 export const DESIGN_REQUEST_SCHEMAS = {
     'design.page': { payload: DesignPagePayloadSchema, result: DesignPageResultSchema },

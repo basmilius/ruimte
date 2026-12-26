@@ -1,19 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { GROUP_HEADER, GROUP_PADDING, type ProjectNode } from '@ruimte/contracts';
-import {
-    ARRANGE_LAYOUTS,
-    PLACEMENT_GAP,
-    TEAM_COLUMNS,
-    arrangeRects,
-    containersOf,
-    gridColumns,
-    placeBeside,
-    placeFree,
-    spreadRects,
-    placeInGroup,
-    placeTeam,
-    type Rect
-} from './placement.ts';
+import type { Rect } from '@adecore/utils/geometry';
+import { ARRANGE_LAYOUTS } from '@ruimte/actions';
+import { GROUP_HEADER, GROUP_PADDING, PLACEMENT_GAP, arrangeRects, gridColumns, spreadRects, type ProjectNode } from '@ruimte/contracts';
+import { TEAM_COLUMNS, containersOf, placeFree, placeInGroup, placeTeam } from './placement.ts';
 
 const size = { w: 320, h: 240 };
 
@@ -25,16 +14,6 @@ function overlapping(rects: readonly Rect[]): boolean {
         )
     );
 }
-
-describe('placeBeside', () => {
-    test('puts the node right of the anchor with its top level', () => {
-        expect(placeBeside({ x: 10, y: 20, w: 100, h: 50 }, size)).toEqual({ x: 110 + PLACEMENT_GAP, y: 20, ...size });
-    });
-
-    test('rounds to whole pixels', () => {
-        expect(placeBeside({ x: 0.4, y: 7.6, w: 99.3, h: 50 }, size)).toEqual({ x: 140, y: 8, ...size });
-    });
-});
 
 describe('placeFree', () => {
     test('an empty canvas starts at the origin', () => {
@@ -63,6 +42,12 @@ describe('placeFree', () => {
         const near = { x: 100 + PLACEMENT_GAP + size.w + 10, y: 0, w: 100, h: 100 };
         expect(placeFree([caller, near], size, caller).x).toBe(near.x + near.w + PLACEMENT_GAP);
     });
+
+    test('gets past a node whose edge is a fraction', () => {
+        const caller = { x: 0, y: 0, w: 100, h: 100 };
+        const near = { x: 150, y: 0, w: 100.4, h: 100 };
+        expect(placeFree([caller, near], size, caller).x).toBe(251 + PLACEMENT_GAP);
+    });
 });
 
 describe('placeInGroup', () => {
@@ -79,6 +64,13 @@ describe('placeInGroup', () => {
         const { rect } = placeInGroup(group(), [taken], { w: 200, h: 100 });
         expect(rect.x).toBe(100 + GROUP_PADDING);
         expect(rect.y).toBe(taken.y + 100 + PLACEMENT_GAP);
+    });
+
+    test('gets past a member whose edges are fractions, beside it and under it', () => {
+        const corner = { x: 100 + GROUP_PADDING, y: 100 + GROUP_HEADER + GROUP_PADDING };
+        const small = { w: 200, h: 100 };
+        expect(placeInGroup(group(), [{ ...corner, w: 300.4, h: 100 }], small).rect).toMatchObject({ x: corner.x + 301 + PLACEMENT_GAP, y: corner.y });
+        expect(placeInGroup(group(), [{ ...corner, w: 700, h: 100.4 }], small).rect).toMatchObject({ x: corner.x, y: corner.y + 101 + PLACEMENT_GAP });
     });
 
     test('the group grows when what goes in it does not fit', () => {

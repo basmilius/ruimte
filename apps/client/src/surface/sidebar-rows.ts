@@ -176,19 +176,18 @@ interface SidebarNodeOrder {
     then: NodeSortThen;
 
     /* The position of each node row while the pointer is in the sidebar, which holds them there. */
-    held?: ReadonlyMap<string, number>;
+    held?: NodePositions;
 }
 
-export function nodePositions(sections: readonly SidebarSection[]): ReadonlyMap<string, number> {
-    const positions = new Map<string, number>();
+/* By the id of the section and then of the node, since two machines can list one project with the same node ids. */
+export type NodePositions = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
-    for (const row of sections.filter((section) => section.kind === 'views').flatMap((section) => section.rows)) {
-        if (row.type === 'node') {
-            positions.set(row.node.id, positions.size);
-        }
-    }
-
-    return positions;
+export function nodePositions(sections: readonly SidebarSection[]): NodePositions {
+    return new Map(
+        sections
+            .filter((section) => section.kind === 'views')
+            .map((section) => [section.id, new Map(section.rows.filter((row) => row.type === 'node').map((row, index) => [row.node.id, index]))])
+    );
 }
 
 interface SidebarInput {
@@ -271,9 +270,9 @@ function waitOf(node: SidebarNode): Pick<WaitDetails, 'kind' | 'since'> | undefi
 }
 
 /* What waits for you first, then the views in project order, with the nodes of an open canvas under it. */
-export function buildSidebar({ project, expandedIds, order }: SidebarInput): SidebarSection[] {
+export function buildSidebar({ project, expandedIds, order }: SidebarInput, listId = 'views'): SidebarSection[] {
     const sections: SidebarSection[] = [];
-    const waiting: SidebarRow[] = [];
+    const waiting: SidebarNodeRow[] = [];
     const held = (view: SidebarView): SidebarNode[] => [...view.nodes, ...(view.self ? [view.self] : [])];
     const listed = new Set(project.views.flatMap(held).flatMap((node) => [node.id, ...(node.chats ?? []).map((chat) => chat.id)]));
 
@@ -294,7 +293,7 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
         }
     }
     if (waiting.length > 0) {
-        waiting.sort((before, next) => (before.type === 'node' && next.type === 'node' ? compareWaits(waitOf(before.node), waitOf(next.node)) : 0));
+        waiting.sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));
         sections.push(needsYou([{ key: 'current', label: null, rows: waiting }]));
     }
 
@@ -318,19 +317,19 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
             expanded,
             status: view.self ? view.self.status : heaviestStatus(view.nodes),
             draft: view.self?.draft ?? false,
-            headingBelow: view.kind === 'separator' && project.views[index + 1]?.kind === 'subheader'
+            headingBelow: view.kind === 'separator' && project.views.slice(index + 1).find((next) => !next.hidden)?.kind === 'subheader'
         });
         if (!expanded) {
             continue;
         }
-        for (const node of order ? sortNodes(view.nodes, order.sort, order.then, order.held) : view.nodes) {
+        for (const node of order ? sortNodes(view.nodes, order.sort, order.then, order.held?.get(listId)) : view.nodes) {
             rows.push({ type: 'node', rowId: `node:${view.id}:${node.id}`, node, viewId: view.id, viewName: null });
         }
         for (const subagent of subagents) {
             rows.push({ type: 'subagent', rowId: `subagent:${view.id}:${subagent.toolUseId}`, subagent, viewId: view.id });
         }
     }
-    sections.push({ id: 'views', kind: 'views', label: null, rows, viewCount: project.views.length });
+    sections.push({ id: listId, kind: 'views', label: null, rows, viewCount: project.views.length });
     return sections;
 }
 
@@ -353,9 +352,9 @@ export function rowAfterArrow(order: string[], current: string | null, delta: -1
     }
     const at = current === null ? -1 : order.indexOf(current);
     if (at === -1) {
-        return delta === 1 ? order[0]! : order[order.length - 1]!;
+        return delta === 1 ? order[0] : order[order.length - 1];
     }
-    return order[Math.min(order.length - 1, Math.max(0, at + delta))] ?? null;
+    return order[Math.min(order.length - 1, Math.max(0, at + delta))];
 }
 
 export interface SidebarGroup {
@@ -431,7 +430,7 @@ function needsYouSection(groups: readonly SidebarGroup[], onScreen?: readonly Si
         return null;
     }
     const machines = new Set(waiting.map(({ group }) => group.endpointId)).size;
-    const alone = waiting.length === 1 && waiting[0]!.group.active;
+    const alone = waiting.length === 1 && waiting[0].group.active;
     return needsYou(
         waiting.map(({ key, label, rows, group }) => ({
             key,
@@ -444,8 +443,9 @@ function needsYouSection(groups: readonly SidebarGroup[], onScreen?: readonly Si
 export function buildCombinedSidebar(groups: readonly SidebarGroup[], order?: SidebarNodeOrder): SidebarSection[] {
     const sections: SidebarSection[] = [];
     for (const group of groups) {
-        const views = buildSidebar({ project: group.project, expandedIds: group.expandedIds, order }).find((section) => section.kind === 'views')!;
-        sections.push({ ...views, id: group.key, group, rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
+        const own = buildSidebar({ project: group.project, expandedIds: group.expandedIds, order }, group.key);
+        const views = own.find((section) => section.kind === 'views')!;
+        sections.push({ ...views, group, rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
     }
     const waiting = needsYouSection(groups);
     return waiting ? [waiting, ...sections] : sections;

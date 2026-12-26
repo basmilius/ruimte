@@ -9,12 +9,12 @@ import {
     NODE_SIZE,
     NODE_SIZE_MAX,
     NODE_SIZE_MIN,
+    PLACEMENT_GAP,
     type ProjectCanvasView,
     type ProjectEdge
 } from '@ruimte/contracts';
 import { MAX_TITLE_LENGTH } from '../agent-calls/host.ts';
 import { MAX_CANVAS_NODES, NEW_NODE } from '../canvas/nodes.ts';
-import { PLACEMENT_GAP } from '../canvas/placement.ts';
 import { SIMULATOR } from '../devices/device-test-helpers.ts';
 import { rawPrivateViews, setPrivateViews } from '../projects/project-file-test-helpers.ts';
 import { box, agentHostFixture, type CanvasFixture, content, madeId } from './agent-host-fixture-test-helpers.ts';

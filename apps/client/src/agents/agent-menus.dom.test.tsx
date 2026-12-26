@@ -3,6 +3,7 @@ import { useProviderAccountsStore } from '@adecore/agents-react/state';
 import type { EventMap, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
+import { savedNodes } from '../../testing/canvas-page';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
@@ -82,14 +83,6 @@ function groupRows(provider: string): string[] {
     return group === undefined ? [] : ([...group.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).map(labelOf);
 }
 
-function savedNodes(): ProjectNode[] {
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === MAIN.id);
-    return view?.kind === 'canvas' ? (view.nodes ?? []) : [];
-}
-
 type Surface = 'dock' | 'canvas' | 'sidebar';
 
 /* One of the agent submenus, opened from the dock, from a right-click on the canvas or from the sidebar's New view. */
@@ -115,8 +108,8 @@ async function pick(label: string, kind: 'chat' | 'terminal'): Promise<ProjectNo
         await until(() => machine.chatsMade().length > 0);
     }
     await act(async () => windowWorkspace()!.connection.projects.flush());
-    await until(() => savedNodes().some((node) => node.kind === kind));
-    return savedNodes().find((node) => node.kind === kind);
+    await until(() => savedNodes(machine).some((node) => node.kind === kind));
+    return savedNodes(machine).find((node) => node.kind === kind);
 }
 
 beforeEach(() => {

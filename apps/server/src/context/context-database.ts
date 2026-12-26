@@ -17,16 +17,25 @@ function readCommand(view: ProjectDatabaseTarget, connection: string): string {
     return `database_query ${JSON.stringify({ connection, ...schema, sql: `SELECT * FROM ${quoted(view.table)}${where} LIMIT 50` })}`;
 }
 
+function connectionText(id: string, connection: AgentConnection | { unreadable: string } | null): string {
+    if (connection === null) {
+        return `${id} (not on this machine)`;
+    }
+
+    return 'unreadable' in connection ? `${id} (could not be read)` : `${connection.name} (${connection.id}, ${connection.engine}, ${connection.access})`;
+}
+
 /*
  * A database view as an agent reads it: which table it shows and how, and the command that reads that
  * table. A connection this machine does not have is said, not refused: the view is one person's tab,
- * and another machine may keep the connection the view was made on.
+ * and another machine may keep the connection the view was made on. `unreadable` is why the connections
+ * could not be listed, so nobody takes that for a connection that is not there.
  */
-export function renderDatabaseView(name: string, view: ProjectDatabaseTarget, connection: AgentConnection | null): string {
+export function renderDatabaseView(name: string, view: ProjectDatabaseTarget, connection: AgentConnection | { unreadable: string } | null): string {
     const lines = [
         `# Database view ${JSON.stringify(name)}`,
         '',
-        `connection: ${connection === null ? `${view.connectionId} (not on this machine)` : `${connection.name} (${connection.id}, ${connection.engine}, ${connection.access})`}`,
+        `connection: ${connectionText(view.connectionId, connection)}`,
         `schema: ${view.schema === '' ? '-' : view.schema}`,
         `table: ${view.table}`,
         `mode: ${view.mode}`,
@@ -35,6 +44,8 @@ export function renderDatabaseView(name: string, view: ProjectDatabaseTarget, co
     ];
     if (connection === null) {
         lines.push('This machine has no connection under that id, so the table cannot be read here; database_list lists the ones it has.');
+    } else if ('unreadable' in connection) {
+        lines.push(`The connections of this project could not be read, so the table cannot be read either: ${connection.unreadable}`);
     } else {
         lines.push('Read it with:', '', readCommand(view, connection.id));
     }

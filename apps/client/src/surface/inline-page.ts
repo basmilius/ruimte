@@ -1,6 +1,7 @@
 import { formatBytes } from '@adecore/ui/format';
 import { designAssetType, DesignPageError, inlineDesignPage, type DesignFiles, type DesignPageFailure, type DesignPageUnknownResult } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { dataUrlOf } from '@/font-faces';
 
 export function pageFailureText(failure: DesignPageFailure | DesignPageUnknownResult): string {
     switch (failure.kind) {
@@ -27,13 +28,4 @@ export async function inlinedPage(files: DesignFiles, file: string): Promise<str
 /* A file a page names, as the inliner takes it: typed by its name, so a stylesheet and a script load as one. */
 export async function inlinedAsset(path: string, blob: Blob): Promise<{ url: string; size: number }> {
     return { url: await dataUrlOf(new Blob([blob], { type: designAssetType(path, blob.type) })), size: blob.size };
-}
-
-function dataUrlOf(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error ?? new Error('unreadable'));
-        reader.readAsDataURL(blob);
-    });
 }

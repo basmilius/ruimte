@@ -1,25 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { EditorState } from '@codemirror/state';
+import { history, redo, undo } from '@codemirror/commands';
+import { EditorState, type StateCommand } from '@codemirror/state';
 import type { GitConflictResult } from '@ruimte/contracts';
-import { contentOf, fileOf } from '@/conflicts/conflict-model';
+import { contentOf, fileOf, openInDraft } from '@/conflicts/conflict-model';
 import { blockChange, conflictEditing, setSpans, spansField, spansOf } from '@/conflicts/editor';
-
-function answer(patch: Partial<GitConflictResult> = {}): GitConflictResult {
-    return {
-        path: 'file.txt',
-        kind: 'text',
-        base: 'one\ntwo\nthree\n',
-        ours: 'one\nour two\nthree\n',
-        theirs: 'one\ntheir two\nthree\n',
-        hash: 'abc',
-        ...patch
-    };
-}
+import { conflictAnswer } from '../../testing/git-conflict';
 
 /* The editor's state as the overlay opens it, with the spans set the way the component sets them. */
 function opened(patch: Partial<GitConflictResult>): { state: EditorState; file: ReturnType<typeof fileOf> } {
-    const file = fileOf(answer(patch));
-    const created = EditorState.create({ doc: file.text, extensions: [conflictEditing] });
+    const file = fileOf(conflictAnswer(patch));
+    const created = EditorState.create({ doc: file.text, extensions: [history(), conflictEditing] });
     const state = created.update({ effects: setSpans.of(spansOf(created.doc, file.spans)) }).state;
     return { state, file };
 }
@@ -32,6 +22,58 @@ describe('a lone carriage return inside a line', () => {
         const conflict = state.field(spansField).find((span) => span.kind === 'conflict')!;
         expect(state.doc.sliceString(conflict.from, conflict.to)).toBe('OURS');
         expect(contentOf(file, state.doc.toString())).toBe(patch.ours);
+    });
+});
+
+function run(state: EditorState, command: StateCommand): EditorState {
+    let next = state;
+    command({ state, dispatch: (transaction) => (next = transaction.state) });
+    return next;
+}
+
+function openOf(state: EditorState): number[] {
+    return openInDraft({ text: state.doc.toString(), spans: state.field(spansField) });
+}
+
+describe('typing beside a conflict', () => {
+    test('at the start of the line after it leaves it open, and a side taken later leaves what was typed', () => {
+        const { state } = opened({});
+        const conflict = state.field(spansField).find((span) => span.kind === 'conflict')!;
+        const typed = state.update({ changes: { from: conflict.to, insert: 'X' } }).state;
+        expect(openOf(typed)).toEqual([conflict.block]);
+
+        const taken = typed.update(blockChange(typed, conflict.block, ['their two'])!).state;
+        expect(taken.doc.toString()).toBe('one\ntheir two\nXthree');
+    });
+
+    test('at the end of its last line answers it, also where that line ends the file', () => {
+        for (const patch of [{}, { base: 'one\ntwo\n', ours: 'one\nour two\n', theirs: 'one\ntheir two\n' }]) {
+            const { state } = opened(patch);
+            const end = state.doc.toString().indexOf('our two') + 'our two'.length;
+            expect(openOf(state.update({ changes: { from: end, insert: 'X' } }).state)).toEqual([]);
+        }
+    });
+});
+
+describe('undo', () => {
+    test('of a taken side opens the conflict again, and redo answers it again', () => {
+        const { state, file } = opened({});
+        const block = file.blocks.findIndex((candidate) => candidate.kind === 'conflict');
+        const undone = run(state.update(blockChange(state, block, ['their two'])!).state, undo);
+        expect(undone.doc.toString()).toBe(file.text);
+        expect(openOf(undone)).toEqual([block]);
+
+        const redone = run(undone, redo);
+        expect(redone.doc.toString()).toBe('one\ntheir two\nthree');
+        expect(openOf(redone)).toEqual([]);
+    });
+
+    test('of an emptied last stretch puts its place back, so the other side still lands on a line of its own', () => {
+        const { state, file } = opened({ base: 'a\nb\nc\n', ours: 'a\nb\nOURS\n', theirs: 'a\nb\n' });
+        const block = file.blocks.findIndex((candidate) => candidate.kind === 'conflict');
+        const undone = run(state.update(blockChange(state, block, [])!).state, undo);
+        const taken = undone.update(blockChange(undone, block, ['OTHER'])!).state;
+        expect(taken.doc.toString()).toBe('a\nb\nOTHER');
     });
 });
 

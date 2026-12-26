@@ -1,8 +1,8 @@
-import { Button, ChoiceCards, FormError, ScrollArea, Spinner, type Choice, messageOf, useWindowControlsInset } from '@adecore/ui';
+import { Button, ChoiceCards, FormError, ScrollArea, Spinner, type Choice, messageOf } from '@adecore/ui';
 import { MonitorSmartphone, Server } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { STRIP_PADDING_PX, desktop } from '@/desktop/bridge';
+import { desktop } from '@/desktop/bridge';
 import { isShellFailure } from '@/desktop/shell-failure';
 import { WELCOME_SKY } from '@/onboarding/welcome-sky';
 import { useSettings } from '@/state/settings';
@@ -18,7 +18,6 @@ type FirstChoice = 'local' | 'none';
  */
 export function FirstRunScreen() {
     const { t } = useTranslation('onboarding');
-    const inset = useWindowControlsInset();
     const machine = desktop()?.machine;
     const [value, setValue] = useState<FirstChoice>('local');
     const [busy, setBusy] = useState(false);
@@ -46,7 +45,7 @@ export function FirstRunScreen() {
 
     return (
         <div className="relative flex h-full w-full flex-col bg-bg">
-            <div className="app-drag absolute inset-x-0 top-0 z-10 h-12" style={{ paddingLeft: inset ?? STRIP_PADDING_PX }} />
+            <div className="app-drag absolute inset-x-0 top-0 z-10 h-12" />
             <ScrollArea className="grow" viewportClassName="relative flex flex-col items-center pt-12">
                 <Eclipse center={216} {...WELCOME_SKY} className="h-full" />
                 <div className="relative mt-30 flex w-full max-w-md flex-col items-center gap-4 px-8 pb-12 text-center">

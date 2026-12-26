@@ -25,23 +25,22 @@ interface SecretLaunches {
  * The secrets agents ask for, as the daemon wires them: the cards every client hears, a person's answer,
  * and what ends a card besides an answer. A launch's Save writes the value first and binds it second,
  * and a value that was not there before goes again when the binding fails, so a failed Save leaves
- * nothing. A file card's Save writes one file per value, kept as long as the person picked.
+ * nothing. A file card's Save writes one file per value, kept as long as the person picked, or none when one of them fails.
  */
 export class SecretService {
     private readonly store: Pick<SecretStore, 'has' | 'write' | 'remove'>;
-    private readonly files: Pick<SecretFiles, 'write'>;
+    private readonly files: Pick<SecretFiles, 'write' | 'remove'>;
     private readonly launches: SecretLaunches;
     private readonly sinks = new ClientSinks();
     private readonly requests: SecretRequests;
 
     constructor(options: {
         store: Pick<SecretStore, 'has' | 'write' | 'remove'>;
-        files: Pick<SecretFiles, 'write'>;
+        files: Pick<SecretFiles, 'write' | 'remove'>;
         launches: SecretLaunches;
         chats: SecretChats;
         now?: () => number;
         timers?: Timers;
-        cardMs?: number;
     }) {
         this.store = options.store;
         this.files = options.files;
@@ -54,8 +53,7 @@ export class SecretService {
             chats: options.chats,
             publish: (requests) => this.sinks.emit({ event: 'secret.requests', payload: { requests } }),
             ...(options.now ? { now: options.now } : {}),
-            ...(options.timers ? { timers: options.timers } : {}),
-            ...(options.cardMs === undefined ? {} : { cardMs: options.cardMs })
+            ...(options.timers ? { timers: options.timers } : {})
         });
     }
 
@@ -102,13 +100,7 @@ export class SecretService {
         lifetime: SecretLifetime
     ): Promise<SecretFile[]> {
         if (target.delivery === 'file') {
-            const written: SecretFile[] = [];
-
-            for (const { field, value } of values) {
-                written.push({ field, path: await this.files.write(value, lifetime) });
-            }
-
-            return written;
+            return await this.writeFiles(values, lifetime);
         }
 
         const [first] = values;
@@ -120,6 +112,24 @@ export class SecretService {
         await this.bind(projectId, target, first.value);
 
         return [];
+    }
+
+    private async writeFiles(values: readonly { field: string | null; value: string }[], lifetime: SecretLifetime): Promise<SecretFile[]> {
+        const written: SecretFile[] = [];
+
+        try {
+            for (const { field, value } of values) {
+                written.push({ field, path: await this.files.write(value, lifetime) });
+            }
+        } catch (e) {
+            for (const { path } of written) {
+                await this.files.remove(path).catch((removal: unknown) => console.warn(`Taking back a secret failed: ${path},`, errorText(removal)));
+            }
+
+            throw e;
+        }
+
+        return written;
     }
 
     private async bind(projectId: string, slot: SecretSlot, value: string): Promise<void> {

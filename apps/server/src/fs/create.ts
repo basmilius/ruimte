@@ -1,11 +1,12 @@
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, writeFileSync } from 'node:fs';
-import { lstat, stat } from 'node:fs/promises';
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, futimesSync, readSync, writeSync, type Stats } from 'node:fs';
+import { lstat, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { FS_READ_MAX_TEXT_BYTES, type FsCreatePayload, type FsCreateResult } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { withCreateParent } from './create-parent.ts';
-import { assertOpenGround, realRoots, rootOf, type WriteBoundary } from './write.ts';
+import { assertOpenGround, inTurnOfFile, realRoots, rootOf, type WriteBoundary } from './write.ts';
 
 type CreateErrorCode = 'bad-path' | 'exists' | 'not-a-directory' | 'too-large' | 'not-writable';
 
@@ -66,6 +67,64 @@ function failure(e: unknown, path: string): unknown {
     return e;
 }
 
+/* The first `length` bytes of the file. */
+function readStart(descriptor: number, length: number): Uint8Array {
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+
+    while (offset < length) {
+        const read = readSync(descriptor, bytes, offset, length - offset, offset);
+
+        if (read === 0) {
+            break;
+        }
+
+        offset += read;
+    }
+
+    return bytes.subarray(0, offset);
+}
+
+function writeStart(descriptor: number, bytes: Uint8Array): void {
+    let offset = 0;
+
+    while (offset < bytes.length) {
+        offset += writeSync(descriptor, bytes, offset, bytes.length - offset, offset);
+    }
+}
+
+/* Makes `bytes` the whole file. What it had past them goes last, once everything before it is written. */
+function writeWhole(descriptor: number, bytes: Uint8Array): void {
+    writeStart(descriptor, bytes);
+    ftruncateSync(descriptor, bytes.length);
+}
+
+/* Puts `bytes` in place of a file that is there, which gets its text, mode and times back when the disk refuses part of them. */
+function replaceText(descriptor: number, bytes: Uint8Array, mode: number | undefined, opened: Stats, path: string): void {
+    // Only what the new text goes over: the file itself can be any size, and its end stays until the text is in.
+    const before = readStart(descriptor, Math.min(opened.size, bytes.length));
+
+    try {
+        if (mode !== undefined) {
+            fchmodSync(descriptor, mode);
+        }
+
+        writeWhole(descriptor, bytes);
+    } catch (e) {
+        try {
+            // On a full disk, what the failed write added has to go before anything fits again.
+            ftruncateSync(descriptor, opened.size);
+            writeStart(descriptor, before);
+            fchmodSync(descriptor, opened.mode & 0o7777);
+            futimesSync(descriptor, opened.atime, new Date(Math.round(opened.mtimeMs)));
+        } catch (restoreError) {
+            console.warn(`Could not put the text of ${path} back`, restoreError);
+        }
+
+        throw e;
+    }
+}
+
 /*
  * Creates a file or a folder of an open project, inside the boundary a save keeps and outside what
  * a delete keeps closed. The location is judged on real paths before anything is made, and the
@@ -76,15 +135,8 @@ export async function createEntry(payload: FsCreatePayload, boundary: WriteBound
     return (await planCreate(payload, boundary)).run();
 }
 
-/*
- * Checks a create the way `createEntry` makes it; nothing is made until `run`. `noFollow` is 0 on
- * Windows, which has no `O_NOFOLLOW`.
- */
-export async function planCreate(
-    payload: FsCreatePayload,
-    boundary: WriteBoundary,
-    noFollow: number = constants.O_NOFOLLOW ?? 0
-): Promise<{ run(): Promise<FsCreateResult> }> {
+/* Checks a create the way `createEntry` makes it; nothing is made until `run`. */
+export async function planCreate(payload: FsCreatePayload, boundary: WriteBoundary): Promise<{ run(): Promise<FsCreateResult> }> {
     const { path, kind } = payload;
     if (!isAbsolute(path) || path.includes('\0')) {
         throw new CreateError('bad-path', 'The path must be absolute');
@@ -109,7 +161,9 @@ export async function planCreate(
     }
     return {
         run: async () => {
-            try {
+            let made = false;
+
+            const make = async (): Promise<FsCreateResult> => {
                 const entry = await lstat(real).catch(() => null);
 
                 if (entry?.isSymbolicLink()) {
@@ -130,7 +184,7 @@ export async function planCreate(
 
                     const descriptor = directory.open(
                         basename(real),
-                        constants.O_WRONLY | (constants.O_NONBLOCK ?? 0) | (replacing ? 0 : constants.O_CREAT | constants.O_EXCL) | noFollow,
+                        (replacing ? constants.O_RDWR : constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL) | (constants.O_NONBLOCK ?? 0),
                         payload.mode ?? 0o644
                     );
 
@@ -141,17 +195,18 @@ export async function planCreate(
                             if (opened.ino !== taken.ino || opened.dev !== taken.dev) {
                                 throw new CreateError('exists', `${target} changed before it was replaced`);
                             }
+
+                            replaceText(descriptor, bytes, payload.mode, opened, target);
+                        } else {
+                            made = true;
+
+                            if (payload.mode !== undefined) {
+                                fchmodSync(descriptor, payload.mode);
+                            }
+
+                            writeWhole(descriptor, bytes);
                         }
 
-                        if (payload.mode !== undefined) {
-                            fchmodSync(descriptor, payload.mode);
-                        }
-
-                        if (replacing) {
-                            ftruncateSync(descriptor, 0);
-                        }
-
-                        writeFileSync(descriptor, bytes);
                         const created = fstatSync(descriptor);
 
                         return { size: created.size, mtime: Math.round(created.mtimeMs) };
@@ -159,7 +214,16 @@ export async function planCreate(
                         closeSync(descriptor);
                     }
                 });
+            };
+
+            try {
+                return await (replacing ? inTurnOfFile(taken, make) : make());
             } catch (e) {
+                // Half a new file would keep the next try out as a name that is taken.
+                if (made) {
+                    await bestEffort('fs.create', rm(real, { force: true }));
+                }
+
                 if (replacing && (e as NodeJS.ErrnoException).code === 'ENOENT') {
                     throw new CreateError('exists', `${target} changed before it was replaced`);
                 }

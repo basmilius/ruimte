@@ -61,8 +61,7 @@ export interface HelperRequest extends StateOptions {
     gone?: string;
     timeout?: number;
     state?: PresenceState;
-    // Words beside the cursor for a `presence` state, instead of the helper's own for it.
-    label?: string;
+    // The step line in the menu for a `presence` state, instead of the helper's own for it.
     step?: string;
     // For a `presence` state: show it for a moment, then end the session, the way `done` does.
     ends?: boolean;

@@ -4,11 +4,12 @@ import {
     AlarmClock,
     ArrowUp,
     ChevronDown,
-    ChevronLeft,
     ChevronRight,
+    Circle,
     CircleCheck,
     Eye,
     Hand,
+    MessageCircleQuestionMark,
     Pencil,
     Plus,
     SquarePen,
@@ -18,7 +19,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { EASE } from '../film/playback.ts';
-import { StatusDot, type AgentStatus, ClaudeMark } from './canvas.tsx';
+import { ClaudeMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, Typed } from './primitives.tsx';
 
 const TOOL_ICON = { read: Eye, edit: SquarePen, bash: Terminal } as const satisfies Record<string, LucideIcon>;
@@ -168,25 +169,13 @@ function Kbd({ children }: { readonly children: ReactNode }) {
 }
 
 /** `PromptCard.tsx` for an approval: the command in its box, then Deny and the inverse Allow. */
-export function ApprovalCard({
-    command,
-    cwd,
-    pressed = false,
-    waiting = 1
-}: {
-    readonly command: string;
-    readonly cwd: string;
-    readonly pressed?: boolean;
-    /** How many requests wait in all; the card names the count under its heading only when there are more than one. */
-    readonly waiting?: number;
-}) {
+export function ApprovalCard({ command, cwd, pressed = false }: { readonly command: string; readonly cwd: string; readonly pressed?: boolean }) {
     return (
         <div className="flex flex-col gap-2 p-3">
             <div className="flex items-start gap-2">
                 <Hand size={16} strokeWidth={1.75} className="mt-[3px] shrink-0 text-status-needs-you" />
                 <h3 className="text-[14px] leading-[21px] font-semibold text-text">Run command</h3>
             </div>
-            {waiting > 1 && <div className="text-[13px] leading-[19px] text-text-muted tabular-nums">{waiting} requests waiting</div>}
             <div className="rounded-xl bg-surface-sunken p-3">
                 <div className="font-mono text-[13px] leading-[19px] text-text-muted">{cwd}</div>
                 <div className="font-mono text-[13px] leading-5 text-text">{command}</div>
@@ -197,6 +186,59 @@ export function ApprovalCard({
                 <Button>Deny</Button>
                 <Button variant="inverse" className={pressed ? 'scale-[0.96]' : ''}>
                     <CircleCheck size={16} strokeWidth={1.75} /> Allow
+                </Button>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * `PromptCard`, `QuestionBody` and `QuestionActions` of `@adecore/agents-react` (`chat/prompts/ui`): the heading, a row
+ * per choice, the free answer, then Answer. `picked` selects the first choice.
+ */
+export function QuestionCard({
+    question,
+    choices,
+    picked,
+    pressed
+}: {
+    readonly question: string;
+    readonly choices: readonly { readonly label: string; readonly detail?: string }[];
+    readonly picked: boolean;
+    readonly pressed: boolean;
+}) {
+    return (
+        <div className="flex flex-col gap-2 p-3">
+            <div className="flex items-start gap-2">
+                <MessageCircleQuestionMark size={16} strokeWidth={1.75} className="mt-[3px] shrink-0 text-status-needs-you" />
+                <h3 className="text-[14px] leading-[21px] font-semibold text-text">{question}</h3>
+            </div>
+            <div className="flex flex-col gap-2">
+                {choices.map(({ label, detail }, i) => {
+                    const selected = picked && i === 0;
+                    const Mark = selected ? CircleCheck : Circle;
+
+                    return (
+                        <div
+                            key={label}
+                            className={`flex min-h-9 items-start gap-2 rounded-lg border px-3 py-2 ${selected ? 'border-accent bg-accent-soft' : 'border-border bg-surface-hover'}`}
+                        >
+                            <Mark size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-text-muted" />
+                            <span className="flex flex-wrap items-baseline gap-x-2 text-[14px] text-text">
+                                {label}
+                                {detail && <span className="text-text-muted">{detail}</span>}
+                            </span>
+                        </div>
+                    );
+                })}
+                <div className="flex min-h-9 items-start gap-2 rounded-lg border border-border bg-surface-hover px-3 py-2 text-[14px]">
+                    <Circle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />
+                    <span className="text-text-muted">Something else…</span>
+                </div>
+            </div>
+            <div className="flex justify-end">
+                <Button variant="inverse" className={pressed ? 'scale-[0.96]' : ''}>
+                    Answer <ArrowUp size={16} strokeWidth={1.75} />
                 </Button>
             </div>
         </div>
@@ -239,33 +281,21 @@ export function PromptDrawer({
 /** The stack of what waits on the person, above the dock (`PromptStack.tsx`). */
 export function PromptStack({
     title,
-    status,
     meta,
-    count = 1,
     children
 }: {
     readonly title: string;
-    readonly status: AgentStatus;
     /** The CLI, the surface and the time it asked, as `Claude · chat · 12:05`. */
     readonly meta: string;
-    /** How many prompts wait; the pager shows only when there are more than one. */
-    readonly count?: number;
     readonly children: ReactNode;
 }) {
     return (
         <div className={FLOATING_CARD}>
             <div className="flex items-center gap-2 border-b border-dashed border-border px-3 py-1.5 text-[13px] leading-[19px] text-text-muted">
-                <StatusDot status={status} />
+                <StatusDot status="needs-you" />
                 <span className="font-medium text-text">{title}</span>
                 <span>{meta}</span>
                 <span className="grow" />
-                {count > 1 && (
-                    <>
-                        <IconButton icon={ChevronLeft} size="xs" />
-                        <span className="tabular-nums">1 of {count}</span>
-                        <IconButton icon={ChevronRight} size="xs" />
-                    </>
-                )}
                 <IconButton icon={AlarmClock} size="xs" />
                 <IconButton icon={ChevronDown} size="xs" />
             </div>

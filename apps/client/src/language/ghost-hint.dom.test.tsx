@@ -8,7 +8,7 @@ import { FakeEditorAssistModel } from '@/editor-assist/fake-model';
 import { useSettings } from '@/state/settings';
 import { installWorkspace } from '@/wiring/workspace';
 import { until } from '../../testing/dom';
-import { FakeLanguageTransport } from './fake-daemon';
+import { FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -22,7 +22,7 @@ test('draws the hint while the model thinks and the keys that take the suggestio
     useSettings.setState({ aiCodeHelp: true, aiGhostText: 'request' });
     const transport = new FakeLanguageTransport();
     const model = new FakeEditorAssistModel(transport);
-    const project = new RuimteProject(transport, 'p1', '/work/app');
+    const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
     const host = document.createElement('div');
     document.body.append(host);
     const editor = new FakeEditorEngine().mount(host, { text: 'const answer = \n', theme: 'light' });

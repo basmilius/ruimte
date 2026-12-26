@@ -1,10 +1,7 @@
-import { z } from 'zod';
-import { storedJson, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
-
-const DeletedViewsSchema = z.array(z.unknown()).transform((viewIds) => viewIds.filter((viewId): viewId is string => typeof viewId === 'string'));
+import { storedJson, stringList, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 
 function deletedViews(endpointId: string, projectId: string): StoredValue<string[], readonly string[]> {
-    return storedJson(`ruimte.deletedViews.${JSON.stringify([endpointId, projectId])}`, DeletedViewsSchema);
+    return storedJson(`ruimte.deletedViews.${JSON.stringify([endpointId, projectId])}`, stringList);
 }
 
 /*

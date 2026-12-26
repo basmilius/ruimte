@@ -2,7 +2,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionActor, ActionHandlers, ActionInput } from '@ruimte/actions';
 import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigEntry, type LaunchConfigKind, type LaunchConfigOverlay } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
-import { MAX_SCREEN_LINES } from '../context/context-store.ts';
+import { MAX_SCREEN_LINES, lastLines } from '../context/context-store.ts';
 import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
 import { unheardNote } from '../launches/approval-requests.ts';
 import { callerNodeKind, hostService, type ServerActionContext } from './context.ts';
@@ -32,10 +32,6 @@ export function named(launches: readonly LaunchReading[], wanted: string): Launc
         throw new ToolRefusal('ambiguous-launch', `${byName.length} launches are called ${wanted}; name one by its id`, launchLines(byName));
     }
     throw new ToolRefusal('unknown-launch', `This project has no launch ${wanted}`, launchLines(launches));
-}
-
-function lastLines(text: string, count: number): string {
-    return text.split('\n').slice(-count).join('\n');
 }
 
 /* An agent of this machine whose node the daemon knows: a chat or a terminal, run here and given no work by another machine. */

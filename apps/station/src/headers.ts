@@ -15,7 +15,7 @@ export const CONTENT_SECURITY_POLICY = cspString({
     'manifest-src': ["'self'"]
 });
 
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
     'content-security-policy': CONTENT_SECURITY_POLICY,
     // Two years, the length the preload list asks for; `station` has no subdomains to break.
     'strict-transport-security': 'max-age=63072000; includeSubDomains',

@@ -8,8 +8,7 @@ export const cases: WriteCases = {
         refused: {
             'a blank name': { viewId: 'board', name: ' ' },
             'a name past the title limit': { viewId: 'board', name: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
-        },
-        confirms: true
+        }
     },
     'layout.apply': {
         actors: ['person', 'voice'],
@@ -19,8 +18,7 @@ export const cases: WriteCases = {
     'layout.delete': {
         actors: ['person', 'voice'],
         input: { viewId: 'board', name: 'Review' },
-        refused: { 'a blank name': { viewId: 'board', name: ' ' } },
-        confirms: true
+        refused: { 'a blank name': { viewId: 'board', name: ' ' } }
     },
     'split.create': {
         actors: ['person', 'voice'],

@@ -5,11 +5,11 @@ import { openRoutineForm } from '@/routines/form-state';
 import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, openSubmenu, pressKey, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, menuItem } from '../../testing/dom-helpers';
+import { buttonWithText, menuItem, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 
 const AMS = 'Europe/Amsterdam';
 const MAIN = emptyCanvas();
@@ -178,6 +178,69 @@ afterEach(async () => {
     await page.unmount();
     workspace.close();
     setSystemTime();
+});
+
+describe('what the form of a routine saves', () => {
+    const VINYL = projectSummary('project-vinyl', 'Vinyl', '/work/vinyl');
+
+    function field(label: string): HTMLButtonElement | null {
+        return document.querySelector<HTMLButtonElement>(`form button[aria-label="${label}"]`);
+    }
+
+    async function choose(label: string, option: string): Promise<void> {
+        await clickOn(field(label));
+        const found = (): Element | undefined => [...document.querySelectorAll('[role="option"]')].find((entry) => entry.textContent === option);
+        await until(() => found() !== undefined);
+        await clickOn(found() ?? null);
+        await until(() => field(label)?.textContent?.includes(option) === true);
+    }
+
+    test('runs a command in the project folder again once its folder is emptied', async () => {
+        const { id, title, schedule, outputKey } = ROUTINE;
+        const form = await openForm(entryOf({ routine: { id, title, schedule, outputKey, kind: 'command', command: 'bun test', cwd: 'apps/api' } }));
+        await typeInto(form.querySelector<HTMLInputElement>('input[placeholder="."]')!, '');
+
+        expect((await submit(form)).routine).toEqual({ id, title, schedule, outputKey, kind: 'command', command: 'bun test' });
+    });
+
+    test('offers the launches of the project it is for, and drops the pick when that changes', async () => {
+        const names: Record<string, string> = { [ATLAS]: 'Atlas dev', [VINYL.projectId]: 'Vinyl dev' };
+        machine.answer('launches.read', ({ projectId }) => ({
+            rev: 1,
+            launches: [{ id: 'dev', name: names[projectId]!, kind: 'service' as const, command: 'bun dev', shared: false }],
+            approved: []
+        }));
+        machine.answer('project.list', () => ({ projects: [VINYL] }));
+        await page.renderApp();
+        await act(async () => machine.emit('project.summary', { summary: VINYL }));
+        await act(async () => openRoutineForm({ projectId: ATLAS, pickProject: true }));
+        await until(() => field('Project') !== null);
+
+        const form = document.querySelector('form')!;
+        await typeInto(form.querySelector<HTMLInputElement>('input')!, 'Start dev');
+        await clickOn(buttonWithText('Launch', form));
+        await until(() => field('Launch')?.disabled === false);
+        await choose('Launch', 'Atlas dev');
+        expect(buttonWithText('Create routine', form)!.disabled).toBe(false);
+
+        await choose('Project', 'Vinyl');
+        expect(buttonWithText('Create routine', form)!.disabled).toBe(true);
+        await until(() => field('Launch')?.disabled === false);
+        expect(form.textContent).not.toContain('This project has no launches.');
+        await choose('Launch', 'Vinyl dev');
+        expect(buttonWithText('Create routine', form)!.disabled).toBe(false);
+    });
+
+    test("starts a one-time routine on the machine's own day", async () => {
+        // 14:20 on October 25 in Amsterdam is past midnight there.
+        machine.answer('routine.list', () => ({ routines: [], revs: {}, timeZone: 'Pacific/Kiritimati' }));
+        await page.renderApp();
+        await act(async () => openRoutineForm({ projectId: ATLAS }));
+        await until(() => document.querySelector('form') !== null);
+        await clickOn(buttonWithText('Once', document.querySelector('form')!));
+
+        await until(() => document.querySelector<HTMLInputElement>('form input[type="date"]')?.value === '2026-10-26');
+    });
 });
 
 describe('the pill in the form of a routine', () => {

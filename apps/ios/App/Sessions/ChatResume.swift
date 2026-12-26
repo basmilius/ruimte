@@ -57,12 +57,11 @@ enum ChatResume {
         info.usage.cacheExpiresAt ?? endedAt + idleMilliseconds
     }
 
-    static func compactionOffer(
-        info: ChatInfo, compaction: String?, items: [ChatItem], dismissed: String?, now: Double
-    ) -> ChatCompactionOffer? {
-        guard let turn = offerableTurn(info: info, compaction: compaction, items: items, dismissed: dismissed),
-            now >= dueAt(info: info, endedAt: turn.endedAt)
-        else { return nil }
+    /// The offer about the turn `offerableTurn` named, once it is due.
+    static func compactionOffer(info: ChatInfo, turn: (id: String, endedAt: Double), now: Double)
+        -> ChatCompactionOffer?
+    {
+        guard now >= dueAt(info: info, endedAt: turn.endedAt) else { return nil }
         return ChatCompactionOffer(
             turnID: turn.id, tokens: info.usage.contextTokens,
             reason: info.usage.cacheExpiresAt == nil ? .idle : .cacheExpired)

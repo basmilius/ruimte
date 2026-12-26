@@ -1,14 +1,5 @@
 import { z } from 'zod';
-import {
-    ACTION_DEFINITIONS,
-    ACTION_NAMES,
-    actionDescription,
-    fieldActors,
-    type ActionActorKind,
-    type ActionInput,
-    type ActionName,
-    type ActionOutput
-} from './catalog.ts';
+import { ACTION_DEFINITIONS, ACTION_NAMES, fieldActors, type ActionActorKind, type ActionInput, type ActionName, type ActionOutput } from './catalog.ts';
 
 export interface ActionActor {
     kind: ActionActorKind;
@@ -35,14 +26,6 @@ export interface ActionCall<Context> {
 export interface ActionConfirmation {
     title: string;
     consequences: string[];
-}
-
-export interface ActionCapability {
-    name: ActionName;
-    title: string;
-    description: string;
-    effect: 'read' | 'local' | 'shared' | 'external';
-    input: Record<string, unknown>;
 }
 
 export type ActionCompleted<Name extends ActionName> = {
@@ -218,22 +201,9 @@ export class ActionRegistry<Context> {
         this.#checkRevision = options.checkRevision;
     }
 
-    catalog(call: ActionCall<Context>): ActionCapability[] {
-        return ACTION_NAMES.flatMap((name) => {
-            const definition = ACTION_DEFINITIONS[name];
-            if (!this.#handlers[name] || !definition.actors.includes(call.actor.kind)) {
-                return [];
-            }
-            return [
-                {
-                    name,
-                    title: definition.title,
-                    description: actionDescription(name, call.actor.kind),
-                    effect: definition.effect,
-                    input: z.toJSONSchema(definition.input) as Record<string, unknown>
-                }
-            ];
-        });
+    /* The actions this adapter has a handler for and this kind of actor may run. */
+    namesFor(kind: ActionActorKind): ActionName[] {
+        return ACTION_NAMES.filter((name) => this.#handlers[name] !== undefined && ACTION_DEFINITIONS[name].actors.includes(kind));
     }
 
     execute<Name extends ActionName>(name: Name, input: unknown, call: ActionCall<Context>): Promise<ActionResult<Name>> {
@@ -257,7 +227,7 @@ export class ActionRegistry<Context> {
      * session that ended: what it was asked can no longer be answered, by it or by anyone after it.
      */
     forget(actor: ActionActor): void {
-        for (const entries of [this.#pending, this.#undo] as Map<string, { actor: ActionActor }>[]) {
+        for (const entries of [this.#pending, this.#undo]) {
             for (const [token, entry] of entries) {
                 if (sameActor(entry.actor, actor)) {
                     entries.delete(token);
@@ -309,7 +279,7 @@ export class ActionRegistry<Context> {
         call: ActionCall<Context>
     ): ActionFailed | { handler: ActionHandler<Context, Name>; input: ActionInput<Name> } {
         const definition = ACTION_DEFINITIONS[name];
-        const handler = this.#handlers[name] as ActionHandler<Context, Name> | undefined;
+        const handler = this.#handlers[name];
         if (!handler) {
             return failure(name, 'unsupported-action', `The action “${name}” is not available here.`);
         }

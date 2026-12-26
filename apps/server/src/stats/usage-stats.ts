@@ -1,7 +1,7 @@
 import { USAGE_CLIENT_KINDS, type UsageClientKind } from '@ruimte/contracts';
 import {
-    USAGE_VERB_COUNTERS,
-    USAGE_VIEW_COUNTERS,
+    USAGE_VERBS,
+    USAGE_VIEW_KINDS,
     usageModeOf,
     usageModelFamilyOf,
     usageProviderOf,
@@ -59,8 +59,8 @@ const TOOL_DAY_COUNTERS: Readonly<Record<string, UsageReportCounter>> = {
     computer: 'actions.computer'
 };
 
-const TOOL_COUNTERS: ReadonlySet<string> = new Set(Object.keys(USAGE_VERB_COUNTERS));
-const VIEW_KINDS: ReadonlySet<string> = new Set(Object.keys(USAGE_VIEW_COUNTERS));
+const TOOL_COUNTERS: ReadonlySet<string> = new Set(USAGE_VERBS);
+const VIEW_KINDS: ReadonlySet<string> = new Set(USAGE_VIEW_KINDS);
 
 /* What the dispatcher says an answered request counts, as the area that registered it declared. */
 export function countUsages(counts: readonly UsageCount[]): void {
@@ -88,13 +88,13 @@ export function countChatStarted(provider: string): void {
     countUsage(`chats.${usageProviderOf(provider)}`);
 }
 
-/* A turn a chat started: by provider, by the family of its model when it named one, and by the mode it ran in. */
-export function countTurn(provider: string, model?: string | null, mode?: string | null): void {
+/* A turn a chat started: by provider, by the family of its model unless the CLI reported an empty one, and by the mode it ran in. */
+export function countTurn(provider: string, model: string, mode: string): void {
     countUsage(`turns.${usageProviderOf(provider)}`);
     if (model) {
         countUsage(`turns.model.${usageModelFamilyOf(model)}`);
     }
-    const counted = mode ? usageModeOf(mode) : null;
+    const counted = usageModeOf(mode);
     if (counted !== null) {
         countUsage(`turns.mode.${counted}`);
     }

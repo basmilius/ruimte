@@ -43,12 +43,12 @@ import {
     type GitTreeNode
 } from '@/files/git-tree';
 import { GitTreeMarks } from '@/files/GitTreeMarks';
-import { revealFile } from '@/files/reveal-file';
 import { useFiles } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useProject } from '@/state/project';
 import { fileManagerName, useServer } from '@/state/server';
 import { revealableInFiles } from '@/surface/panels/files-tree';
+import { revealFile } from '@/surface/reveal-file';
 import { GitScene } from '@/ui/EmptyScenes';
 import { useTransport } from '@/workspace/context';
 
@@ -381,7 +381,6 @@ function GitTree({
         relative: item.entry.path,
         gone: isGone(item.entry)
     }));
-    const singleKey = single !== undefined && single.kind !== 'file' ? single.key : null;
     /* A conflict is staged file by file, after it has been looked at, and only as resolved; a whole
        folder or a selection of them at once is not a thing to offer behind one click. */
     const stageItems = (
@@ -496,15 +495,15 @@ function GitTree({
                         )}
                     </>
                 )}
-                {single?.kind === 'folder' && singleKey !== null && (
+                {single?.kind === 'folder' && (
                     <>
-                        <ContextMenu.Item onClick={() => useGit.getState().toggleDir(singleKey)}>
-                            <Icon icon={collapsed.includes(singleKey) ? ChevronsUpDown : ChevronsDownUp} size={14} />
-                            {collapsed.includes(singleKey) ? t('git.list.expandFolder') : t('git.list.collapseFolder')}
+                        <ContextMenu.Item onClick={() => useGit.getState().toggleDir(single.key)}>
+                            <Icon icon={collapsed.includes(single.key) ? ChevronsUpDown : ChevronsDownUp} size={14} />
+                            {collapsed.includes(single.key) ? t('git.list.expandFolder') : t('git.list.collapseFolder')}
                         </ContextMenu.Item>
                         {stageItems}
                         <ContextMenu.Separator />
-                        <RowPathItems absolute={absoluteOf(single.cwd, single.path)} relative={single.path} folder={folder} platform={platform} gone={false} />
+                        <RowPathItems absolute={absoluteOf(single.cwd, single.path)} relative={single.path} folder={folder} platform={platform} />
                     </>
                 )}
                 {single?.kind === 'repo' && (
@@ -521,7 +520,7 @@ function GitTree({
                             <Icon icon={EyeOff} size={14} /> {t('git.repo.hide')}
                         </ContextMenu.Item>
                         <ContextMenu.Separator />
-                        <RowPathItems absolute={single.cwd} relative={single.label} folder={folder} platform={platform} gone={false} />
+                        <RowPathItems absolute={single.cwd} relative={single.label} folder={folder} platform={platform} />
                     </>
                 )}
                 {single?.kind === 'group' && stageItems}
@@ -531,31 +530,19 @@ function GitTree({
 }
 
 /* The two reveals and the copy row, which every row of the list offers for whatever it points at. */
-function RowPathItems({
-    absolute,
-    relative,
-    folder,
-    platform,
-    gone
-}: {
-    absolute: string;
-    relative: string;
-    folder: string | null;
-    platform: string | null;
-    gone: boolean;
-}) {
+function RowPathItems({ absolute, relative, folder, platform }: { absolute: string; relative: string; folder: string | null; platform: string | null }) {
     const { t } = useTranslation('panels');
     const transport = useTransport();
     return (
         <>
-            <ContextMenu.Item disabled={gone || !revealableInFiles(folder, absolute)} onClick={() => useFiles.getState().revealInFiles(absolute)}>
+            <ContextMenu.Item disabled={!revealableInFiles(folder, absolute)} onClick={() => useFiles.getState().revealInFiles(absolute)}>
                 <Icon icon={Folder} size={14} /> {t('file.menu.revealInFiles')}
             </ContextMenu.Item>
-            <ContextMenu.Item disabled={gone} onClick={() => revealFile(transport, absolute)}>
+            <ContextMenu.Item onClick={() => revealFile(transport, absolute)}>
                 <Icon icon={CornerUpRight} size={14} /> {t('file.revealIn', { app: fileManagerName(platform) })}
             </ContextMenu.Item>
             <ContextMenu.Separator />
-            <FileCopyRow targets={[{ absolute, relative, gone }]} />
+            <FileCopyRow targets={[{ absolute, relative, gone: false }]} />
         </>
     );
 }

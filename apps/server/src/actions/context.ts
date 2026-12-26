@@ -1,7 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionCall } from '@ruimte/actions';
 import type { ExternalCaller } from '../agent-calls/external-caller.ts';
-import { type AgentHost, type ProjectHost, type AgentCall } from '../agent-calls/host.ts';
+import { notInProject, type AgentHost, type ProjectHost, type AgentCall } from '../agent-calls/host.ts';
 import { callerKind } from '../agent-calls/tasks.ts';
 import { extensionOpener, voiceOpener } from '../opener.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
@@ -18,16 +18,11 @@ export interface VoicePromptTicket {
     drop(): void;
 }
 
-/* Taken before a start, bound to the node the start made. */
-export interface VoiceStartTicket {
-    bind(chatId: string, chat: VoiceFollowedChat): void;
-    drop(): void;
-}
-
 /* What the actions of a session reach the follower through. */
 export interface VoiceFollowHost {
     expectPrompt(chatId: string, chat: VoiceFollowedChat): VoicePromptTicket;
-    expectStart(): VoiceStartTicket;
+    /* A chat Voice made: it is followed to the end of the first turn in its thread, also one that opened before this call. */
+    started(chatId: string, chat: VoiceFollowedChat): void;
     /* A chat Voice cleared: what was followed in it and what waits to be told of it go. */
     cleared(chatId: string): void;
 }
@@ -49,7 +44,7 @@ export interface ServerActionContext {
     external?: ExternalCaller;
     /*
      * Throws once whoever asked may no longer, such as an extension turned off since. Set for an extension's chat start,
-     * which calls it after every await of its own up to the agent's start. A refusal after the node is written takes the
+     * which calls it after every await such a start reaches, up to the agent's start. A refusal after the node is written takes the
      * node away again, and its lineage and held prompt with it. A node a person changed since, or one whose removal fails,
      * stays, and the start fails naming it.
      */
@@ -83,12 +78,11 @@ export interface VoiceCaller {
     owner: { clientId: string; sceneId: string };
     /* The project the session works in now; null while it works in none. */
     projectId: string | null;
-    /* Absent in a test that moves nowhere. */
-    projects?: VoiceProjectFocus;
+    projects: VoiceProjectFocus;
     /* IANA, the clock of the person's phone. */
     timeZone: string;
-    /* Follows what a prompt or a start set going, so the session tells the person when it ends; absent in a test that follows nothing. */
-    follow?: VoiceFollowHost;
+    /* Follows what a prompt or a start set going, so the session tells the person when it ends. */
+    follow: VoiceFollowHost;
 }
 
 export type VoiceActionContext = ServerActionContext & { voice: VoiceCaller };
@@ -110,7 +104,7 @@ export async function callerNodeKind({ host, place, origin }: ServerActionContex
 }
 
 /* What the caller is, as a refusal says it to a caller that is no chat. */
-export function youAre(kind: string | null): string {
+function youAre(kind: string | null): string {
     return kind === null ? 'not a node of this project' : `a ${kind}`;
 }
 
@@ -152,7 +146,7 @@ function contextOf(host: AgentHost, place: IndexedPlace | null): ServerActionCon
     return {
         host,
         get place(): IndexedPlace {
-            throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
+            throw notInProject();
         }
     };
 }

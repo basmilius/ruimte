@@ -7,6 +7,7 @@ import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/proje
 import { deleteProject } from '@/project/open';
 import { canOpenWindows, moveToNewWindow, openInNewWindow } from '@/project/windows';
 import { fileManagerName } from '@/state/server';
+import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
 
@@ -29,13 +30,6 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
     const { summary } = row;
     const folder = summary.scratch === true ? null : summary.folder || null;
 
-    const reveal = async (): Promise<void> => {
-        if (folder === null) {
-            return;
-        }
-        await fireAndForget('fs.reveal', transportFor(row.endpointId)?.request('fs.reveal', { path: folder }));
-    };
-
     return (
         <>
             {canOpenWindows() && (
@@ -48,7 +42,16 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
             )}
             {folder !== null && (
                 <>
-                    <Menu.Item disabled={!row.connected} onClick={() => void reveal()}>
+                    <Menu.Item
+                        disabled={!row.connected}
+                        onClick={() => {
+                            const transport = transportFor(row.endpointId);
+
+                            if (transport !== null) {
+                                revealFile(transport, folder);
+                            }
+                        }}
+                    >
                         <Icon icon={CornerUpRight} size={14} /> {t('projectMenu.openIn', { app: fileManagerName(platform) })}
                     </Menu.Item>
                     <Menu.Item onClick={() => copyText(folder)}>

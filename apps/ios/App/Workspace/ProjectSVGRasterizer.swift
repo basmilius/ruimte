@@ -140,7 +140,6 @@ private final class SVGImageOperation: NSObject, WKNavigationDelegate {
         timeout = nil
         view?.navigationDelegate = nil
         view?.stopLoading()
-        view?.removeFromSuperview()
         view = nil
         let continuation = pending
         pending = nil

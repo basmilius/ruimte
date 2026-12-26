@@ -6,12 +6,12 @@ import { wireStampOf } from '@adecore/agent-contracts/tolerance';
 import { PLAN_STATE_MARKERS } from '@adecore/plan';
 import * as plan from '@adecore/plan/protocol';
 import { z } from 'zod';
+import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import * as address from '../../pulsar/src/address-book.ts';
 import * as broker from '../../pulsar/src/broker.ts';
 import * as push from '../../pulsar/src/push.ts';
 import * as signaling from '../../pulsar/src/signaling.ts';
 import * as signing from '../../pulsar/src/signing.ts';
-import { PULSAR_STATEMENT_PUBLIC_KEYS } from '../../pulsar/src/statement-key.ts';
 import * as agent from '../src/agent.ts';
 import { BYTES_CHUNK_MAX, BYTES_READ_MAX_BYTES, BYTES_REPLY_KIND, BYTES_REPLY_MAX_BYTES, CHAT_MODEL_MAX_BYTES } from '../src/bytes.ts';
 import * as liveness from '../src/direct-liveness.ts';
@@ -23,7 +23,6 @@ import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import * as server from '../src/server.ts';
 import * as task from '../src/task.ts';
 import { KNOWN_AGENT_KINDS } from '../src/tolerance.ts';
-import { writeGenerated } from './generated.ts';
 import { refinementsOf, UNNAMED_REFINEMENTS } from './refinements.ts';
 
 type Schema = Record<string, any>;
@@ -357,7 +356,15 @@ for (const [name, schema] of Object.entries(schemas)) {
         declarations.set(clean, `public typealias ${clean} = ${type}`);
     }
 }
-const INT_CONSTANTS = new Set(['directPieceChars', 'directBinaryPieceBytes', 'bytesReplyKind', 'bytesReplyMaxBytes', 'chatModelMaxBytes']);
+const INT_CONSTANTS = new Set([
+    'directPieceChars',
+    'bytesReplyKind',
+    'bytesReplyMaxBytes',
+    'chatModelMaxBytes',
+    'chatRequestsPerChat',
+    'chatAttachmentsMaxCount',
+    'chatAttachmentsMaxBytes'
+]);
 const constants = {
     protocolVersion: PROTOCOL_VERSION,
     bytesChunkMax: BYTES_CHUNK_MAX,
@@ -366,24 +373,25 @@ const constants = {
     pushHKDFSalt: signing.PUSH_HKDF_SALT,
     bytesReadMaxBytes: BYTES_READ_MAX_BYTES,
     chatModelMaxBytes: CHAT_MODEL_MAX_BYTES,
+    chatRequestsPerChat: chat.CHAT_REQUEST_LIMITS.perChat,
+    chatAttachmentsMaxCount: chat.CHAT_ATTACHMENTS_MAX_COUNT,
+    chatAttachmentsMaxBytes: chat.CHAT_ATTACHMENTS_MAX_BYTES,
     bytesReplyKind: BYTES_REPLY_KIND,
     bytesReplyMaxBytes: BYTES_REPLY_MAX_BYTES,
     directChannelLabel: direct.DIRECT_CHANNEL_LABEL,
     directPieceChars: direct.DIRECT_PIECE_CHARS,
-    directBinaryPieceBytes: direct.DIRECT_BINARY_PIECE_BYTES,
     directCompression: direct.DIRECT_COMPRESSION,
     directPingIdleMs: liveness.DIRECT_PING_IDLE_MS,
     directPingTimeoutMs: liveness.DIRECT_PING_TIMEOUT_MS,
     directPingTickMs: liveness.DIRECT_PING_TICK_MS,
     addressBookURL: address.ADDRESS_BOOK_URL,
     appRedirectURI: address.APP_REDIRECT_SCHEME_URI,
-    accountDeleteWord: address.ACCOUNT_DELETE_WORD,
-    statementPublicKeys: PULSAR_STATEMENT_PUBLIC_KEYS
+    accountDeleteWord: address.ACCOUNT_DELETE_WORD
 };
 const constantSource = Object.entries(constants)
     .map(
         ([name, value]) =>
-            `    public static let ${name}: ${Array.isArray(value) ? '[String]' : typeof value === 'string' ? 'String' : name === 'protocolVersion' ? 'Int64' : INT_CONSTANTS.has(name) ? 'Int' : 'Double'} = ${JSON.stringify(value)}`
+            `    public static let ${name}: ${typeof value === 'string' ? 'String' : name === 'protocolVersion' ? 'Int64' : INT_CONSTANTS.has(name) ? 'Int' : 'Double'} = ${JSON.stringify(value)}`
     )
     .join('\n');
 /*
@@ -648,7 +656,6 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['GitOperationKind', 'request.git.conflicts.result', ['properties', 'operation', 'anyOf', 0]],
     ['GitConflictDetail', 'request.git.conflict.result', []],
     ['GitDiffOmitted', 'request.git.conflict.result', ['properties', 'omitted']],
-    ['GitResolveResult', 'request.git.resolve.result', []],
     ['GitResolveAiResult', 'request.git.resolveAi.result', []],
     ['GitResolveAiBlock', 'request.git.resolveAi.result', ['properties', 'blocks', 'items']],
     ['GitDiffResult', 'request.git.diff.result', []],
@@ -733,7 +740,6 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['VoicePreferencesState', 'request.voice.preferences.result', []],
     ['VoiceMachinePreferences', 'request.voice.preferences.result', ['properties', 'preferences', 'anyOf', 0]],
     ['VoiceStartResult', 'request.voice.start.result', []],
-    ['VoiceStopResult', 'request.voice.stop.result', []],
     ['VoiceConfirmResult', 'request.voice.confirm.result', []],
     ['VoiceStatusEvent', 'event.voice.status', []],
     ['VoicePhase', 'event.voice.status', ['properties', 'phase']],
@@ -862,7 +868,6 @@ for (const [name, schema] of typed) {
         declarations.set(name, `public typealias ${name} = ${type}`);
     }
 }
-validatingStructs = true;
 function tableSource(name: string, entries: string[], methods: string): string {
     return `public enum ${name}: String, CaseIterable, Sendable {\n${entries.map((entry) => `    case ${identifier(entry)} = ${JSON.stringify(entry)}`).join('\n')}\n\n${methods}\n}`;
 }
@@ -926,7 +931,8 @@ const offer = {
     connectionId: 'attempt_1',
     signal: { kind: 'offer' as const, sdp: 'v=0\r\na=fingerprint:sha-256 aa:BB\r\n', access: { statement, label: 'Bás 📱 漢字 / "ruimte"\n' } }
 };
-const channelBindingFixture = direct.channelBinding(offer.signal.sdp, 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n');
+const answerSdp = 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n';
+const channelBindingFixture = direct.channelBinding(offer.signal.sdp, answerSdp);
 const signatureFixtures = [
     {
         kind: 'sessionKey',
@@ -971,8 +977,6 @@ const signatureFixtures = [
         expected: signing.peerStatementMessage('machine-1', key, 'account-1', key, 'machine-2', key, nonce, 1000, 121000)
     },
     { kind: 'extensionStore', args: ['{"extensions":[]}'], expected: signing.extensionStoreMessage('{"extensions":[]}') },
-    { kind: 'daemonChallenge', args: ['machine-1', 'challenge'], expected: signing.daemonChallengeMessage('machine-1', 'challenge') },
-    { kind: 'clientAuth', args: ['machine-1', 'challenge', key], expected: signing.clientAuthMessage('machine-1', 'challenge', key) },
     {
         kind: 'daemonChannel',
         args: ['machine-1', 'challenge', channelBindingFixture],
@@ -1547,30 +1551,24 @@ const pushReadEncryption = {
     content: readContent,
     push: { ...unsignedRead, signature: sign(null, Buffer.from(signing.pushMessage(unsignedRead)), privateKey).toString('base64url') }
 };
-const activityPush: push.PushEnvelope = {
-    ...pushRouting,
-    pushType: 'liveactivity',
-    signature: '',
-    activity: {
-        title: 'Mac',
-        phase: 'needs-you',
-        startedAt: 1000,
-        runningCount: 1,
-        attentionCount: 1,
-        agents: [
-            { nodeId: 'review-1', target: 'chat', title: 'Review café 🚀', phase: 'needs-you', startedAt: 900 },
-            { nodeId: 'build-2', target: 'terminal', title: 'Build app', phase: 'running' }
-        ]
-    }
+const pushActivity: push.PushActivityContent = {
+    title: 'Mac',
+    phase: 'needs-you',
+    startedAt: 1000,
+    runningCount: 1,
+    attentionCount: 1,
+    agents: [
+        { nodeId: 'review-1', target: 'chat', title: 'Review café 🚀', phase: 'needs-you', startedAt: 900 },
+        { nodeId: 'build-2', target: 'terminal', title: 'Build app', phase: 'running' }
+    ]
 };
-const pushActivitySigning = { push: activityPush, message: signing.pushMessage(activityPush) };
 outputs.set(
     'Tests/RuimtePulsarTests/Fixtures/wire.json',
     JSON.stringify(
         {
             pushEncryption,
             pushReadEncryption,
-            pushActivitySigning,
+            pushActivity,
             requestTypes: requestNames,
             eventTypes: eventNames,
             crypto,
@@ -1581,13 +1579,15 @@ outputs.set(
             tolerated,
             binding: {
                 offer: offer.signal.sdp,
-                answer: 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n',
-                expected: direct.channelBinding(offer.signal.sdp, 'a=fingerprint:SHA-256 cc:dd\r\na=fingerprint:sha-256 CC:DD\r\n')
+                answer: answerSdp,
+                expected: channelBindingFixture
             }
         },
         null,
         2
     ) + '\n'
 );
-const written = await writeGenerated(new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])));
-console.log(`${written} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);
+await writeGenerated(
+    new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])),
+    `${Object.keys(schemas).length} Swift wire models and TypeScript fixtures`
+);

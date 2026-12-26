@@ -32,7 +32,7 @@ type ReferenceKind =
     | 'routine'
     | 'extension';
 
-/* A view, node, text or chat of the chat's own project that a person pointed at with `#` (a chat, before `#`, with `@`). */
+/* A view, node, text or chat that a person pointed at with `#` (a chat, before `#`, with `@`). */
 export interface Reference {
     id: string;
     kind: ReferenceKind;
@@ -81,7 +81,7 @@ function nodeReference(canvas: ProjectCanvasView, id: string, folder: string | n
     if (!source) {
         return null;
     }
-    const kind: ReferenceKind = node === undefined ? 'text' : node.kind === 'note' ? 'note' : source.kind === 'text' ? 'text' : source.kind;
+    const kind: ReferenceKind = node === undefined ? 'text' : node.kind === 'note' ? 'note' : source.kind;
     const on = { id: canvas.id, name: canvas.name };
     if (node?.kind === 'design') {
         const chats = nodeChats(node);
@@ -126,7 +126,7 @@ export function resolveReference(views: readonly ProjectView[], id: string, fold
                 return { id, kind: 'chat', name: view.name, canvas: null, sources: designSources(chats), design: designStart(chats) };
             }
             const source = viewSource(view, folder);
-            return source === null ? null : { id, kind: source.kind === 'text' ? 'text' : source.kind, name: source.title, canvas: null, sources: [source] };
+            return source === null ? null : { id, kind: source.kind, name: source.title, canvas: null, sources: [source] };
         }
     }
     for (const view of views) {

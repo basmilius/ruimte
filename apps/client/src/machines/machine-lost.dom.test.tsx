@@ -1,41 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectSummary } from '@ruimte/contracts';
 import { act } from 'react';
 import type { BackgroundServiceState } from '@/desktop/bridge';
-import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { useProjectList } from '@/state/project-list';
 import { protocolRefusal } from '@/transport/protocol';
-import { dropMachine, enterWorkspace, showStart } from '@/workspace/connections';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
-import { FakeMachine, connectFakeMachine } from '../../testing/fake-machine';
-
-const PROJECT: ProjectSummary = {
-    projectId: 'project-atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/work/atlas',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 function serviceState(patch: Partial<BackgroundServiceState> = {}): BackgroundServiceState {
     return { support: 'supported', keepRunning: true, owner: 'service', failure: null, linger: null, pendingRestart: { work: 2, answered: true }, ...patch };
 }
 
 let machine: FakeMachine;
-let disconnect: () => void;
+let workspace: FakeWorkspace;
 let page: Mounted;
 let restarts: number;
 
-function installShell(state: BackgroundServiceState | null): void {
-    if (state === null) {
-        removeDesktop();
-        return;
-    }
+function installShell(state: BackgroundServiceState): void {
     installDesktop({
         claimWindow: async () => false,
         openWindow: () => undefined,
@@ -55,20 +36,9 @@ function installShell(state: BackgroundServiceState | null): void {
 
 async function openWorkspaceOnThisComputer(): Promise<void> {
     machine = new FakeMachine();
-    machine.answer('project.open', () => ({
-        summary: PROJECT,
-        document: { version: 3, rev: 1, name: 'Atlas', color: '#000', views: [], shared: [] } as never,
-        local: { activeViewId: null, views: {} } as never
-    }));
-    machine.answer('project.list', () => ({ projects: [PROJECT] }) as never);
-    disconnect = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
-    await enterWorkspace(LOCAL_ENDPOINT_ID, { projectId: PROJECT.projectId });
+    workspace = await openFakeWorkspace(machine, { views: [] }, { activeViewId: null, views: {} }, {}, { thisMachine: true });
     page = mount();
     await page.renderApp();
-}
-
-function button(label: string): HTMLButtonElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLButtonElement[]).find((entry) => entry.textContent?.trim() === label) ?? null;
 }
 
 beforeEach(() => {
@@ -77,12 +47,8 @@ beforeEach(() => {
 
 afterEach(async () => {
     await page.unmount();
-    showStart();
-    dropMachine(LOCAL_ENDPOINT_ID);
-    disconnect();
-    useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
-    useProjectList.getState().forgetProjects(LOCAL_ENDPOINT_ID);
-    installShell(null);
+    workspace.close();
+    removeDesktop();
 });
 
 describe('the screen over a workspace whose machine is this computer and was refused as older', () => {
@@ -90,12 +56,12 @@ describe('the screen over a workspace whose machine is this computer and was ref
         installShell(serviceState());
         await openWorkspaceOnThisComputer();
         await act(async () => machine.lose(protocolRefusal('daemon-older')));
-        await until(() => button('Restart machine') !== null);
+        await until(() => buttonWithText('Restart machine') !== null);
 
-        await clickOn(button('Restart machine'));
-        await until(() => button('Restart now') !== null || button('Restart') !== null);
+        await clickOn(buttonWithText('Restart machine'));
+        await until(() => buttonWithText('Restart now') !== null);
         expect(restarts).toBe(0);
-        await clickOn(button('Restart now') ?? button('Restart'));
+        await clickOn(buttonWithText('Restart now'));
         await until(() => restarts === 1);
     });
 });

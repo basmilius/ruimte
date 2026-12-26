@@ -1432,11 +1432,10 @@ struct ChatObservedRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    /// The thread the row stands in, when that thread can fork or lead to another chat.
-    var presentation: ChatPresentation?
+    let presentation: ChatPresentation
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
+            if let bookmark = bookmarkable ? presentation.bookmarks[record.id] : nil {
                 ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(
                     maxWidth: .infinity)
             }
@@ -1460,7 +1459,7 @@ struct ChatObservedRow: View {
     }
 
     /// Whether this row can carry a bookmark: a message of the chat's own thread.
-    private var bookmarkable: Bool { presentation?.forkable == true && ChatBookmarks.markable(record.item) }
+    private var bookmarkable: Bool { presentation.forkable && ChatBookmarks.markable(record.item) }
 
     /// Whether "Fork from here" belongs on this row: what the person asked or the answer of a turn.
     private var forkable: Bool {
@@ -1475,7 +1474,7 @@ private struct ChatTimelineRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    let presentation: ChatPresentation?
+    let presentation: ChatPresentation
     @Environment(\.chatUiModels) private var uiModels
     @Environment(\.chatContent) private var context
     var body: some View {
@@ -1536,13 +1535,10 @@ private struct ChatTimelineRow: View {
                     ChatWorkflowRow(item: tool, workflow: workflow, presentation: presentation)
                 } else {
                     ChatToolRow(
-                        item: tool, awaitingApproval: presentation?.awaitingApproval.contains(tool.toolUseId) == true)
+                        item: tool, awaitingApproval: presentation.awaitingApproval.contains(tool.toolUseId))
                 }
-            case .subagent(let agent):
-                DisclosureGroup(agent.description) {
-                    Text(SubagentStatusWord(agent.status).title).font(.caption)
-                    MarkdownMessage(text: agent.result ?? agent.summary ?? agent.prompt ?? "")
-                }
+            // The timeline draws a sub-agent as an entry of its own and a turn not at all.
+            case .subagent, .turn: EmptyView()
             case .approval(let approval):
                 ChatApprovalHistoryLine(approval: approval)
             case .question(let asked):
@@ -1564,22 +1560,6 @@ private struct ChatTimelineRow: View {
                     ChatRuimteSaid(text: note.text)
                 } else {
                     ChatNoteRow(item: note, presentation: presentation)
-                }
-            case .turn(let turn):
-                Label(
-                    turn.label
-                        ?? String(
-                            localized: "Turn \(turn.state.rawValue)",
-                            comment: "%@ is the state of the turn as the machine names it"),
-                    lucideIcon: "circle-dashed", iconSize: 14
-                ).font(.caption).foregroundStyle(MobileStyle.muted)
-                if let files = turn.checkpointDiff?.files, !files.isEmpty {
-                    DisclosureGroup("\(files.count) changed files") {
-                        ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                            Text(file.path).font(.caption.bold())
-                            CodeMessage(text: file.diff)
-                        }
-                    }
                 }
             case .compaction(let compaction):
                 ChatCompactionRule(

@@ -25,8 +25,8 @@ enum Slug {
     }
 
     /// The slug of a name, or that slug with the first number after it that no id in `taken` has.
-    static func free(_ name: String, fallback: String, taken: Set<String>, maxLength: Int = 48) -> String {
-        let base = of(name, fallback: fallback, maxLength: maxLength)
+    static func free(_ name: String, fallback: String, taken: Set<String>) -> String {
+        let base = of(name, fallback: fallback)
         guard taken.contains(base) else { return base }
         var index = 2
         while taken.contains("\(base)-\(index)") { index += 1 }

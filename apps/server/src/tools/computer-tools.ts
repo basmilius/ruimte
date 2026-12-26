@@ -3,19 +3,16 @@ import { ACTION_DEFINITIONS, type ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
 import { READ_MAX_CHARS, WAIT_TIMEOUT_S } from '../actions/computer-actions.ts';
 import { field, requiredField, yesNo } from '../agent-calls/host.ts';
+import { COMPUTER_ACTS } from '../computer/computer-use.ts';
 import { timeComputerTool } from '../computer/timings.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineTool, defineToolkit, type Tool, type ToolCall } from './tool.ts';
+import { defineTool, defineToolkit, refuseStray, wholeInput, type Tool, type ToolCall } from './tool.ts';
 
 type ComputerState = ActionOutput<'computer.state'>;
 type ComputerOutcome = ActionOutput<'computer.click'>;
 
-const ACTS = ['click', 'type', 'key', 'set-value', 'scroll', 'drag'] as const;
-
-type Act = (typeof ACTS)[number];
-
 /* What each action of `computer_act` takes besides the fields every action shares. */
-const ACT_FIELDS: Readonly<Record<Act, readonly string[]>> = {
+const ACT_FIELDS: Readonly<Record<(typeof COMPUTER_ACTS)[number], readonly string[]>> = {
     click: ['element', 'x', 'y', 'count', 'button'],
     type: ['element', 'text'],
     key: ['element', 'combo'],
@@ -23,16 +20,6 @@ const ACT_FIELDS: Readonly<Record<Act, readonly string[]>> = {
     scroll: ['element', 'x', 'y', 'direction', 'pages'],
     drag: ['from', 'from_x', 'from_y', 'to', 'to_x', 'to_y']
 };
-
-const SHARED_ACT_FIELDS = ['action', 'app', 'state', 'wait', 'max_depth', 'max_elements', 'max_text', 'no_screenshot', 'front'];
-
-function wholeInput(name: string, min: number, max: number) {
-    return z
-        .number({ error: `${name} takes a whole number` })
-        .int(`${name} takes a whole number`)
-        .min(min, `${name} is between ${min} and ${max}`)
-        .max(max, `${name} is between ${min} and ${max}`);
-}
 
 function pixelInput(name: string) {
     return z
@@ -59,6 +46,7 @@ const CUT_INPUT = {
     no_screenshot: z.boolean().optional(),
     front: FRONT_INPUT
 };
+type CutInput = z.infer<z.ZodObject<typeof CUT_INPUT>>;
 
 /* The fields of an action, which answers with the state after it only when `state` asks. */
 const ACTION_INPUT = {
@@ -66,14 +54,7 @@ const ACTION_INPUT = {
     ...CUT_INPUT
 };
 
-interface CutInput {
-    wait?: number;
-    max_depth?: number;
-    max_elements?: number;
-    max_text?: number;
-    no_screenshot?: boolean;
-    front?: boolean;
-}
+const SHARED_ACT_FIELDS = ['action', 'app', ...Object.keys(ACTION_INPUT)];
 
 function cutOf(input: CutInput) {
     return {
@@ -230,7 +211,7 @@ const computerRead = defineActionTool('computer', {
     audience: 'computer',
     input: z.object({
         app: appInput('computer_read'),
-        element: wholeInput('element', 0, 1_000_000).describe('From the last state'),
+        element: ELEMENT_INPUT.describe('From the last state'),
         wait: WAIT_INPUT,
         front: FRONT_INPUT
     }),
@@ -314,7 +295,7 @@ const computerAct = defineTool('computer', {
     description: 'Clicks, types, sets values, scrolls or drags.',
     audience: 'computer',
     input: z.object({
-        action: z.enum(ACTS, { error: `computer_act needs action, one of ${ACTS.join(', ')}` }),
+        action: z.enum(COMPUTER_ACTS, { error: `computer_act needs action, one of ${COMPUTER_ACTS.join(', ')}` }),
         app: appInput('computer_act'),
         element: ELEMENT_INPUT.optional().describe('From the last state'),
         x: pixelInput('x').optional(),
@@ -340,14 +321,7 @@ const computerAct = defineTool('computer', {
         to_y: pixelInput('to_y').optional()
     }),
     async run(input, call) {
-        const own = ACT_FIELDS[input.action];
-        const given = [...new Set(Object.values(ACT_FIELDS).flat())].filter((key) => !own.includes(key) && input[key as keyof typeof input] !== undefined);
-
-        if (given.length > 0) {
-            throw new ToolRefusal('bad-arguments', `computer_act ${input.action} takes no ${given.join(', ')}`, [
-                `fields\t${[...SHARED_ACT_FIELDS, ...own].join('\t')}`
-            ]);
-        }
+        refuseStray('computer_act', input.action, ACT_FIELDS, SHARED_ACT_FIELDS, input);
 
         const { app } = input;
         const after = thenState(input);

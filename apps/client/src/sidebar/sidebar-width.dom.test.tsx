@@ -3,7 +3,7 @@ import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { useUi } from '@/state/ui';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { until } from '../../testing/dom';
+import { resizeWindow, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const WIDTH_KEY = 'ruimte.sidebar.width';
@@ -39,13 +39,6 @@ function sidebar(): HTMLElement {
 /* The width the list itself is drawn at, without the gap beside it. */
 function shownWidth(): number {
     return Number.parseInt(sidebar().querySelector<HTMLElement>(':scope > div')?.style.width ?? '', 10);
-}
-
-async function resizeWindow(width: number, height = 800): Promise<void> {
-    await act(async () => {
-        (window as unknown as { happyDOM: { setViewport(viewport: { width: number; height: number }): void } }).happyDOM.setViewport({ width, height });
-        window.dispatchEvent(new Event('resize'));
-    });
 }
 
 /* Drags the sidebar's right edge `distance` pixels to the right. The page lays nothing out, so the column measures its own style. */

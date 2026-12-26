@@ -67,7 +67,7 @@ function signingIdentity(): { identity: string; label: string } {
     return { identity: '-', label: 'ad hoc' };
 }
 
-const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', swiftArch[values.arch] ?? values.arch];
+const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', swiftArch[values.arch]];
 const products = development ? [executable, 'cu'] : [executable];
 const binPath = run([...swiftBuild, '--show-bin-path'], true);
 for (const product of products) {

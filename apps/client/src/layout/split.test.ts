@@ -569,11 +569,13 @@ describe('showViewIn rules', () => {
 });
 
 describe('dropAsTab', () => {
-    test('reorders inside the host, counting among the resulting tabs', () => {
+    test('reorders inside the host, counting the gaps with the tab still among them', () => {
         const layout = gridOf([['[a *b c]']]);
-        expect(tabShapeOf(dropAsTab(layout, 'b', first, 2))).toEqual([['[a c *b]']]);
+        expect(tabShapeOf(dropAsTab(layout, 'b', first, 3))).toEqual([['[a c *b]']]);
         expect(tabShapeOf(dropAsTab(layout, 'b', first, 0))).toEqual([['[*b a c]']]);
-        expect(tabShapeOf(dropAsTab(layout, 'a', first, 1))).toEqual([['[b *a c]']]);
+        expect(tabShapeOf(dropAsTab(layout, 'a', first, 2))).toEqual([['[b *a c]']]);
+        expect(tabShapeOf(dropAsTab(layout, 'a', first, 0))).toEqual([['[*a b c]']]);
+        expect(tabShapeOf(dropAsTab(layout, 'a', first, 1))).toEqual([['[*a b c]']]);
         expect(tabShapeOf(dropAsTab(layout, 'c', first, null))).toEqual([['[a b *c]']]);
     });
 
@@ -597,7 +599,7 @@ describe('dropAsTab', () => {
         expect(layout.focus).toEqual({ column: 0, cell: 1 });
     });
 
-    test('onto a plain cell it becomes a host, the index counting in the resulting tabs', () => {
+    test('onto a plain cell it becomes a host, with the view on either side of its own', () => {
         expect(tabShapeOf(dropAsTab(gridOf([['a'], ['b']]), 'b', first, 0))).toEqual([['[*b a]']]);
         expect(tabShapeOf(dropAsTab(gridOf([['a'], ['b']]), 'b', first, 1))).toEqual([['[a *b]']]);
         expect(tabShapeOf(dropAsTab(gridOf([['a'], ['b']]), 'b', first, null))).toEqual([['[a *b]']]);
@@ -971,10 +973,7 @@ describe('what the window keeps from its own rules', () => {
         expect(next.focus).toEqual(second);
     });
 
-    test('a tab index counts among the resulting tabs, where the tree counts gaps before the lift', () => {
-        expect(tabShapeOf(dropAsTab(gridOf([['[*a b c d]']]), 'a', first, 2))).toEqual([['[b c *a d]']]);
-        expect(tabShapeOf(dropAsTab(gridOf([['[a b c *d]']]), 'd', first, 1))).toEqual([['[a *d b c]']]);
-        expect(tabShapeOf(dropAsTab(gridOf([['[a b]'], ['x']]), 'x', first, 1))).toEqual([['[a *x b]']]);
+    test('a tab index past the end puts the tab last', () => {
         expect(tabShapeOf(dropAsTab(gridOf([['[a b]'], ['x']]), 'x', first, 99))).toEqual([['[a b *x]']]);
     });
 

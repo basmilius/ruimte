@@ -17,7 +17,7 @@ import type { StartRemoteAgentPayload } from './remote-agent-payload.ts';
 import type { StartClaims } from './start-claims.ts';
 
 // The tools and actions reach the one sanitizer through the module they already import.
-export { DRY_RUN_PREVIEW, field, lengthOf, orNote, requiredField } from '@adecore/agents/context';
+export { field, lengthOf, orNote, requiredField } from '@adecore/agents/context';
 
 /* Where a message went: onto a screen now, into a turn the chat is owed, or into a queue it waits in. */
 export interface NoticeDelivery {
@@ -109,8 +109,8 @@ export interface MessageHost {
 }
 
 /* Whether a person pointed the caller at this very id, which lets it write and operate there as a line does. */
-export function referencedBy(host: { context?: { referenced?(targetId: string): Reference[] } }, caller: string, id: string): boolean {
-    return referencesDirectly(host.context?.referenced?.(caller) ?? [], id);
+export function referencedBy(host: { context?: { referenced(targetId: string): Reference[] } }, caller: string, id: string): boolean {
+    return referencesDirectly(host.context?.referenced(caller) ?? [], id);
 }
 
 interface RemoteAgentHost {
@@ -171,19 +171,24 @@ export function snoozedAt(host: Pick<AgentHost, 'snoozes'>, nodeId: string): str
     return until === null ? null : new Date(until).toISOString();
 }
 
-/*
- * The project the call works in: the one `project` reached, else the caller's own, from the index
- * of every known project, since an open one would miss an agent whose person switched away.
- */
-export function placeOf(call: AgentCall): IndexedPlace {
-    if (call.reached !== undefined) {
-        return call.reached;
+export function notInProject(): ToolRefusal {
+    return new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
+}
+
+/* The caller's own project, from the index of every known project, since an open one would miss an agent whose person switched away. */
+export function locatedPlace(projects: Pick<ProjectHost, 'locate'>, caller: string): IndexedPlace {
+    const place = projects.locate(caller);
+
+    if (place === null) {
+        throw notInProject();
     }
-    const place = call.host.projects.locate(call.caller);
-    if (!place) {
-        throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
-    }
+
     return place;
+}
+
+/* The project the call works in: the one `project` reached, else the caller's own. */
+export function placeOf(call: AgentCall): IndexedPlace {
+    return call.reached ?? locatedPlace(call.host.projects, call.caller);
 }
 
 export { MAX_TITLE_LENGTH } from '@ruimte/actions';

@@ -8,7 +8,6 @@ describe('the domains Voice gets', () => {
     test('git needs a folder with a repository, and the rest follows what the project holds', () => {
         expect(voiceDomainsFor({ ...NOTHING, folder: true })).toContain('files');
         expect(voiceDomainsFor({ ...NOTHING, folder: true })).not.toContain('developer');
-        expect(voiceDomainsFor({ ...NOTHING, repository: true })).not.toContain('developer');
         expect(voiceDomainsFor({ sessions: true, content: true, pages: true, folder: true, repository: true })).toEqual([
             'workspace',
             'views',

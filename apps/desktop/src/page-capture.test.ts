@@ -152,7 +152,6 @@ describe('CaptureGrants', () => {
         expect(table.take(1)).toEqual(guest7);
         expect(table.take(1)).toBeNull();
         expect(table.armed(1)).toBeNull();
-        expect(table.inUse(1)).toEqual(guest7);
         expect(used).toEqual([[1, guest7]]);
     });
 
@@ -188,10 +187,9 @@ describe('CaptureGrants', () => {
         // The late cleanup of a start that was called off leaves the next one of its target alone.
         table.end(1, first);
         table.end(2, second);
-        expect(table.inUse(1)).toEqual(window);
+        expect(ended).toEqual([]);
 
         table.end(1, second);
-        expect(table.inUse(1)).toBeNull();
         expect(ended).toEqual([[1, window]]);
     });
 
@@ -202,7 +200,6 @@ describe('CaptureGrants', () => {
         table.arm(1, guest7);
         table.drop(1);
         expect(table.armed(1)).toBeNull();
-        expect(table.inUse(1)).toBeNull();
         expect(ended).toEqual([[1, window]]);
     });
 
@@ -214,19 +211,21 @@ describe('CaptureGrants', () => {
         table.arm(3, window);
         table.dropGuest(7);
         expect(table.armed(1)).toBeNull();
-        expect(table.inUse(2)).toBeNull();
         expect(table.armed(3)).toEqual(window);
         expect(ended).toEqual([[2, guest7]]);
     });
 
     test('taking a new grant ends the one in use before', () => {
-        const { table, ended } = grants();
+        const { table, used, ended } = grants();
         table.arm(1, guest7);
         table.take(1);
         table.arm(1, window);
         table.take(1);
         expect(ended).toEqual([[1, guest7]]);
-        expect(table.inUse(1)).toEqual(window);
+        expect(used).toEqual([
+            [1, guest7],
+            [1, window]
+        ]);
     });
 });
 

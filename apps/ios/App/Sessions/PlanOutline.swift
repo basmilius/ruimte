@@ -431,16 +431,8 @@ struct PlanDocument: Identifiable, Equatable, Sendable {
 /// The text rules of `planToMarkdown` and `stepToMarkdown` in `@adecore/plan`. A line the reader would take for markup
 /// starts with a backslash, which the reader drops again.
 enum PlanCopyText {
-    /// What a JavaScript `\s` and `trimStart` count as white space, which is not what Foundation's sets hold.
-    private static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        case 0x09...0x0D, 0x20, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF: true
-        default: false
-        }
-    }
-
     private static func trimmedStart(_ line: String) -> String.UnicodeScalarView.SubSequence {
-        line.unicodeScalars.drop(while: isSpace)
+        line.unicodeScalars.drop(while: JSText.isSpace)
     }
 
     /// A heading, a rule, a list item, a quote or the escape itself at the start of a line.
@@ -451,9 +443,9 @@ enum PlanCopyText {
         let next = scalars.dropFirst().first
         if first == "#" {
             let hashes = scalars.prefix { $0 == "#" }.count
-            return hashes <= 6 && scalars.dropFirst(hashes).first.map(isSpace) == true
+            return hashes <= 6 && scalars.dropFirst(hashes).first.map(JSText.isSpace) == true
         }
-        if first == "-" || first == "*" || first == "+", let next, isSpace(next) { return true }
+        if first == "-" || first == "*" || first == "+", let next, JSText.isSpace(next) { return true }
         guard first == "-" || first == "*" || first == "_" else { return false }
         return scalars.count >= 3 && scalars.allSatisfy { $0 == first }
     }

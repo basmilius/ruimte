@@ -100,6 +100,7 @@ export function StatusSummary() {
     const snoozes = useSnoozes((s) => s.byKey);
     const tasks = useTasks((s) => s.byEndpoint);
     const since = useWaitingSince((state) => state.byKey);
+    const cardWaits = useCardWaits();
     const nodes = useProjectNodes();
 
     const groups = groupAttention(nodes, sessions, chats, endpointId, unseen, snoozes, tasks);
@@ -109,7 +110,8 @@ export function StatusSummary() {
         sessions,
         chats,
         since,
-        endpointId
+        endpointId,
+        cardWaits
     ).map((node) => node.id);
     if (groups.needsYou.length === 0 && groups.working.length === 0 && groups.finished.length === 0) {
         return null;

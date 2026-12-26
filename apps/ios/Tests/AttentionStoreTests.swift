@@ -1,14 +1,13 @@
 import Observation
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
 
 final class AttentionStoreTests: XCTestCase {
     @MainActor func testUnreadEntriesFromWhenTheMachineMarksBecomeMarks() async {
-        let machine = AttentionMachine(
-            snapshot: .object([
+        let machine = ScriptedMachine.attention(
+            .object([
                 "marksFrom": .number(100),
                 "entries": .array([
                     entry("failed-task", issued: 150, read: 0),
@@ -21,13 +20,13 @@ final class AttentionStoreTests: XCTestCase {
         defer { store.stop() }
         await refresh.finish()
         XCTAssertEqual(store.unseen, ["failed-task"])
-        machine.push?(entry("failed-task", issued: 150, read: 150))
+        machine.emit(.pushAttention, entry("failed-task", issued: 150, read: 150))
         XCTAssertTrue(store.unseen.isEmpty)
     }
 
     @MainActor func testAMachineThatKeepsFinishedTurnsSaysWhenEachEnded() async {
-        let machine = AttentionMachine(
-            snapshot: .object([
+        let machine = ScriptedMachine.attention(
+            .object([
                 "marksFrom": .number(100), "turns": .bool(true),
                 "entries": .array([
                     entry("read-turn", issued: 300, read: 300, finished: 200),
@@ -46,7 +45,7 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertEqual(store.finishedAt["read-turn"], 200)
         XCTAssertTrue(store.unseen.isEmpty)
 
-        machine.push?(entry("read-turn", issued: 500, read: 300, finished: 500))
+        machine.emit(.pushAttention, entry("read-turn", issued: 500, read: 300, finished: 500))
         XCTAssertEqual(store.finishedAt["read-turn"], 500)
         XCTAssertEqual(store.unseen, ["read-turn"])
 
@@ -56,7 +55,7 @@ final class AttentionStoreTests: XCTestCase {
     }
 
     @MainActor func testAMachineThatNeverSaysWhenMarksStartLeavesEntriesUnmarked() async {
-        let machine = AttentionMachine(snapshot: .object(["entries": .array([entry("old", issued: 150, read: 0)])]))
+        let machine = ScriptedMachine.attention(.object(["entries": .array([entry("old", issued: 150, read: 0)])]))
         let store = AttentionStore(client: machine)
         let refresh = NativeTaskDrain { store.start() }
         defer { store.stop() }
@@ -65,7 +64,7 @@ final class AttentionStoreTests: XCTestCase {
     }
 
     @MainActor func testAChatNobodyHasOpenSaysWhatItDoesThroughChatStatus() async {
-        let machine = AttentionMachine(snapshot: .object([:]))
+        let machine = ScriptedMachine.attention()
         let store = AttentionStore(client: machine)
         let refresh = NativeTaskDrain { store.start() }
         defer { store.stop() }
@@ -85,11 +84,37 @@ final class AttentionStoreTests: XCTestCase {
             ]))
         XCTAssertEqual(store.statuses["chat-1"], .idle)
         XCTAssertTrue(store.unseen.contains("chat-1"))
-        XCTAssertEqual(machine.chatLists, 1)
+        XCTAssertEqual(machine.requests.filter { $0 == .chatList }.count, 1)
+    }
+
+    @MainActor func testASessionThatStartsBetweenTheTwoListsKeepsItsStatus() async {
+        let machine = ScriptedMachine([
+            .sessionList: { _ in .object(["sessions": .array([])]) },
+            .chatList: { _ in .object(["chats": .array([])]) },
+        ])
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        store.update("gone", status: .running)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        machine.emit(
+            .sessionStatus,
+            .object([
+                "sessionId": .string("terminal"),
+                "agent": .object([
+                    "kind": .string("claude"), "agentSessionId": .string("agent"), "transcriptPath": .null,
+                    "status": .string("running"), "live": .bool(true), "updatedAt": .number(0),
+                ]),
+            ]))
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertEqual(store.statuses, ["terminal": .running])
+        XCTAssertEqual(store.knownShells, ["terminal"])
     }
 
     @MainActor func testAnEqualStatusTellsNoReader() {
-        let store = AttentionStore(client: AttentionMachine(snapshot: .object([:])))
+        let store = AttentionStore(client: ScriptedMachine.attention())
         store.update("chat-1", status: .running)
         let told = InvalidationFlag()
         withObservationTracking {
@@ -112,33 +137,15 @@ final class AttentionStoreTests: XCTestCase {
     }
 }
 
-@MainActor private final class AttentionMachine: MachineRequesting {
-    let snapshot: JSONValue
-    var push: (@MainActor @Sendable (JSONValue) -> Void)?
-    private(set) var chatLists = 0
-    private var handlers: [WireEvent: @MainActor @Sendable (JSONValue) -> Void] = [:]
-
-    init(snapshot: JSONValue) { self.snapshot = snapshot }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        switch type {
-        case .pushAttention: return snapshot
-        case .sessionList: return .object(["sessions": .array([])])
-        case .chatList:
-            chatLists += 1
-            return .object(["chats": .array([])])
-        default: return .object([:])
-        }
+extension ScriptedMachine {
+    /// A machine with nothing running that keeps these marks.
+    fileprivate static func attention(_ snapshot: JSONValue = .object([:])) -> ScriptedMachine {
+        ScriptedMachine([
+            .pushAttention: { _ in snapshot },
+            .sessionList: { _ in .object(["sessions": .array([])]) },
+            .chatList: { _ in .object(["chats": .array([])]) },
+        ])
     }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        if event == .pushAttention { push = handler }
-        handlers[event] = handler
-        return {}
-    }
-
-    func emit(_ event: WireEvent, _ payload: JSONValue) { handlers[event]?(payload) }
-
 }
 
 final class SessionReadingTests: XCTestCase {
@@ -160,7 +167,7 @@ final class SessionReadingTests: XCTestCase {
     }
 
     @MainActor func testTheStoreStopsCallingADeadAgentRunning() {
-        let store = AttentionStore(client: AttentionMachine(snapshot: .object([:])))
+        let store = AttentionStore(client: ScriptedMachine.attention())
         store.read("terminal") { $0.agent = agent("running", live: true) }
         XCTAssertEqual(store.statuses["terminal"], .running)
         store.read("terminal") { $0.agent = agent("running", live: false) }

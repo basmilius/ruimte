@@ -63,7 +63,7 @@ function counted(count: number, noun: string): string {
 }
 
 /* The sentence the model gets after an action, and the timeline entry a person sees for one that changed something. */
-export const REPLIES: Replies = {
+const REPLIES: Replies = {
     'agents.inspect': () => ({ message: 'Read agent statuses. Idle does not imply successful completion.' }),
     'agent.activity': (output) => ({
         message: output.supported
@@ -95,7 +95,7 @@ export const REPLIES: Replies = {
     'usage.limits': () => ({ message: 'Read the plan windows the AI CLIs report.' }),
     'operation.cancel': (output, words) => ({
         message: output.operations.length === 0 ? 'Nothing of yours was running.' : output.operations.map((line) => `${line.status}: ${line.detail}`).join(' '),
-        entry: { kind: 'git', label: words.activity('cancelled'), detail: output.operations.map((line) => line.operationId).join(', ') }
+        entry: { kind: 'git', label: words.activity('cancelled'), detail: output.operations.map((line) => line.detail).join(' ') }
     }),
     'project.switch': (output, words) => ({
         message: `Switched to project “${output.project}”. Inspect the destination workspace before further actions.`,
@@ -193,7 +193,7 @@ export const REPLIES: Replies = {
     'chat.inspect': (output) => ({
         message:
             output.approvals.length > 0
-                ? `“${output.chat}” waits for ${counted(output.approvals.length, 'approval')}. Tell the user; only they answer an approval, in the app.`
+                ? `“${output.chat}” waits for ${counted(output.approvals.length, 'approval')}. Answer one with chat.approve only when the user has decided on it.`
                 : `Read the state of “${output.chat}”.`
     }),
     'chat.readSubagent': (output) => ({
@@ -241,8 +241,8 @@ export const REPLIES: Replies = {
         entry: { kind: 'note', label: words.activity('replacedDrawing'), detail: output.view }
     }),
     'diagram.replaceContent': (output, words) => ({
-        message: `Replaced the diagram with ${counted(output.nodes, 'node')} and ${counted(output.edges, 'edge')}.`,
-        entry: { kind: 'note', label: words.activity('replacedDiagram'), detail: output.viewId }
+        message: `Replaced everything in “${output.view}” with ${counted(output.nodes, 'node')} and ${counted(output.edges, 'edge')}.`,
+        entry: { kind: 'note', label: words.activity('replacedDiagram'), detail: output.view }
     }),
     'terminal.resumeAgent': (output, words) => ({
         message: `Resumed the agent in “${output.terminal}”.`,

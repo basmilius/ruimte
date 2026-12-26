@@ -5,12 +5,12 @@ import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { pool } from '@/transport';
 import { startServerInfo } from '@/workspace/server-info';
-import { startEndpointWatch } from '@/workspace/watch';
 import { windowWorkspace } from '@/workspace/window';
-import { menuItem, openCanvasPage, openContextMenu, savedNodes, type CanvasPage } from '../../testing/canvas-page';
+import { menuItem, openCanvasPage, openContextMenu, pasteText, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, openSubmenu, pressKey, until } from '../../testing/dom';
 import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
+import { machineInfo } from '../../testing/machine-row';
 
 const MACHINE = 'fake-machine';
 const PLAN: ProjectNode = { id: 'plan', kind: 'note', title: 'Plan', body: 'Ship it', x: 0, y: 0, w: 400, h: 320 };
@@ -22,15 +22,7 @@ let sizes: NodeSizes;
 let stops: Array<() => void>;
 
 function info(): EndpointInfo {
-    return {
-        id: MACHINE,
-        label: 'Fake machine',
-        platform: 'darwin',
-        version: '1',
-        reachability: 'lan',
-        authenticated: true,
-        nodeSizes: sizes
-    };
+    return machineInfo({ id: MACHINE, nodeSizes: sizes });
 }
 
 async function open(): Promise<void> {
@@ -40,20 +32,12 @@ async function open(): Promise<void> {
         sizes = size === null ? others : { ...others, [kind]: size };
         return info();
     });
-    stops = [startServerInfo(), startEndpointWatch()];
+    stops = [startServerInfo()];
     canvas = await openCanvasPage(
         machine,
         [MAIN],
         (host) => useServers.getState().byEndpoint[MACHINE] !== undefined && host.querySelector(`[data-node-id="${PLAN.id}"]`) !== null
     );
-}
-
-async function pasteText(text: string): Promise<void> {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    await act(async () => {
-        document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    });
 }
 
 function settingsSection(): HTMLElement | null {
@@ -116,7 +100,7 @@ describe('a default size per node kind', () => {
         expect(machine.requests('endpoint.setNodeSize')).toEqual([{ kind: 'note', size: { w: 400, h: 320 } }]);
         await until(() => document.body.textContent?.includes('Note nodes now start at 400 × 320') === true);
 
-        await pasteText('Call the printer');
+        await pasteText(document.body, 'Call the printer');
         await act(async () => windowWorkspace()!.connection.projects.flush());
         const pasted = savedNodes(machine).find((node) => node.id !== PLAN.id);
         expect(pasted).toMatchObject({ kind: 'note', w: 400, h: 320 });
@@ -149,6 +133,31 @@ describe('a default size per node kind', () => {
         expect(machine.requests('endpoint.setNodeSize')).toEqual([{ kind: 'terminal', size: { w: 640, h: 360 } }]);
         await until(() => resetButton('Terminal') !== null);
         expect(sizeOf('Terminal')).toEqual(['640', '360']);
+    });
+
+    test('a height typed while the machine still saves the width is saved after it', async () => {
+        await openSettings();
+        const answered = Promise.withResolvers<void>();
+        machine.answer('endpoint.setNodeSize', async ({ kind, size }) => {
+            await answered.promise;
+            sizes = size === null ? {} : { [kind]: size };
+            return info();
+        });
+
+        await typeInto(sideField('Width', 'Terminal'), '640');
+        await pressKey(sideField('Width', 'Terminal'), 'Enter');
+        await typeInto(sideField('Height', 'Terminal'), '400');
+        await pressKey(sideField('Height', 'Terminal'), 'Enter');
+        await typeInto(sideField('Width', 'Terminal'), '700');
+        answered.resolve();
+
+        await until(() => machine.requests('endpoint.setNodeSize').length === 2);
+        expect(machine.requests('endpoint.setNodeSize')).toEqual([
+            { kind: 'terminal', size: { w: 640, h: 360 } },
+            { kind: 'terminal', size: { w: 640, h: 400 } }
+        ]);
+        await until(() => sizes.terminal?.h === 400);
+        expect(sizeOf('Terminal')).toEqual(['700', '400']);
     });
 
     test('a height typed back to the built-in size on leaving the field puts the kind back to it', async () => {

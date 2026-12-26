@@ -118,7 +118,7 @@ export function wireDevices(
                       undefined,
                       new SimulatorCamera(config.home, realCameraHost, simctlWithEnv)
                   ),
-                  new IosPhysicalBackend(undefined, undefined, physicalStreamSource, undefined, createPhysicalBatteryReader(deviceBridge)),
+                  new IosPhysicalBackend(undefined, undefined, physicalStreamSource, createPhysicalBatteryReader(deviceBridge)),
                   android
               ]
             : process.platform === 'linux'

@@ -32,7 +32,7 @@ extension Agent {
             throw AgentError("the app closed")
         }
         if let key = AX.keyWindow(of: AXUIElementCreateApplication(pid)) {
-            let root = AX.container(of: key).window ?? key
+            let root = AX.rootWindow(of: key)
             if let expected, !CFEqual(expected, root) {
                 throw AgentError("the window changed. Read a fresh state")
             }
@@ -45,7 +45,7 @@ extension Agent {
            AX.role(previous.window) == kAXWindowRole, AX.pid(previous.window) == pid,
            AX.attribute(previous.window, kAXMinimizedAttribute) as? Bool == false,
            let frame = AX.frame(previous.window),
-           let target = WindowStack.cursorTarget(pid: pid, frame: frame, in: WindowCapture.stack(includingOtherSpaces: true)),
+           let target = WindowCapture.window(pid: pid, frame: frame),
            !target.onScreen, target.id == previous.windowNumber {
             return previous.window
         }
@@ -111,11 +111,11 @@ extension Agent {
             }
             throw AgentError("the application window is unavailable for background input")
         }
-        let root = AX.container(of: key).window ?? key
+        let root = AX.rootWindow(of: key)
         guard snapshot.map({ CFEqual($0.window, root) }) ?? true,
               AX.attribute(root, kAXMinimizedAttribute) as? Bool != true,
               let frame = AX.frame(root),
-              let target = WindowStack.cursorTarget(pid: pid, frame: frame, in: WindowCapture.stack(includingOtherSpaces: true)),
+              let target = WindowCapture.window(pid: pid, frame: frame),
               snapshot?.windowNumber.map({ $0 == target.id }) ?? true else {
             throw AgentError("the original window cannot be identified. Read a fresh state")
         }

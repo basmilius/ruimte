@@ -24,6 +24,7 @@ import { cancelGitRunAction } from '@/action-port/person-actions';
 import { useGit } from '@/state/git';
 import { useToasts } from '@/state/toasts';
 import { fireAndForget } from '@/transport-api/transport';
+import { useTransport } from '@/workspace/context';
 import { amendTarget, commitTargets, nextActionId, splitMessage, type CommitCandidate } from '@/worktree-rules/git-actions';
 import { CommitSuggestion } from './commit-suggestion';
 
@@ -42,12 +43,17 @@ interface CommitBoxProps {
     ): void;
 }
 
+function joinMessage(subject: string, body: string): string {
+    return body === '' ? subject : `${subject}\n\n${body}`;
+}
+
 /*
  * The message, committed to every repository with something staged (one commit each, same words). With
  * nothing staged and a single repository changed, the button says it stages everything first.
  */
 export function CommitBox({ messageKey, checkouts, named, capabilities, busy, onCommit }: CommitBoxProps) {
     const { t } = useTranslation('panels');
+    const transport = useTransport();
     const providers = useProviders((state) => state.providers);
     const writerName = providers.find((provider) => provider.kind === capabilities?.messageProvider)?.name ?? capabilities?.messageProvider;
     const message = useGit((s) => s.messages[messageKey] ?? '');
@@ -107,7 +113,10 @@ export function CommitBox({ messageKey, checkouts, named, capabilities, busy, on
         onCommit({ subject, body }, { targets, stageAll, push, amend: false });
     };
 
-    /* An empty field starts from the last commit's subject, which is what an amend usually rewords. */
+    /*
+     * An empty field starts from the last commit's message, since an amend replaces all of it. A machine from
+     * before `withBody` does not say that there is more than a subject, so there the field stays empty.
+     */
     const toggleAmend = (on: boolean): void => {
         useGit.getState().setAmend(messageKey, on);
         if (!on || amendable === null || message.trim() !== '') {
@@ -115,11 +124,11 @@ export function CommitBox({ messageKey, checkouts, named, capabilities, busy, on
         }
         void fireAndForget(
             'git.log',
-            perform('git.log', { repository: amendable.path, limit: 1, cursor: null }).then((answer) => {
-                const last = answer.commits[0]?.subject ?? '';
+            transport.request('git.log', { cwd: amendable.path, limit: 1, withBody: true }).then((answer) => {
+                const last = answer.commits[0];
                 const state = useGit.getState();
-                if (last !== '' && state.amends[messageKey] === true && (state.messages[messageKey] ?? '') === '') {
-                    state.setMessage(messageKey, last);
+                if (last?.body !== undefined && state.amends[messageKey] === true && (state.messages[messageKey] ?? '') === '') {
+                    state.setMessage(messageKey, joinMessage(last.subject, last.body));
                 }
             })
         );
@@ -140,7 +149,7 @@ export function CommitBox({ messageKey, checkouts, named, capabilities, busy, on
         setWriting(true);
         perform('git.suggestCommitMessage', { repository: writeFrom, run: actionId })
             .then((suggestion) => {
-                const text = suggestion.body === '' ? suggestion.subject : `${suggestion.subject}\n\n${suggestion.body}`;
+                const text = joinMessage(suggestion.subject, suggestion.body);
                 // Read the store too: another panel may edit the draft before this component renders.
                 const outcome = suggestions.current.finish(request, {
                     message: useGit.getState().messages[messageKey] ?? '',

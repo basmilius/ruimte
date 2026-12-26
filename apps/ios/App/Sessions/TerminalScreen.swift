@@ -157,9 +157,7 @@ struct TerminalScreen: View {
                     Label(String(localized: "Font size"), lucideIcon: "a-large-small")
                 }
                 Picker(selection: $theme) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: {
                     Label(String(localized: "Theme"), lucideIcon: "sun-moon")
                 }
@@ -206,7 +204,7 @@ private struct TerminalChrome<Actions: View>: ViewModifier {
 private struct NativeTerminal: UIViewRepresentable {
     let model: TerminalModel
     let fontSize: Double
-    let theme: String
+    let theme: AppAppearance
 
     func makeUIView(context: Context) -> TerminalContainer {
         let container = TerminalContainer()
@@ -278,7 +276,7 @@ final class TerminalContainer: UIScrollView {
     private var cols = 80
     private var rows = 24
     private var chosenFont = 0.0
-    private var chosenTheme = ""
+    private var chosenTheme: AppAppearance?
     private let focusTap = UITapGestureRecognizer()
 
     override init(frame: CGRect) {
@@ -295,7 +293,7 @@ final class TerminalContainer: UIScrollView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-    func configure(fontSize: Double, theme: String) {
+    func configure(fontSize: Double, theme: AppAppearance) {
         if chosenFont != fontSize {
             chosenFont = fontSize
             terminal.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -303,7 +301,7 @@ final class TerminalContainer: UIScrollView {
         }
         if chosenTheme != theme {
             chosenTheme = theme
-            overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
+            overrideUserInterfaceStyle = UIUserInterfaceStyle(theme.colorScheme)
             terminal.nativeBackgroundColor = MobileStyle.insetColor
             terminal.nativeForegroundColor = MobileStyle.textColor
             backgroundColor = MobileStyle.insetColor

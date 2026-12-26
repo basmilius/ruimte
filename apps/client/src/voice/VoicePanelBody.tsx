@@ -21,7 +21,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelHeaderActions, PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
-import { startVoice, stopVoice, undoVoiceAction, undoVoiceActions } from '@/voice/controller';
+import { undoVoiceAction, undoVoiceActions } from '@/voice/action-log';
+import { startVoice, stopVoice } from '@/voice/controller';
 import { useVoice, type VoiceAction, type VoiceActionKind, type VoicePhase, type VoiceUtterance } from '@/voice/state';
 import { voiceTimeline, type VoiceTimelineEntry } from '@/voice/timeline';
 import { VoiceWaveform } from '@/voice/VoiceWaveform';
@@ -51,19 +52,9 @@ function VoiceStatus({ elapsedMs, phase }: { elapsedMs: number; phase: VoicePhas
 }
 
 /* A check, which turns into the undo button under the pointer while the action can be taken back. */
-function ActionOutcome({
-    completed,
-    undoable,
-    undoLabel,
-    onUndo,
-    pending
-}: {
-    completed: boolean;
-    undoable: boolean;
-    undoLabel: string;
-    onUndo(): void;
-    pending: string;
-}) {
+function ActionOutcome({ completed, undoable, undoLabel, onUndo }: { completed: boolean; undoable: boolean; undoLabel: string; onUndo(): void }) {
+    const { t } = useTranslation('voice');
+
     return (
         <div className="grid h-8 w-8 shrink-0 place-items-center">
             {completed && undoable ? (
@@ -84,7 +75,7 @@ function ActionOutcome({
             ) : completed ? (
                 <Icon icon={Check} size={14} className="text-positive" />
             ) : (
-                <span className="text-xs text-text-faint">{pending}</span>
+                <span className="text-xs text-text-faint">{t('actions.undone')}</span>
             )}
         </div>
     );
@@ -101,13 +92,7 @@ function ActionEvent({ action }: { action: VoiceAction }) {
                 <span className="font-medium">{action.label}</span>
                 <span className="text-text-muted"> · {action.detail}</span>
             </p>
-            <ActionOutcome
-                completed={completed}
-                undoable={action.undoable}
-                undoLabel={t('actions.undo')}
-                onUndo={() => undoVoiceAction(action.id)}
-                pending={t(`actions.status.${action.status}`)}
-            />
+            <ActionOutcome completed={completed} undoable={action.undoable} undoLabel={t('actions.undo')} onUndo={() => void undoVoiceAction(action.id)} />
         </div>
     );
 }
@@ -122,7 +107,7 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
     const [open, setOpen] = useState(true);
     const details = actions.map((action) => actionDetail(action.detail));
     const context = details[0]?.context && details.every((detail) => detail.context === details[0]?.context) ? details[0].context : null;
-    const completed = actions.every((action) => action.status === 'completed');
+    const completed = actions.some((action) => action.status === 'completed');
     const undoableIds = actions.filter((action) => action.status === 'completed' && action.undoable).map((action) => action.id);
 
     return (
@@ -159,9 +144,8 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
                 <ActionOutcome
                     completed={completed}
                     undoable={undoableIds.length > 0}
-                    undoLabel={t('actions.undoGroup', { count: actions.length })}
-                    onUndo={() => undoVoiceActions(undoableIds)}
-                    pending={t('actions.status.undone')}
+                    undoLabel={t('actions.undoGroup', { count: undoableIds.length })}
+                    onUndo={() => void undoVoiceActions(undoableIds)}
                 />
             </div>
             {open && (
@@ -170,6 +154,7 @@ function ActionGroup({ actions }: { actions: VoiceAction[] }) {
                         <p key={actions[index]!.id} className="truncate">
                             {detail.item}
                             {!context && detail.context && <span className="text-text-faint"> · {detail.context}</span>}
+                            {completed && actions[index]!.status === 'undone' && <span className="text-text-faint"> · {t('actions.undone')}</span>}
                         </p>
                     ))}
                 </div>
@@ -207,7 +192,7 @@ export function VoicePanelBody() {
     const now = useNow(1_000, sessionStartedAt !== null);
     const elapsedMs = sessionStartedAt === null ? 0 : Math.max(0, now - sessionStartedAt);
     const bottom = useRef<HTMLDivElement>(null);
-    const active = phase === 'connecting' || phase === 'listening' || phase === 'closing';
+    const active = phase === 'connecting' || phase === 'listening';
     const timeline = voiceTimeline(transcript, actions);
     const last = timeline.at(-1);
     const streamingOrder = phase === 'listening' && last?.kind === 'utterance' ? last.item.order : null;
@@ -256,7 +241,7 @@ export function VoicePanelBody() {
                 <Button
                     className="w-full"
                     variant={active ? 'secondary' : 'primary'}
-                    disabled={phase === 'connecting' || phase === 'closing'}
+                    disabled={phase === 'connecting'}
                     onClick={() => (active ? stopVoice() : void startVoice())}
                 >
                     <Icon icon={active ? MicOff : Mic} size={14} />

@@ -34,14 +34,12 @@ function descriptionFor(status: OpenAiCredentialStatus): string {
 
 export function VoicePane() {
     const { t } = useTranslation('settings');
-    const [status, setStatus] = useState<OpenAiCredentialStatus | null>(null);
     const [readError, setReadError] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
     const [draft, setDraft] = useState('');
     const [busy, setBusy] = useState(false);
     const bridge = desktop()?.openAi;
-    const sharedStatus = useVoice((state) => state.credential);
-    const displayStatus = sharedStatus ?? status;
+    const displayStatus = useVoice((state) => state.credential);
     const localVoice = useSettings((state) => state.liveVoice);
     const localLanguage = useSettings((state) => state.voiceLanguage);
     const localSpeechEagerness = useSettings((state) => state.voiceSpeechEagerness);
@@ -56,6 +54,8 @@ export function VoicePane() {
         speechEagerness: localSpeechEagerness,
         ...machine.preferences
     };
+    // A pick sends every setting, so before the machine told its own it would overwrite them with this app's.
+    const unread = machine.kept && !machine.read;
 
     const chooseVoice = (voice: LiveVoice): void => {
         if (machine.kept) {
@@ -80,7 +80,6 @@ export function VoicePane() {
             .then((next) => {
                 if (current) {
                     setReadError(null);
-                    setStatus(next);
                     useVoice.getState().setCredential(next);
                 }
             })
@@ -95,7 +94,7 @@ export function VoicePane() {
     }, [bridge, attempt]);
 
     const adopt = (next: OpenAiCredentialStatus): void => {
-        setStatus(next);
+        setReadError(null);
         useVoice.getState().setCredential(next);
         setDraft('');
     };
@@ -213,15 +212,22 @@ export function VoicePane() {
                     <SettingsRow
                         searchId="voice.conversationLanguage"
                         label={t('voice.conversation.machineLanguage.label')}
-                        description={t('voice.conversation.machineLanguage.description')}
+                        description={machine.readError ?? t('voice.conversation.machineLanguage.description')}
                         control={
-                            <Select
-                                value={shown.language}
-                                items={VOICE_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))}
-                                label={t('voice.conversation.machineLanguage.selectLabel')}
-                                align="end"
-                                onValueChange={(language) => machine.set({ ...shown, language })}
-                            />
+                            machine.readError !== null ? (
+                                <Button size="sm" onClick={machine.readAgain}>
+                                    {t('common:action.retry')}
+                                </Button>
+                            ) : (
+                                <Select
+                                    value={shown.language}
+                                    items={VOICE_LANGUAGES.map((item) => ({ value: item.id, label: item.label }))}
+                                    label={t('voice.conversation.machineLanguage.selectLabel')}
+                                    align="end"
+                                    disabled={unread}
+                                    onValueChange={(language) => machine.set({ ...shown, language })}
+                                />
+                            )
                         }
                     />
                 )}
@@ -244,6 +250,7 @@ export function VoicePane() {
                             }))}
                             label={t('voice.conversation.voice.selectLabel')}
                             align="end"
+                            disabled={unread}
                             onValueChange={chooseVoice}
                         />
                     }
@@ -262,6 +269,7 @@ export function VoicePane() {
                             }))}
                             label={t('voice.conversation.speechEagerness.selectLabel')}
                             align="end"
+                            disabled={unread}
                             onValueChange={chooseSpeechEagerness}
                         />
                     }

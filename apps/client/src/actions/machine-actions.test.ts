@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
-import { EMPTY_TOTALS, type ProcessAlert, type ProcessesSampleEvent, type UsageSummaryResult } from '@ruimte/contracts';
+import {
+    EMPTY_TOTALS,
+    type ComputerUseStatus,
+    type DeviceOperated,
+    type EndpointInfo,
+    type ProcessAlert,
+    type ProcessesSampleEvent,
+    type UsageSummaryResult
+} from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import type { Transport } from '@/transport-api/transport';
+import { FakeMachine } from '../../testing/fake-machine';
 import { expectQuestion } from './action-support';
 import { machineActions, type MachineReach } from './machine-actions';
 
@@ -181,6 +190,8 @@ describe('machine actions', () => {
             type: 'usage.summary',
             payload: { from: '2026-09-17', to: '2026-09-23', resolution: 'day', timeZone: 'Europe/Amsterdam' }
         });
+        await registry.execute('usage.summary', { from: null, to: '2026-09-03' }, VOICE_ACTION_CALL);
+        expect(requests[1]).toMatchObject({ payload: { from: '2026-08-28', to: '2026-09-03' } });
         expect(await registry.execute('usage.summary', { from: '2026-09-23', to: '2026-09-01' }, VOICE_ACTION_CALL)).toMatchObject({
             error: { code: 'backwards' }
         });
@@ -210,23 +221,30 @@ describe('machine actions', () => {
     });
 
     describe('setting what a machine is', () => {
-        const answer = { id: 'mac', label: 'Studio', nameSource: 'chosen', icon: null, streamingAllowed: false, platform: 'darwin', version: '1' };
+        const answer: EndpointInfo = {
+            id: 'mac',
+            label: 'Studio',
+            nameSource: 'chosen',
+            icon: null,
+            streamingAllowed: false,
+            platform: 'darwin',
+            version: '1',
+            reachability: 'loopback',
+            authenticated: true
+        };
 
         function onMachine(identity: { name: string | null; icon: null } = { name: 'Studio', icon: null }) {
-            const sent: unknown[] = [];
             const adopted: unknown[] = [];
-            const link = {
-                request: async (type: string, payload: unknown) => {
-                    sent.push({ type, payload });
-                    return answer;
-                }
-            } as unknown as Transport;
+            const link = new FakeMachine();
+            link.answer('endpoint.setIdentity', () => answer);
+            link.answer('endpoint.setNodeSize', () => answer);
+            link.answer('endpoint.setStartFolder', () => answer);
             const { registry } = fake({
                 linkTo: (endpointId) => (endpointId === 'mac' ? link : null),
                 identity: () => identity,
                 adoptInfo: (endpointId, info) => adopted.push({ endpointId, info })
             });
-            return { registry, sent, adopted };
+            return { registry, sent: link.sent, adopted };
         }
 
         test('sends back the name and icon the machine has with a switch, and takes the whole answer', async () => {
@@ -278,26 +296,20 @@ describe('machine actions', () => {
     });
 
     describe("a person's hand on a machine", () => {
+        const computer: ComputerUseStatus = { enabled: true, present: true, running: true, accessibility: true, screenRecording: true };
+        const device: DeviceOperated = { backendId: 'sim', deviceId: 'phone', nodeId: null, state: 'paused', step: null };
+
         function onMachine() {
-            const sent: { type: string; payload: unknown }[] = [];
             const adopted: unknown[] = [];
-            const answers: Record<string, unknown> = {
-                'auth.revoke': {},
-                'computer.control': { enabled: true, present: true, running: true },
-                'device.control': { backendId: 'sim', deviceId: 'phone', nodeId: null, state: 'paused', step: null }
-            };
-            const link = {
-                request: async (type: string, payload: unknown) => {
-                    sent.push({ type, payload });
-                    return answers[type];
-                }
-            } as unknown as Transport;
+            const link = new FakeMachine();
+            link.answer('computer.control', () => computer);
+            link.answer('device.control', () => device);
             const { registry } = fake({
                 linkTo: (endpointId) => (endpointId === 'mac' ? link : null),
                 adoptComputer: (endpointId, status) => adopted.push({ endpointId, status }),
                 adoptDevice: (endpointId, operated) => adopted.push({ endpointId, operated })
             });
-            return { registry, sent, adopted };
+            return { registry, sent: link.sent, adopted };
         }
 
         test('revokes one access on the machine named', async () => {
@@ -317,8 +329,8 @@ describe('machine actions', () => {
                 { type: 'device.control', payload: { backendId: 'sim', deviceId: 'phone', mode: 'pause' } }
             ]);
             expect(adopted).toEqual([
-                { endpointId: 'mac', status: { enabled: true, present: true, running: true } },
-                { endpointId: 'mac', operated: { backendId: 'sim', deviceId: 'phone', nodeId: null, state: 'paused', step: null } }
+                { endpointId: 'mac', status: computer },
+                { endpointId: 'mac', operated: device }
             ]);
         });
 

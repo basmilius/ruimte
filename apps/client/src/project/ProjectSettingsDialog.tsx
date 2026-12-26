@@ -6,26 +6,21 @@ import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { projectSettingsSectionRegistry, type ProjectSettingsSectionDefinition } from '@/registry/project-settings-sections';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { holdsTerms, searchTerms } from '@/surface/search-terms';
 
 interface ProjectSettingsDialogProps {
+    /* The project whose settings are open; null while the dialog is closed. */
     subject: ProjectSettingsSubject | null;
-    open: boolean;
-    onOpenChange(open: boolean): void;
-    onOpenChangeComplete(open: boolean): void;
-}
-
-function fold(text: string): string {
-    return text.toLocaleLowerCase();
+    onClose(): void;
 }
 
 /* The sections and rows whose words hold every term of the query, a section before its rows. */
 function findIn(sections: readonly ProjectSettingsSectionDefinition[], query: string): SettingsSearchResult[] {
-    const terms = fold(query).split(/\s+/).filter(Boolean);
-    const matches = (...texts: string[]): boolean => terms.every((term) => texts.some((text) => fold(text).includes(term)));
+    const terms = searchTerms(query);
 
     return sections.flatMap((section) => [
-        ...(matches(section.label(), section.description()) ? [{ section: section.id, id: null, label: section.label() }] : []),
-        ...section.rows.filter((row) => matches(row.label())).map((row) => ({ section: section.id, id: row.id, label: row.label() }))
+        ...(holdsTerms(terms, section.label(), section.description()) ? [{ section: section.id, id: null, label: section.label() }] : []),
+        ...section.rows.filter((row) => holdsTerms(terms, row.label())).map((row) => ({ section: section.id, id: row.id, label: row.label() }))
     ]);
 }
 
@@ -35,7 +30,7 @@ function findIn(sections: readonly ProjectSettingsSectionDefinition[], query: st
  * was on, so its panes still draw while it closes, and it is there closed before the first project, so
  * the first opening moves in like every later one.
  */
-export function ProjectSettingsDialog({ subject, open, onOpenChange, onOpenChangeComplete }: ProjectSettingsDialogProps) {
+export function ProjectSettingsDialog({ subject, onClose }: ProjectSettingsDialogProps) {
     // The labels of the sections come from `i18next.t`, which no redraw follows: this is what draws them again in another language.
     const { t } = useTranslation('shell');
 
@@ -55,14 +50,11 @@ export function ProjectSettingsDialog({ subject, open, onOpenChange, onOpenChang
     return (
         <ProjectSettingsContext value={shown}>
             <SettingsDialog
-                open={open}
-                onOpenChange={(next) => {
-                    onOpenChange(next);
-
-                    // The shared dialog does not say when it has closed, and the kept project is what its panes draw until then.
-                    if (!next) {
+                open={subject !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
                         setSection('general');
-                        onOpenChangeComplete(false);
+                        onClose();
                     }
                 }}
                 title={t('projectSettings.title')}

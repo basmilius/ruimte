@@ -28,8 +28,9 @@ function scriptsOf(path: string): Record<string, string> {
 }
 
 describe('the home of a daemon', () => {
-    test('is $RUIMTE_HOME, else a folder in the home of the account', () => {
+    test('is $RUIMTE_HOME, else a folder in the home of the account, and an empty variable is none', () => {
         expect(ruimteHome({ RUIMTE_HOME: '/data/ruimte' }, '/Users/test')).toBe('/data/ruimte');
+        expect(ruimteHome({ RUIMTE_HOME: '' }, '/Users/test')).toBe(join('/Users/test', '.ruimte'));
         expect(ruimteHome({}, '/Users/test')).toBe(join('/Users/test', '.ruimte'));
     });
 

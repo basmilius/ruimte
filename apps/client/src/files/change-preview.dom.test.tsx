@@ -4,6 +4,7 @@ import { act } from 'react';
 import type { AgentHover } from '@/editor-ai/agent-changes';
 import { ChatScopeProvider } from '@/workspace/ChatScopeProvider';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { FileChangeCard } from './FileChangeCard';
@@ -40,13 +41,12 @@ async function start(options: { readOnly?: boolean; text?: string; author?: Agen
         readOnly: options.readOnly
     });
     page = mount();
-    const draw = async (author = options.author ?? null, base = 'const oldValue = 1;\n', path = '/work/code.ts') =>
+    const draw = async (author = options.author ?? null, base = 'const oldValue = 1;\n') =>
         page.renderApp(
             <ChatScopeProvider>
                 <FileChangeCard
                     editor={editor}
                     base={base}
-                    path={path}
                     plain
                     readOnly={options.readOnly ? 'This file is read only' : null}
                     attribution={author}
@@ -72,29 +72,26 @@ describe('the file change card in the app', () => {
     test('asks the editor to render both sides and reverts its draft without a file or Git write', async () => {
         await start();
         expect(editor.codeBlocks.map((block) => block.text)).toEqual(['const oldValue = 1;', 'const newValue = 1;']);
-        await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'Revert change')!);
+        await clickOn(buttonWithText('Revert change'));
         expect(editor.getText()).toBe('const oldValue = 1;\n');
         expect(document.querySelector('[aria-label="Change since last commit"]')).toBeNull();
         expect(machine.requests('fs.write')).toEqual([]);
         expect(machine.requests('git.action')).toEqual([]);
     });
 
-    test('a refreshed base or a different file disposes the old card before it can edit', async () => {
+    test('a refreshed base disposes the old card before it can edit', async () => {
         const draw = await start();
         const changedBase = 'const committedValue = 1;\n';
         await draw(null, changedBase);
         expect(document.querySelector('[aria-label="Change since last commit"]')).toBeNull();
         await act(async () => editor.hoverChangeMark({ layer: 'git', line: 1, mark: { kind: 'modified', startLine: 1, endLine: 1 }, rect: attributed.rect }));
         expect(editor.codeBlocks.at(-2)?.text).toBe('const committedValue = 1;');
-        await draw(null, changedBase, '/work/other.ts');
-        expect(document.querySelector('[aria-label="Change since last commit"]')).toBeNull();
         expect(editor.getText()).toBe('const newValue = 1;\n');
     });
 
     test('a read-only preview cannot revert and a large preview is visibly shortened', async () => {
         await start({ readOnly: true, text: 'x'.repeat(3000) });
-        const revert = [...document.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Revert change');
-        expect(revert?.disabled).toBe(true);
+        expect(buttonWithText('Revert change')?.disabled).toBe(true);
         expect(document.body.textContent).toContain('Preview shortened');
         expect(editor.codeBlocks.at(-1)?.text.length).toBe(2000);
     });

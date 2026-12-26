@@ -1,23 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { SelfUpdater, readBuildFile, type SelfUpdateTimers, type SelfUpdaterOptions } from './self-update.ts';
 
+const newHome = tempHomes('ruimte-build-');
+
 describe('the build file', () => {
-    test('is read trimmed, and a missing or empty one is null', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'ruimte-build-'));
-        const path = join(directory, 'ruimte.build');
-        try {
-            writeFileSync(path, 'build-b\n');
-            expect(readBuildFile(path)).toBe('build-b');
-            writeFileSync(path, '\n');
-            expect(readBuildFile(path)).toBeNull();
-            rmSync(path);
-            expect(readBuildFile(path)).toBeNull();
-        } finally {
-            rmSync(directory, { recursive: true, force: true });
-        }
+    test('is read trimmed, and a missing or empty one is null', async () => {
+        const path = join(await newHome(), 'ruimte.build');
+        writeFileSync(path, 'build-b\n');
+        expect(readBuildFile(path)).toBe('build-b');
+        writeFileSync(path, '\n');
+        expect(readBuildFile(path)).toBeNull();
+        rmSync(path);
+        expect(readBuildFile(path)).toBeNull();
     });
 });
 
@@ -72,8 +69,8 @@ describe('SelfUpdater', () => {
         expect(state.exits).toBe(1);
         expect(state.idleScans).toBe(1);
         expect(clock.intervals).toHaveLength(0);
-        instance.check();
-        expect(state.exits).toBe(1);
+        instance.nudge();
+        expect(clock.pending).toHaveLength(0);
     });
 
     test('waits while busy, logs that once, and goes when a nudge finds it idle', () => {
@@ -117,17 +114,11 @@ describe('SelfUpdater', () => {
     test.each([
         ['outside the service', { underService: false }],
         ['without a running build id', { running: null }]
-    ] as const)('does not start or exit %s, even when asked directly', (_label, options) => {
-        const { instance, state, clock } = updater(options);
-        state.onDisk = 'build-b';
-        state.idle = true;
+    ] as const)('never checks %s', (_label, options) => {
+        const { instance, clock } = updater(options);
         instance.start();
         instance.nudge();
         expect(clock.intervals).toHaveLength(0);
         expect(clock.pending).toHaveLength(0);
-        expect(instance.check()).toBe('off');
-        expect(state.exits).toBe(0);
-        expect(state.logs).toEqual([]);
-        expect(state.idleScans).toBe(0);
     });
 });

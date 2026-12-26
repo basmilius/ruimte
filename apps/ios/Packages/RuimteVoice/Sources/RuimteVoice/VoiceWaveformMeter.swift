@@ -81,7 +81,7 @@ public struct VoiceWaveformMeter: Sendable, Equatable {
             let start = index * samples.count / count
             let end = max(start + 1, (index + 1) * samples.count / count)
             var squares = 0.0
-            for sample in samples[start..<min(end, samples.count)] {
+            for sample in samples[start..<end] {
                 let amplitude = (Double(byte(sample)) - 128) / 128
                 squares += amplitude * amplitude
             }
@@ -97,9 +97,8 @@ public struct VoiceWaveformMeter: Sendable, Equatable {
 
     /// `easeBands`: a column rises 38% of the way and falls 16%, so a voice reads as a voice and not as a flicker.
     static func eased(_ previous: [Double], toward next: [Double]) -> [Double] {
-        next.enumerated().map { index, level in
-            let before = index < previous.count ? previous[index] : 0
-            return before + (level - before) * (level > before ? 0.38 : 0.16)
+        zip(previous, next).map { before, level in
+            before + (level - before) * (level > before ? 0.38 : 0.16)
         }
     }
 }

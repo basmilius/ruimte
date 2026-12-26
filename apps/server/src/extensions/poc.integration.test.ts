@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_MACHINE } from '../testing/extensions.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { packExtension } from './pack.ts';
 import { ExtensionStore } from './store.ts';
@@ -13,7 +14,7 @@ const hosts: ExtensionHost[] = [];
 
 function hostIn(name: string): { host: ExtensionHost; home: string } {
     const home = join(root, name);
-    const host = new ExtensionHost({ store: new ExtensionStore(home) });
+    const host = new ExtensionHost({ ...NO_MACHINE, store: new ExtensionStore(home) });
 
     hosts.push(host);
 
@@ -79,6 +80,7 @@ describe('the proof-of-concept extensions', () => {
         const home = join(root, 'asks');
         const sent: string[] = [];
         const host = new ExtensionHost({
+            ...NO_MACHINE,
             store: new ExtensionStore(home),
             asks: () => ({
                 'agents.run': async () => ({ text: 'answered' }),
@@ -100,6 +102,7 @@ describe('the proof-of-concept extensions', () => {
         const added: object[] = [];
         const removed: string[] = [];
         const host = new ExtensionHost({
+            ...NO_MACHINE,
             store: new ExtensionStore(join(root, 'languages')),
             addLanguageServer: async (_id, server) => void added.push(server),
             removeLanguageServers: async (id) => void removed.push(id)

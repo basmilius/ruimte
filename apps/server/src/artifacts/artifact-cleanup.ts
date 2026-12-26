@@ -7,8 +7,6 @@ const KEEP_BUILDS = 7;
 /* Versions a canvas node is pinned to, as `<artifactId>/<versionId>`. */
 export type PinnedVersions = () => ReadonlySet<string>;
 
-export const NO_PINS: PinnedVersions = () => new Set();
-
 export function pinKey(artifactId: string, versionId: string): string {
     return `${artifactId}/${versionId}`;
 }
@@ -33,7 +31,7 @@ export function cleanupProposals(
 ): ArtifactCleanupProposal[] {
     const proposals: ArtifactCleanupProposal[] = [];
     for (const { artifact, versions } of artifacts) {
-        const keep = Math.max(1, artifact.kind === 'build' ? KEEP_BUILDS : KEEP_VERSIONS);
+        const keep = artifact.kind === 'build' ? KEEP_BUILDS : KEEP_VERSIONS;
         const candidates = versions.slice(0, Math.max(0, versions.length - keep)).filter((version) => removable(artifact, version, pinned));
         if (candidates.length === 0) {
             continue;

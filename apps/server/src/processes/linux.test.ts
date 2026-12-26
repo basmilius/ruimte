@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCpuLine, parseKeyValues, parseStat } from './linux.ts';
+import { parseCpuLine, parseKeyValues, parseStat, withoutUserManager } from './linux.ts';
 
 describe('the /proc readers', () => {
     test('a name with spaces and parentheses does not shift the fields after it', () => {
@@ -13,6 +13,16 @@ describe('the /proc readers', () => {
         expect(values.get('VmRSS')).toBe(51200);
         expect(values.get('read_bytes')).toBe(4096);
         expect(values.has('Name')).toBe(false);
+    });
+
+    test('what the systemd of the user adopted counts as adopted by pid 1', () => {
+        const processes = [
+            { pid: 1, ppid: 0, name: 'systemd' },
+            { pid: 1450, ppid: 1, name: 'systemd' },
+            { pid: 1500, ppid: 1450, name: 'sleep' },
+            { pid: 1600, ppid: 1500, name: 'bash' }
+        ];
+        expect(withoutUserManager(processes).map((process) => process.ppid)).toEqual([0, 1, 1, 1500]);
     });
 
     test('busy CPU leaves idle and iowait out', () => {

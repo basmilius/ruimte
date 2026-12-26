@@ -1,6 +1,5 @@
 import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
 import { Switch, Button, Dialog, Field, Input } from '@adecore/ui';
-import type { Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentsEndedWith } from '@/agents/end-children';
@@ -15,11 +14,9 @@ import { nodeNames, nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules
 import type { WorktreeMergeRequest } from '@/worktrees/dialogs';
 import { worktreeMergeDialog } from '@/worktrees/dialogs';
 import { mergeWithToasts } from '@/worktrees/merge-toasts';
-import { inspectWorktrees } from '@/worktrees/worktree-inspection';
+import { useWorktreeReading } from '@/worktrees/worktree-inspection';
 import { defaultSubject, hasLooseWork, mergeContents, mergeTitle, type MergeRun } from '@/worktrees/worktree-merge';
 import { CommitFirstRow, MergeStrategyField } from '@/worktrees/WorktreeDialogParts';
-
-type Reading = { request: WorktreeMergeRequest; worktrees: Worktree[]; error: { message: string | null } | null };
 
 /*
  * The one question before worktrees are merged, one or a group's at once. It counts the work again when
@@ -27,7 +24,7 @@ type Reading = { request: WorktreeMergeRequest; worktrees: Worktree[]; error: { 
  */
 export function MergeWorktreeDialog() {
     const { t } = useTranslation(['shell', 'common']);
-    const request = worktreeMergeDialog.useRequest((request) => request);
+    const request = worktreeMergeDialog.useRequest();
     const endpointId = useEndpointId();
     const transport = useTransport();
     const strategy = useSettings((s) => s.worktreeMergeStrategy);
@@ -35,7 +32,7 @@ export function MergeWorktreeDialog() {
     const nodes = worktreeSessionsOf(useProjectNodes());
     const sessions = useSessions((s) => s.byKey);
     const chats = useChats((s) => s.statusByKey);
-    const [reading, setReading] = useState<Reading | null>(null);
+    const shown = useWorktreeReading(request);
     const [draft, setDraft] = useState<{ request: WorktreeMergeRequest | null; commitFirst: boolean; subject: string | null; remove: boolean }>({
         request: null,
         commitFirst: true,
@@ -49,37 +46,9 @@ export function MergeWorktreeDialog() {
         setDraft({ request, commitFirst: true, subject: null, remove: request?.remove ?? true });
     }
 
-    useEffect(() => {
-        if (request === null) {
-            return;
-        }
-        let cancelled = false;
-        inspectWorktrees(transport, request.folder, request.paths)
-            .then((found) => {
-                if (!cancelled) {
-                    setReading({ request, worktrees: found.filter((entry) => !entry.missing), error: null });
-                }
-            })
-            .catch((error: unknown) => {
-                if (!cancelled) {
-                    setReading({ request, worktrees: [], error: { message: error instanceof Error ? error.message : null } });
-                }
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [transport, request]);
-
-    const shown = reading !== null && reading.request === request ? reading : null;
-    const worktrees = shown?.worktrees ?? [];
+    const worktrees = shown?.worktrees.filter((entry) => !entry.missing) ?? [];
     const failure =
-        shown === null
-            ? null
-            : shown.error !== null
-              ? (shown.error.message ?? t('merge.unreadable'))
-              : shown.worktrees.length === 0
-                ? t('merge.nothingLeft')
-                : null;
+        shown === null ? null : shown.error !== null ? (shown.error.message ?? t('merge.unreadable')) : worktrees.length === 0 ? t('merge.nothingLeft') : null;
     const working = worktrees.flatMap((worktree) => nodesInWorktree(nodes, worktree)).filter((node) => nodeWorking(node, sessions, chats, endpointId));
     const live = worktrees
         .flatMap((worktree) => nodesInWorktree(nodes, worktree))
@@ -111,7 +80,6 @@ export function MergeWorktreeDialog() {
         shown === null || failure !== null || (loose && !draft.commitFirst) || (loose && single !== undefined && draft.commitFirst && subject.trim() === '');
 
     const close = (): void => {
-        setReading(null);
         worktreeMergeDialog.set(null);
     };
 

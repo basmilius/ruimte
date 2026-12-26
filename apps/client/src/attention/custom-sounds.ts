@@ -6,7 +6,7 @@ import { newCustomPackId, SOUND_EVENTS, withProjectSounds, DEFAULT_SOUND_PACK, t
 export const SOUND_FILE_MAX_BYTES = 1_000_000;
 
 /* An alert that outlasts this plays over the next one. */
-export const SOUND_FILE_MAX_SECONDS = 5;
+const SOUND_FILE_MAX_SECONDS = 5;
 
 export type SoundFileRefusal = 'too-large' | 'too-long' | 'unreadable';
 
@@ -49,7 +49,7 @@ export function setCustomSoundFiles(next: CustomSoundFiles | null): void {
 }
 
 /* How long a sound file plays, in seconds, as the page's own decoder reads it; it rejects for a file the page cannot play. */
-export function soundFileSeconds(file: Blob): Promise<number> {
+function soundFileSeconds(file: Blob): Promise<number> {
     return new Promise((resolve, reject) => {
         const url = URL.createObjectURL(file);
         const audio = new Audio();
@@ -65,7 +65,6 @@ export function soundFileSeconds(file: Blob): Promise<number> {
     });
 }
 
-/* Why a file cannot be a notification sound, or null when it can. */
 let secondsOf = soundFileSeconds;
 
 /* Replaces how a file's length is read, for a test without a decoder; null puts the page's own back. */
@@ -73,7 +72,8 @@ export function setSoundFileSeconds(next: ((file: Blob) => Promise<number>) | nu
     secondsOf = next ?? soundFileSeconds;
 }
 
-export async function soundFileRefusal(file: Blob): Promise<SoundFileRefusal | null> {
+/* Why a file cannot be a notification sound, or null when it can. */
+async function soundFileRefusal(file: Blob): Promise<SoundFileRefusal | null> {
     if (file.size > SOUND_FILE_MAX_BYTES) {
         return 'too-large';
     }
@@ -105,7 +105,7 @@ export function addCustomSoundPack(name: string, projectKey?: string): string {
     } else {
         settings.update({
             customSoundPacks,
-            projectSounds: withProjectSounds(settings.projectSounds, projectKey, { ...settings.projectSounds[projectKey], pack: id })
+            projectSounds: withProjectSounds(settings.projectSounds, projectKey, { pack: id })
         });
     }
 

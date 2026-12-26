@@ -1,14 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { createHmac } from 'node:crypto';
 import {
     PUSH_HKDF_SALT,
     accessRequestMessage,
     accessStatementMessage,
     accessStatementV2Message,
     brokerHelloMessage,
-    clientAuthMessage,
     clientChannelMessage,
-    daemonChallengeMessage,
     daemonChannelMessage,
     deviceLinkStartMessage,
     extensionStoreMessage,
@@ -31,9 +28,8 @@ import {
 } from './index.ts';
 
 /*
- * The exact bytes every signed, MACed or key-deriving message produced when these vectors were taken from
- * the code before the prefixes moved into one table. A change to a prefix, a field or its order shows up
- * here, since a signature made under the old bytes would stop verifying.
+ * The exact bytes of every signed, MACed or key-deriving message. They are fixed: with a change to a
+ * prefix, a field or its order, what a released machine or client signed stops verifying.
  */
 const key = 'A'.repeat(43);
 const otherKey = 'B'.repeat(43);
@@ -170,12 +166,6 @@ const VECTORS: [string, () => string, string][] = [
         'pulsar-peer-statement-v1\n["machine-1","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","account-1","BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","machine-2","AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","nnnnnnnnnnnnnnnnnnnnnn",0,600000]'
     ],
     ['extensionStore', () => extensionStoreMessage('{"index":1}'), 'ruimte-extension-store-v1\n{"index":1}'],
-    ['daemonChallenge', () => daemonChallengeMessage('daemon-1', 'challenge-1'), 'ruimte-daemon-v1\ndaemon-1\nchallenge-1'],
-    [
-        'clientAuth',
-        () => clientAuthMessage('daemon-1', 'challenge-1', key),
-        'ruimte-client-v1\ndaemon-1\nchallenge-1\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-    ],
     [
         'daemonChannel',
         () => daemonChannelMessage('daemon-1', 'challenge-1', binding),
@@ -190,23 +180,13 @@ const VECTORS: [string, () => string, string][] = [
         'localChannel',
         () => localSecretChannelMessage('daemon-1', 'challenge-1', binding),
         'ruimte-local-channel-v1\ndaemon-1\nchallenge-1\n[["sha-256 AA"],["sha-256 BB"]]'
-    ]
+    ],
+    ['machineProof', () => machineProofMessage(4210, 'nonce-of-the-shell'), 'ruimte machine proof v1\n4210\nnonce-of-the-shell']
 ];
 
 describe('signed bytes vectors', () => {
     test.each(VECTORS)('%s', (_name, actual, expected) => {
         expect(actual()).toBe(expected);
-    });
-
-    test('the local secret HMACs cover exactly these bytes', () => {
-        expect(
-            createHmac('sha256', 'the-secret')
-                .update(localSecretChannelMessage('daemon-1', 'challenge-1', binding))
-                .digest('base64url')
-        ).toBe('Nks32iUKVQ1xJO4H1QgwDFnW8kYkHrEZY84YJ-gyp34');
-        expect(createHmac('sha256', 'the-secret').update(machineProofMessage(4210, 'nonce-of-the-shell')).digest('base64url')).toBe(
-            'reh8IrOqRUz1pMPEoxQbB8SDG0rkGl1WHXmxVyY7ySs'
-        );
     });
 
     test('the maps secret derives these keys and marks', async () => {

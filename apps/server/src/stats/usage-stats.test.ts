@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { CONTEXT_VERBS } from '@ruimte/contracts';
-import { USAGE_VERB_COUNTERS } from '@ruimte/pulsar';
+import { USAGE_VERBS } from '@ruimte/pulsar';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { AGENT_TOOLKITS as TOOLKITS } from '../agent-features/list.ts';
 import { guideTool } from '../mcp/guide.ts';
 import { toolCall } from '../tools/tool-test-helpers.ts';
 import { runTool } from '../tools/tool.ts';
-import { UsageCounter } from './usage-counter.ts';
+import { usageCounterAt } from './usage-counter-test-helpers.ts';
+import type { UsageCounter } from './usage-counter.ts';
 import { countClient, countLimit, countUsages, countTurn, countUsage, countToolCall, countViewShown, installUsageCounter } from './usage-stats.ts';
 
 let counter: UsageCounter;
@@ -21,12 +22,7 @@ function counts(): Record<string, number> {
 beforeEach(() => {
     clock = Date.parse('2026-10-14T10:00:00Z');
     on = true;
-    counter = new UsageCounter({
-        store: { read: async () => null, write: async () => undefined },
-        describe: () => ({ version: '1.2.3', launcher: 'desktop' }),
-        now: () => clock,
-        schedule: () => () => undefined
-    });
+    counter = usageCounterAt(() => clock);
     installUsageCounter(counter, () => on);
 });
 
@@ -44,10 +40,10 @@ describe('counting at the sites', () => {
     });
 
     // A counter the client does not know reads as plain "Ruimte" in a chat.
-    test('every tool counts in a usage group, under a name the client knows', () => {
+    test('every tool has a usage counter, under a name the client knows', () => {
         const counters = new Set([guideTool(TOOLKITS), ...TOOLKITS.flatMap((toolkit) => toolkit.tools)].map((tool) => tool.counter));
 
-        expect([...counters].filter((counter) => !Object.hasOwn(USAGE_VERB_COUNTERS, counter))).toEqual([]);
+        expect([...counters].sort()).toEqual([...USAGE_VERBS].sort());
         expect([...counters].sort()).toEqual([...CONTEXT_VERBS].sort());
     });
 

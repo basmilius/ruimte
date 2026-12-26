@@ -73,9 +73,7 @@ function terminalAsk(request: AgentRequest, more: number): WaitAsk {
 
 function chatAsk(request: FromMachine<ChatRequestSummary>, more: number): WaitAsk | null {
     if (request.kind === 'question') {
-        const first = request.question?.questions[0];
-
-        return { kind: 'question', tool: 'AskUserQuestion', detail: oneLine(first?.question ?? first?.header), more };
+        return { kind: 'question', tool: 'AskUserQuestion', detail: oneLine(request.question?.questions[0]?.question), more };
     }
 
     const approval = request.approval;

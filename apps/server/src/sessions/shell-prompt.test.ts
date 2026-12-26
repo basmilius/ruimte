@@ -32,16 +32,16 @@ function fixture() {
 test('working directory is a live observation with explicit unknown state', async () => {
     const { prompt, setState, disconnect } = fixture();
     expect(prompt.snapshot()).toBeNull();
-    expect(await prompt.workingDirectory()).toMatchObject({ state: 'known', cwd: '/work tree' });
+    expect(await prompt.inspect()).toMatchObject({ cwd: '/work tree' });
     setState({ cwd: '/changed', empty: false });
-    expect(await prompt.workingDirectory()).toMatchObject({ state: 'known', cwd: '/changed' });
+    expect(await prompt.inspect()).toMatchObject({ cwd: '/changed' });
     expect(prompt.snapshot()).toBeNull();
     disconnect();
-    expect(await prompt.workingDirectory()).toEqual({ state: 'unknown' });
-    expect(await new ShellPrompt().workingDirectory()).toEqual({ state: 'unknown' });
+    expect(await prompt.inspect()).toBeNull();
+    expect(await new ShellPrompt().inspect()).toBeNull();
 });
 
-test('input and editor replacement invalidate the preview before any async work', async () => {
+test('input invalidates the preview before any async work', async () => {
     const { prompt, commands } = fixture();
     await prompt.inspect();
     const preview = prompt.snapshot()!;
@@ -51,14 +51,38 @@ test('input and editor replacement invalidate the preview before any async work'
     expect(commands).toEqual([]);
 });
 
+test('a new editor closes the one before it and invalidates its preview', async () => {
+    const prompt = new ShellPrompt();
+    const closed: string[] = [];
+    const editor = (cwd: string) => ({
+        inspect: async () => ({ cwd, empty: true }),
+        prepare: async () => 'inserted' as const,
+        close: () => void closed.push(cwd)
+    });
+    const disconnectFirst = prompt.connect(editor('/first'));
+    await prompt.inspect();
+    const preview = prompt.snapshot()!;
+
+    prompt.connect(editor('/second'));
+
+    expect(closed).toEqual(['/first']);
+    expect(prompt.snapshot()).toBeNull();
+    expect(await prompt.prepare(preview, 'echo hi', () => {})).toBe('refused');
+
+    // The first one goes after its successor came, which must not take the channel down.
+    disconnectFirst();
+
+    expect(await prompt.inspect()).toMatchObject({ cwd: '/second' });
+});
+
 test('input while a live inspection is pending discards its answer', async () => {
     const prompt = new ShellPrompt();
     const reply = Promise.withResolvers<ShellEditorState | null>();
     prompt.connect({ inspect: () => reply.promise, prepare: async () => 'refused', close() {} });
-    const pending = prompt.workingDirectory();
+    const pending = prompt.inspect();
     prompt.input();
     reply.resolve({ cwd: '/old', empty: true });
-    expect(await pending).toEqual({ state: 'unknown' });
+    expect(await pending).toBeNull();
     expect(prompt.snapshot()).toBeNull();
 });
 
@@ -90,7 +114,7 @@ test('a late connection cannot revive an exited session', async () => {
         }
     });
     expect(closed).toBe(true);
-    expect(await prompt.workingDirectory()).toEqual({ state: 'unknown' });
+    expect(await prompt.inspect()).toBeNull();
     expect(await prompt.prepare(preview, 'echo hi', () => {})).toBe('refused');
     expect(commands).toEqual([]);
 });
@@ -100,7 +124,7 @@ test('an unknown editor answer clears an earlier preview observation', async () 
     await prompt.inspect();
     expect(prompt.snapshot()).not.toBeNull();
     setState(null);
-    expect(await prompt.workingDirectory()).toEqual({ state: 'unknown' });
+    expect(await prompt.inspect()).toBeNull();
     expect(prompt.snapshot()).toBeNull();
 });
 

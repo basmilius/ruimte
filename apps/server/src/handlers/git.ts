@@ -2,6 +2,7 @@ import { dirname, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ANSWER_TIMEOUT_MS, type AgentKind, type GitActionKind, type GitActionPhase, type GitWorkingAgent } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
+import { bestEffort } from '../best-effort.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { type Dispatcher, type UsageCount } from '../dispatcher.ts';
 import { GitActions } from '../git/actions.ts';
@@ -12,13 +13,13 @@ import { readCapabilities } from '../git/capabilities.ts';
 import type { CheckpointService } from '../git/checkpoints.ts';
 import { cloneRepository } from '../git/clone.ts';
 import { compareBranches, compareCommits, readSnapshot } from '../git/compare.ts';
-import { readConflict, readConflicts, resolveConflict, runOperation } from '../git/conflict.ts';
+import { abortOperation, readConflict, readConflicts, resolveConflict, runOperation } from '../git/conflict.ts';
 import { diffCheckout, diffCommit, diffFile } from '../git/diff.ts';
 import { IdentityReader } from '../git/identity.ts';
 import { listIgnoredFiles } from '../git/ignored.ts';
 import { readLog } from '../git/log.ts';
 import { suggestMessage } from '../git/message.ts';
-import type { TextWriter } from '../git/one-shot.ts';
+import type { OneShotOptions } from '../git/one-shot.ts';
 import { listRefs, readRefCommit } from '../git/refs.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { resolveWithAgent } from '../git/resolve-ai.ts';
@@ -56,12 +57,8 @@ export interface GitDeps {
     textModels: Pick<ShortTextModels, 'choice' | 'prepare'>;
 }
 
-interface AgentRunOptions {
-    provider?: AgentKind;
-    writer?: TextWriter;
-    onSpawn(kill: () => void): void;
-    cwdFor(folder: string): Promise<string>;
-}
+// Without `cwdFor` the CLI runs in the checkout itself, also in one made from another machine's work.
+type AgentRunOptions = OneShotOptions & Required<Pick<OneShotOptions, 'onSpawn' | 'cwdFor'>>;
 
 const GIT_ACTION_COUNTERS: Readonly<Partial<Record<GitActionKind, readonly UsageCount[]>>> = {
     commit: ['git.commits'],
@@ -98,6 +95,8 @@ export function gitArea(deps: GitDeps): Area {
         name: 'git',
         sources: [statuses, worktrees],
         holders: [statuses],
+        // A transfer that broke off starts over on a new bundle, so nobody reads the old one again.
+        closed: (clientId) => bestEffort('Removing the bundles of a client that went', deps.bundles.letGo(clientId)),
         handlers: (dispatcher) => registerRequests(dispatcher, deps)
     };
 }
@@ -147,11 +146,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.worktree-remove', async (payload) => {
         await refuse(payload.repo, payload.path);
 
-        return await worktrees.remove(payload.repo, payload.path, {
-            ...(payload.force === undefined ? {} : { force: payload.force }),
-            ...(payload.keepBranch === undefined ? {} : { keepBranch: payload.keepBranch }),
-            ...(payload.stopAgent === undefined ? {} : { stopAgent: payload.stopAgent })
-        });
+        return await worktrees.remove(payload.repo, payload.path, { force: payload.force, keepBranch: payload.keepBranch, stopAgent: payload.stopAgent });
     });
 
     dispatcher.register('git.worktree-merge', async (payload, client) => {
@@ -161,7 +156,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.worktree-abort', async (payload) => {
         await refuse(payload.cwd);
-        await merges.abort(payload.cwd);
+        await abortOperation(payload.cwd);
 
         return {};
     });
@@ -169,15 +164,12 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.worktreeSets', async (payload) => {
         await refuse(payload.folder);
 
-        return { sets: await sets.list(payload.folder, true) };
+        return { sets: await sets.list(payload.folder) };
     });
 
     dispatcher.register('git.worktreeSetRemove', async (payload) => {
         await refuse(payload.folder, payload.path);
-        await sets.remove(payload.folder, payload.path, {
-            ...(payload.force === undefined ? {} : { force: payload.force }),
-            ...(payload.stopAgent === undefined ? {} : { stopAgent: payload.stopAgent })
-        });
+        await sets.remove(payload.folder, payload.path, { force: payload.force, stopAgent: payload.stopAgent });
 
         return {};
     });
@@ -272,6 +264,9 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
             throw error;
         });
         await bundles.keep(made.bundleId, client.id);
+        if (client.closed) {
+            await bundles.letGo(client.id);
+        }
         return untrusted(payload.path) ? { ...made, untrusted: true } : made;
     });
 
@@ -316,7 +311,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
 
     dispatcher.register('git.log', async (payload) => {
         await refuse(payload.cwd);
-        return await readLog(payload.cwd, payload.limit, payload.cursor);
+        return await readLog(payload.cwd, payload.limit, payload.cursor, payload.withBody);
     });
 
     dispatcher.register('git.authors', async (payload) => {

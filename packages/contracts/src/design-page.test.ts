@@ -75,7 +75,7 @@ describe('a reference a page makes to its folder', () => {
             ['assets/logo.svg', 'data:image/svg+xml;base64,PHN2Zy8+'],
             ['assets/bg.png', 'data:image/png;base64,AAAA']
         ]);
-        const result = withAssets(html, inline);
+        const result = withAssets(html, inline, { left: Number.MAX_SAFE_INTEGER });
 
         expect(result).toContain('href="data:text/css;base64,Ym9keXt9"');
         expect(result).toContain('<img src="data:image/svg+xml;base64,PHN2Zy8+"><img src=\'data:image/svg+xml;base64,PHN2Zy8+\'>');
@@ -198,7 +198,9 @@ describe('a page a design page frames', () => {
 
     test('stays a path in a link, since no browser opens an inline page from one', () => {
         const page = pageDataUrl('<p>2</p>');
-        const result = withAssets('<a href="two.html">2</a><iframe src="two.html"></iframe>', new Map([['two.html', page]]));
+        const result = withAssets('<a href="two.html">2</a><iframe src="two.html"></iframe>', new Map([['two.html', page]]), {
+            left: Number.MAX_SAFE_INTEGER
+        });
 
         expect(result).toBe(`<a href="two.html">2</a><iframe src="${page}"></iframe>`);
     });

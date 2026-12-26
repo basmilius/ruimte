@@ -2,15 +2,8 @@ import { messageOf } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { LanguageServerStatus } from '@ruimte/contracts';
 import type { TFunction } from 'i18next';
-import { useSyncExternalStore } from 'react';
 import { useToasts } from '@/state/toasts';
-import type { LanguageStatusTracker } from './status';
 import { nameOf } from './status-view';
-
-export function useStatuses(tracker: LanguageStatusTracker): readonly LanguageServerStatus[] {
-    const subscribe = (listener: () => void) => tracker.subscribe(listener);
-    return useSyncExternalStore(subscribe, () => tracker.getSnapshot());
-}
 
 /* Says a failed request aloud, since the row it came from has nowhere to put a sentence. */
 export function report(error: unknown, t: (key: string, options: { message: string }) => string): void {

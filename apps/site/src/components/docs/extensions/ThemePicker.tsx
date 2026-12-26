@@ -2,10 +2,10 @@
 
 import { Hash, StickyNote } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
+import { NoteText } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Scaled } from '../../film/Stage.tsx';
-import { NoteText } from './parts.tsx';
 
 /* The tokens of the how-to's `themes/midnight.json`, set on the window as Ruimte sets a theme's on the page. */
 const MIDNIGHT = {

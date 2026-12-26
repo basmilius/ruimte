@@ -1,9 +1,10 @@
+import { useSyncExternalStore } from 'react';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget } from '@/transport-api/transport';
 
 /*
- * What a machine says about its language servers, as a snapshot a store reads with
- * `useSyncExternalStore`. A link that comes back after it was down asks for the standing answer again.
+ * What a machine says about one thing, such as its language servers or the editor's templates, as a
+ * snapshot a component reads with `useSnapshot`. A link that comes back after it was down asks for the standing answer again.
  */
 export abstract class SnapshotTracker<T> {
     protected readonly transport: Transport;
@@ -54,6 +55,13 @@ export abstract class SnapshotTracker<T> {
             listener();
         }
     }
+}
+
+export function useSnapshot<T>(tracker: SnapshotTracker<T>): T {
+    return useSyncExternalStore(
+        (listener) => tracker.subscribe(listener),
+        () => tracker.getSnapshot()
+    );
 }
 
 export function upsert<T>(list: readonly T[], item: T, same: (candidate: T) => boolean): T[] {

@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { modeField } from '@adecore/agents/providers';
-import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH, START_REQUEST_ID_PATTERN } from '@ruimte/actions';
 import { z } from 'zod';
 import { AGENT_KINDS, agentKindField, chatKinds } from '../agent-calls/agents.ts';
 import { MAX_TITLE_LENGTH, field, lengthOf, titleField, type AgentHost } from '../agent-calls/host.ts';
@@ -200,7 +200,7 @@ const agentStart = defineActionTool('agent', {
         branch: z.string({ error: 'branch needs the name of a branch' }).min(1, 'branch needs the name of a branch').optional(),
         request_id: z
             .string({ error: 'request_id takes 1 to 128 characters of letters, digits and . _ : -' })
-            .regex(/^[A-Za-z0-9._:-]{1,128}$/, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
+            .regex(START_REQUEST_ID_PATTERN, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
             .optional()
             .describe('Your id, so a retry lands once'),
         base: z

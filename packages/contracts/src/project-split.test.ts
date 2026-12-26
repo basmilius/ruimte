@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { canShareView, mergeFiles, overlayOfLegacy, privateFieldsOf, privateFileOf, splitContent, viewShareRefusal } from './project-split.ts';
+import { canShareView, mergeFiles, overlayOfLegacy, privateFileOf, splitContent, viewShareRefusal } from './project-split.ts';
+import { emptyCanvasView } from './project-views.ts';
 import {
     designPlaces,
     EMPTY_PRIVATE_FILE,
@@ -17,15 +18,7 @@ import {
 } from './project.ts';
 
 function canvas(id: string, nodes: ProjectCanvasView['nodes'] = []): ProjectView {
-    return {
-        kind: 'canvas',
-        id,
-        name: id,
-        nodes,
-        texts: [],
-        edges: [],
-        layouts: []
-    };
+    return { ...emptyCanvasView(id, id), nodes };
 }
 
 function node(id: string, extra: Record<string, unknown> = {}): ProjectCanvasView['nodes'][number] {
@@ -472,7 +465,7 @@ describe("fields a newer Ruimte keeps one person's", () => {
 
     test('a listed field this version knows stays where it was', () => {
         const file = { ...EMPTY_PRIVATE_FILE, overlayFields: ['command', 'sandbox'] };
-        expect(privateFieldsOf(file)).toEqual(['sandbox']);
+        expect(mergeFiles(null, file, fallback).overlayFields).toEqual(['sandbox']);
         const split = splitContent(content([canvas('main', [node('n1', { command: 'ls' })])]), ['main'], 1, ['command']);
         expect(nodesOf(split.shared)[0]).toEqual(node('n1', { command: 'ls' }));
         expect(split.private.overlay).toEqual({});
@@ -481,7 +474,7 @@ describe("fields a newer Ruimte keeps one person's", () => {
 
     test('a name every object inherits is no private field, listed or not', () => {
         const file = { ...EMPTY_PRIVATE_FILE, overlayFields: ['constructor', 'toString', '__proto__', 'sandbox'] };
-        expect(privateFieldsOf(file)).toEqual(['sandbox']);
+        expect(mergeFiles(null, file, fallback).overlayFields).toEqual(['sandbox']);
         const split = splitContent(content([canvas('main', [node('n1', { sandbox: 'B' })])]), ['main'], 1, ['constructor', 'toString', 'sandbox']);
         expect(split.private.overlay.n1).toEqual({ sandbox: 'B' } as never);
         expect(split.private.overlayFields).toEqual(['sandbox']);

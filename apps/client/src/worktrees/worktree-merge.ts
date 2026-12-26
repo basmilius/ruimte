@@ -2,6 +2,7 @@ import { messageOf } from '@adecore/ui';
 import { ActionRefusal } from '@ruimte/actions';
 import type { Worktree, WorktreeMergePayload, WorktreeMergeResult, WorktreeMergeStrategy } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { TransportError } from '@/transport-api/transport';
 
 /* The three ways a worktree lands, in the order the dialog offers them. */
 export const MERGE_STRATEGIES: readonly WorktreeMergeStrategy[] = ['squash', 'merge', 'rebase'];
@@ -37,14 +38,11 @@ export function hasLooseWork(worktree: Worktree): boolean {
     return looseFiles(worktree) > 0;
 }
 
-/* "lexer into main", or "3 worktrees into main" when they share a target, or "3 worktrees" when they do not. */
+/* "Merge lexer into main", or "Merge 3 worktrees into main" when they share a target, or "Merge 3 worktrees" when they do not. */
 export function mergeTitle(worktrees: readonly Worktree[]): string {
     const targets = new Set(worktrees.map((worktree) => worktree.from?.branch ?? null));
     const into = targets.size === 1 ? ([...targets][0] ?? null) : null;
-    const what =
-        worktrees.length === 1
-            ? (worktrees[0]?.branch ?? i18next.t('panels:worktree.merge.one'))
-            : i18next.t('panels:worktree.merge.several', { count: worktrees.length });
+    const what = worktrees.length === 1 ? worktrees[0]!.branch : i18next.t('panels:worktree.merge.several', { count: worktrees.length });
     return into === null ? i18next.t('panels:worktree.merge.title', { what }) : i18next.t('panels:worktree.merge.titleInto', { what, into });
 }
 
@@ -99,7 +97,7 @@ export async function runMerges(
             outcome = {
                 kind: 'refused',
                 worktree: run.worktree,
-                code: error instanceof ActionRefusal ? error.code : 'failed',
+                code: error instanceof ActionRefusal || error instanceof TransportError ? error.code : 'failed',
                 message: messageOf(error, i18next.t('panels:error.generic'))
             };
         }

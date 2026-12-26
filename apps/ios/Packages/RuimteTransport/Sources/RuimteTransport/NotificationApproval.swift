@@ -1,7 +1,7 @@
 import Foundation
 import RuimtePulsar
 
-public enum NotificationDecision: String, Sendable {
+public enum ApprovalDecision: String, Sendable {
     case allow
     case allowAlways = "allow-always"
     case deny
@@ -19,7 +19,7 @@ public enum NotificationDecision: String, Sendable {
 public enum NotificationApproval {
     /// Always allow is only sent where the push offered it, which the machine does when the CLI can remember the rule.
     public static func chatPayload(
-        alert: PushAlertContent, snapshot: JSONValue, decision: NotificationDecision,
+        alert: PushAlertContent, snapshot: JSONValue, decision: ApprovalDecision,
         now: Double = Date().timeIntervalSince1970 * 1000
     ) throws -> JSONValue {
         guard alert.kind == .approval, alert.target == .chat, Double(alert.expiresAt) > now,
@@ -28,7 +28,7 @@ public enum NotificationApproval {
             ((snapshot["items"]?.arrayValue ?? []) + (snapshot["pending"]?.arrayValue ?? [])).contains(where: {
                 $0["kind"] == .string("approval") && $0["requestId"] == .string(requestID)
                     && $0["decision"] == .string("pending")
-            }) == true
+            })
         else { throw PushCryptoError.expired }
         return try WireRequest.chatApprove.validatePayload(
             .object([

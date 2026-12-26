@@ -1,23 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { procOf } from './process-test-helpers.ts';
 import { identityOf, machineRate, parseProcArgs, processRates, sleptBetween, ticksToNs, type RawProcess, type RawSample } from './sampler.ts';
 
 const MACHINE: RawSample['machine'] = { cores: 8, cpuBusy: 0, cpuTotal: 0, memoryUsed: 0, memoryTotal: 16, diskFree: null, diskTotal: null };
 
 function proc(pid: number, overrides: Partial<RawProcess> = {}): RawProcess {
-    return {
-        pid,
-        ppid: 1,
-        uid: 501,
-        startTime: 1_000_000_000,
-        name: `p${pid}`,
-        path: null,
-        readable: true,
-        cpuNs: 0,
-        memory: 100,
-        diskRead: 0,
-        diskWrite: 0,
-        ...overrides
-    };
+    return procOf(pid, { startTime: 1_000_000_000, memory: 100, ...overrides });
 }
 
 function sample(at: number, processes: RawProcess[], overrides: Partial<RawSample> = {}): RawSample {
@@ -38,7 +26,6 @@ describe('rates between two readings', () => {
         const rate = processRates(before, after).get(identityOf(1, 1_000_000_000))!;
         expect(rate.cpu).toBeCloseTo(50);
         expect(rate.diskWrite).toBe(2048);
-        expect(rate.spawned).toBe(false);
     });
 
     test('a five minute gap averages over five minutes rather than pretending to be two seconds', () => {
@@ -53,7 +40,6 @@ describe('rates between two readings', () => {
         const rate = processRates(before, after).get(identityOf(7, 5_000_000))!;
         // Started long before the first reading, so nothing says when it spent that second.
         expect(rate.cpu).toBeNull();
-        expect(rate.spawned).toBe(true);
     });
 
     test('a process born inside the interval spent all of its counters there', () => {
@@ -69,8 +55,7 @@ describe('rates between two readings', () => {
             cpu: null,
             memory: null,
             diskRead: null,
-            diskWrite: null,
-            spawned: false
+            diskWrite: null
         });
     });
 
@@ -83,8 +68,8 @@ describe('rates between two readings', () => {
     test('the machine share is busy ticks over all ticks', () => {
         const before = sample(0, [], { machine: { ...MACHINE, cpuBusy: 100, cpuTotal: 1000 } });
         const after = sample(2000, [], { machine: { ...MACHINE, cpuBusy: 400, cpuTotal: 2000 } });
-        expect(machineRate(before, after).cpu).toBeCloseTo(30);
-        expect(machineRate(null, after).cpu).toBeNull();
+        expect(machineRate(before, after)).toBeCloseTo(30);
+        expect(machineRate(null, after)).toBeNull();
     });
 });
 

@@ -25,7 +25,8 @@ struct UiCodeBlockView: View {
     /// Nil for code that is one run of text: without a start and without a highlight.
     static func lines(_ node: UiNode) -> CodeLines? {
         let start = node.number("start").flatMap { Int(exactly: $0) }
-        let marked = Set((node.props["highlight"]?.arrayValue ?? []).compactMap { $0.numberValue.flatMap { Int(exactly: $0) } })
+        let marked = Set(
+            (node.props["highlight"]?.arrayValue ?? []).compactMap { $0.numberValue.flatMap { Int(exactly: $0) } })
         return start == nil && marked.isEmpty ? nil : CodeLines(start: start, marked: marked)
     }
 
@@ -48,7 +49,7 @@ struct UiImageView: View {
             if let attachment = node.string("attachment"), let chat {
                 ChatInlineImage(resource: .chatAttachment(chatID: chat.chatID, id: attachment), name: name)
             } else {
-                UiMissingImage(reason: String(localized: "The image is not available"), side: 120)
+                UiMissingImage()
             }
             if !caption.isEmpty {
                 Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
@@ -61,16 +62,15 @@ struct UiImageView: View {
 
 /// The quiet square for an image whose bytes are not there, with the reason a tap away.
 struct UiMissingImage: View {
-    let reason: String
-    var side: CGFloat = 120
     @State private var showing = false
 
     var body: some View {
+        let reason = String(localized: "The image is not available")
         Button {
             showing = true
         } label: {
             Image(lucide: "image-off", size: 20).foregroundStyle(MobileStyle.faint)
-                .frame(width: side, height: side)
+                .frame(width: 120, height: 120)
                 .background(UiTileStyle.tile, in: RoundedRectangle(cornerRadius: UiTileStyle.radius))
         }
         .buttonStyle(.plain)
@@ -111,8 +111,6 @@ struct UiGalleryView: View {
     @Environment(\.chatContent) private var chat
     @State private var wide = false
 
-    private static let wideFrom: CGFloat = 420
-
     /// The pictures a swipe in the lightbox walks, in the order of the grid.
     private var images: [ChatLightboxImage] {
         guard let chat else { return [] }
@@ -137,7 +135,7 @@ struct UiGalleryView: View {
                 }
             }
         }
-        .onGeometryChange(for: Bool.self, of: { $0.size.width >= Self.wideFrom }) { wide = $0 }
+        .onGeometryChange(for: Bool.self, of: { $0.size.width >= UiBlockWidth.two }) { wide = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "\(node.children(of: "Image").count) images"))
     }
@@ -187,7 +185,7 @@ struct UiCompareView: View {
             case (.image(let first), .image(let second)):
                 frame(first, second, beforeLabel: beforeLabel, afterLabel: afterLabel)
             case (.failed, .failed):
-                UiMissingImage(reason: String(localized: "The image is not available"), side: 120)
+                UiMissingImage()
             case (.image(let shown), .failed), (.failed, .image(let shown)):
                 Image(uiImage: shown).resizable().scaledToFit().frame(maxWidth: 320, maxHeight: 200)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -286,11 +284,11 @@ enum UiPicture {
     case image(UIImage)
     case failed
 
-    @MainActor static func load(attachment: String, chat: ChatContentContext, maxPixel: Int = 1600) async -> Self {
+    @MainActor static func load(attachment: String, chat: ChatContentContext) async -> Self {
         guard let bytes = try? await chat.client.readResource(.chatAttachment(chatID: chat.chatID, id: attachment))
         else { return .failed }
         let thumbnail = await Task.detached(priority: .utility) {
-            ChatThumbnail.image(bytes.data, maxPixel: maxPixel)
+            ChatThumbnail.image(bytes.data, maxPixel: 1600)
         }.value
         return thumbnail.map { .image(UIImage(cgImage: $0)) } ?? .failed
     }
@@ -329,8 +327,7 @@ struct UiSourcesView: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(node.children.filter { !$0.isText }) { child in
                 if child.type == "Source" && child.error == nil {
-                    UiSourceView(
-                        node: child, number: (sources.firstIndex { $0.id == child.id } ?? 0) + 1, context: context)
+                    UiSourceView(node: child, number: (sources.firstIndex { $0.id == child.id } ?? 0) + 1)
                 } else {
                     UiNodeView(node: child, parent: node.type, context: context)
                 }
@@ -341,11 +338,10 @@ struct UiSourcesView: View {
     }
 }
 
-/// A numbered source that opens only after a tap, through the host or an in-app browser, and loads nothing before.
+/// A numbered source that opens only after a tap, in an in-app browser, and loads nothing before.
 struct UiSourceView: View {
     let node: UiNode
     let number: Int?
-    let context: UiRenderContext
     @State private var browsing: URL?
     @Environment(\.uiInSection) private var inSection
 
@@ -353,8 +349,7 @@ struct UiSourceView: View {
         let address = node.string("url") ?? ""
         let url = UiLinkDestination.externalURL(address)
         Button {
-            guard let url else { return }
-            if let open = context.host.openURL { open(url) } else { browsing = url }
+            browsing = url
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 if let number {

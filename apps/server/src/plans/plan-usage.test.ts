@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UsageCounter } from '../stats/usage-counter.ts';
+import { usageCounterAt } from '../stats/usage-counter-test-helpers.ts';
+import type { UsageCounter } from '../stats/usage-counter.ts';
 import { installUsageCounter } from '../stats/usage-stats.ts';
 import { PlanStore } from './plan-store.ts';
 
@@ -13,12 +14,7 @@ let counter: UsageCounter;
 beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'ruimte-plan-usage-'));
     clock = Date.parse('2026-10-14T10:00:00Z');
-    counter = new UsageCounter({
-        store: { read: async () => null, write: async () => undefined },
-        describe: () => ({ version: '1.2.3', launcher: 'desktop' }),
-        now: () => clock,
-        schedule: () => () => undefined
-    });
+    counter = usageCounterAt(() => clock);
     installUsageCounter(counter);
 });
 

@@ -16,6 +16,23 @@ final class GitWorktreeTests: XCTestCase {
                 changed: Int64(changed), untracked: Int64(untracked), ahead: Int64(ahead), operation: operation))
     }
 
+    /// A machine whose checkout is on `branch`, and whose merge conflicts, goes through or is refused.
+    @MainActor private func worktreeMachine(
+        branch: String = "main", conflicts: Bool = true, refusal: (code: String, message: String)? = nil
+    ) -> ScriptedMachine {
+        ScriptedMachine([
+            .gitStatus: { _ in GitWire.json(GitWire.status(["branch": .string(branch)])) },
+            .gitWorktreeList: { _ in WorktreeWire.list() },
+            .gitWorktreeMerge: { payload in
+                if let refusal { throw MachineClientError.server(code: refusal.code, message: refusal.message) }
+                return WorktreeWire.merged(
+                    actionId: payload["actionId"] ?? .null,
+                    summary: conflicts ? "1 file conflicts in /repo." : "Merged lexer into main.", cwd: "/repo",
+                    conflicts: conflicts ? ["a.ts"] : nil)
+            },
+        ])
+    }
+
     func testAWorktreeIsReadFromTheList() {
         let entry = WorktreeWire.entry(
             "/wt/x", branch: "x", from: ("main", "c1"), locked: true,
@@ -90,8 +107,8 @@ final class GitWorktreeTests: XCTestCase {
     }
 
     @MainActor func testARefusalKeepsTheCodeThatOffersAStash() async {
-        let machine = WorktreeMachine()
-        machine.refusal = ("merge-would-overwrite", "error: Your local changes would be overwritten by merge")
+        let machine = worktreeMachine(
+            refusal: ("merge-would-overwrite", "error: Your local changes would be overwritten by merge"))
         let state = GitWorktreesState(repo: "/repo")
         let request = GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge)
         await state.merge(client: machine, request: request)
@@ -104,14 +121,13 @@ final class GitWorktreeTests: XCTestCase {
 
     @MainActor func testAnOlderMachinesOverwriteRefusalStillOffersAStash() async {
         let message = "error: Your local changes to the following files would be overwritten by merge:\n\ta.ts"
-        let machine = WorktreeMachine()
-        machine.refusal = ("git-failed", message)
         let state = GitWorktreesState(repo: "/repo")
         let request = GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge)
-        await state.merge(client: machine, request: request)
+        await state.merge(client: worktreeMachine(refusal: ("git-failed", message)), request: request)
         XCTAssertEqual(state.outcome, .refused(code: .mergeWouldOverwrite, message: message, request: request))
-        machine.refusal = ("git-failed", "fatal: refusing to merge unrelated histories")
-        await state.merge(client: machine, request: request)
+        await state.merge(
+            client: worktreeMachine(refusal: ("git-failed", "fatal: refusing to merge unrelated histories")),
+            request: request)
         XCTAssertEqual(
             state.outcome,
             .refused(code: .gitFailed, message: "fatal: refusing to merge unrelated histories", request: request))
@@ -135,8 +151,7 @@ final class GitWorktreeTests: XCTestCase {
     }
 
     @MainActor func testStashAndRetryParksTheTargetsChangesUnderTheMergesNameAndMergesAgain() async {
-        let machine = WorktreeMachine()
-        machine.conflicts = false
+        let machine = worktreeMachine(conflicts: false)
         let state = GitWorktreesState(repo: "/repo")
         await state.stashAndRetry(
             client: machine, request: GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge))
@@ -152,8 +167,7 @@ final class GitWorktreeTests: XCTestCase {
     }
 
     @MainActor func testNoStashIsMadeWhenNothingHasTheTargetOut() async {
-        let machine = WorktreeMachine()
-        machine.branch = "develop"
+        let machine = worktreeMachine(branch: "develop")
         let state = GitWorktreesState(repo: "/repo")
         await state.stashAndRetry(
             client: machine, request: GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge))
@@ -161,17 +175,32 @@ final class GitWorktreeTests: XCTestCase {
         XCTAssertEqual(state.problem, "main is not checked out anywhere.")
     }
 
-    @MainActor func testAMergeThatConflictsWaitsInTheCheckoutItRanIn() async {
-        let machine = WorktreeMachine()
+    @MainActor func testAListThatReadsAgainClearsItsOwnErrorAndNotThatOfAnAction() async {
+        let machine = ScriptedMachine([.gitWorktreeList: { _ in WorktreeWire.list() }])
+        machine.refusals[.gitWorktreeList] = "git-failed"
         let state = GitWorktreesState(repo: "/repo")
-        await state.merge(client: machine, request: GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge))
+        await state.load(client: machine)
+        XCTAssertNotNil(state.problem)
+        machine.refusals = [:]
+        await state.load(client: machine)
+        XCTAssertNil(state.problem)
+
+        machine.refusals[.gitWorktreeAdd] = "git-failed"
+        await state.add(client: machine, branch: "lexer")
+        XCTAssertNotNil(state.problem)
+    }
+
+    @MainActor func testAMergeThatConflictsWaitsInTheCheckoutItRanIn() async {
+        let state = GitWorktreesState(repo: "/repo")
+        await state.merge(
+            client: worktreeMachine(), request: GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge))
         XCTAssertEqual(state.outcome, .conflict(cwd: "/repo", files: ["a.ts"], summary: "1 file conflicts in /repo."))
     }
 
     @MainActor func testATargetCheckedOutNowhereIsRefusedAndKeptToTryAgain() async {
-        let machine = WorktreeMachine()
-        machine.refusal = ("target-not-checked-out", "main is not checked out anywhere; /repo is on develop.")
-        machine.branch = "develop"
+        let machine = worktreeMachine(
+            branch: "develop",
+            refusal: ("target-not-checked-out", "main is not checked out anywhere; /repo is on develop."))
         let state = GitWorktreesState(repo: "/repo")
         let request = GitWorktreeMergeRequest(worktree: worktree(), strategy: .merge)
         await state.merge(client: machine, request: request)
@@ -181,33 +210,4 @@ final class GitWorktreeTests: XCTestCase {
                 code: .targetNotCheckedOut, message: "main is not checked out anywhere; /repo is on develop.",
                 request: request, folderBranch: "develop"))
     }
-}
-
-@MainActor private final class WorktreeMachine: MachineRequesting {
-    var refusal: (code: String, message: String)?
-    var conflicts = true
-    var branch = "main"
-    var sent: [(type: WireRequest, payload: JSONValue)] = []
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        switch type {
-        case .gitStatus:
-            return GitWire.json(GitWire.status(["branch": .string(branch)]))
-        case .gitWorktreeMerge:
-            if let refusal { throw MachineClientError.server(code: refusal.code, message: refusal.message) }
-            let actionId = payload["actionId"] ?? .null
-            if !conflicts {
-                return WorktreeWire.merged(actionId: actionId, summary: "Merged lexer into main.", cwd: "/repo")
-            }
-            return WorktreeWire.merged(
-                actionId: actionId, summary: "1 file conflicts in /repo.", cwd: "/repo", conflicts: ["a.ts"])
-        case .gitWorktreeList:
-            return WorktreeWire.list()
-        default:
-            return .object([:])
-        }
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

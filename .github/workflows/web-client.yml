@@ -1,0 +1,59 @@
+name: Web client
+
+# The deploy station.yml and bench.yml share: a web client built from the tag of a release.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release to deploy, without the v (0.2.0); its tag has to exist
+        type: string
+        required: true
+      app:
+        description: The folder under apps, which is also its name on ruimte.app
+        type: string
+        required: true
+      client-tests:
+        description: The tests of apps/client that cover what this app builds from
+        type: string
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 5e565cf9fa55b0eae1f8131903da2ca9
+      RELEASE_TAG: v${{ inputs.version }}
+    defaults:
+      run:
+        working-directory: apps/${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - uses: ./.github/actions/install
+      - run: bun run typecheck
+      - run: bun test
+      - run: bun test ${{ inputs.client-tests }}
+        working-directory: apps/client
+      # It reports its errors and sessions under the release it ships, beside the desktop app's.
+      - name: Build
+        env:
+          RUIMTE_TELEMETRY: '1'
+        run: |
+          export RUIMTE_VERSION="${RELEASE_TAG#v}"
+          echo "RUIMTE_VERSION=$RUIMTE_VERSION" >> "$GITHUB_ENV"
+          bun run build
+      - uses: ./.github/actions/client-source-maps
+        with:
+          dist: apps/${{ inputs.app }}/dist
+          release: ruimte@${{ env.RUIMTE_VERSION }}
+          token: ${{ secrets.OBSERVATORY_UPLOAD_TOKEN }}
+      - run: bunx wrangler deploy
+        env:
+          # The same token the address book deploys with: Workers Scripts Edit on the account, and on the zone
+          # `ruimte.app` Workers Routes Edit and Zone Read, which the Custom Domain of each web client needs.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # The page has to answer with its policy, or the deploy is not what this repository says it is.
+      - run: curl --fail --silent --show-error --max-time 20 --head https://${{ inputs.app }}.ruimte.app/ | grep -i '^content-security-policy:.*frame-ancestors'

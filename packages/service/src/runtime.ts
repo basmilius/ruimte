@@ -17,6 +17,9 @@ export const DEV_PORT = 4211;
 /* The Vite dev server of the client, beside the daemons instead of Vite's own 5173. */
 export const CLIENT_DEV_PORT = 4212;
 
+/* Where the desktop serves extension files under `bun dev`, which Vite proxies to. */
+export const EXTENSION_FILES_DEV_PORT = 4213;
+
 /*
  * The loopback ports the desktop's sign-in callback tries in turn. Fixed rather than picked by the system,
  * so a daemon knows them and never opens one on another device.
@@ -41,8 +44,9 @@ export function computerUseAppPath(location: { resources: string } | { apps: str
 
 type Environment = Record<string, string | undefined>;
 
+/* `$RUIMTE_HOME` else `~/.ruimte`; an empty variable is no home, or every path below it would be relative to the working directory. */
 export function ruimteHome(env: Environment = process.env, userHome: string = homedir()): string {
-    return env.RUIMTE_HOME ?? join(userHome, HOME_FOLDER_NAME);
+    return env.RUIMTE_HOME || join(userHome, HOME_FOLDER_NAME);
 }
 
 /* A checkout's home, `$RUIMTE_DEV_HOME` else `~/.ruimte-dev`; an empty variable is no home. */

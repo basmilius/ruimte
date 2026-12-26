@@ -4,7 +4,7 @@ import { Pencil, Trash, X } from 'lucide-react';
 import { memo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Point, Rect } from '@/canvas-model/math';
-import { edgeLook, lineMeaning } from '@/canvas/edge-look';
+import { EDGE_WIDTH, edgeLook, lineMeaning } from '@/canvas/edge-look';
 import { markerPath, type MarkerShape } from '@/canvas/marker-path';
 import { nodeInfoOf } from '@/extensions/slots';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
@@ -155,14 +155,10 @@ function EdgeLabel({
 
 /* Where a line meets a node: it stops a gap short and leaves its marker in the gap behind, rimmed in
    its own color, so nothing is ever drawn against a node's border. An outline is filled with the
-   canvas, so the line ends inside it instead of running through it; an arrow and a point are solid. */
+   canvas, so the line ends inside it instead of running through it; a point is solid. */
 function EdgeMarker({ shape, at, side, stroke }: { shape: MarkerShape; at: Point; side: Side; stroke: string }) {
-    const path = markerPath(shape, at, SIDE_NORMAL[side]);
-    if (path === '') {
-        return null;
-    }
-    const fill = shape === 'chevron' ? 'none' : shape === 'arrow' || shape === 'point' ? stroke : 'var(--canvas-bg)';
-    return <path d={path} fill={fill} stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />;
+    const fill = shape === 'chevron' ? 'none' : shape === 'point' ? stroke : 'var(--canvas-bg)';
+    return <path d={markerPath(shape, at, SIDE_NORMAL[side])} fill={fill} stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />;
 }
 
 function DraftLine({ draft, from, obstacles }: { draft: NonNullable<CanvasState['linkDraft']>; from: Rect | null; obstacles: readonly Obstacle[] }) {
@@ -221,11 +217,7 @@ const EdgeRow = memo(function EdgeRow({
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const key = line.edge.id;
-    const remove = (): void => {
-        for (const id of line.ids) {
-            canvasStore.getState().removeEdge(id);
-        }
-    };
+    const remove = (): void => canvasStore.getState().removeEdges(line.ids);
     const menuChanged = (open: boolean): void => {
         if (layer === 'labels') {
             onMenu((current) => (open ? key : current === key ? null : current));
@@ -373,7 +365,7 @@ export function EdgeLayer() {
                                     stroke={
                                         look.accent ? (active ? 'var(--accent)' : 'var(--edge-context)') : active ? 'var(--text-muted)' : 'var(--edge-line)'
                                     }
-                                    width={active ? look.width + 1 : look.width}
+                                    width={active ? EDGE_WIDTH + 1 : EDGE_WIDTH}
                                     dashed={look.dashed}
                                     tail={look.tail}
                                     head={look.head}

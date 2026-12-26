@@ -7,7 +7,7 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useViewNodes } from '@/state/view-nodes';
-import type { Transport } from '@/transport-api/transport';
+import { orNull, type Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { useOptionalConnection } from '@/workspace/context';
 import { worktreeOfPath } from '@/worktree-rules/worktree-rows';
@@ -118,18 +118,12 @@ export class WorktreeLists {
                     return;
                 }
 
-                transport
-                    .request('git.worktreeSets', { folder })
-                    .then((answer) => {
-                        if (asked === generation) {
-                            useWorktreeRows.getState().putSets(key, answer.sets);
-                        }
-                    })
-                    .catch(() => {
-                        if (asked === generation) {
-                            useWorktreeRows.getState().putSets(key, NO_SETS);
-                        }
-                    });
+                // A folder without sets answers an empty list, so a failed read says nothing and the last good answer stays.
+                void orNull('git.worktreeSets', transport.request('git.worktreeSets', { folder })).then((answer) => {
+                    if (answer !== null && asked === generation) {
+                        useWorktreeRows.getState().putSets(key, answer.sets);
+                    }
+                });
             },
             stop: () => undefined
         };
@@ -170,15 +164,20 @@ export class WorktreeLists {
 
 export const worktreeLists = new WorktreeLists();
 
-/* The worktrees of the repository a folder is in, kept fresh while the component is mounted. */
-export function useWorktrees(transport: Transport | null, endpointId: string, folder: string | null, inspect = false): readonly Worktree[] {
-    const key = folder === null ? null : endpointKey(endpointId, folder);
+/* Holds the list of a folder while the component is mounted. Returns the key its rows and sets are under. */
+function useHeldList(transport: Transport | null, endpointId: string, folder: string | null, inspect: boolean): string | null {
     useEffect(() => {
         if (transport === null || folder === null) {
             return;
         }
         return worktreeLists.hold(transport, endpointId, folder, inspect);
     }, [transport, endpointId, folder, inspect]);
+    return folder === null ? null : endpointKey(endpointId, folder);
+}
+
+/* The worktrees of the repository a folder is in, kept fresh while the component is mounted. */
+export function useWorktrees(transport: Transport | null, endpointId: string, folder: string | null, inspect = false): readonly Worktree[] {
+    const key = useHeldList(transport, endpointId, folder, inspect);
     return useWorktreeRows((s) => (key === null ? NONE : (s.rows[key] ?? NONE)));
 }
 
@@ -187,13 +186,7 @@ export function useWorktrees(transport: Transport | null, endpointId: string, fo
  * machine that does not answer `git.worktreeSets`.
  */
 export function useWorktreeSets(transport: Transport | null, endpointId: string, folder: string | null): readonly WorktreeSet[] {
-    const key = folder === null ? null : endpointKey(endpointId, folder);
-    useEffect(() => {
-        if (transport === null || folder === null) {
-            return;
-        }
-        return worktreeLists.hold(transport, endpointId, folder, false);
-    }, [transport, endpointId, folder]);
+    const key = useHeldList(transport, endpointId, folder, false);
     return useWorktreeRows((s) => (key === null ? NO_SETS : (s.sets[key] ?? NO_SETS)));
 }
 
@@ -264,7 +257,7 @@ export function useGroupWorktrees(groupId: string | null): readonly Worktree[] {
     const wanted = key !== null && folder !== null;
     const worktrees = useWorktrees(wanted ? (connection?.transport ?? null) : null, endpointId, wanted ? folder : null);
 
-    if (!wanted || key === null || worktrees.length === 0) {
+    if (!wanted || worktrees.length === 0) {
         return NONE;
     }
 

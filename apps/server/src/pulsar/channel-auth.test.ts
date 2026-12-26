@@ -12,7 +12,6 @@ function fakeChannel(): {
     channel: DirectChannel;
     sent: string[];
     compressionAtSend: Array<DirectCompression | null>;
-    deflating: () => boolean;
     compression: () => DirectCompression | null;
     answer(frame: object): void;
 } {
@@ -21,11 +20,7 @@ function fakeChannel(): {
     let reader: (frame: string) => void = () => undefined;
     let compression: DirectCompression | null = null;
     const channel: DirectChannel = {
-        label: 'ruimte',
         isOpen: true,
-        get deflating() {
-            return compression !== null;
-        },
         get compression() {
             return compression;
         },
@@ -51,7 +46,6 @@ function fakeChannel(): {
         channel,
         sent,
         compressionAtSend,
-        deflating: () => compression !== null,
         compression: () => compression,
         answer: (frame) => reader(JSON.stringify(frame))
     };
@@ -79,13 +73,12 @@ async function secretProof(extra: object = {}): Promise<object> {
 describe('authenticateChannel', () => {
     test('the challenge offers streaming and stateless deflate, and enables the chosen mode after the verdict', async () => {
         for (const chosen of [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const) {
-            const { channel, sent, compressionAtSend, deflating, compression, answer } = fakeChannel();
+            const { channel, sent, compressionAtSend, compression, answer } = fakeChannel();
             const access = authenticate(channel);
             expect(JSON.parse(sent[0]!).compression).toEqual([...DIRECT_COMPRESSION_OFFERED]);
             answer(await secretProof({ compression: chosen }));
             expect(await access).toEqual({ reachability: 'lan', sessionId: null });
             expect(JSON.parse(sent[1]!).type).toBe('direct.accepted');
-            expect(deflating()).toBe(true);
             expect(compression()).toBe(chosen);
             expect(compressionAtSend).toEqual([null, null]);
             channel.send('{"id":"application"}');
@@ -95,11 +88,10 @@ describe('authenticateChannel', () => {
 
     test('a client that chose nothing, or something this daemon does not know, gets every frame as it is', async () => {
         for (const extra of [{}, { compression: 'zstd' }]) {
-            const { channel, deflating, compression, answer } = fakeChannel();
+            const { channel, compression, answer } = fakeChannel();
             const access = authenticate(channel);
             answer(await secretProof(extra));
             expect(await access).not.toBeNull();
-            expect(deflating()).toBe(false);
             expect(compression()).toBeNull();
         }
     });

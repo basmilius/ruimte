@@ -25,7 +25,7 @@ function useVersionWords(version: CliVersion) {
                 : null
     ];
     const line = parts.filter((part) => part !== null).join(' ');
-    return { route, description: version.state === 'failed' || version.error ? (version.error ?? line) : line };
+    return { route, description: version.error || line };
 }
 
 export function CliVersionSection({ provider, versions, version }: { provider: ProviderInfo; versions: CliVersionsState; version: CliVersion }) {

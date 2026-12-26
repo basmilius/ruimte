@@ -1,6 +1,6 @@
 import type { RoutineEntry, RoutineRun, RoutineSchedule } from '@ruimte/contracts';
 
-export const DAY_NAMES = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+const DAY_NAMES = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
 export const DAY_SETS: Record<string, readonly number[]> = {
     daily: [1, 2, 3, 4, 5, 6, 7],

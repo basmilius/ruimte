@@ -29,7 +29,7 @@ export interface BeamCell {
 export interface BeamPixel {
     x: number;
     y: number;
-    color: string | 'accent';
+    color: string;
     alpha: number;
 }
 

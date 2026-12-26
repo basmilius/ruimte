@@ -12,7 +12,6 @@ export interface MachinePortStreamEvents {
 export interface MachinePortStream {
     /* False when the backlog toward the service is over its limit; the next `drain` says it fell. */
     write(bytes: Uint8Array): boolean;
-    closeWrite(): void;
     close(): void;
 }
 

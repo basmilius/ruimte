@@ -12,12 +12,8 @@ const HANDOFF_WINDOW_SHARE = 0.025;
 // A rough average for English text and code; the budget only needs the order of magnitude.
 const BYTES_PER_TOKEN = 4;
 
-export function handoffBudget(contextWindow: number | null | undefined): number {
-    const tokens = contextWindow ?? 0;
-    if (!Number.isFinite(tokens) || tokens <= 0) {
-        return HANDOFF_FLOOR_BYTES;
-    }
-    const share = Math.floor(tokens * HANDOFF_WINDOW_SHARE * BYTES_PER_TOKEN);
+export function handoffBudget(contextWindow: number | null): number {
+    const share = Math.floor((contextWindow ?? 0) * HANDOFF_WINDOW_SHARE * BYTES_PER_TOKEN);
     return Math.min(HANDOFF_CEILING_BYTES, Math.max(HANDOFF_FLOOR_BYTES, share));
 }
 

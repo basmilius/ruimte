@@ -1,18 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { isPlaceless, openerOf, storedOpener, type Opener } from './opener.ts';
+import { externalActorId } from '@ruimte/contracts';
+import { extensionOpener, isPlaceless, openerOf, peerOpener, routineOpener, voiceOpener, type Opener } from './opener.ts';
 
-const OPENERS: Array<[Opener, string]> = [
-    [{ kind: 'node', id: 'chat-1' }, 'chat-1'],
-    [{ kind: 'routine', id: 'nightly' }, 'routine:nightly'],
-    [{ kind: 'voice', sessionId: 'session-1' }, 'voice:session-1'],
-    [{ kind: 'peer', machineId: 'machine-a', parentId: 'chat-parent' }, 'peer:machine-a:chat-parent'],
-    [{ kind: 'extension', id: 'acme.tool' }, 'extension:acme.tool'],
-    [{ kind: 'external', credentialId: 'cred-1' }, 'external-cred-1']
+/* Each kind, the form older releases stored, and what is written for it now. */
+const OPENERS: Array<[Opener, string, string]> = [
+    [{ kind: 'node', id: 'chat-1' }, 'chat-1', 'chat-1'],
+    [{ kind: 'routine', id: 'nightly' }, 'routine:nightly', routineOpener('nightly')],
+    [{ kind: 'voice', sessionId: 'session-1' }, 'voice:session-1', voiceOpener('session-1')],
+    [{ kind: 'peer', machineId: 'machine-a', parentId: 'chat-parent' }, 'peer:machine-a:chat-parent', peerOpener('machine-a', 'chat-parent')],
+    [{ kind: 'extension', id: 'acme.tool' }, 'extension:acme.tool', extensionOpener('acme.tool')],
+    [{ kind: 'external', credentialId: 'cred-1' }, 'external-cred-1', externalActorId('cred-1')]
 ];
 
 describe('opener', () => {
-    test.each(OPENERS)('%j is stored as %s and reads back', (opener, stored) => {
-        expect(storedOpener(opener)).toBe(stored);
+    test.each(OPENERS)('%j is stored as %s and reads back', (opener, stored, written) => {
+        expect(written).toBe(stored);
         expect(openerOf(stored)).toEqual(opener);
     });
 

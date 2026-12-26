@@ -93,7 +93,7 @@ final class UnsavedWork: Sendable {
 
     /// The app may be on its way to the background, so iOS is asked to let the write finish.
     @MainActor private func enqueue(_ work: @escaping @Sendable () -> Void) {
-        let background = BackgroundWrite()
+        let background = BackgroundTaskLease(name: "Ruimte unsaved work")
         queue.async {
             work()
             Task { @MainActor in background.end() }
@@ -125,11 +125,13 @@ final class UnsavedWork: Sendable {
     }
 }
 
-@MainActor private final class BackgroundWrite {
+/// Time iOS gives the app to finish something on its way to the background, until `end`.
+@MainActor final class BackgroundTaskLease {
     private var identifier = UIBackgroundTaskIdentifier.invalid
 
-    init() {
-        identifier = UIApplication.shared.beginBackgroundTask(withName: "Ruimte unsaved work") { [weak self] in
+    init(name: String) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            // iOS may end an app whose task still runs once this handler returned.
             MainActor.assumeIsolated { self?.end() }
         }
     }

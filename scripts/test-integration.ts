@@ -5,7 +5,7 @@ import { delimiter, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const SUITES = ['default', 'core', 'package', 'devices'] as const;
-export type IntegrationSuite = (typeof SUITES)[number];
+type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
 const DEVICE_TEST = '.device.integration.test.ts';

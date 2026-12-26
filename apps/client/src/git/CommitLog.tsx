@@ -1,4 +1,4 @@
-import { Button, copyText, Icon, ListRow, Menu, Pill, PanelEmpty, ScrollArea, SectionLabel, Tooltip, ContextMenu, useNow } from '@adecore/ui';
+import { Button, copyText, Icon, ListRow, Menu, messageOf, Pill, PanelEmpty, ScrollArea, SectionLabel, Tooltip, ContextMenu, useNow } from '@adecore/ui';
 import { formatAgo, formatClock, formatElapsedShort, isSameDay } from '@adecore/ui/format';
 import { ChevronDown, Cloud, Copy, GitCommitHorizontal } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -7,7 +7,9 @@ import { perform } from '@/action-port/perform';
 import { githubPicture, groupCommits, mergeLogs, shownRefs, type LoadedLog, type LogRow } from '@/git/commit-log';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useGit } from '@/state/git';
+import { useToasts } from '@/state/toasts';
 import { GIT_GROUP } from '@/surface/panels/classes';
+import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { useTransport } from '@/workspace/context';
 
@@ -105,8 +107,11 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                 try {
                     const answer = await perform('git.log', { repository: log.cwd, limit: PAGE, cursor: log.cursor });
                     return { ...log, commits: [...log.commits, ...answer.commits], cursor: answer.cursor };
-                } catch {
-                    return { ...log, cursor: null };
+                } catch (error: unknown) {
+                    const message = messageOf(error, t('error.generic'));
+                    useToasts.getState().show({ title: t('git.log.failed'), description: message, kind: 'error', output: message });
+                    // The cursor stays, so the button is still there to try this page again.
+                    return log;
                 }
             })
         )
@@ -141,14 +146,14 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     return (
         <ScrollArea className="grow" viewportClassName="px-2 py-1">
             {sections.map((section, index) => (
-                <section key={section.label}>
+                <section key={rowKeyOf(section.commits[0]!)}>
                     <header className={GIT_GROUP}>
                         <SectionLabel>{section.label}</SectionLabel>
                         {index === 0 && filter}
                     </header>
                     {section.commits.map((commit) => (
                         <CommitRow
-                            key={`${commit.cwd}\u0000${commit.hash}`}
+                            key={rowKeyOf(commit)}
                             commit={commit}
                             picture={githubPicture(commit.authorEmail, accounts)}
                             selected={commit.hash === reading}
@@ -167,6 +172,10 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
             )}
         </ScrollArea>
     );
+}
+
+function rowKeyOf(commit: LogRow): string {
+    return `${commit.cwd}\u0000${commit.hash}`;
 }
 
 interface RepoFilterProps {
@@ -306,12 +315,7 @@ function useAuthorAccounts(sources: readonly LogSource[]): ReadonlyMap<string, n
         let alive = true;
 
         Promise.all(
-            cwds.split('\u0000').map((cwd) =>
-                transport
-                    .request('git.authors', { cwd })
-                    .then((answer) => answer.authors)
-                    .catch(() => [])
-            )
+            cwds.split('\u0000').map((cwd) => orNull('git.authors', transport.request('git.authors', { cwd })).then((answer) => answer?.authors ?? []))
         ).then((lists) => {
             if (alive) {
                 setHeld({ cwds, accounts: new Map(lists.flat().map((author) => [author.email, author.id])) });

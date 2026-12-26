@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import { create } from 'zustand';
 import type { SlotEntry } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
@@ -62,7 +63,7 @@ export function runAction(entry: Pick<SlotEntry, 'id' | 'title' | 'run' | 'onFai
             return;
         }
 
-        const description = e instanceof Error ? e.message : String(e);
+        const description = messageOf(e);
 
         useToasts.getState().show({ kind: 'error', title: entry.title, description });
         entry.onFailure?.(description);

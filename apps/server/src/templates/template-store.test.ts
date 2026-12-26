@@ -148,6 +148,19 @@ describe('reading', () => {
         expect(listed.project).toMatchObject({ live: [], postfix: [] });
         expect((await readdir(join(folder, '.ruimte'))).some((name) => name.startsWith('templates.json.corrupt-'))).toBe(true);
     });
+
+    // Git writes seven characters, unless `conflict-marker-size` says otherwise.
+    test.each([3, 7, 10])('a file with merge conflicts of %i characters stays where it is and refuses a save', async (size) => {
+        const conflicted = `${'<'.repeat(size)} HEAD\n{ "version": 1 }\n${'='.repeat(size)}\n{}\n${'>'.repeat(size)} main\n`;
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(projectPath(), conflicted);
+        const { project } = await store.list('c1', 'p1');
+
+        await expect(store.save('c1', { scope: 'project', projectId: 'p1', revision: project!.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'templates-invalid'
+        });
+        expect(await readFile(projectPath(), 'utf8')).toBe(conflicted);
+    });
 });
 
 describe('writing', () => {
@@ -232,6 +245,28 @@ describe('writing', () => {
 
         expect(after.personal.revision).toBeGreaterThan(personal.revision);
         expect(after.personal.live.map((template) => template.id)).toEqual(['hand']);
+    });
+
+    test('a file a merge left broken is never written over, by a person or an agent', async () => {
+        const { personal, project } = await store.list('c1', 'p1');
+        const broken = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n';
+        await mkdir(join(folder, '.ruimte'), { recursive: true });
+        await writeFile(personalPath(), broken);
+        await writeFile(projectPath(), broken);
+
+        // A client shows the message of this code, and only says "changed elsewhere" for a `rev-conflict`.
+        await expect(store.save('c1', { scope: 'personal', revision: personal.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'templates-invalid',
+            message: expect.stringContaining('Repair it')
+        });
+        await expect(store.save('c1', { scope: 'project', projectId: 'p1', revision: project!.revision, kind: 'live', template: log })).rejects.toMatchObject({
+            code: 'templates-invalid'
+        });
+        await expect(store.addByAgent({ kind: 'live', template: { ...log, key: 'mine' } }, 'chat-1', 'p1')).rejects.toMatchObject({
+            code: 'templates-invalid'
+        });
+        expect(await readFile(personalPath(), 'utf8')).toBe(broken);
+        expect(await readFile(projectPath(), 'utf8')).toBe(broken);
     });
 
     test('a template that breaks a rule is refused', async () => {

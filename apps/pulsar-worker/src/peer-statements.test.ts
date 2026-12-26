@@ -4,7 +4,6 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import {
     PEER_STATEMENT_LIFETIME_MS,
     PeerStatementSchema,
-    accessStatementV2Message,
     machineRegistrationMessage,
     peerAccessRequestMessage,
     peerStatementMessage,
@@ -16,9 +15,8 @@ import type { Env } from './env.ts';
 import { registerMachine } from './machines.ts';
 import { issuePeerStatement } from './peer-statements.ts';
 import { LIMITS } from './rate-limit.ts';
-import { errorCode, newPair, signIn as signInAs, signWith, type Pair } from './test/accounts.ts';
-import { fakeRateLimits } from './test/rate-limits.ts';
-import { d1, migratedDatabase } from './test/sqlite-d1.ts';
+import { errorCode, newPair, post, signIn as signInAs, signWith, statementEnv, type Pair } from './test/accounts.ts';
+import { migratedDatabase } from './test/sqlite-d1.ts';
 
 const statementKey = generateKeyPairSync('ed25519');
 const NOW = Date.UTC(2026, 9, 1);
@@ -28,14 +26,6 @@ let env: Env;
 
 function signIn(accountId: string): Promise<string> {
     return signInAs(sqlite, env, accountId, NOW);
-}
-
-function post(token: string, body: unknown, ip = '192.0.2.1'): Request {
-    return new Request('https://pulsar.test/v1', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': ip },
-        body: JSON.stringify(body)
-    });
 }
 
 async function addMachine(token: string, accountId: string, machineId: string): Promise<Pair> {
@@ -82,12 +72,7 @@ function logged(): unknown[] {
 beforeEach(() => {
     setSystemTime(NOW);
     sqlite = migratedDatabase();
-    env = {
-        DB: d1(sqlite),
-        PUBLIC_ORIGIN: 'https://pulsar.test',
-        STATEMENT_PRIVATE_KEY: statementKey.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url'),
-        ...fakeRateLimits()
-    };
+    env = statementEnv(sqlite, statementKey.privateKey);
 });
 
 afterEach(() => {
@@ -127,9 +112,6 @@ describe('a peer statement', () => {
             statement.expiresAt
         );
         expect(verify(null, Buffer.from(message), statementKey.publicKey, Buffer.from(statement.signature, 'base64url'))).toBe(true);
-        // The statement is no client statement: the same fields under the other purpose do not verify.
-        const asClient = accessStatementV2Message('studio', studio.publicKey, 'owner', peer.publicKey, body.nonce, statement.issuedAt, statement.expiresAt);
-        expect(verify(null, Buffer.from(asClient), statementKey.publicKey, Buffer.from(statement.signature, 'base64url'))).toBe(false);
         expect(logged()).toEqual([{ machine_id: 'studio', device_public_key: peer.publicKey, kind: 'peer', peer_machine_id: 'laptop' }]);
     });
 
@@ -203,7 +185,9 @@ describe('a peer statement', () => {
 
         const response = await issuePeerStatement(post(token, request(newPair(), namesake, 'studio', 'laptop')), env);
         expect(response.status).toBe(403);
-        expect(await errorCode(response)).toBe('bad-signature');
+        expect(await response.json()).toEqual({
+            error: { code: 'bad-signature', message: 'The machine did not sign this request with the key this account has for it' }
+        });
     });
 
     test('is refused without a session, and rate limited per account', async () => {

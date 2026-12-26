@@ -31,7 +31,7 @@ final class WorkspaceVisualTests: XCTestCase {
             let window = UIWindow.showing(host, size: CGSize(width: 402, height: 874))
             defer {
                 window.close()
-                runtime.connections.shutdown()
+                runtime.connections.disconnectAll()
             }
             await displayFrames(20)
             let list = try XCTUnwrap(host.view.descendant(of: UICollectionView.self))
@@ -66,7 +66,7 @@ final class WorkspaceVisualTests: XCTestCase {
             defer {
                 workspace.stop()
                 wire.client.shutdown()
-                pool.shutdown()
+                pool.disconnectAll()
                 UserDefaults.standard.removeObject(forKey: workspace.storageKey)
             }
             workspace.start()
@@ -87,8 +87,8 @@ final class WorkspaceVisualTests: XCTestCase {
             host.traitOverrides.horizontalSizeClass = horizontalClass == .regular ? .regular : .compact
             let window = UIWindow.showing(host, size: size)
             await displayFrames(20)
-            XCTAssertTrue(containsList(host.view), "The real workspace sidebar must be mounted")
-            let list = try XCTUnwrap(host.view.descendant(of: UICollectionView.self))
+            let list = try XCTUnwrap(
+                host.view.descendant(of: UICollectionView.self), "The real workspace sidebar must be mounted")
             let expected = [
                 "Overview of the workspace and all its running projects", "Native iOS app", "Project checks",
                 "Device acceptance checklist", "Connection flow",
@@ -160,11 +160,6 @@ final class WorkspaceVisualTests: XCTestCase {
             "local": .object(["activeViewId": .string("overview"), "views": .object([:])]),
         ])
     }
-
-    @MainActor private func containsList(_ view: UIView) -> Bool {
-        view is UICollectionView || view is UITableView || view.subviews.contains(where: containsList)
-    }
-
 }
 
 @MainActor private final class WorkspaceVisualWire {
@@ -190,7 +185,7 @@ final class WorkspaceVisualTests: XCTestCase {
         default: throw MachineClientError.invalid("Unexpected visual-fixture request: \(name)")
         }
         let answer = JSONValue.object(["id": frame["id"]!, "ok": .bool(true), "result": result])
-        client.receive(String(decoding: try answer.encoded(), as: UTF8.self))
+        client.receiveInOrder(String(decoding: try answer.encoded(), as: UTF8.self))
     }
 }
 

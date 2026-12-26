@@ -1,6 +1,7 @@
-import { arrangeRects, CANVAS_GRID, GROUP_HEADER, GROUP_PADDING, groupMemberIds, type GroupItem } from '@ruimte/contracts';
+import { arrangeRects, CANVAS_GRID, canvasGroupItems, GROUP_HEADER, GROUP_PADDING, groupMemberIds, type GroupItem } from '@ruimte/contracts';
 import { snapToGrid as snap, type Point, type Rect } from '@/canvas-model/math';
-import type { CanvasNode, TextElement } from '@/state/canvas';
+import type { CanvasNode, CanvasState } from '@/state/canvas';
+import type { MoveOrigin } from '@/state/canvas-model';
 
 /* Whether the arrange command is offered for this selection; the menu and the palette share it. */
 export function groupArrangeable(selected: CanvasNode | undefined, locks: { move: boolean }): boolean {
@@ -9,21 +10,35 @@ export function groupArrangeable(selected: CanvasNode | undefined, locks: { move
 
 export type ArrangeRefusal = 'collapsed' | 'empty' | 'locked' | 'membership';
 
-type ArrangeResult = { moves: Record<string, Point>; frame: Rect } | { refused: ArrangeRefusal };
+type Placement = Pick<CanvasState, 'nodes' | 'texts' | 'lines'>;
+
+/* The places to move to by id, for a drawn line both of its ends. */
+type ArrangeResult = { moves: Record<string, MoveOrigin>; frame: Rect } | { refused: ArrangeRefusal };
 
 function snapUp(value: number): number {
     return Math.ceil(value / CANVAS_GRID) * CANVAS_GRID;
 }
 
-function itemsOf(nodes: Record<string, CanvasNode>, texts: Record<string, TextElement>): GroupItem[] {
-    return [...Object.values(nodes), ...Object.values(texts)];
+function itemsOf({ nodes, texts, lines }: Placement): GroupItem[] {
+    return canvasGroupItems({ nodes: Object.values(nodes), texts: Object.values(texts), lines: Object.values(lines) });
+}
+
+function movedTo<T>(items: Record<string, T>, moves: Record<string, MoveOrigin>): Record<string, T> {
+    return Object.fromEntries(Object.entries(items).map(([id, item]) => [id, moves[id] === undefined ? item : { ...item, ...moves[id] }]));
+}
+
+/* The canvas with an arrangement carried out. */
+export function arrangedPlacement(groupId: string, { nodes, texts, lines }: Placement, moves: Record<string, MoveOrigin>, frame: Rect): Placement {
+    const moved = movedTo(nodes, moves);
+    moved[groupId] = { ...moved[groupId]!, w: frame.w, h: frame.h };
+    return { nodes: moved, texts: movedTo(texts, moves), lines: movedTo(lines, moves) };
 }
 
 /* Which ids every group holds, so the frame growing or a node moving can be checked against what it did before. */
-function membershipOf(nodes: Record<string, CanvasNode>, texts: Record<string, TextElement>): Map<string, string> {
-    const items = itemsOf(nodes, texts);
+function membershipOf(placement: Placement): Map<string, string> {
+    const items = itemsOf(placement);
     return new Map(
-        Object.values(nodes)
+        Object.values(placement.nodes)
             .filter((node) => node.kind === 'group')
             .map((group) => [group.id, groupMemberIds(group, items).sort().join('\n')])
     );
@@ -31,11 +46,12 @@ function membershipOf(nodes: Record<string, CanvasNode>, texts: Record<string, T
 
 /*
  * The members that stand directly in a group, tidied into a grid under its title bar. A group inside it
- * moves as one block with what it holds, texts stay where they are, and the frame only ever grows.
- * It refuses where a move or the grown frame would take a node into or out of a group that reads its
+ * moves as one block with what it holds, the texts and lines beside it stay where they are, and the frame only ever grows.
+ * It refuses where a move or the grown frame would take something into or out of a group that reads its
  * members off positions, since a tidy-up must not regroup anything.
  */
-export function arrangeGroupMembers(groupId: string, nodes: Record<string, CanvasNode>, texts: Record<string, TextElement>): ArrangeResult {
+export function arrangeGroupMembers(groupId: string, placement: Placement): ArrangeResult {
+    const { nodes, texts, lines } = placement;
     const group = nodes[groupId];
     if (group === undefined || group.kind !== 'group') {
         return { refused: 'empty' };
@@ -43,7 +59,7 @@ export function arrangeGroupMembers(groupId: string, nodes: Record<string, Canva
     if (group.collapsed) {
         return { refused: 'collapsed' };
     }
-    const items = itemsOf(nodes, texts);
+    const items = itemsOf(placement);
     const memberIds = groupMemberIds(group, items);
     const members = memberIds.flatMap((id) => (nodes[id] === undefined ? [] : [nodes[id]]));
     const inNestedGroup = new Set(members.filter((member) => member.kind === 'group').flatMap((nested) => groupMemberIds(nested, items)));
@@ -58,7 +74,7 @@ export function arrangeGroupMembers(groupId: string, nodes: Record<string, Canva
     const targetX = snap(group.x + GROUP_PADDING);
     const targetY = snap(group.y + GROUP_HEADER + GROUP_PADDING);
 
-    const moves: Record<string, Point> = {};
+    const moves: Record<string, MoveOrigin> = {};
     const carry = (carrier: CanvasNode, delta: Point, seen: Set<string>): void => {
         if (carrier.kind !== 'group') {
             return;
@@ -69,10 +85,14 @@ export function arrangeGroupMembers(groupId: string, nodes: Record<string, Canva
             }
             seen.add(id);
             const node = nodes[id];
-            const text = texts[id];
-            const at = node ?? text;
+            const line = lines[id];
+            const at = node ?? texts[id] ?? line;
             if (at !== undefined) {
-                moves[id] = { x: at.x + delta.x, y: at.y + delta.y };
+                moves[id] = {
+                    x: at.x + delta.x,
+                    y: at.y + delta.y,
+                    ...(line === undefined ? {} : { endX: line.endX + delta.x, endY: line.endY + delta.y })
+                };
             }
             if (node !== undefined) {
                 carry(node, delta, seen);
@@ -98,20 +118,8 @@ export function arrangeGroupMembers(groupId: string, nodes: Record<string, Canva
         h: Math.max(group.h, snapUp(bottom + GROUP_PADDING - group.y))
     };
 
-    const movedNodes = Object.fromEntries(
-        Object.entries(nodes).map(([id, node]) => {
-            const to = moves[id];
-            return [id, id === groupId ? { ...node, w: frame.w, h: frame.h } : to === undefined ? node : { ...node, ...to }];
-        })
-    );
-    const movedTexts = Object.fromEntries(
-        Object.entries(texts).map(([id, text]) => {
-            const to = moves[id];
-            return [id, to === undefined ? text : { ...text, ...to }];
-        })
-    );
-    const before = membershipOf(nodes, texts);
-    const after = membershipOf(movedNodes, movedTexts);
+    const before = membershipOf(placement);
+    const after = membershipOf(arrangedPlacement(groupId, placement, moves, frame));
     for (const [id, members] of before) {
         if (after.get(id) !== members) {
             return { refused: 'membership' };

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { FolderWatches } from '@/controllers/fs-watch';
-import { isUnderFolder } from '@/paths/file-path';
 import type { Transport, TransportStatus } from '@/transport-api/transport';
 
 interface Call {
@@ -45,15 +44,6 @@ function fakePool(
         listening: (endpointId: string): number => listeners.get(endpointId)?.size ?? 0
     });
 }
-
-describe('isUnderFolder', () => {
-    test('answers for both separators', () => {
-        expect(isUnderFolder('/a/b', '/a')).toBe(true);
-        expect(isUnderFolder('C:\\a\\b', 'C:\\a')).toBe(true);
-        expect(isUnderFolder('/a', '/a')).toBe(false);
-        expect(isUnderFolder('/ab', '/a')).toBe(false);
-    });
-});
 
 describe('FolderWatches', () => {
     test('asks the daemon once however many readers hold the folder', () => {

@@ -310,7 +310,7 @@ const DESIGN_CRAFT = {
 };
 
 /* What a chat beside a Design view is told: the craft, and how the person there sees the pages and talks back. */
-function designNote(path: string, onCanvas = false): string {
+function designNote(path: string, onCanvas: boolean): string {
     return [
         `You are a designer working with the person on a design in the folder \`${path}\`, also when you run in another checkout. They see each HTML page of that folder beside this chat, pick one at a time, and every write shows at once.`,
         `They ${DESIGN_CRAFT.answers}`,
@@ -388,8 +388,8 @@ export function chatPrompt(options: ChatPromptOptions): string {
 }
 
 /*
- * Session start receives the tools note and full link list. Later hooks carry only link changes and
- * queued messages, avoiding repeated instructions on every prompt.
+ * The tools note goes only with a session start, so it is not repeated on every prompt. Every hook names
+ * what is linked and carries the queued messages; a prompt also says which links came and went.
  */
 export function hookContext(
     event: string,

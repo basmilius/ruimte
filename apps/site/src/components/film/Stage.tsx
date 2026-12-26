@@ -7,7 +7,6 @@ interface SceneProps {
     readonly width: number;
     readonly height: number;
     readonly label: string;
-    readonly className?: string;
     readonly children: ReactNode;
 }
 
@@ -15,7 +14,7 @@ interface SceneProps {
  * A scene drawn at a fixed size and scaled to its container, so every node keeps its place from a
  * phone to a wide screen. The drawing is one image to a screen reader, described by `label`.
  */
-export function Scaled({ width, height, label, className = '', children }: SceneProps) {
+export function Scaled({ width, height, label, children }: SceneProps) {
     const ref = useRef<HTMLDivElement>(null);
     const [scale, setScale] = useState<number | null>(null);
 
@@ -36,7 +35,7 @@ export function Scaled({ width, height, label, className = '', children }: Scene
             ref={ref}
             role="img"
             aria-label={label}
-            className={`relative w-full overflow-clip [overflow-clip-margin:16px] ${className}`}
+            className="relative w-full overflow-clip [overflow-clip-margin:16px]"
             style={{ aspectRatio: `${width} / ${height}` }}
         >
             <div

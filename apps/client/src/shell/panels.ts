@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { panelRegistry, type PanelDefinition } from '@/registry/panels';
@@ -54,6 +55,11 @@ export function usePanelEntries(): readonly PanelEntry[] {
 /* Whether a button in the rail toggles the panel: one of the panel buttons, or one a button elsewhere toggles. The rest open from a menu and close from their own header. */
 export function closesFromRail(kind: PanelKind): boolean {
     return entriesOf(panelRegistry.all(), useContributions.getState().panels).some((entry) => entry.kind === kind && (entry.toolbar || entry.togglesElsewhere));
+}
+
+/* The name a panel's header and its button in the rail share. */
+export function panelLabel(entry: PanelEntry): string {
+    return entry.label?.() ?? i18next.t(`shell:panel.names.${entry.kind}`);
 }
 
 export function useToolbarPanels(scratch: boolean): readonly PanelEntry[] {

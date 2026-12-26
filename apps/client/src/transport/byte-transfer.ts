@@ -20,10 +20,6 @@ interface ReadResourceOptions {
     chunkBytes?: number;
     maxBytes?: number;
     signal?: AbortSignal;
-    /* How often a file that changed halfway is started over before it counts as a failure. */
-    restarts?: number;
-    /* One asks for each piece only once the one before arrived. */
-    piecesInFlight?: number;
 }
 
 export function fileTooLarge(size: number, maxBytes: number): Error {
@@ -54,9 +50,8 @@ async function readWhole<Result>(
 ): Promise<Result> {
     const chunkBytes = Math.min(options.chunkBytes ?? BYTES_CHUNK_MAX, BYTES_CHUNK_MAX);
     const maxBytes = options.maxBytes ?? BYTES_READ_MAX_BYTES;
-    let restarts = options.restarts ?? 1;
 
-    for (;;) {
+    for (let restarted = false; ; restarted = true) {
         options.signal?.throwIfAborted();
         const first = await read({ resource, offset: 0, length: chunkBytes });
         options.signal?.throwIfAborted();
@@ -64,13 +59,12 @@ async function readWhole<Result>(
             throw fileTooLarge(first.size, maxBytes);
         }
         const target = collect(first);
-        if (await readPieces(read, resource, first, chunkBytes, target.accept, options)) {
+        if (await readPieces(read, resource, first, chunkBytes, target.accept, options.signal)) {
             return target.finish();
         }
-        if (restarts <= 0) {
+        if (restarted) {
             throw new Error(i18next.t('machines:file.changed'));
         }
-        restarts -= 1;
     }
 }
 
@@ -78,15 +72,9 @@ async function readWhole<Result>(
  * A resource's bytes handed on piece by piece, in order, for one too large to hold whole. A change under
  * the read fails it rather than starting over, since the pieces before it were handed on already.
  */
-export async function streamResource(
-    read: ReadPiece,
-    resource: ByteResource,
-    accept: AcceptPiece,
-    options: Pick<ReadResourceOptions, 'chunkBytes' | 'piecesInFlight'> = {}
-): Promise<void> {
-    const chunkBytes = Math.min(options.chunkBytes ?? BYTES_CHUNK_MAX, BYTES_CHUNK_MAX);
-    const first = await read({ resource, offset: 0, length: chunkBytes });
-    if (!(await readPieces(read, resource, first, chunkBytes, accept, options))) {
+export async function streamResource(read: ReadPiece, resource: ByteResource, accept: AcceptPiece): Promise<void> {
+    const first = await read({ resource, offset: 0, length: BYTES_CHUNK_MAX });
+    if (!(await readPieces(read, resource, first, BYTES_CHUNK_MAX, accept))) {
         throw new Error(i18next.t('machines:file.changed'));
     }
 }
@@ -98,16 +86,15 @@ async function readPieces(
     first: BytesPiece,
     chunkBytes: number,
     accept: AcceptPiece,
-    options: ReadResourceOptions
+    signal?: AbortSignal
 ): Promise<boolean> {
     // Three binary replies fit below the daemon's 1 MiB output gate. Base64 leaves room for only two.
-    const limit = first.binary ? 3 : 2;
-    const inFlight = Math.max(1, Math.min(options.piecesInFlight ?? limit, limit));
+    const inFlight = first.binary ? 3 : 2;
     const queue: Array<{ offset: number; piece: Promise<BytesPiece> }> = [];
     let offset = 0;
     let piece = first;
     for (;;) {
-        options.signal?.throwIfAborted();
+        signal?.throwIfAborted();
         if (
             piece.version !== first.version ||
             piece.offset !== offset ||
@@ -131,7 +118,7 @@ async function readPieces(
             await Promise.allSettled(queue.map((pending) => pending.piece));
             queue.length = 0;
         }
-        options.signal?.throwIfAborted();
+        signal?.throwIfAborted();
         const last = queue.at(-1);
         let next = last === undefined ? offset : last.offset + chunkBytes;
         while (queue.length < inFlight && next < first.size) {

@@ -4,7 +4,7 @@ import type { Dispatcher } from '../dispatcher.ts';
 import type { AddedFolders } from '../projects/added-folders.ts';
 import { workspaceSuggestions } from '../projects/code-workspace.ts';
 
-export interface ProjectFolderDeps {
+interface ProjectFolderDeps {
     folders: AddedFolders;
     folderOf(projectId: string): string | null;
     /* Called once a project's folders changed, so the lists of its repositories are read again. */

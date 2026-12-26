@@ -1,6 +1,7 @@
 import { dlopen, FFIType, read, type Pointer } from 'bun:ffi';
 import { closeSync, constants, fstatSync, mkdirSync, openSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { join, parse, relative, sep } from 'node:path';
+import { getSystemErrorName } from 'node:util';
 
 interface CreateParent {
     open(name: string, flags: number, mode: number): number;
@@ -36,27 +37,8 @@ function posix() {
         }
 
         const errno = read.i32(symbols[errnoName]!() as Pointer, 0);
-        const codes: Record<number, string> = {
-            1: 'EPERM',
-            2: 'ENOENT',
-            13: 'EACCES',
-            17: 'EEXIST',
-            20: 'ENOTDIR',
-            21: 'EISDIR',
-            22: 'EINVAL',
-            28: 'ENOSPC',
-            30: 'EROFS'
-        };
 
-        if (errno === (darwin ? 62 : 40)) {
-            throw failure('ELOOP', path);
-        }
-
-        if (errno === (darwin ? 63 : 36)) {
-            throw failure('ENAMETOOLONG', path);
-        }
-
-        throw failure(codes[errno] ?? 'EIO', path);
+        throw failure(getSystemErrorName(-errno), path);
     };
 
     return {

@@ -1,13 +1,14 @@
-import { ButtonGroup, EmptyState, messageOf, ScrollArea } from '@adecore/ui';
+import { EmptyState, messageOf, ScrollArea } from '@adecore/ui';
 import { formatBytes, formatNumber } from '@adecore/ui/format';
 import type { ByteResource, FsReadBinary } from '@ruimte/contracts';
-import { FileText, Fullscreen, Ratio } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, TextLayer, version, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FileTextMenu, FileToolbar, FileToolbarToggle } from '@/files/FileToolbar';
-import { PDF_PAGE_GAP, pdfPageBox, pdfPageScale, pdfPageTops, pdfReadingPage, type PdfPageSize, type PdfZoom } from '@/files/pdf-layout';
+import { FileTextMenu, FileToolbar } from '@/files/FileToolbar';
+import { ImageZoomButtons, type Zoom } from '@/files/ImageFile';
+import { PDF_PAGE_GAP, pdfPageBox, pdfPageScale, pdfPageTops, pdfReadingPage, type PdfPageSize } from '@/files/pdf-layout';
 import { RevealButton } from '@/files/RevealButton';
 import { useEndpoints } from '@/state/endpoints';
 import { FILE_FOOTER } from '@/surface/panels/classes';
@@ -91,7 +92,7 @@ export function PdfFile({ source: origin, name, read }: { source: FileSource; na
     const { t } = useTranslation('panels');
     const source = usePdfSource(origin, read);
     const path = revealablePath(origin);
-    const [zoom, setZoom] = useState<PdfZoom>('fit');
+    const [zoom, setZoom] = useState<Zoom>('fit');
     const [opened, setOpened] = useState<{ source: Source; doc: PDFDocumentProxy; first: PdfPageSize } | null>(null);
     const [failure, setFailure] = useState<{ source: Source; reason: string } | null>(null);
     const [sizes, setSizes] = useState<ReadonlyMap<number, PdfPageSize>>(new Map());
@@ -174,7 +175,7 @@ export function PdfFile({ source: origin, name, read }: { source: FileSource; na
     };
 
     // The page that was being read stays at the top when the zoom changes under it.
-    const changeZoom = (next: PdfZoom): void => {
+    const changeZoom = (next: Zoom): void => {
         if (next === zoom) {
             return;
         }
@@ -217,10 +218,7 @@ export function PdfFile({ source: origin, name, read }: { source: FileSource; na
     return (
         <div className="flex min-h-0 min-w-0 grow flex-col">
             <FileToolbar>
-                <ButtonGroup>
-                    <FileToolbarToggle icon={Fullscreen} label={t('file.image.fit')} active={zoom === 'fit'} onClick={() => changeZoom('fit')} />
-                    <FileToolbarToggle icon={Ratio} label={t('file.image.actual')} active={zoom === 'full'} onClick={() => changeZoom('full')} />
-                </ButtonGroup>
+                <ImageZoomButtons zoom={zoom} onZoom={changeZoom} />
             </FileToolbar>
             <FileTextMenu className="flex min-h-0 grow flex-col">
                 <ScrollArea
@@ -253,11 +251,13 @@ interface PdfPageProps {
 
 /* One page: a box of its size always, its canvas and its text only while it is near the view. */
 function PdfPage({ doc, index, box, scale, root, onSize }: PdfPageProps) {
+    const { t } = useTranslation('panels');
     const frame = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const text = useRef<HTMLDivElement>(null);
     const [near, setNear] = useState(false);
     const [page, setPage] = useState<PDFPageProxy | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
     // Read when the page arrives, so a caller's new function never loads the page again.
     const sizeRef = useRef(onSize);
 
@@ -291,12 +291,13 @@ function PdfPage({ doc, index, box, scale, root, onSize }: PdfPageProps) {
                 sizeRef.current(index, { width: viewport.width, height: viewport.height });
                 setPage(proxy);
             },
-            // A document torn down while the page was on its way; the document's own failure is shown above.
-            () => undefined
+            // A document torn down while the page was on its way rejects as well, which is no failure of the page.
+            (e: unknown) => !cancelled && setFailure(messageOf(e))
         );
         return () => {
             cancelled = true;
             setPage(null);
+            setFailure(null);
             loaded?.cleanup();
         };
     }, [near, doc, index]);
@@ -312,15 +313,19 @@ function PdfPage({ doc, index, box, scale, root, onSize }: PdfPageProps) {
         target.width = Math.floor(box.width * ratio);
         target.height = Math.floor(box.height * ratio);
         const drawing = page.render({ canvas: target, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
-        drawing.promise.catch(() => undefined);
+        let cancelled = false;
+        // A cancelled drawing rejects too: the page left the view or is drawn again at another scale.
+        drawing.promise.catch((e: unknown) => !cancelled && setFailure(messageOf(e)));
 
         layer.replaceChildren();
         layer.style.setProperty('--total-scale-factor', String(scale * page.userUnit));
         const textLayer = new TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport });
         void fireAndForget('textLayer.render', textLayer.render());
         return () => {
+            cancelled = true;
             drawing.cancel();
             textLayer.cancel();
+            setFailure(null);
         };
     }, [page, scale, box.width, box.height]);
 
@@ -336,6 +341,11 @@ function PdfPage({ doc, index, box, scale, root, onSize }: PdfPageProps) {
                     <canvas ref={canvas} className="absolute inset-0 size-full" />
                     <div ref={text} className="pdf-text-layer" />
                 </>
+            )}
+            {failure !== null && (
+                <EmptyState className="absolute inset-0 bg-surface" icon={FileText}>
+                    {t('file.pdf.pageFailed', { reason: failure })}
+                </EmptyState>
             )}
         </div>
     );

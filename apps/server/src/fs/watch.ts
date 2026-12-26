@@ -98,7 +98,17 @@ export class FolderWatcher {
             changedPaths: new Set(),
             settle: settled(this.seams, SETTLE_MS, () => this.flush(clientId, state))
         };
-        watcher.on('error', () => undefined);
+        watcher.on('error', () => {
+            if (this.watches.get(clientId, root) !== state) {
+                return;
+            }
+
+            // A lost stream could have missed any path. The client hears so once, and its next request opens a new watch.
+            state.touched.add(root);
+            state.changedPaths = null;
+            this.flush(clientId, state);
+            this.watches.remove(clientId, root);
+        });
         this.watches.put(clientId, root, state);
 
         if (recursive) {
@@ -132,9 +142,6 @@ export class FolderWatcher {
     }
 
     private coverDescendants(clientId: string, state: Watch): void {
-        if (this.watches.get(clientId, state.root) !== state) {
-            return;
-        }
         for (const [key, existing] of this.watches.all(clientId)) {
             if (existing !== state && isWithin(state.root, existing.root)) {
                 // Pending readers follow the new stream, and queued changes survive closing the old handle.

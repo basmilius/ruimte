@@ -7,8 +7,6 @@ import UIKit
 /// The pure part of a device's tools: which ones it announces and what goes on the wire, as the desktop's
 /// `deviceTools` reads them.
 enum DeviceTools {
-    /// What a simulator from before the list was announced has, which is what `deviceTools` assumes for one.
-    static let simulatorFallback = WireVocabulary.iosSimulatorTools
     static let toggles = WireVocabulary.deviceToggleSettings
     static let display = ["appearance", "textSize", "liquidGlass", "colorFilter"] + toggles
     static let apps = ["openUrl", "launchApp", "terminateApp"]
@@ -21,13 +19,8 @@ enum DeviceTools {
         ("Amsterdam", 52.3676, 4.9041), ("Tokyo", 35.6762, 139.6503),
     ]
 
-    /// The tools a device announces, or a simulator's when it announces none; a tool this version does not know
-    /// stays out.
     static func tools(_ device: DeviceInfo) -> [String] {
-        guard let announced = device.capabilities.tools else {
-            return device.platform == .ios && device.kind == .simulator ? simulatorFallback : []
-        }
-        return announced
+        device.capabilities.tools ?? []
     }
 
     /// The permissions a device can set; every one when it names none.
@@ -46,6 +39,18 @@ enum DeviceTools {
         payload["action"] = .string(name)
         payload.merge(fields) { _, new in new }
         return .object(payload)
+    }
+
+    /// Erases a device as the desktop does: a running one stops first, and a simulator starts again after, since an
+    /// emulator starts again by itself.
+    @MainActor static func erase(_ device: DeviceInfo, client: any MachineRequesting) async throws {
+        if device.booted && device.capabilities.shutdown {
+            _ = try await client.request(.deviceShutdown, payload: .object(DeviceView.target(device)))
+        }
+        _ = try await client.request(.deviceAction, payload: action(device, "erase"))
+        if device.booted && device.platform == .ios && device.capabilities.boot {
+            _ = try await client.request(.deviceBoot, payload: .object(DeviceView.target(device)))
+        }
     }
 }
 
@@ -89,8 +94,8 @@ final class DeviceToolsModel {
 
     var tools: [String] { DeviceTools.tools(device) }
     /// A tool reached through a request of its own, which the machine has to name too.
-    var canCapture: Bool { tools.contains("capture") && answers(.deviceCapture) }
-    var canClipboard: Bool { tools.contains("clipboard") && answers(.deviceClipboard) }
+    var canCapture: Bool { tools.contains("capture") && client.machineAnswers(.deviceCapture) }
+    var canClipboard: Bool { tools.contains("clipboard") && client.machineAnswers(.deviceClipboard) }
 
     func has(_ tool: String) -> Bool { tools.contains(tool) }
 
@@ -150,6 +155,7 @@ final class DeviceToolsModel {
     @discardableResult private func clipboard(_ fields: [String: JSONValue]) async -> DeviceClipboardResult? {
         var payload = DeviceView.target(device)
         payload.merge(fields) { _, new in new }
+        problem = nil
         do {
             return try await client.request(.deviceClipboard, payload: .object(payload))
                 .decoded(as: DeviceClipboardResult.self)
@@ -161,10 +167,6 @@ final class DeviceToolsModel {
 
     private func read(_ path: String) async throws -> Data {
         try await client.readResource(.object(["kind": .string("file"), "path": .string(path)])).data
-    }
-
-    private func answers(_ request: WireRequest) -> Bool {
-        (client as? MachineClient)?.answers(request) == true
     }
 }
 

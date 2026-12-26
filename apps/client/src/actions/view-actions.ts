@@ -4,7 +4,6 @@ import {
     flagOf,
     freeDesignFolder,
     isCanvasView,
-    isChatHostView,
     isDiagramView,
     isDrawingView,
     isExtensionView,
@@ -24,7 +23,7 @@ import {
     type ProviderInfo,
     viewIconOf,
     viewImageOf,
-    nodeChats
+    sessionNodesOfView
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import type { CreatableViewKind } from '@/action-port/perform';
@@ -32,12 +31,10 @@ import {
     agentFor,
     canvasNow,
     canvasOnScreen,
-    centerWorld,
     deletionConsequences,
     existingView,
     hasNode,
     historyUndo,
-    kindOf,
     quoted,
     refuseResumeWithout,
     refuseUnreachableBrowser,
@@ -47,7 +44,9 @@ import {
     unknownCanvas,
     unknownView
 } from '@/actions/action-reach';
+import { plural } from '@/actions/words';
 import { addAgentView, addDesignView } from '@/agents/nodes';
+import { centerWorld } from '@/canvas-model/math';
 import { replacedBy } from '@/clients/project/view-image-change';
 import { databaseViewShareRefusal } from '@/database/view-sharing';
 import { locateView } from '@/layout/split';
@@ -57,6 +56,7 @@ import { offerViewUndo } from '@/project/view-trash';
 import { canvasInReach } from '@/state/canvas-target';
 import { databaseViewName } from '@/state/database-view-name';
 import type { DocumentState } from '@/state/document';
+import { freeName } from '@/state/free-name';
 import { nodesOfView } from '@/state/view-nodes';
 
 /* What the view actions reach outside the document; a test hands in a fake of each. */
@@ -92,16 +92,8 @@ const VIEW_BASE_NAMES: Record<CreatableViewKind, string> = {
 };
 
 /* A new view is named after what it is, "Canvas", then "Canvas 2", until someone renames it. */
-export function freeName(views: readonly ProjectView[], base: string): string {
-    const taken = new Set(views.flatMap((view) => (view.name === undefined ? [] : [view.name])));
-    if (!taken.has(base)) {
-        return base;
-    }
-    let counter = 2;
-    while (taken.has(`${base} ${counter}`)) {
-        counter += 1;
-    }
-    return `${base} ${counter}`;
+function freeViewName(views: readonly ProjectView[], base: string): string {
+    return freeName(base, new Set(views.flatMap((view) => (view.name === undefined ? [] : [view.name]))));
 }
 
 /* What a view is called when nobody named it: what it shows, else what it is. */
@@ -122,7 +114,7 @@ function derivedViewName(
     if (kind === 'device' && device != null) {
         return device.name;
     }
-    return freeName(state.views, VIEW_BASE_NAMES[kind]);
+    return freeViewName(state.views, VIEW_BASE_NAMES[kind]);
 }
 
 function namedCanvas(state: DocumentState, canvasViewId: string): ProjectCanvasView {
@@ -204,7 +196,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             const state = document.getState();
             const view = existingView(state, viewId);
             if (!isOpenableView(view)) {
-                throw new ActionRefusal('never-opens', `“${view.name}” is a ${view.kind} and cannot be focused.`);
+                throw new ActionRefusal('never-opens', `“${view.name ?? viewId}” is a ${view.kind} and cannot be focused.`);
             }
             const previousViewId = state.activeViewId;
             const shown = state.showView(viewId);
@@ -212,7 +204,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 output: {
                     viewId,
                     view: view.name ?? viewId,
-                    kind: kindOf(view),
+                    kind: view.kind,
                     changed: document.getState().activeViewId !== previousViewId
                 },
                 ...(shown ? { undo: () => document.getState().undoShowView(shown) } : {})
@@ -231,7 +223,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             return {
                 output: {
                     viewId,
-                    kind: kindOf(view),
+                    kind: view.kind,
                     previousName,
                     name,
                     changed
@@ -278,7 +270,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 // Read before the document, since the list may change while the disk answers.
                 const onDisk = path === null ? await designFolders() : [];
                 const state = document.getState();
-                const title = name ?? freeName(state.views, VIEW_BASE_NAMES.design);
+                const title = name ?? freeViewName(state.views, VIEW_BASE_NAMES.design);
                 const folder = path === null ? freeDesignFolder(state.views, title, onDisk) : storedFilePath(path);
                 const viewId = addDesignView(agent.info, title, folder, { ...(cwd == null ? {} : { cwd }), ...(account == null ? {} : { account }) });
                 if (!viewId) {
@@ -327,18 +319,13 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             if (!confirmed) {
                 const nodes = nodesOfView(view).length;
-                const sessions = isCanvasView(view)
-                    ? nodesOfView(view).reduce((count, node) => count + (node.kind === 'terminal' ? 1 : nodeChats(node).length), 0)
-                    : isChatHostView(view) || view.kind === 'terminal'
-                      ? 1
-                      : 0;
                 const facts = await viewDeletionFacts(view, document.getState().exportViews(), viewDeletion);
                 return {
                     confirmation: {
-                        title: `Delete “${view.name}”?`,
+                        title: `Delete ${view.name === undefined ? `this ${view.kind}` : `“${view.name}”`}?`,
                         consequences: [
-                            nodes === 0 ? 'The view will be removed.' : `The view and its ${nodes} ${nodes === 1 ? 'node' : 'nodes'} will be removed.`,
-                            ...sessionsEnded(sessions),
+                            nodes === 0 ? 'The view will be removed.' : `The view and its ${plural(nodes, 'node')} will be removed.`,
+                            ...sessionsEnded(sessionNodesOfView(view).length),
                             ...deletionConsequences(facts, 'this view')
                         ]
                     }
@@ -350,9 +337,9 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             // Saving waits on the machine, and the view may have gone in the meantime.
             if (!exported()) {
-                throw new ActionRefusal('unknown-view', `“${view.name}” is no longer in this project.`);
+                throw new ActionRefusal('unknown-view', `“${view.name ?? viewId}” is no longer in this project.`);
             }
-            const output = { viewId, view: view.name ?? viewId, kind: kindOf(view) };
+            const output = { viewId, view: view.name ?? viewId, kind: view.kind };
             if (actor.kind !== 'person') {
                 document.getState().deleteView(viewId);
                 return { output };
@@ -375,7 +362,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!isCanvasView(source) && !isDrawingView(source) && !isDiagramView(source)) {
                 throw new ActionRefusal(
                     'view-not-duplicable',
-                    `“${source.name}” is a ${source.kind} view; only a canvas, drawing or diagram can be duplicated.`
+                    `“${source.name ?? viewId}” is a ${source.kind} view; only a canvas, drawing or diagram can be duplicated.`
                 );
             }
             const copyId = state.duplicateView(viewId);
@@ -393,7 +380,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             const written = JSON.stringify(copy);
             return {
-                output: { sourceViewId: viewId, viewId: copyId, view: copy.name ?? copyId, kind: kindOf(copy) },
+                output: { sourceViewId: viewId, viewId: copyId, view: copy.name ?? copyId, kind: copy.kind },
                 undo: () => {
                     const current = document.getState();
                     // A copy someone opened may hold work by now, so only one nobody touched goes again.
@@ -411,7 +398,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!isSessionView(view)) {
                 throw new ActionRefusal(
                     'view-not-placeable',
-                    `“${view.name}” is a ${view.kind} view; only a chat, terminal, browser or device view becomes a node.`
+                    `“${view.name ?? viewId}” is a ${view.kind} view; only a chat, terminal, browser or device view becomes a node.`
                 );
             }
             const target = canvasViewId == null ? canvasInReach(state) : namedCanvas(state, canvasViewId);
@@ -441,7 +428,10 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             const state = document.getState();
             const view = existingView(state, viewId);
             if (!isDrawingView(view) && !isDiagramView(view)) {
-                throw new ActionRefusal('view-not-mirrorable', `“${view.name}” is a ${view.kind} view; only a drawing or diagram is shown on a canvas.`);
+                throw new ActionRefusal(
+                    'view-not-mirrorable',
+                    `“${view.name ?? viewId}” is a ${view.kind} view; only a drawing or diagram is shown on a canvas.`
+                );
             }
             const target = canvasInReach(state);
             if (target === null) {
@@ -449,7 +439,6 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             state.showView(target.id);
             const { canvas } = canvasOnScreen(document, target.id);
-            const depth = canvas.past.length;
             const nodeId = canvas.addNode(view.kind, centerWorld(canvas), { title: view.name, viewId });
             if (nodeId === null) {
                 throw new ActionRefusal('node-create-failed', `Ruimte could not show “${view.name}” on “${target.name}”.`);
@@ -457,7 +446,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             canvasNow(document, target.id).goToNode(nodeId);
             return {
                 output: { viewId, view: view.name, canvasViewId: target.id, canvas: target.name, nodeId },
-                undo: historyUndo(target.id, depth + 1, hasNode(nodeId))
+                undo: historyUndo(target.id, hasNode(nodeId))
             };
         },
         'view.share': ({ viewId, shared }) => {
@@ -504,7 +493,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             state.moveView(viewId, toIndex);
             const index = document.getState().views.findIndex((candidate) => candidate.id === viewId);
             return {
-                output: { viewId, kind: kindOf(view), index },
+                output: { viewId, kind: view.kind, index },
                 ...(index === from
                     ? {}
                     : {
@@ -536,7 +525,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 return current ? viewIconOf(current) : null;
             };
             return {
-                output: { viewId, kind: kindOf(view), icon: next },
+                output: { viewId, kind: view.kind, icon: next },
                 undo:
                     previousImage === null
                         ? () => {
@@ -560,7 +549,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             const result = await viewImages.setViewImage(viewId, image);
             const replaced = replacedBy(result, view);
             return {
-                output: { viewId, kind: kindOf(view), image: result.image },
+                output: { viewId, kind: view.kind, image: result.image },
                 // The machine puts the image back only while the view still wears what this left, so undo never overwrites another client's choice.
                 undo: async () => {
                     await viewImages.setViewImage(viewId, { restore: replaced.image, expect: { image: result.image, icon: replaced.icon } });

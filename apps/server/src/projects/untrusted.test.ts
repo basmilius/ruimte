@@ -45,6 +45,14 @@ describe('an agent that came from another machine', () => {
         expect(untrusted.fromPeer('unknown')).toBe(false);
     });
 
+    test('an agent any number of agents below it is untrusted', async () => {
+        await put('agent-0', 'peer:machine-a:parent', { peer: { machineId: 'machine-a' } });
+        for (let i = 1; i <= 40; i++) {
+            await put(`agent-${i}`, `agent-${i - 1}`);
+        }
+        expect(untrusted.fromPeer('agent-40')).toBe(true);
+    });
+
     test('a fork of such a chat is untrusted too', async () => {
         await put('given', 'peer:machine-a:parent', { peer: { machineId: 'machine-a' } });
         await put('fork', 'given', { relation: 'fork' });

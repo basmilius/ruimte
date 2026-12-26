@@ -7,7 +7,7 @@ public enum SessionMode: String, Sendable {
     case takenOver
 }
 
-/// A button of the session bar, pressed there or from Ruimte: the same three wherever the person is.
+/// An item in the menu of the menu bar item, chosen there or from Ruimte: the same three wherever the person is.
 public enum SessionAction: String, Sendable {
     case pause
     case resume
@@ -29,7 +29,7 @@ public enum SessionAction: String, Sendable {
     }
 }
 
-/// The person's control over a session and the clock of the session bar, apart from anything on screen.
+/// The person's control over a session and the clock of the menu bar item, apart from anything on screen.
 /// Times are seconds on one monotonic clock that the caller supplies.
 public struct SessionControl: Sendable {
     public private(set) var isActive = false
@@ -186,7 +186,7 @@ public struct SessionControl: Sendable {
         runningSince = nil
     }
 
-    /// `mm:ss`, and `h:mm:ss` from an hour on.
+    /// `m:ss`, and `h:mm:ss` from an hour on.
     public static func clock(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds))
         let hours = total / 3600

@@ -2,7 +2,7 @@
 
 - Bytes are read only by artifact id and version id (`artifact.get`, `bytes.read` kind `artifact`), a file by its index, never its name, which is only a label. `$RUIMTE_HOME/artifacts` is not in `openHomeFolders` (`src/disk/agent-folders.ts`).
 - Provenance comes from the call's context (chat, turn, task, node, CLI, model, machine), never an argument.
-- A publish never shows half: bytes to `.staging` with fsync, the manifest, one `rename`, then `register.json`. Every start clears staging and rebuilds the register.
+- A publish never shows half: bytes to `.staging` with fsync, the manifest, one `rename`, then `register.json`. Every start clears staging and rebuilds the register. An artifact that holds a version and does not read stays on disk with a warning; only a folder without any version goes.
 - A version joins an artifact by key, by origin for a copy from another machine, or for a keyless agent publish by a name its own chat published before (`republished`).
 - A request id makes a retry answer the version it made. A full disk refuses (`disk-full`) and leaves older versions alone.
 - Nothing deletes a version on its own. Cleanup proposes at ask time and removes exactly the versions a person confirmed, checked again, never the latest, a copied one or a pinned one (`ProjectIndex.pinnedArtifactVersions`).

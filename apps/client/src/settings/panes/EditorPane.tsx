@@ -10,9 +10,9 @@ import { EditorGeneralTab } from '@/settings/panes/EditorGeneralTab';
 import { SmartKeysSection } from '@/settings/panes/SmartKeysSection';
 import { useTargetTab } from '@/settings/use-target-tab';
 
-type EditorTab = 'general' | 'colors' | 'folding' | 'smartKeys' | 'templates' | 'ai' | 'languageServers';
+const TABS = ['general', 'colors', 'folding', 'smartKeys', 'templates', 'ai', 'languageServers'] as const;
 
-const TABS: readonly EditorTab[] = ['general', 'colors', 'folding', 'smartKeys', 'templates', 'ai', 'languageServers'];
+type EditorTab = (typeof TABS)[number];
 
 function tabOfTarget(target: string | null): EditorTab | null {
     if (target === null) {

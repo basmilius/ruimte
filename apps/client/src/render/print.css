@@ -5,14 +5,12 @@
  */
 
 /*
- * The theme's ground under the content and printing keeps every color. The ground of the margins is the `@page` rule the
- * snapshot writes with the theme's color, since a custom property does not reach the page box.
+ * The theme's ground under the content. The ground of the margins is the `@page` rule the snapshot writes with the
+ * theme's color, since a custom property does not reach the page box.
  */
 html {
     background: var(--surface);
     color: var(--text);
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
 }
 
 html,
@@ -28,8 +26,8 @@ body {
 }
 
 /*
- * Nothing moves: an entrance animation starts over in the print window, so a block that fades in from opacity 0 would
- * print empty.
+ * Printing keeps every color, and nothing moves: an entrance animation starts over in the print window, so a block that
+ * fades in from opacity 0 would print empty.
  */
 *,
 *::before,
@@ -96,7 +94,6 @@ li,
 [data-diagram-state],
 .mermaid {
     break-inside: avoid;
-    page-break-inside: avoid;
 }
 
 /* A heading stays with what follows it. */
@@ -107,7 +104,6 @@ h4,
 h5,
 h6 {
     break-after: avoid;
-    page-break-after: avoid;
     break-inside: avoid;
 }
 

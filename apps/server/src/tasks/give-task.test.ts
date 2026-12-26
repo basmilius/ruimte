@@ -1,37 +1,21 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatSubagentItem, ChatTurnItem, ProjectContent, Task } from '@ruimte/contracts';
+import type { ChatSubagentItem, ChatTurnItem, Task } from '@ruimte/contracts';
+import { leadIdle } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, invokeTool, releasedProject, turnsOf, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 import { nextLine } from '../tools/task-tools.ts';
 
-type Daemon = TestDaemon;
-
 /* A lead, a chat and a terminal of the person's own and a note: everything a task may not go to. */
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'chat-other', kind: 'chat', title: 'Notes of a person', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'term-own', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 },
-                    { id: 'note-1', kind: 'note', title: 'A note', x: 600, y: 700, w: 320, h: 200 }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'chat-other', kind: 'chat', title: 'Notes of a person', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'term-own', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 },
+    { id: 'note-1', kind: 'note', title: 'A note', x: 600, y: 700, w: 320, h: 200 }
+]);
 
 let root: string;
 let home: string;
@@ -39,60 +23,47 @@ let folder: string;
 let store: ProjectStore;
 let projectId: string;
 let clock: ManualClock;
-let running: Daemon[];
+let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-give-task-', content()));
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-give-task-', CONTENT));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
-async function boot(): Promise<Daemon> {
+async function boot(): Promise<TestDaemon> {
     const daemon = await bootTestDaemon({ home, store, clock });
     running.push(daemon);
     return daemon;
 }
 
-function turnsFor(daemon: Daemon, chatId: string, taskId: string): ChatTurnItem[] {
+function turnsFor(daemon: TestDaemon, chatId: string, taskId: string): ChatTurnItem[] {
     return turnsOf(daemon, chatId).filter((turn) => (turn.taskIds ?? []).includes(taskId));
 }
 
-/* The lead with a finished turn behind it, which is a chat a wake can open a turn in. */
-async function leadIdle(daemon: Daemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-    await daemon.chats.send('chat-lead', 'plan the work');
-    await daemon.until(() => turnsOf(daemon, 'chat-lead').some((turn) => turn.state === 'done'));
-}
-
 /* An agent the lead opens without a task, as a chat that is asked something later. */
-async function opened(daemon: Daemon, prompt: string, terminal = false): Promise<string> {
+async function opened(daemon: TestDaemon, prompt: string, terminal = false): Promise<string> {
     const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', terminal, prompt });
     const childId = line!.split('\t')[0]!;
     await daemon.until(() => (terminal ? daemon.sessions.get(childId) !== undefined : daemon.chats.get(childId) !== undefined));
     return childId;
 }
 
-async function give(daemon: Daemon, childId: string, input: Record<string, unknown>): Promise<{ lines: string[]; taskId: string }> {
+async function give(daemon: TestDaemon, childId: string, input: Record<string, unknown>): Promise<{ lines: string[]; taskId: string }> {
     const lines = await invokeTool(daemon, 'chat-lead', 'task_new', { id: childId, ...input });
     return { lines, taskId: lines[0]!.split('\t')[1]! };
 }
 
-function taskOf(daemon: Daemon, taskId: string): Task {
+function taskOf(daemon: TestDaemon, taskId: string): Task {
     return daemon.tasks.get(taskId)!;
 }
 
 describe('a task given to an agent that is already open', () => {
     test('runs in a turn of its own and wakes the chat that gave it exactly once', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const childId = await opened(daemon, 'look around');
         await daemon.until(() => turnsOf(daemon, childId).some((turn) => turn.state === 'done'));
 
@@ -115,7 +86,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('waits for the turn the agent is in and settles on the turn it opens, never on the one in its way', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         // `slow` keeps the child's first turn open, the way a person's prompt waits for one that runs.
         const childId = await opened(daemon, 'slow');
         await daemon.until(() => daemon.chats.get(childId)?.info.activeTurnId !== null);
@@ -139,7 +110,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('to a child that finished the task it was opened with, runs it again on a row of its own in the thread that gave it', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Survey', prompt: 'look around' });
         const [childId = '', , , , , first = ''] = line!.split('\t');
         await daemon.until(() => taskOf(daemon, first).wake === 'sent');
@@ -162,7 +133,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('is refused while that agent still works on one, naming the task in its way', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const childId = await opened(daemon, 'slow');
         await daemon.until(() => daemon.chats.get(childId)?.info.activeTurnId !== null);
         const { taskId } = await give(daemon, childId, { prompt: 'check the note', title: 'The note' });
@@ -178,7 +149,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('is refused for an agent the caller did not open, whichever lines run between them, and for a node that runs no agent', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         await invokeTool(daemon, 'chat-lead', 'link_new', { to: 'chat-other' });
 
         const refused = await invokeTool(daemon, 'chat-lead', 'task_new', { id: 'chat-other', prompt: 'check the note' });
@@ -191,7 +162,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('is refused for a terminal it opened, since nothing is typed into a shell', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         const childId = await opened(daemon, 'look around', true);
 
         const refused = await invokeTool(daemon, 'chat-lead', 'task_new', { id: childId, prompt: 'check the note' });
@@ -203,7 +174,7 @@ describe('a task given to an agent that is already open', () => {
 
     test('is refused for a node whose agent the machine has not started yet', async () => {
         const daemon = await boot();
-        await leadIdle(daemon);
+        await leadIdle(daemon, folder);
         // With the worker stopped, the node is on the canvas while its start is still owed.
         daemon.worker.stop();
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', prompt: 'look around' });

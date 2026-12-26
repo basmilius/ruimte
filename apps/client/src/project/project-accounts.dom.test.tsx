@@ -3,6 +3,7 @@ import type { EventMap } from '@ruimte/contracts';
 import { act } from 'react';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { dialogTitled, tabNamed } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -20,14 +21,6 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 
-function dialog(): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((candidate) => candidate.textContent?.includes('Accounts')) ?? null;
-}
-
-function tab(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((candidate) => candidate.textContent?.trim() === name) ?? null;
-}
-
 function offerSwitch(account: string): HTMLElement | null {
     return document.querySelector<HTMLElement>(`[aria-label="Offer ${account} in this project"]`);
 }
@@ -37,8 +30,8 @@ async function open(accounts?: Record<string, { default?: string; off?: string[]
     page = mount();
     await page.renderApp();
     await act(async () => projectSettingsAsk.set(true));
-    await until(() => tab('Accounts') !== null);
-    await clickOn(tab('Accounts'));
+    await until(() => tabNamed('Accounts') !== null);
+    await clickOn(tabNamed('Accounts'));
 }
 
 beforeEach(() => {
@@ -58,7 +51,7 @@ describe('the accounts of a project', () => {
     test('lists a CLI with several accounts and turns one off for this project', async () => {
         await open();
         await until(() => offerSwitch('Client') !== null);
-        expect(dialog()?.textContent).not.toContain('Codex');
+        expect(dialogTitled('Accounts')?.textContent).not.toContain('Codex');
 
         await clickOn(offerSwitch('Client'));
         await until(() => machine.requests('project.setAccounts').length > 0);
@@ -74,7 +67,7 @@ describe('the accounts of a project', () => {
     test('is left out against a machine that keeps no accounts per project', async () => {
         machine.answersOnly(['accounts.list', 'project.open', 'project.save']);
         await open();
-        await until(() => dialog()?.textContent?.includes('Nothing to choose here') === true);
+        await until(() => dialogTitled('Accounts')?.textContent?.includes('Nothing to choose here') === true);
         expect(offerSwitch('Client')).toBeNull();
     });
 });

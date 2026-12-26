@@ -1,7 +1,7 @@
 import { boundLines, UNTRUSTED_CODE } from './editor-assist-text.ts';
 
-export const EXPLAIN_SOURCE_MAX = 4000;
-export const EXPLAIN_DOCUMENTATION_MAX = 800;
+const EXPLAIN_SOURCE_MAX = 4000;
+const EXPLAIN_DOCUMENTATION_MAX = 800;
 
 export const EXPLAIN_INSTRUCTIONS = [
     'You explain source code to a developer who is reading it.',

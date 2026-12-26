@@ -25,7 +25,7 @@ enum ViewSettings {
         if !typed.isEmpty && typed != view.text("name") {
             changed = changed.setting("name", .string(typed)).setting("titleSource", .string("user"))
         }
-        if view.text("kind") == "browser", let address {
+        if view.text("kind") == "browser", let address, address != Self.address(view.text("url")) {
             changed = changed.setting("url", .string(address))
             // A browser nobody named takes the name of what it shows, cut as the desktop cuts the title of its page.
             if changed.text("titleSource") != "user" {
@@ -83,13 +83,11 @@ struct ViewImageControls: View {
 
     private func upload(_ item: PhotosPickerItem) async {
         photo = nil
-        guard let data = try? await item.loadTransferable(type: Data.self),
-            let image = ProjectSettingsLogic.iconImage(data)
-        else {
+        guard let image = await ProjectSettingsLogic.iconPayload(item) else {
             problem = String(localized: "Could not use this image. Pick a smaller one.")
             return
         }
-        await set(.object(["mime": .string(image.mime), "base64": .string(image.base64)]))
+        await set(image)
     }
 
     private func set(_ image: JSONValue) async {

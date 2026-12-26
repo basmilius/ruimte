@@ -335,7 +335,7 @@ export const MACHINE_ACTIONS = {
             device: DeviceReferenceSchema,
             // False when this machine has no such device right now; everything below is then empty.
             present: z.boolean(),
-            state: z.enum(['booted', 'shutdown', 'transitioning']).nullable(),
+            state: DeviceStateSchema.nullable(),
             // The picture the last shot took, which is what coordinates are counted in; null before a shot.
             screen: deviceSize.nullable(),
             buttons: z.array(z.string()),

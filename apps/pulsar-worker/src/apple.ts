@@ -27,8 +27,8 @@ function signingKeyOf(secret: string): Promise<CryptoKey> {
 }
 
 // Apple has no static client secret: every token request carries a JWT signed with the key from the portal.
-async function appleClientSecret(env: Env, now = Date.now(), clientId = env.APPLE_CLIENT_ID): Promise<string> {
-    const issuedAt = Math.floor(now / 1000);
+async function appleClientSecret(env: Env, clientId = env.APPLE_CLIENT_ID): Promise<string> {
+    const issuedAt = Math.floor(Date.now() / 1000);
     return signEs256Jwt(
         await signingKeyOf(env.APPLE_PRIVATE_KEY ?? ''),
         { kid: env.APPLE_KEY_ID },
@@ -101,7 +101,7 @@ async function appleKey(kid: string): Promise<JsonWebKey | undefined> {
  * login sent. The token came straight from Apple over TLS, but checking it anyway costs one cached fetch.
  * A null nonce is for a code the app authorized without one, which no login of this address book started.
  */
-async function verifyAppleIdToken(idToken: string, input: { audiences: readonly string[]; nonce: string | null; now?: number }): Promise<string> {
+async function verifyAppleIdToken(idToken: string, input: { audiences: readonly string[]; nonce: string | null }): Promise<string> {
     const jwt = decodeJwt(idToken);
     if (!jwt || jwt.header.alg !== 'RS256' || typeof jwt.header.kid !== 'string') {
         throw new Error('Apple answered with an id_token this address book cannot read');
@@ -111,7 +111,7 @@ async function verifyAppleIdToken(idToken: string, input: { audiences: readonly 
         throw new Error('The id_token is not signed by Apple');
     }
     const claims = jwt.payload;
-    const nowS = Math.floor((input.now ?? Date.now()) / 1000);
+    const nowS = Math.floor(Date.now() / 1000);
     const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
     if (claims.iss !== APPLE_ISSUER || !audience.some((entry) => typeof entry === 'string' && input.audiences.includes(entry))) {
         throw new Error('The id_token is for another issuer or audience');
@@ -143,7 +143,7 @@ export async function identifyNativeApple(env: Env, input: { identityToken: stri
     // Native authorization has no redirect URI: https://developer.apple.com/documentation/signinwithapplerestapi/generate-and-validate-tokens
     const { response, tokens: token } = await redeemCode({
         client_id: APPLE_NATIVE_CLIENT_ID,
-        client_secret: await appleClientSecret(env, Date.now(), APPLE_NATIVE_CLIENT_ID),
+        client_secret: await appleClientSecret(env, APPLE_NATIVE_CLIENT_ID),
         code: input.authorizationCode
     });
     if (!response.ok || typeof token?.id_token !== 'string' || (await verify(token.id_token)) !== subject) {
@@ -160,7 +160,7 @@ export async function identifyNativeApple(env: Env, input: { identityToken: stri
  * https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens
  */
 export async function revokeNativeApple(env: Env, authorizationCode: string, subject: string): Promise<'revoked' | 'other-identity'> {
-    const clientSecret = await appleClientSecret(env, Date.now(), APPLE_NATIVE_CLIENT_ID);
+    const clientSecret = await appleClientSecret(env, APPLE_NATIVE_CLIENT_ID);
     const { response, tokens: token } = await redeemCode({ client_id: APPLE_NATIVE_CLIENT_ID, client_secret: clientSecret, code: authorizationCode });
     if (!response.ok || typeof token?.id_token !== 'string') {
         throw new Error(`Apple refused the code: ${response.status}`);
@@ -220,7 +220,7 @@ export const apple: OAuthProvider = {
     id: 'apple',
     callbackMethod: 'POST',
     configured(env) {
-        return Boolean(env.APPLE_TEAM_ID && env.APPLE_KEY_ID && env.APPLE_PRIVATE_KEY && env.APPLE_CLIENT_ID);
+        return nativeAppleConfigured(env) && Boolean(env.APPLE_CLIENT_ID);
     },
     authorizeUrl(env, input) {
         const url = new URL(AUTHORIZE_URL);

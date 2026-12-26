@@ -1,8 +1,8 @@
 /*
  * werift's TURN client can reject a STUN transaction nobody awaits, for example when the TURN server
  * restarts under an allocation (werift issue 374), and an unhandled rejection ends the process. A relay
- * that went away costs the connections on it, never the daemon, so that one failure is logged and the
- * rest crash exactly as they would without a listener.
+ * that went away costs the connections on it, never the daemon, so that one failure is logged, and
+ * anything else is logged and ends the process through `exit`.
  */
 
 import { errorText } from '../error-text.ts';
@@ -30,11 +30,7 @@ export function isWeriftTransactionFailure(error: unknown): boolean {
     return error instanceof Error && /[\\/]werift[\\/]lib[\\/]ice[\\/]/.test(error.stack ?? '');
 }
 
-export function guardWeriftTurn(
-    target: ProcessEvents,
-    log: Pick<Console, 'warn' | 'error'> = console,
-    exit: (code: number, error: unknown) => void = (code) => process.exit(code)
-): void {
+export function guardWeriftTurn(target: ProcessEvents, log: Pick<Console, 'warn' | 'error'>, exit: (code: number, error: unknown) => void): void {
     const handle = (error: unknown): void => {
         if (isWeriftTransactionFailure(error)) {
             log.warn('A direct connection lost its ICE server (TURN or STUN) and the daemon carries on:', errorText(error));

@@ -4,6 +4,7 @@ import { BUILD_FOLDER, STAGING_PREFIX } from './pack.ts';
 
 const LEFT_OUT = new Set([BUILD_FOLDER, 'node_modules', '.git']);
 
+/* Whether a build or a tool keeps this in the project, by its path from the root: a folder further down that is named the same holds sources. */
 export function isLeftOut(path: string): boolean {
     const first = path.split(/[\\/]/)[0] ?? '';
 
@@ -28,7 +29,7 @@ function linkedStats(path: string): string {
  */
 export function sourceSignature(folder: string, prefix = ''): string {
     return readdirSync(folder)
-        .filter((name) => !isLeftOut(name))
+        .filter((name) => !isLeftOut(`${prefix}${name}`))
         .toSorted()
         .map((name) => {
             const path = join(folder, name);

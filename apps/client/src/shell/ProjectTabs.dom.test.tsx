@@ -1,46 +1,34 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectSummary } from '@ruimte/contracts';
+import { projectSidebarViews } from '@ruimte/contracts';
 import { act } from 'react';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { startWindowTabs, useWindowTabs } from '@/project/window-tabs';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
+import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { menuItem, removeDesktop } from '../../testing/dom-helpers';
+import { dialogTitled, installDesktop, menuItem, pointerEvent, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
 const SHOWN = 'fake-machine:project-atlas';
 const BEHIND = 'fake-machine:project-borealis';
 const CURRENT_CHAT = { kind: 'chat' as const, id: 'atlas-chat', name: 'Notes', node: {} };
 
-const BOREALIS: ProjectSummary = {
-    projectId: 'project-borealis',
-    name: 'Borealis',
-    color: '#000',
-    folder: '/work/borealis',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 
 /* The shell as it stands: a window detaches only a project it shows or keeps, and hears the page in the order it sent. */
 interface FakeShell {
-    bridge: DesktopBridge;
+    bridge: Partial<DesktopBridge>;
     heard: string[];
 }
 
 function fakeShell(): FakeShell {
     const heard: string[] = [];
     let kept: string[] = [];
-    const bridge: DesktopBridge = {
-        platform: 'darwin',
-        pickFolder: async () => null,
-        openExternal: async () => undefined,
-        openGuestDevTools: () => undefined,
+    const bridge: Partial<DesktopBridge> = {
         openWindow: (key) => void heard.push(`open ${key}`),
         holdTabs: async (keys) => {
             kept = [...keys];
@@ -60,7 +48,6 @@ function fakeShell(): FakeShell {
     return { bridge, heard };
 }
 
-const scope = globalThis as unknown as { window: { ruimteDesktop?: DesktopBridge } };
 const previousNavigation = useSettings.getState().projectNavigation;
 const previousScope = useSettings.getState().sidebarScope;
 const previousEverywhere = useSettings.getState().needsYouAllProjects;
@@ -75,12 +62,8 @@ function tab(key: string): HTMLElement | null {
     return page.host.querySelector<HTMLElement>(`[data-tab-key="${key}"]`);
 }
 
-function pointer(type: string, x: number, y: number): PointerEvent {
-    return new PointerEvent(type, { pointerId: 1, button: 0, clientX: x, clientY: y, bubbles: true, cancelable: true });
-}
-
 async function dragOut(element: HTMLElement): Promise<void> {
-    const at = (type: string, y: number) => pointer(type, 10, y);
+    const at = (type: string, y: number) => pointerEvent(type, 10, y);
     await act(async () => {
         element.dispatchEvent(at('pointerdown', 0));
     });
@@ -103,7 +86,7 @@ beforeEach(async () => {
     }));
     machine.emit('project.summary', { summary: BOREALIS } as never);
     shell = fakeShell();
-    scope.window.ruimteDesktop = shell.bridge;
+    installDesktop(shell.bridge);
     history.replaceState(null, '', `?state=${encodeURIComponent(JSON.stringify([BEHIND, SHOWN]))}`);
     useSettings.setState({ projectNavigation: 'tabs', sidebarScope: 'current', needsYouAllProjects: false });
     stopTabs = startWindowTabs();
@@ -220,10 +203,7 @@ function tabOrder(): string[] {
 }
 
 async function openTabMenu(key: string): Promise<void> {
-    await act(async () => {
-        tab(key)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
+    await openContextMenu(tab(key)!, { x: 10, y: 10 });
 }
 
 describe('pinning a project tab', () => {
@@ -268,7 +248,7 @@ async function shiftClick(element: HTMLElement): Promise<boolean> {
 }
 
 function closeQuestion(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog.textContent?.includes(`Close ${name}?`)) ?? null;
+    return dialogTitled(`Close ${name}?`);
 }
 
 /* A middle click and a pinned tab's close button are ADE CORE's; the shift-click is this strip's own. */
@@ -295,7 +275,7 @@ describe('reordering project tabs', () => {
     test('a dragged tab shows where it lands and moves only when it is let go', async () => {
         layOut();
         const element = tab(BEHIND)!;
-        const at = (type: string, x: number) => pointer(type, x, 10);
+        const at = (type: string, x: number) => pointerEvent(type, x, 10);
         await act(async () => {
             element.dispatchEvent(at('pointerdown', 50));
         });

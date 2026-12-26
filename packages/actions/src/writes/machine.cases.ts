@@ -247,7 +247,6 @@ export const cases: WriteCases = {
             'pid zero': { ...signal, pid: 0 },
             'a signal it does not send': { ...signal, signal: 'SIGHUP' },
             'no start time': { pid: 4210, name: 'bun', signal: 'SIGINT' }
-        },
-        confirms: true
+        }
     }
 };

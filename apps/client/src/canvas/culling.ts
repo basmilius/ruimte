@@ -5,19 +5,13 @@ import { maximizedNodeOf, useCanvasCamera, type CanvasState } from '@/state/canv
 import { selectedIds } from '@/state/selection';
 import { useSettings } from '@/state/settings';
 
-export { useNodeInViewport, VIEW_MARGIN, visibleNodeIds } from '@/state/node-in-view';
-
 /* How long a node stays live after leaving the viewport; a pan across it never thrashes. */
 const OFFSCREEN_GRACE_MS = 10_000;
 
 /*
- * Whether the camera is close enough for the costly bodies (a file, a diagram, a device, a chat or a terminal) to draw live,
- * by the render distance this client chose. Below it a body shows its plate; chats and terminals
- * keep their active body and wait through the hold before hiding. A canvas full of files can keep
- * moving because those editors stop drawing; what costs nothing to draw ignores it. One boolean per canvas, so a node
- * renders when the camera crosses the line and not on every frame of a zoom. Attention keeps a line of
- * its own (`SEEN_ZOOM`), since this one is about what the machine can carry, not what a person can read.
- * A canvas that opens holds the zoom of no camera until it has a size and the camera it was left at.
+ * Whether the camera is close enough for costly bodies to draw live, by the render distance this
+ * client chose; below it a body shows its plate. One boolean per canvas, so a node renders when the
+ * camera crosses the line and not on every frame of a zoom.
  */
 export function useRenderZoom(): boolean {
     const distance = useSettings((s) => s.canvasRenderDistance);
@@ -50,10 +44,10 @@ export function useHeldWhileVisible(visible: boolean): boolean {
 const DRAWN_WHEN_NEAR: ReadonlySet<string> = new Set(['note', 'file', 'artifact', 'routine']);
 
 /*
- * The nodes left out of the page for now: a note or a file further than a viewport past every edge,
- * which a pan never shows before it is drawn again. A node anyone acts on stays, and so does every
- * live kind, whose session, screen or page would go with it. As one string, so the canvas renders
- * when the set changes and not on every frame of the camera.
+ * The nodes left out of the page for now: a node of a kind in `DRAWN_WHEN_NEAR` further than a
+ * viewport past every edge, which a pan never shows before it is drawn again. A node anyone acts on
+ * stays, and so does every live kind, whose session, screen or page would go with it. As one string,
+ * so the canvas renders when the set changes and not on every frame of the camera.
  */
 export function farNodeKey(s: CanvasState): string {
     if (maximizedNodeOf(s) !== null || (!s.viewportHidden && !isMeasured(s.viewport))) {

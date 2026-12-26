@@ -7,7 +7,7 @@ import { windowWorkspace } from '@/workspace/window';
 
 /*
  * What the window stands on right now, read the first time a command asks and then kept for the one
- * palette build or key press. The facts a command needs of its own feature it reads from its own stores.
+ * palette build or menu click. The facts a command needs of its own feature it reads from its own stores.
  */
 export class CommandMoment {
     private canvasState: CanvasState | null = null;

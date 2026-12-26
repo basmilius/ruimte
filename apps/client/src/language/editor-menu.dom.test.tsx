@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ContextMenu } from '@adecore/ui';
-import { act } from 'react';
 import { useSettings } from '@/state/settings';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { menuItemNamed, menuLabels } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import type { EditorLanguage } from './ruimte-editor-language';
@@ -22,10 +23,6 @@ const language = {
     }
 } as unknown as EditorLanguage;
 
-function items(): string[] {
-    return [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
-}
-
 async function openMenu(): Promise<void> {
     await page.render(
         <ContextMenu.Root>
@@ -35,12 +32,7 @@ async function openMenu(): Promise<void> {
             </ContextMenu.Popup>
         </ContextMenu.Root>
     );
-    await act(async () => {
-        page.host
-            .querySelector('[data-testid="trigger"]')!
-            .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
+    await openContextMenu(page.host.querySelector('[data-testid="trigger"]')!, { x: 10, y: 10 });
 }
 
 beforeEach(async () => {
@@ -60,9 +52,9 @@ afterEach(async () => {
 describe('the context menu of the editor', () => {
     test('offers Explain once the machine has the model, and explains from it', async () => {
         await openMenu();
-        await until(() => items().includes('Explain'));
+        await until(() => menuLabels().includes('Explain'));
 
-        await clickOn([...document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Explain') ?? null);
+        await clickOn(menuItemNamed('Explain'));
 
         expect(explained).toBe(1);
     });
@@ -73,8 +65,8 @@ describe('the context menu of the editor', () => {
     ])('offers no Explain %s', async (_case, arrange) => {
         arrange();
         await openMenu();
-        await until(() => items().some((item) => item.startsWith('Inline edit')));
+        await until(() => menuLabels().some((item) => item.startsWith('Inline edit')));
 
-        expect(items()).not.toContain('Explain');
+        expect(menuLabels()).not.toContain('Explain');
     });
 });

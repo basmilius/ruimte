@@ -35,7 +35,7 @@ export class HelperSession implements DictationSession {
         }
     ) {
         const bridge = dependencies?.bridge ?? desktop()?.speech;
-        if (!bridge?.onEvent) {
+        if (!bridge) {
             throw new DictationError('noBridge');
         }
         this.#bridge = bridge;
@@ -92,7 +92,7 @@ export class HelperSession implements DictationSession {
         if (this.#ended) {
             return;
         }
-        const stream = await open(options.deviceId ?? 'default');
+        const stream = await open(options.deviceId);
         if (this.#ended) {
             stream.getTracks().forEach((track) => track.stop());
             return;

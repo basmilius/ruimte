@@ -6,7 +6,7 @@ import { ChevronDown, Database } from 'lucide-react';
 import { useEffect, useEffectEvent, useImperativeHandle, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDatabasePanel } from '@/clients/database/state';
-import { asViewConnections, connectionName, ensureDatabaseConnections, useDatabaseConnectionList } from '@/database/connections';
+import { asViewConnection, connectionName, ensureDatabaseConnections, useDatabaseConnectionList } from '@/database/connections';
 import { setConsoleSchema, switchConsoleConnection } from '@/database/console-file';
 import { RuimteDatabaseProvider } from '@/database/RuimteDatabaseProvider';
 import { ensureSqlBindings, sqlBindings, useSqlBindings } from '@/database/sql-bindings';
@@ -43,7 +43,7 @@ interface SqlConsoleProps {
 export function SqlConsole({ tabKey, binding, editor, text, readOnly, children }: SqlConsoleProps) {
     const connections = useDatabaseConnectionList();
     const found = connections.find((connection) => connection.id === binding?.connectionId);
-    const [connection] = found === undefined ? [] : asViewConnections([found]);
+    const connection = found === undefined ? undefined : asViewConnection(found);
     const value = useEditorText(editor, text);
     const folder = useProject((state) => state.current?.folder ?? null);
     const sql = useSqlBindings((state) => state.sql);
@@ -171,9 +171,6 @@ function SqlConsolePicker({ path, binding }: { path: string; binding: ConsoleBin
     const { t } = useTranslation('databases');
     const connections = useDatabaseConnectionList();
 
-    if (connections.length === 0) {
-        return null;
-    }
     return (
         <Select
             size="sm"

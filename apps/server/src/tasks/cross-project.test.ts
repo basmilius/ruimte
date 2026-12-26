@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { projectReach } from '../agent-calls/reach.ts';
+import { sayAndSettle } from '../chat/lead-chat-test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import { failTasksOfClosedProject } from './closed-project.ts';
 
 let root: string;
@@ -64,14 +65,7 @@ afterEach(async () => {
 async function boot(): Promise<TestDaemon> {
     daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude', 'codex'] });
     await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: join(root, 'repo') });
-    await daemon.chats.send('chat-lead', 'plan');
-    await daemon.until(
-        () =>
-            daemon!.chats
-                .get('chat-lead')
-                ?.thread.list()
-                .some((item) => item.kind === 'turn' && item.state === 'done') === true
-    );
+    await sayAndSettle(daemon, 'chat-lead', 'plan', (turn) => turn.state === 'done');
     return daemon;
 }
 
@@ -118,12 +112,7 @@ test('a child started in another project keeps its task through that project’s
     expect(store.index.locate(childId)).toMatchObject({ projectId: otherId, canvasId: 'work' });
     expect(booted.tasks.get(taskId)).toMatchObject({ parentId: 'chat-lead', projectId: otherId, status: 'done' });
     expect(booted.chats.get(childId)?.info.cwd).toBe(other);
-    expect(
-        booted.chats
-            .get('chat-lead')
-            ?.thread.list()
-            .filter((item) => item.kind === 'turn')
-    ).toHaveLength(2);
+    expect(turnsOf(booted, 'chat-lead')).toHaveLength(2);
 });
 
 test('a change in the other project ends no child whose parent stands in this one', async () => {
@@ -151,12 +140,7 @@ test('closing the other project in its last window ends the child, fails its tas
         result: { text: 'The project other was closed in its last window, which ended this agent.' }
     });
     expect(booted.chats.get(childId)?.info.activeTurnId ?? null).toBeNull();
-    expect(
-        booted.chats
-            .get('chat-lead')
-            ?.thread.list()
-            .filter((item) => item.kind === 'turn')
-    ).toHaveLength(2);
+    expect(turnsOf(booted, 'chat-lead')).toHaveLength(2);
     const refused = await invokeTool(reaching(booted), 'chat-lead', 'view_list', { project: otherId });
     expect(refused[0]).toStartWith('refused\tproject-not-open\t');
 });

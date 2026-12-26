@@ -110,7 +110,6 @@ export function socketSignaling(url: string, createSocket: (url: string) => WebS
         socket.onopen = () => events.ready();
         socket.onmessage = (message) => onFrame(String(message.data));
         socket.onclose = () => fail(i18next.t('machines:direct.unreachable'));
-        socket.onerror = () => {};
 
         return {
             send: (signal) => {

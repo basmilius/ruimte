@@ -9,6 +9,7 @@ import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
 import { carrySelection, selectionCanLeave } from '@/canvas/move-drop';
 import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { onScreen } from '@/canvas/on-screen';
+import { STROKE_STYLES, STROKE_WIDTHS } from '@/drawing/style-choices';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
 import { selectedIds } from '@/state/selection';
@@ -118,22 +119,16 @@ function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(
             <Menu.Separator />
             <Menu.Label>{t('style.strokeWidth')}</Menu.Label>
             <Menu.RadioGroup value={line.strokeWidth} onValueChange={(strokeWidth: ProjectCanvasLine['strokeWidth']) => onChange({ strokeWidth })}>
-                {(
-                    [
-                        { value: 1, name: 'thin' },
-                        { value: 2, name: 'medium' },
-                        { value: 4, name: 'bold' }
-                    ] as const
-                ).map((width) => (
+                {STROKE_WIDTHS.map((width) => (
                     <Menu.RadioItem key={width.value} value={width.value} closeOnClick={false}>
-                        {t(`style.widths.${width.name}`)}
+                        {t(`style.widths.${width.key}`)}
                     </Menu.RadioItem>
                 ))}
             </Menu.RadioGroup>
             <Menu.Separator />
             <Menu.Label>{t('style.strokeStyle')}</Menu.Label>
             <Menu.RadioGroup value={line.strokeStyle} onValueChange={(strokeStyle: ProjectCanvasLine['strokeStyle']) => onChange({ strokeStyle })}>
-                {(['solid', 'dashed', 'dotted'] as const).map((style) => (
+                {STROKE_STYLES.map((style) => (
                     <Menu.RadioItem key={style} value={style} closeOnClick={false}>
                         {t(`style.strokeStyles.${style}`)}
                     </Menu.RadioItem>
@@ -340,7 +335,6 @@ export function CanvasLineLayer() {
 export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectCanvasLine | null): void }) {
     const { t } = useTranslation('canvas');
     const store = useCanvasStore();
-    const tool = useCanvas((s) => s.lineTool);
     const camera = useCanvasCamera((s) => s.camera);
     const [draft, setDraft] = useState<ProjectCanvasLine | null>(null);
     const draftRef = useRef<ProjectCanvasLine | null>(null);
@@ -351,9 +345,6 @@ export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectC
         },
         [store, onDraftChange]
     );
-    if (tool === null) {
-        return null;
-    }
     const point = (event: ReactPointerEvent<HTMLDivElement>): Point => worldPoint(event, event.currentTarget, store.getState().camera);
     const show = (line: ProjectCanvasLine | null): void => {
         draftRef.current = line;
@@ -363,7 +354,6 @@ export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectC
     return (
         <div
             className="absolute inset-0 z-10 cursor-crosshair"
-            data-line-tool={tool}
             onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();

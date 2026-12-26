@@ -280,8 +280,7 @@ struct ChatAgentMark: View {
     let dot: Color
 
     var body: some View {
-        ChatProviderMark(provider: provider ?? "", size: 14)
-            .foregroundStyle(MobileStyle.text)
+        ProviderMark(provider: provider ?? "", size: 14)
             .overlay(alignment: .bottomTrailing) {
                 Circle().fill(dot).frame(width: 8, height: 8)
                     .background { Circle().fill(MobileStyle.surface).padding(-2) }
@@ -289,17 +288,5 @@ struct ChatAgentMark: View {
             }
             .padding(.top, 2)
             .accessibilityHidden(true)
-    }
-}
-
-/// A CLI's mark in a chat, in the color of the account it runs on where the chat knows it, else the CLI's own.
-struct ChatProviderMark: View {
-    let provider: String
-    var size: CGFloat = 14
-    /// The account's color, nil where the chat does not know the account.
-    var tint: Color?
-
-    var body: some View {
-        ProviderMark(provider: provider, size: size, tint: tint)
     }
 }

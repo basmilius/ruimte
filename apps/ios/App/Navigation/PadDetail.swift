@@ -8,7 +8,7 @@ struct PadDetailColumn: View {
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
-    @Bindable var router: PadRouter
+    let router: PadRouter
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
@@ -36,8 +36,7 @@ struct PadDetailColumn: View {
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
                 ScheduledPage(
-                    runtime: runtime, now: now, model: scheduled, open: { scheduledPath.append($0) },
-                    addMachine: addMachine
+                    runtime: runtime, model: scheduled, open: { scheduledPath.append($0) }, addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
                 .navigationTitle(String(localized: "Routines"))
@@ -197,10 +196,10 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         }
         .id(shownKey)
         .environment(\.projectNavigator, router)
-        .opacity(machineLost ? 0.3 : 1)
-        .allowsHitTesting(!machineLost)
+        .opacity(workspace.session.lost ? 0.3 : 1)
+        .allowsHitTesting(!workspace.session.lost)
         .overlay {
-            if machineLost {
+            if workspace.session.lost {
                 MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
             }
         }
@@ -210,20 +209,16 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         // Not a task with an id: in a window with one column that one does not start again once the project is there.
         .onChange(of: workspace.ready, initial: true) { _, ready in
             guard ready else { return }
-            Task { await openPending() }
+            Task { await router.openPending(in: navigation) }
+        }
+        .onChange(of: navigation.pendingViewID) { _, pending in
+            guard workspace.ready, pending != nil else { return }
+            Task { await router.openPending(in: navigation) }
         }
         .onChange(of: workspace.views.map(\.stableID)) { _, _ in
             guard workspace.ready else { return }
             router.forget { workspace.item($0) != nil }
         }
-    }
-
-    private func openPending() async {
-        if let id = navigation.pendingViewID {
-            navigation.pendingViewID = nil
-            if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
-        }
-        router.adoptActiveView()
     }
 
     private var shownKey: String {
@@ -258,12 +253,6 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
             workspace: workspace, failure: String(localized: "Could not open project"),
             opening: String(localized: "Opening project"))
     }
-
-    private var machineLost: Bool {
-        MachineLost.isLost(
-            connected: workspace.session.connected, failedAttempts: workspace.session.failedAttempts,
-            problem: workspace.session.problem)
-    }
 }
 
 /// A sub-agent opened as a view of its own: its conversation, holding its chat while it shows.
@@ -293,6 +282,8 @@ private struct PadSubagentPage: View {
         .task {
             guard model == nil else { return }
             if let chat = workspace.item(subagent.chatID) { try? await workspace.ensureSession(chat) }
+            // The page went while its chat started, and nothing would release the chat after that.
+            guard !Task.isCancelled else { return }
             let session = workspace.session
             model = session.retainChat(
                 ChatModel(client: workspace.client, chatID: subagent.chatID, machineID: session.machine.id))

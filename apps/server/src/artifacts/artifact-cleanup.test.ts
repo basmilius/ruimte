@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Artifact, ArtifactKind, ArtifactVersion, ProjectNode, ProjectView } from '@ruimte/contracts';
-import { ProjectIndex } from '../projects/project-index.ts';
+import { emptyIndex } from '../projects/project-file-test-helpers.ts';
 import { cleanupProposals, pinKey, pinnedVersionsOf } from './artifact-cleanup.ts';
 
 function artifactOf(kind: ArtifactKind, count: number, artifactId = 'art-00000001'): { artifact: Artifact; versions: ArtifactVersion[] } {
@@ -44,7 +44,7 @@ describe('the pins of the projects', () => {
     const canvas = (nodes: ProjectNode[]): ProjectView => ({ kind: 'canvas', id: 'main', name: 'Main', nodes, texts: [], edges: [], layouts: [] });
 
     test('come from every artifact node pinned to a version, and keep that version out of a cleanup', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('project-1', '/work/one', {
             views: [canvas([node('a', { id: 'art-00000001', version: 'ver-00000002' }), node('b', { id: 'art-00000001' })])]
         });
