@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CanvasNode } from '@/state/canvas';
-import { VIEW_MARGIN, visibleNodeIds } from './culling';
+import { VIEW_MARGIN, visibleNodeIds } from './node-in-view';
 
 function node(id: string, x: number, y: number): CanvasNode {
     return { id, kind: 'terminal', title: id, x, y, w: 200, h: 100 };

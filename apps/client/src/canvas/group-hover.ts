@@ -11,7 +11,7 @@ export function hoveredGroup(nodes: Record<string, StackedNode>, order: readonly
         return null;
     }
 
-    // Groups stack among themselves in the order given (`canvas/stacking.ts`), so the last one holding the point is on top.
+    // Groups stack among themselves in the order given (`surface/canvas/stacking.ts`), so the last one holding the point is on top.
     return (
         order.findLast((id) => {
             const node = nodes[id];

@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import { fitNodeSize, type NodeKind, type NodeSize } from '@ruimte/contracts';
 import i18next from 'i18next';
@@ -14,6 +15,15 @@ function kindName(kind: NodeKind): string {
     return i18next.t(`shell:nodeKinds.${kind}`);
 }
 
+function showFailure(endpointId: string, kind: NodeKind, title: 'failed' | 'resetFailed', error: unknown): void {
+    useToasts.getState().show({
+        id: `node-size-${endpointId}-${kind}`,
+        kind: 'error',
+        title: i18next.t(`canvas:defaultSize.${title}`, { kind: kindName(kind) }),
+        description: messageOf(error)
+    });
+}
+
 /* A node's frame becomes what new nodes of its kind start at on the machine, and a toast says what was kept. */
 export async function makeDefaultSize(endpointId: string, kind: NodeKind, frame: NodeSize): Promise<void> {
     const size = fitNodeSize(frame);
@@ -27,12 +37,7 @@ export async function makeDefaultSize(endpointId: string, kind: NodeKind, frame:
             description: i18next.t('canvas:defaultSize.savedDescription', { machine: endpointById(endpointId)?.label ?? endpointId })
         });
     } catch (e) {
-        useToasts.getState().show({
-            id: `node-size-${endpointId}-${kind}`,
-            kind: 'error',
-            title: i18next.t('canvas:defaultSize.failed', words),
-            description: e instanceof Error ? e.message : undefined
-        });
+        showFailure(endpointId, kind, 'failed', e);
     }
 }
 
@@ -44,14 +49,6 @@ export async function setDefaultSize(endpointId: string, kind: NodeKind, size: N
     try {
         await perform('machine.setNodeSize', { endpointId, kind, size });
     } catch (e) {
-        useToasts.getState().show({
-            id: `node-size-${endpointId}-${kind}`,
-            kind: 'error',
-            title:
-                size === null
-                    ? i18next.t('canvas:defaultSize.resetFailed', { kind: kindName(kind) })
-                    : i18next.t('canvas:defaultSize.failed', { kind: kindName(kind) }),
-            description: e instanceof Error ? e.message : undefined
-        });
+        showFailure(endpointId, kind, size === null ? 'resetFailed' : 'failed', e);
     }
 }

@@ -1,6 +1,7 @@
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
 import { containsPoint, type Point, type Rect } from '@/canvas-model/math';
 import { HINT_HOT, HINT_REACH } from '@/surface/canvas/port-hints';
+import { NODE_RADIUS_PX } from '@/surface/canvas/stacking';
 
 /* Screen pixels: a handle keeps its size at every zoom, the way a port does. */
 const PILL = 36;
@@ -31,7 +32,7 @@ export interface ResizeCandidate extends Rect {
     id: string;
     /* A group is a frame under its nodes: a pointer inside one is still out on the canvas. */
     group: boolean;
-    /* Its z-index (`canvas/stacking.ts`); a card beside a node shares its owner's. */
+    /* Its z-index (`surface/canvas/stacking.ts`); a card beside a node shares its owner's. */
     stack: number;
     selected: boolean;
     /* The only edges it offers; every edge when absent. */
@@ -85,8 +86,6 @@ export function heldHandle(node: Rect & { id: string }, edge: ResizeEdge, point:
     return sideHandle(node, edge as ResizeSide, point, zoom, 1, true, true)!;
 }
 
-/* The frame's own rounding, `rounded-xl` in `NodeFrame.tsx`, in world units since the frame scales with the zoom. */
-const NODE_RADIUS = 12;
 /* Screen pixels a corner runs on along each edge past its bend. */
 const CORNER_ARM = 6;
 
@@ -109,7 +108,7 @@ export function handleRail(frame: Rect, handle: ResizeHandle, zoom: number): Han
     const y = frame.y - out;
     const width = frame.w + 2 * out;
     const height = frame.h + 2 * out;
-    const radius = Math.min(NODE_RADIUS + out, width / 2, height / 2);
+    const radius = Math.min(NODE_RADIUS_PX + out, width / 2, height / 2);
     const quarter = (Math.PI * radius) / 2;
     const across = width - 2 * radius;
     const down = height - 2 * radius;
@@ -170,7 +169,7 @@ function sideHandle(
     zoom: number,
     strength: number,
     near: boolean,
-    held = false,
+    held: boolean,
     offers: (edge: ResizeEdge) => boolean = () => true
 ): ResizeHandle | null {
     const horizontal = side === 'n' || side === 's';

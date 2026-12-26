@@ -3,7 +3,7 @@ import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { focusedCanvas } from '@/state/canvas';
 import { windowWorkspace } from '@/workspace/window';
-import { openCanvasPage, savedNodes, type CanvasPage } from '../../testing/canvas-page';
+import { openCanvasPage, pasteText, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
@@ -19,17 +19,6 @@ function surface(): HTMLElement | null {
 
 function noteNodes(): Element[] {
     return [...canvas.page.host.querySelectorAll('[data-node-id]')].filter((node) => node.getAttribute('data-node-id') !== PLAN.id);
-}
-
-/* What the platform's paste sends to what has the focus; answers whether something took it. */
-async function pasteText(target: Element, text: string): Promise<boolean> {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', text);
-    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
-    await act(async () => {
-        target.dispatchEvent(event);
-    });
-    return event.defaultPrevented;
 }
 
 beforeEach(async () => {

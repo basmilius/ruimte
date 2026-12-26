@@ -9,7 +9,7 @@ import { pool } from '@/transport';
 /*
  * The body of a node whose machine is not there: which machine, when it last answered, and what
  * can be done. It is the card the whole window shows when its own machine is lost, for one node
- * (`shell/MachineLostScreen.tsx`); the other nodes of the canvas keep working.
+ * (`machine-ui/MachineLostScreen.tsx`); the other nodes of the canvas keep working.
  */
 export function RemoteNodeOffline({
     machine,

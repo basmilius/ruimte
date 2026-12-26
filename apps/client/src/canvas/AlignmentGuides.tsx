@@ -55,26 +55,7 @@ function sameGuides(first: readonly AlignmentGuide[], second: readonly Alignment
 }
 
 function sameGaps(first: readonly GapGuide[], second: readonly GapGuide[]): boolean {
-    if (first.length !== second.length) {
-        return false;
-    }
-
-    for (let i = 0; i < first.length; i++) {
-        const left = first[i]!;
-        const right = second[i]!;
-
-        if (
-            left.axis !== right.axis ||
-            left.start !== right.start ||
-            left.end !== right.end ||
-            left.position !== right.position ||
-            left.equal !== right.equal
-        ) {
-            return false;
-        }
-    }
-
-    return true;
+    return sameGuides(first, second) && first.every((gap, i) => gap.equal === second[i]!.equal);
 }
 
 function cacheValid(cache: StationaryCache, state: Pick<CanvasState, 'nodes' | 'lines' | 'texts' | 'hidden'>, excludedKey: string): boolean {
