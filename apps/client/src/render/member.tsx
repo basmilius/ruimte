@@ -2,7 +2,6 @@ import type { ExtensionErrorCode } from '@ruimte/contracts';
 import { Component, createRef, type ReactNode } from 'react';
 import { MemberContext, OMITTED_TEXT, RENDER_OMITTED } from './member-failure';
 import { MEMBER_FAILED, RENDER_MEMBER } from './ready';
-import type { Failure } from './sources';
 
 /*
  * The boundary of one member of a scene. A member that cannot be drawn, a file of a kind the stage does not draw, one
@@ -19,10 +18,10 @@ export function Omitted({ code, reason }: { code: ExtensionErrorCode; reason?: s
     );
 }
 
-export class MemberBoundary extends Component<{ children: ReactNode }, { failure: Failure | null }> {
-    override state: { failure: Failure | null } = { failure: null };
+export class MemberBoundary extends Component<{ children: ReactNode }, { failure: ExtensionErrorCode | null }> {
+    override state: { failure: ExtensionErrorCode | null } = { failure: null };
 
-    private readonly omit: (failure: Failure) => void;
+    private readonly omit: (failure: ExtensionErrorCode) => void;
     private readonly drawn = createRef<HTMLDivElement>();
 
     constructor(props: { children: ReactNode }) {
@@ -30,17 +29,17 @@ export class MemberBoundary extends Component<{ children: ReactNode }, { failure
         this.omit = (failure) => this.setState((state) => (state.failure === null ? { failure } : state));
     }
 
-    static getDerivedStateFromError(error: unknown) {
-        return { failure: { code: 'failed', message: error instanceof Error ? error.message : String(error) } };
+    static getDerivedStateFromError() {
+        return { failure: 'failed' };
     }
 
     override componentDidMount() {
-        this.drawn.current?.addEventListener(MEMBER_FAILED, () => this.omit({ code: 'failed', message: 'Part of it could not be drawn' }));
+        this.drawn.current?.addEventListener(MEMBER_FAILED, () => this.omit('failed'));
     }
 
     override render() {
         if (this.state.failure !== null) {
-            return <Omitted code={this.state.failure.code} />;
+            return <Omitted code={this.state.failure} />;
         }
 
         return (

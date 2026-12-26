@@ -1,6 +1,8 @@
 import { RENDER_HOST_CSP_DIRECTIVES } from '@ruimte/csp';
+import { RENDER_DOCUMENT_MAX_BYTES } from '@ruimte/desktop-bridge';
 import { absoluteUrls, CSS_URL, dataUrlOf, familyName, firstSource, fontDescriptors, normalWeight } from '@/font-faces';
-import { FOREIGN_SCOPE_ATTRIBUTE } from '@/foreign-html';
+import { FOREIGN_SCOPE_ATTRIBUTE, SAFE_LINK, unwrapForms } from '@/foreign-html';
+import { RenderError } from '@/render-port/render-port';
 import { pageLayout, type PageOptions } from './page';
 import printCss from './print.css?raw';
 
@@ -10,10 +12,10 @@ import printCss from './print.css?raw';
  * along as data URLs, the CSP admits no script, and what only works on screen is left out.
  */
 
-export type SnapshotFormat = 'pdf' | 'png' | 'html';
-export type SnapshotTheme = 'light' | 'dark';
+type SnapshotFormat = 'pdf' | 'png' | 'html';
+type SnapshotTheme = 'light' | 'dark';
 
-export interface SnapshotOptions {
+interface SnapshotOptions {
     format: SnapshotFormat;
     theme: SnapshotTheme;
     page?: PageOptions;
@@ -41,27 +43,10 @@ export interface SnapshotDeps {
     fetchBlob: (url: string) => Promise<Blob>;
     canvasToDataUrl: (canvas: HTMLCanvasElement) => string;
     styleSheets: () => Iterable<CSSStyleSheet>;
-    // Null where the page has no font list: then no face is known to be in use.
-    fonts: () => Iterable<SnapshotFontFace> | null;
+    fonts: () => Iterable<SnapshotFontFace>;
     // The color of the theme's ground, for the margins of a page.
     pageBackground: (container: HTMLElement) => string;
     baseUrl: string;
-}
-
-// The most one document may weigh, the same as a file an extension may write.
-export const SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
-
-export type SnapshotErrorCode = 'limit' | 'failed';
-
-/* A snapshot that could not be made: `limit` over `SNAPSHOT_MAX_BYTES`, `failed` for a picture that would not come along. */
-export class SnapshotError extends Error {
-    readonly code: SnapshotErrorCode;
-
-    constructor(code: SnapshotErrorCode, message: string) {
-        super(message);
-        this.name = 'SnapshotError';
-        this.code = code;
-    }
 }
 
 // Gone from the copy: what runs, what loads a page of its own, what only plays on screen and what was a page's head.
@@ -96,7 +81,7 @@ const REMOVED_ELEMENTS = [
 const FORM_ATTRIBUTES = ['action', 'method', 'formaction', 'formmethod', 'formtarget', 'formenctype', 'form', 'name'];
 
 // An attribute that holds a URL a browser would follow or load.
-const URL_ATTRIBUTES = ['href', 'xlink:href', 'src', 'action', 'formaction', 'poster', 'background', 'ping', 'data'];
+const URL_ATTRIBUTES = ['href', 'xlink:href', 'src', 'poster', 'background', 'ping', 'data'];
 
 const ACTIVE_URL = /^\s*(javascript|vbscript|data\s*:\s*text\/html)/i;
 
@@ -105,7 +90,8 @@ const HOME_PATH = /(^|[\s"'(=])(file:|~\/|\/Users\/|\/home\/|\/root\/|[A-Za-z]:[
 
 /*
  * The container as a standalone document. The render stage hands in a container laid out at the page's content width,
- * in the theme it asks for, once everything in it is ready.
+ * in the theme it asks for, once everything in it is ready. Throws a `RenderError`: `limit` for a document the render
+ * window would refuse, `failed` for a picture that would not come along.
  */
 export async function snapshot(container: HTMLElement, options: SnapshotOptions, deps: Partial<SnapshotDeps> = {}): Promise<string> {
     const doc = container.ownerDocument;
@@ -142,8 +128,8 @@ export async function snapshot(container: HTMLElement, options: SnapshotOptions,
     });
 
     const bytes = new TextEncoder().encode(html).byteLength;
-    if (bytes > SNAPSHOT_MAX_BYTES) {
-        throw new SnapshotError('limit', `the document is ${bytes} bytes, more than ${SNAPSHOT_MAX_BYTES}`);
+    if (bytes > RENDER_DOCUMENT_MAX_BYTES) {
+        throw new RenderError('limit', `the document is ${bytes} bytes, more than ${RENDER_DOCUMENT_MAX_BYTES}`);
     }
     return html;
 }
@@ -170,8 +156,8 @@ function defaultDeps(doc: Document): SnapshotDeps {
             return await response.blob();
         },
         canvasToDataUrl: (canvas) => canvas.toDataURL('image/png'),
-        styleSheets: () => [...doc.styleSheets, ...(doc.adoptedStyleSheets ?? [])],
-        fonts: () => (doc.fonts === undefined ? null : (doc.fonts as unknown as Iterable<FontFace>)),
+        styleSheets: () => [...doc.styleSheets, ...doc.adoptedStyleSheets],
+        fonts: () => doc.fonts as unknown as Iterable<FontFace>,
         pageBackground: (container) => view?.getComputedStyle(container).getPropertyValue('--surface').trim() ?? '',
         baseUrl: doc.baseURI
     };
@@ -179,8 +165,8 @@ function defaultDeps(doc: Document): SnapshotDeps {
 
 function spend(budget: { bytes: number }, added: number): void {
     budget.bytes += added;
-    if (budget.bytes > SNAPSHOT_MAX_BYTES) {
-        throw new SnapshotError('limit', `what the document embeds is more than ${SNAPSHOT_MAX_BYTES} bytes`);
+    if (budget.bytes > RENDER_DOCUMENT_MAX_BYTES) {
+        throw new RenderError('limit', `what the document embeds is more than ${RENDER_DOCUMENT_MAX_BYTES} bytes`);
     }
 }
 
@@ -198,7 +184,7 @@ function mediaPairs(original: HTMLElement, copy: HTMLElement): MediaPair[] {
     const sources = [...original.querySelectorAll(selector)];
     return [...copy.querySelectorAll(selector)]
         .map((element, index) => ({ source: sources[index], copy: element }))
-        .filter((pair) => pair.source !== undefined && pair.copy.closest(REMOVED_ELEMENTS) === null);
+        .filter((pair) => pair.copy.closest(REMOVED_ELEMENTS) === null);
 }
 
 // A clone has no pixels of a canvas, so each becomes a picture of what the original drew.
@@ -213,7 +199,7 @@ function embedCanvases(pairs: MediaPair[], deps: SnapshotDeps, budget: { bytes: 
         try {
             url = deps.canvasToDataUrl(source);
         } catch (error) {
-            throw new SnapshotError('failed', `canvas-failed: ${error instanceof Error ? error.message : String(error)}`);
+            throw new RenderError('failed', `canvas-failed: ${error instanceof Error ? error.message : String(error)}`);
         }
         spend(budget, url.length);
 
@@ -227,9 +213,7 @@ function embedCanvases(pairs: MediaPair[], deps: SnapshotDeps, budget: { bytes: 
                 picture.setAttribute(name, value);
             }
         }
-        if (!picture.hasAttribute('alt')) {
-            picture.setAttribute('alt', canvas.getAttribute('aria-label') ?? '');
-        }
+        picture.setAttribute('alt', canvas.getAttribute('aria-label') ?? '');
         canvas.replaceWith(picture);
     }
 }
@@ -267,7 +251,7 @@ async function fetchAsDataUrl(url: string, deps: SnapshotDeps, budget: { bytes: 
     try {
         blob = await deps.fetchBlob(new URL(url, deps.baseUrl).href);
     } catch (error) {
-        throw new SnapshotError('failed', `${failure}: ${nameOf(url)}: ${error instanceof Error ? error.message : String(error)}`);
+        throw new RenderError('failed', `${failure}: ${nameOf(url)}: ${error instanceof Error ? error.message : String(error)}`);
     }
     // Base64 weighs four bytes for every three, and the bound is checked before the bytes are encoded.
     spend(budget, Math.ceil(blob.size / 3) * 4);
@@ -284,7 +268,7 @@ function nameOf(url: string): string {
 }
 
 /* What only works on screen leaves the copy, and nothing in it runs, loads, sends or names a local path. */
-export function cleanOwnDom(root: HTMLElement, privatePaths: readonly string[]): void {
+function cleanOwnDom(root: HTMLElement, privatePaths: readonly string[]): void {
     for (const link of [...root.querySelectorAll('button[data-file-path]')]) {
         link.replaceWith(...link.childNodes);
     }
@@ -293,20 +277,7 @@ export function cleanOwnDom(root: HTMLElement, privatePaths: readonly string[]):
         element.remove();
     }
 
-    // A form's content stays as content; only the form goes.
-    for (const form of [...root.querySelectorAll('form')]) {
-        form.replaceWith(...form.childNodes);
-    }
-
-    // A checkbox of a task list stays as a mark on paper; any other input has nothing to show there.
-    for (const input of [...root.querySelectorAll('input')]) {
-        const type = (input.getAttribute('type') ?? 'text').toLowerCase();
-        if (type === 'checkbox' || type === 'radio') {
-            input.setAttribute('disabled', '');
-        } else {
-            input.remove();
-        }
-    }
+    unwrapForms(root);
 
     // A folded section prints open, or its content would be missing from the page.
     for (const details of [...root.querySelectorAll('details')]) {
@@ -333,7 +304,7 @@ function cleanAttributes(element: Element, privatePaths: readonly string[]): voi
         }
 
         // A link goes only somewhere a reader of the document can follow: the web, a mail or a place in the document.
-        if (lower === 'href' && element.localName === 'a' && !/^(https?:|mailto:|#)/i.test(value.trim())) {
+        if (lower === 'href' && element.localName === 'a' && !SAFE_LINK.test(value.trim())) {
             element.removeAttribute(name);
             continue;
         }
@@ -384,7 +355,7 @@ function carriedUrls(cssText: string): string {
 /*
  * The client's own rules, as one text. A sheet from another origin keeps its rules to itself and is left out, an
  * imported sheet comes in place, and a relative URL becomes absolute against the sheet it came from. Of the fonts only
- * the loaded faces come along, as data URLs, since an absolute URL does not load in a print window under `bun dev`.
+ * the loaded faces come along, as data URLs, since the render window loads nothing else.
  */
 async function collectCss(container: HTMLElement, deps: SnapshotDeps, format: SnapshotFormat, budget: { bytes: number }): Promise<string> {
     const loaded = loadedFaces(deps.fonts());
@@ -408,7 +379,7 @@ async function sheetText(
     fallbackBase: string,
     deps: SnapshotDeps,
     format: SnapshotFormat,
-    loaded: LoadedFaces,
+    loaded: Set<string>,
     budget: { bytes: number }
 ): Promise<string> {
     let rules: CSSRuleList;
@@ -424,7 +395,7 @@ async function sheetText(
         const imported = (rule as Partial<CSSImportRule>).styleSheet;
         if (imported !== undefined && imported !== null) {
             const text = await sheetText(imported, base, deps, format, loaded, budget);
-            const media = (rule as CSSImportRule).media?.mediaText ?? '';
+            const media = (rule as CSSImportRule).media.mediaText;
             parts.push(media === '' || media === 'all' ? text : `@media ${media} {\n${text}\n}`);
             continue;
         }
@@ -439,17 +410,12 @@ async function sheetText(
     return parts.filter((part) => part !== '').join('\n');
 }
 
-type LoadedFaces = Set<string> | null;
-
 function faceKey(family: string, style: string, weight: string, unicodeRange: string): string {
     const range = unicodeRange.toLowerCase().replace(/\s+/g, '');
     return [familyName(family), (style.trim() || 'normal').toLowerCase(), normalWeight(weight), range === '' || range === 'u+0-10ffff' ? '*' : range].join('|');
 }
 
-function loadedFaces(fonts: Iterable<SnapshotFontFace> | null): LoadedFaces {
-    if (fonts === null) {
-        return null;
-    }
+function loadedFaces(fonts: Iterable<SnapshotFontFace>): Set<string> {
     const keys = new Set<string>();
     for (const face of fonts) {
         if (face.status === 'loaded') {
@@ -463,16 +429,13 @@ function loadedFaces(fonts: Iterable<SnapshotFontFace> | null): LoadedFaces {
  * One `@font-face` of the client's: a loaded face comes along with its first source as a data URL, and a face nothing
  * used is left out. A face that cannot be fetched keeps its absolute URL for a print or a capture: the render window
  * loads only data URLs, so the face fails there and the render answers `failed` instead of printing in a fallback font.
- * A saved file leaves it out. Without a font list nothing is known to be loaded.
+ * A saved file leaves it out.
  */
-async function fontFaceText(ruleText: string, deps: SnapshotDeps, format: SnapshotFormat, loaded: LoadedFaces, budget: { bytes: number }): Promise<string> {
+async function fontFaceText(ruleText: string, deps: SnapshotDeps, format: SnapshotFormat, loaded: Set<string>, budget: { bytes: number }): Promise<string> {
     const descriptors = fontDescriptors(ruleText);
     const get = (name: string) => descriptors.find(([key]) => key === name)?.[1] ?? '';
     const key = faceKey(get('font-family'), get('font-style'), get('font-weight'), get('unicode-range'));
 
-    if (loaded === null) {
-        return format === 'html' ? '' : ruleText;
-    }
     if (!loaded.has(key)) {
         return '';
     }
@@ -489,7 +452,7 @@ async function fontFaceText(ruleText: string, deps: SnapshotDeps, format: Snapsh
     try {
         embedded = await fetchAsDataUrl(source.url, deps, budget, 'font-failed');
     } catch (error) {
-        if (error instanceof SnapshotError && error.code === 'limit') {
+        if (error instanceof RenderError && error.code === 'limit') {
             throw error;
         }
         return format === 'html' ? '' : ruleText;

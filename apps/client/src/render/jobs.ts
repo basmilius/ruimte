@@ -1,6 +1,7 @@
 import { RENDER_WAITING_MAX } from '@ruimte/contracts';
-import { RenderError, type StageRequest } from '@/render-port/render-port';
-import { containerPage, pageClock, RENDER_DEADLINE_MS, RENDER_PENDING, waitUntilReady, type ReadyClock } from './ready';
+import { createListeners } from '@/listeners';
+import { RenderError, type RenderClock, type StageRequest } from '@/render-port/render-port';
+import { containerPage, pageClock, RENDER_DEADLINE_MS, RENDER_PENDING, waitUntilReady } from './ready';
 import type { StageSources } from './sources';
 
 /*
@@ -22,17 +23,13 @@ let stages = 0;
 // The running render and those waiting behind it, and the turn the next one waits for.
 let renders = 0;
 let turn: Promise<void> = Promise.resolve();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
+
+export const subscribeJobs = listeners.subscribe;
 
 function setJobs(next: readonly Job[]): void {
     jobs = next;
-    listeners.forEach((listener) => listener());
-}
-
-export function subscribeJobs(listener: () => void): () => void {
-    listeners.add(listener);
-
-    return () => listeners.delete(listener);
+    listeners.notify();
 }
 
 export function stagedJobs(): readonly Job[] {
@@ -128,11 +125,11 @@ export async function renderOnStage<Value>(request: StageRequest, take: (contain
 }
 
 /* One picture or font that never answers would otherwise hold the stage, and every render after it, for good. */
-async function withinDeadline<Value>(work: Value | Promise<Value>, clock: ReadyClock, deadlineMs: number): Promise<Value> {
+async function withinDeadline<Value>(work: Value | Promise<Value>, clock: RenderClock): Promise<Value> {
     const expired = Promise.withResolvers<never>();
     const timer = clock.setTimeout(
-        () => expired.reject(new RenderError('timeout', `The document was not taken within ${Math.round(deadlineMs / 1000)} s`)),
-        deadlineMs
+        () => expired.reject(new RenderError('timeout', `The document was not taken within ${RENDER_DEADLINE_MS / 1000} s`)),
+        RENDER_DEADLINE_MS
     );
 
     try {
@@ -150,9 +147,9 @@ async function drawn<Value>(request: StageRequest, take: (container: HTMLElement
     setJobs([...jobs, job]);
 
     try {
-        await waitUntilReady(containerPage(container), request.clock ?? pageClock(), request.deadlineMs);
+        await waitUntilReady(containerPage(container), request.clock ?? pageClock());
 
-        return await withinDeadline(take(container), request.clock ?? pageClock(), request.deadlineMs ?? RENDER_DEADLINE_MS);
+        return await withinDeadline(take(container), request.clock ?? pageClock());
     } finally {
         setJobs(jobs.filter((each) => each !== job));
         host.remove();

@@ -58,7 +58,8 @@ const DROPPED_ATTRIBUTES = new Set([
     'http-equiv'
 ]);
 
-const SAFE_LINK = /^(https?:|mailto:|#)/i;
+/* Where a link may lead: the web, a mail or a place in the document. */
+export const SAFE_LINK = /^(https?:|mailto:|#)/i;
 const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+[;,]/i;
 
 /*
@@ -203,6 +204,23 @@ function serialized(parsed: Document): string {
     return [...headStyles, parsed.body.innerHTML].join('\n');
 }
 
+/* A form leaves its content behind, a checkbox or radio stays as a mark, and any other input goes. */
+export function unwrapForms(root: ParentNode): void {
+    for (const form of [...root.querySelectorAll('form')]) {
+        form.replaceWith(...form.childNodes);
+    }
+
+    for (const input of [...root.querySelectorAll('input')]) {
+        const type = (input.getAttribute('type') ?? 'text').toLowerCase();
+
+        if (type === 'checkbox' || type === 'radio') {
+            input.setAttribute('disabled', '');
+        } else {
+            input.remove();
+        }
+    }
+}
+
 // Parsed by `DOMParser`, whose document has no window: no script runs and no picture loads while it is cleaned.
 function cleanForeignDocument(html: string): Document {
     const parsed = new DOMParser().parseFromString(html, 'text/html');
@@ -210,17 +228,9 @@ function cleanForeignDocument(html: string): Document {
     for (const element of [...parsed.querySelectorAll(REMOVED_ELEMENTS)]) {
         element.remove();
     }
-    for (const form of [...parsed.querySelectorAll('form')]) {
-        form.replaceWith(...form.childNodes);
-    }
-    for (const input of [...parsed.querySelectorAll('input')]) {
-        const type = (input.getAttribute('type') ?? 'text').toLowerCase();
-        if (type === 'checkbox' || type === 'radio') {
-            input.setAttribute('disabled', '');
-        } else {
-            input.remove();
-        }
-    }
+
+    unwrapForms(parsed);
+
     for (const style of [...parsed.querySelectorAll('style')]) {
         style.textContent = sanitizeForeignCss(style.textContent ?? '');
     }

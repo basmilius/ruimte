@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { RenderError } from '@/render-port/render-port';
-import { waitUntilReady, type ReadyClock, type ReadyInspection, type ReadyPage } from './ready';
+import { RenderError, type RenderClock } from '@/render-port/render-port';
+import { settleAll } from '../../testing/settle';
+import { waitUntilReady, type ReadyInspection, type ReadyPage } from './ready';
 
 /* Time that moves only when the test says so, with frames the test hands out or none at all. */
-class FakeClock implements ReadyClock {
+class FakeClock implements RenderClock {
     time = 0;
     private nextId = 1;
     private readonly timers = new Map<number, { at: number; run: () => void }>();
@@ -42,7 +43,7 @@ class FakeClock implements ReadyClock {
 
         this.frames.clear();
         due.forEach((run) => run());
-        await settle();
+        await settleAll();
     }
 
     async advance(ms: number): Promise<void> {
@@ -58,17 +59,11 @@ class FakeClock implements ReadyClock {
             this.timers.delete(id);
             this.time = next.at;
             next.run();
-            await settle();
+            await settleAll();
         }
 
         this.time = end;
-        await settle();
-    }
-}
-
-async function settle(): Promise<void> {
-    for (let i = 0; i < 20; i += 1) {
-        await Promise.resolve();
+        await settleAll();
     }
 }
 
@@ -124,7 +119,7 @@ describe('waiting until what was rendered settled', () => {
         const page = new FakePage();
         const wait = outcome(waitUntilReady(page, clock, 1000));
 
-        await settle();
+        await settleAll();
         await clock.frame();
         expect(wait.done).toBe(false);
 
@@ -164,7 +159,7 @@ describe('waiting until what was rendered settled', () => {
 
         await clock.advance(200);
         page.change({ pending: [] });
-        await settle();
+        await settleAll();
         await clock.frame();
         await clock.frame();
 
@@ -176,7 +171,7 @@ describe('waiting until what was rendered settled', () => {
         const page = new FakePage();
         const wait = outcome(waitUntilReady(page, clock, 1000));
 
-        await settle();
+        await settleAll();
         await clock.frame();
         page.change();
         await clock.frame();
@@ -208,7 +203,7 @@ describe('waiting until what was rendered settled', () => {
 
         const wait = outcome(waitUntilReady(page, clock, 1000));
 
-        await settle();
+        await settleAll();
         expect(wait.error).toMatchObject({ code: 'outside-project', message: '../secret.png is outside the project' });
         expect(page.watching()).toBe(0);
     });
@@ -221,7 +216,7 @@ describe('waiting until what was rendered settled', () => {
 
         const wait = outcome(waitUntilReady(page, clock, 1000));
 
-        await settle();
+        await settleAll();
         expect(wait.error).toMatchObject({ code: 'failed', message: 'An image could not be shown' });
     });
 
@@ -230,7 +225,7 @@ describe('waiting until what was rendered settled', () => {
         const page = new FakePage();
         const wait = outcome(waitUntilReady(page, clock, 1000));
 
-        await settle();
+        await settleAll();
         await clock.advance(100);
         expect(wait.done).toBe(false);
 
@@ -256,7 +251,7 @@ describe('waiting until what was rendered settled', () => {
         expect(asked).toEqual([]);
 
         page.change({ pending: [] });
-        await settle();
+        await settleAll();
         await clock.frame();
         await clock.frame();
 
