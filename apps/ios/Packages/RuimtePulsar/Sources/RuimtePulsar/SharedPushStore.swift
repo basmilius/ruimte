@@ -15,14 +15,9 @@ public struct SharedPushStore: Sendable {
     public static let group = "group.app.ruimte.mobile"
     private let accessGroup: String
     private let suiteName: String
-    public init(accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "RuimtePushKeychainGroup") as? String)
-        throws
-    {
-        try self.init(accessGroup: accessGroup, suiteName: Self.group)
-    }
     public init(
         accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "RuimtePushKeychainGroup") as? String,
-        suiteName: String
+        suiteName: String = SharedPushStore.group
     )
         throws
     {

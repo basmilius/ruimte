@@ -78,7 +78,7 @@ public enum JSONValue: Codable, Sendable, Equatable {
         return JSONValue(serialized: object)
     }
 
-    /// U+FEFF as UTF-8 or as a `﻿` escape in any case.
+    /// U+FEFF as UTF-8 or as a `\ufeff` escape in any case.
     static func holdsByteOrderMark(_ data: Data) -> Bool {
         data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
             var index = 0
@@ -213,12 +213,6 @@ public enum WireSchema {
     /// static `let` initializes once under a lock, so a validation that comes first waits for this load.
     public static func preload() {
         Task.detached(priority: .userInitiated) { _ = schemas }
-    }
-
-    /// The generated schema of `name`, for a choice the app offers from what the wire takes, such as the languages of
-    /// `voice.start`, so the two never drift apart.
-    public static func schema(_ name: String) -> JSONValue? {
-        try? schemas.get()[name]
     }
 
     /// Every generated schema by name, for tests that hold what the app implements to what the schemas stamp.
@@ -486,8 +480,8 @@ public enum WireSchema {
             && property["x-project-entry"] == nil
     }
 
-    private static func projectEntry(_ input: JSONValue, metadata: JSONValue?) throws -> JSONValue {
-        guard let metadata, var entry = input.objectValue else { return input }
+    private static func projectEntry(_ input: JSONValue, metadata: JSONValue) throws -> JSONValue {
+        guard var entry = input.objectValue else { return input }
         let isNode = metadata["node"] == .bool(true)
         if entry["kind"] == .string("unknown"), var raw = entry["raw"]?.objectValue {
             if isNode {

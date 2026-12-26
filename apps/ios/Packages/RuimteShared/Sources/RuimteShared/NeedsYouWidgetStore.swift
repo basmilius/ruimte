@@ -54,8 +54,6 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
         self.workingByMachine = workingByMachine
     }
 
-    public var projects: Int { Set(items.map { "\($0.machineID):\($0.projectID)" }).count }
-
     /// Whether two snapshots say the same, whenever each was taken.
     public func says(_ other: NeedsYouWidgetSnapshot) -> Bool {
         items == other.items && working == other.working && workingProjects == other.workingProjects

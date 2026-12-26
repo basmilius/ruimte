@@ -16,14 +16,10 @@ import Testing
     }
 }
 
-@Test func everyAccentHasAPaperAndTheOldSheetsKeepTheirValues() {
+/// `note-paper.test.ts` in the client holds the colors of these papers to the desktop's.
+@Test func everyAccentHasAPaperAndANoteWithoutOneIsYellow() {
     #expect(RuimteColors.nodeAccentNames.count == 17)
     #expect(Set(RuimteColors.nodeAccentNames) == Set(RuimteColors.nodeAccents.keys))
     #expect(Set(RuimteColors.notePapers.keys) == Set(RuimteColors.nodeAccentNames + ["neutral"]))
-    #expect(RuimteColors.notePapers["yellow"] == RuimteColorToken(light: 0xfff3bf, dark: 0x3b3416))
-    #expect(RuimteColors.notePapers["green"] == RuimteColorToken(light: 0xdcf5e3, dark: 0x173a25))
-    #expect(RuimteColors.notePapers["blue"] == RuimteColorToken(light: 0xdbe9ff, dark: 0x182f4b))
-    #expect(RuimteColors.notePapers["pink"] == RuimteColorToken(light: 0xfde2ea, dark: 0x43212c))
-    #expect(RuimteColors.notePapers["neutral"] == RuimteColorToken(light: 0xececef, dark: 0x26262d))
     #expect(RuimteColors.notePaperToken(accent: nil, color: nil) == RuimteColors.notePapers["yellow"])
 }

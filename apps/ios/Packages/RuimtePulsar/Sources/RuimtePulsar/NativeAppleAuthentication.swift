@@ -10,10 +10,14 @@ enum NativeAppleLoginError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unavailable: String(localized: "Apple sign-in is not available right now. Try again later or sign in with GitHub.", bundle: .module)
+        case .unavailable:
+            String(
+                localized: "Apple sign-in is not available right now. Try again later or sign in with GitHub.",
+                bundle: .module)
         case .expired: String(localized: "This Apple sign-in expired. Try again.", bundle: .module)
         case .invalidCredential: String(localized: "Apple did not finish the sign-in. Try again.", bundle: .module)
-        case .wrongState: String(localized: "Apple's response does not belong to this sign-in. Try again.", bundle: .module)
+        case .wrongState:
+            String(localized: "Apple's response does not belong to this sign-in. Try again.", bundle: .module)
         }
     }
 }
@@ -38,7 +42,8 @@ struct NativeAppleCredential: Sendable {
 
     private var displayName: String? {
         guard let fullName else { return nil }
-        let name = PersonNameComponentsFormatter().string(from: fullName).trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = PersonNameComponentsFormatter().string(from: fullName).trimmingCharacters(
+            in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : String(name.prefix(100))
     }
 }
@@ -67,14 +72,13 @@ final class NativeAppleSignIn {
             return try await operation.perform(onCancelledResult: { await vault.discard(accessToken: $0.accessToken) })
             {
                 let pkce = try PKCELogin()
-                let challenge = try validatedAppleValue(await client.startApple(.init(codeChallenge: pkce.challenge)))
+                let challenge = try await client.startApple(.init(codeChallenge: pkce.challenge))
                 try Task.checkCancellation()
                 guard challenge.expiresAt > self.now() else { throw NativeAppleLoginError.expired }
                 let credential = try await self.authorize(challenge)
                 try Task.checkCancellation()
                 guard challenge.expiresAt > self.now() else { throw NativeAppleLoginError.expired }
-                let result = try validatedAppleValue(
-                    await client.completeApple(credential.payload(for: challenge.attempt)))
+                let result = try await client.completeApple(credential.payload(for: challenge.attempt))
                 try Task.checkCancellation()
                 return try await vault.exchange(
                     SessionLoginCode(

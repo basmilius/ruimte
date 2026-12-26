@@ -69,7 +69,7 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
         await model.refresh()
         #expect(try node("Stat", in: model)["props"]?["value"] == .number(2))
         #expect(model.liveState(sourceID: statID) == .stale)
-        #expect(model.readAt == 1_000)
+        #expect(model.lastReadAt["$status"] == 1_000)
     }
 
     @Test func aReadTheDaemonNeverTriedChangesNothingWhileAValueStands() async throws {
@@ -157,8 +157,6 @@ private actor UiRequestRecorder {
 }
 
 @MainActor struct UiBlockModelTests {
-    private func block(_ name: String) throws -> JSONValue { try parityBlock(name) }
-
     private func block(_ index: Int) throws -> JSONValue {
         try #require(parityFixtures()[index]["request"]?["block"])
     }
@@ -247,7 +245,7 @@ private actor UiRequestRecorder {
 
     @Test func aCanceledEvaluationLeavesTheBlockReadable() async throws {
         let recorder = UiRequestRecorder()
-        let block = try block("local input")
+        let block = try parityBlock("local input")
         let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, request: recorder.request)
         let update = Task { await model.update(block: block) }
         update.cancel()
@@ -260,7 +258,7 @@ private actor UiRequestRecorder {
 
     @Test func twoFastTogglesBothLand() async throws {
         let recorder = UiRequestRecorder()
-        let block = try block("values and change")
+        let block = try parityBlock("values and change")
         let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, request: recorder.request)
         await model.update(block: block)
         let checklist = try #require(model.nodes.first { $0["type"] == .string("Checklist") }?["id"]?.stringValue)
@@ -279,7 +277,7 @@ private actor UiRequestRecorder {
 
     @Test func aButtonChangesLocalValues() async throws {
         let recorder = UiRequestRecorder()
-        let block = try block("button action")
+        let block = try parityBlock("button action")
         let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, request: recorder.request)
         await model.update(block: block)
         let button = try #require(model.nodes.first { $0["type"] == .string("Button") }?["id"]?.stringValue)
@@ -292,7 +290,7 @@ private actor UiRequestRecorder {
 
     @Test func aChangedInputReadsAgainSoonInDeclarationOrder() async throws {
         let recorder = UiRequestRecorder()
-        let block = try block("live input")
+        let block = try parityBlock("live input")
         let model = UiBlockModel(
             chatID: "chat", itemID: "item", block: block, inputSettle: .zero, request: recorder.request)
         await model.update(block: block)

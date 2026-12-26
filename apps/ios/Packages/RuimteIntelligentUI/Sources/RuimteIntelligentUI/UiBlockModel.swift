@@ -11,16 +11,16 @@ public enum UiLiveNodeState: Sendable, Equatable {
 public final class UiBlockModel {
     public typealias Request = @MainActor @Sendable (WireRequest, JSONValue) async throws -> JSONValue
     public private(set) var block: JSONValue
-    public private(set) var result: JSONValue = .object([:])
-    public private(set) var values: JSONValue = .object([:])
+    private(set) var result: JSONValue = .object([:])
+    private(set) var values: JSONValue = .object([:])
     public private(set) var readings: [String: JSONValue] = [:]
     public private(set) var answer: JSONValue?
     public private(set) var sending = false
     public private(set) var reading = false
     public private(set) var error: String?
     public private(set) var failedChoiceID: String?
-    public private(set) var connected = false
-    public private(set) var queryInputsDirty = false
+    private(set) var connected = false
+    private(set) var queryInputsDirty = false
     public private(set) var resolvedLinks: [String: JSONValue] = [:]
     /// What the machine read for each open Diff, by node id, dropped with the links when an input changes the block.
     public private(set) var diffs: [String: JSONValue] = [:]
@@ -70,12 +70,9 @@ public final class UiBlockModel {
     public var nodes: [JSONValue] { result["nodes"]?.arrayValue ?? [] }
 
     /// The queries each written node reads, by node id, as `uiNodeQueries` in `@adecore/intelligent-ui` names them.
-    public var nodeQueries: [String: [String]] {
+    var nodeQueries: [String: [String]] {
         (result["nodeQueries"]?.objectValue ?? [:]).mapValues { $0.arrayValue?.compactMap(\.stringValue) ?? [] }
     }
-
-    /// The oldest of the last successful reads, which the footer says the value on screen is from.
-    public var readAt: Double? { queries.keys.compactMap { lastReadAt[$0] }.min() }
 
     /// Nil for a node that reads no live data; `stale` while a failed or refused read left its last value.
     public func liveState(sourceID: String) -> UiLiveNodeState? {
