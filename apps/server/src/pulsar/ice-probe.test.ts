@@ -99,7 +99,11 @@ describe('probing a server', () => {
 
     test('a relay that is full says so in its own words, on one line', async () => {
         const { open } = fakeTurn({ full: 'Allocation Bandwidth\r\n Quota Reached' });
-        expect(await probeTarget(TURN, open)).toMatchObject({ outcome: 'refused', error: 'Allocate answered 486 Allocation Bandwidth Quota Reached' });
+        expect(await probeTarget(TURN, open)).toMatchObject({
+            outcome: 'refused',
+            code: 486,
+            error: 'Allocate answered 486 Allocation Bandwidth Quota Reached'
+        });
     });
 
     test('a STUN server is asked for a binding', async () => {

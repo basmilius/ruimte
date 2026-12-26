@@ -17,7 +17,7 @@ const MINUTE_MS = 60_000;
 export const RETRY_PAUSES_MS = [1, 5, 15, 30].map((minutes) => minutes * MINUTE_MS);
 
 // A refusal passes on the relay's side, which no event tells this machine about.
-const RETRIED_CAUSES: ReadonlySet<string> = new Set<ReachCause>(['turn-refused']);
+const RETRIED_CAUSES: ReadonlySet<string> = new Set<ReachCause>(['turn-refused', 'turn-full']);
 
 export interface ReachCheckerOptions {
     broker(): ReachFacts['broker'];

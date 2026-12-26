@@ -1838,6 +1838,10 @@
                     "problem": "De relay weigert de machine, dus apparaten op sommige netwerken kunnen niet verbinden.",
                     "fix": "Beheer je de verbindingsdienst zelf, geef hem dan het geheim dat de relay verwacht. Probeer het bij de standaarddienst later opnieuw."
                 },
+                "turnFull": {
+                    "problem": "De relay is nu vol, dus apparaten op sommige netwerken komen er misschien niet door.",
+                    "fix": "De machine probeert het vanzelf opnieuw."
+                },
                 "udpBlocked": {
                     "problem": "Dit netwerk blokkeert de directe route, dus elke verbinding gaat via de relay en is trager.",
                     "fix": "Sta uitgaand UDP toe op dit netwerk, in elk geval naar poort 3478."

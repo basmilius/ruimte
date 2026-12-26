@@ -14,6 +14,7 @@ const REACH_CAUSES = [
     'no-relay',
     'turn-unreachable',
     'turn-refused',
+    'turn-full',
     'udp-blocked',
     'vpn-blocks-udp',
     'blocked',
@@ -35,7 +36,9 @@ export const ReachProbeSchema = z.object({
     // `refused`: the server answered and would not do it, such as TURN credentials it did not take.
     outcome: ReachProbeOutcomeSchema,
     // What went wrong in a line, for `ruimte status --json`; absent when it worked.
-    error: z.string().optional()
+    error: z.string().optional(),
+    // The STUN error code of a refusal, which tells a full relay from credentials it did not take; absent from an older machine.
+    code: z.number().int().optional()
 });
 export type ReachProbe = z.infer<typeof ReachProbeSchema>;
 

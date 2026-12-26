@@ -38,6 +38,13 @@ describe('the reach row', () => {
         expect(text.fix).toContain('blocks broker.ruimte.app.');
     });
 
+    test('a full relay says it passes, with nothing for a person to set right', () => {
+        expect(reachText(check({ cause: 'turn-full', severity: 'limited' }))).toEqual({
+            problem: 'The relay is full right now, so devices on some networks may not get through.',
+            fix: 'The machine tries again by itself.'
+        });
+    });
+
     test('a cause a newer machine names is told as it is, without a fix', () => {
         expect(reachText(check({ cause: 'carrier-pigeon', severity: 'limited' }))).toEqual({
             problem: 'The machine reports a problem this version of Ruimte does not know: carrier-pigeon.',

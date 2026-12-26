@@ -5,6 +5,9 @@ interface ReachVerdict {
     severity: ReachSeverity;
 }
 
+// A quota that is used up and a server out of capacity (RFC 8656, 15), which pass without anyone changing a setting.
+const FULL_CODES: ReadonlySet<number | undefined> = new Set([486, 508]);
+
 function works(probes: readonly ReachProbe[]): boolean {
     return probes.some((probe) => probe.outcome === 'ok');
 }
@@ -12,6 +15,13 @@ function works(probes: readonly ReachProbe[]): boolean {
 // A server that answered, even with a refusal, proves the packets got out and back.
 function answered(probes: readonly ReachProbe[]): boolean {
     return probes.some((probe) => probe.outcome !== 'unreachable');
+}
+
+// One server that refuses for another reason needs a person, so it outweighs the full ones.
+function refusalOf(turn: readonly ReachProbe[]): ReachCause {
+    const refused = turn.filter((probe) => probe.outcome === 'refused');
+
+    return refused.every((probe) => FULL_CODES.has(probe.code)) ? 'turn-full' : 'turn-refused';
 }
 
 /*
@@ -37,7 +47,7 @@ export function classifyReach(facts: ReachFacts): ReachVerdict {
             return { cause: facts.tunnel === null ? 'udp-blocked' : 'vpn-blocks-udp', severity: 'relayed' };
         }
         if (answered(streamTurn)) {
-            return { cause: 'turn-refused', severity: 'unreachable' };
+            return { cause: refusalOf(streamTurn), severity: 'unreachable' };
         }
         return { cause: facts.tunnel === null ? 'blocked' : 'vpn-blocks-udp', severity: 'unreachable' };
     }
@@ -45,7 +55,7 @@ export function classifyReach(facts: ReachFacts): ReachVerdict {
         return { cause: 'no-relay', severity: 'limited' };
     }
     if (!works(turn)) {
-        return { cause: answered(turn) ? 'turn-refused' : 'turn-unreachable', severity: 'limited' };
+        return { cause: answered(turn) ? refusalOf(turn) : 'turn-unreachable', severity: 'limited' };
     }
     if (facts.lanDoor.wanted && !facts.lanDoor.listening) {
         return { cause: 'lan-door-down', severity: 'limited' };
@@ -83,6 +93,11 @@ export function reachAdvice(cause: string, facts: ReachFacts): { problem: string
                 problem:
                     'The relay (TURN) server answers but does not take the credentials the broker gave, so a device behind a strict NAT or firewall cannot connect.',
                 fix: 'Whoever runs the broker has to give it the secret its relay expects; on the default broker, try again later.'
+            };
+        case 'turn-full':
+            return {
+                problem: 'The relay is full right now, so a device behind a strict NAT or firewall may not get through.',
+                fix: 'This machine tries again by itself.'
             };
         case 'udp-blocked':
             return {

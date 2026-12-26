@@ -212,12 +212,13 @@ function textOf(value: Uint8Array | null): string | null {
     return value === null ? null : new TextDecoder().decode(value);
 }
 
-type Outcome = Pick<ReachProbe, 'outcome' | 'error'>;
+type Outcome = Pick<ReachProbe, 'outcome' | 'error' | 'code'>;
 
 function refusal(request: string, answer: StunMessage): Outcome {
+    const code = errorCodeOf(answer);
     const reason = errorReasonOf(answer);
 
-    return { outcome: 'refused', error: `${request} answered ${errorCodeOf(answer)}${reason === '' ? '' : ` ${reason}`}` };
+    return { outcome: 'refused', code, error: `${request} answered ${code}${reason === '' ? '' : ` ${reason}`}` };
 }
 
 async function bind(exchange: StunExchange): Promise<Outcome> {

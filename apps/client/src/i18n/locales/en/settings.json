@@ -1838,6 +1838,10 @@
                     "problem": "The relay refuses the machine, so devices on some networks cannot connect.",
                     "fix": "If you run the connection service yourself, give it the secret its relay expects. On the default one, try again later."
                 },
+                "turnFull": {
+                    "problem": "The relay is full right now, so devices on some networks may not get through.",
+                    "fix": "The machine tries again by itself."
+                },
                 "udpBlocked": {
                     "problem": "This network blocks the direct route, so every connection goes through the relay and is slower.",
                     "fix": "Allow outgoing UDP on this network, at least to port 3478."
