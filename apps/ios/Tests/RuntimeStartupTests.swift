@@ -38,6 +38,22 @@ final class RuntimeStartupTests: XCTestCase {
         XCTAssertFalse(fixture.runtime.loading)
     }
 
+    @MainActor func testRetryAsksForTheWaysToSignInAfterSigningOut() async throws {
+        let fixture = try RuntimeStartupFixture(providerFailure: true)
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertTrue(fixture.runtime.machinesLoaded)
+        await fixture.runtime.signOut()
+        XCTAssertFalse(fixture.runtime.machinesLoaded)
+        await fixture.probe.recoverProviders()
+
+        await fixture.runtime.retryProviders()
+
+        XCTAssertEqual(fixture.runtime.providers, [.apple, .github])
+        XCTAssertNil(fixture.runtime.problem)
+    }
+
     @MainActor func testSignOutCancelsStartupWithoutAllowingItsLateMachineListToRestoreTheAccount() async throws {
         let fixture = try RuntimeStartupFixture()
         defer { fixture.close() }
@@ -131,6 +147,45 @@ final class NotificationSyncTests: XCTestCase {
         XCTAssertTrue(link.sent.isEmpty)
     }
 
+    @MainActor func testAChoiceMadeWhileAMachineAnswersStandsOverWhatThatMachineDoes() async throws {
+        for chosenBefore in [true, false] {
+            let connections = MachineConnections(scheduler: NotificationSyncScheduler(), monitorPaths: false)
+            let fixture = try NotificationSyncFixture(enabled: false, connections: connections)
+            defer { fixture.close() }
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: fixture.domain))
+            defaults.set(false, forKey: "ruimte.push.activities")
+            if chosenBefore { NotificationPreferences().save(defaults) }
+            let machine = Machine(
+                id: fixture.domain, name: "Studio", icon: nil,
+                publicKey: String(repeating: "A", count: 43), brokerUrl: "wss://broker.test", lastSeenAt: nil)
+            fixture.runtime.machines = [machine]
+            let coordinator = fixture.runtime.notifications
+            let session = fixture.runtime.session(for: machine)
+            let reply = NotificationPreferencesReply { coordinator.preferences.notify = [.turn] }
+            session.rpc = reply.client
+            defer { reply.client.shutdown() }
+            connections.setScene("notification-preferences", foreground: true)
+            var link: NotificationSyncLink?
+            let holder = connections.hold(
+                machineID: machine.id,
+                open: { events in
+                    let opened = NotificationSyncLink(events: events)
+                    link = opened
+                    return opened
+                }, events: LinkEvents(opened: {}, message: { _ in }, closed: { _ in }))
+            defer { holder.release() }
+            link?.events.opened()
+            session.retain()
+            defer { session.release() }
+            await waitForNativeState { session.connected }
+
+            await coordinator.readPreferences()
+
+            XCTAssertTrue(reply.answered)
+            XCTAssertEqual(coordinator.preferences.notify, [.turn])
+        }
+    }
+
     @MainActor func testSynchronizationUsesOnlyItsRuntimeDefaultsAndPushStore() async throws {
         let standardBefore = UserDefaults.standard.dictionaryRepresentation().filter {
             $0.key.hasPrefix("ruimte.push.")
@@ -213,6 +268,30 @@ private final class NotificationSyncFixture {
     init(events: LinkEvents) { self.events = events }
     func send(_ text: String) throws { sent.append(text) }
     func close() {}
+}
+
+/// A machine that answers `push.preferences` alone, after what a person does in the meantime.
+@MainActor private final class NotificationPreferencesReply {
+    private let meanwhile: () -> Void
+    private(set) var answered = false
+    lazy var client = MachineClient(send: { [weak self] text in try self?.receive(text) }, connected: true)
+
+    init(meanwhile: @escaping () -> Void) { self.meanwhile = meanwhile }
+
+    private func receive(_ text: String) throws {
+        let frame = try JSONValue.decode(Data(text.utf8))
+        guard frame["type"] == .string(WireRequest.pushPreferences.rawValue) else { return }
+        meanwhile()
+        answered = true
+        let reply = JSONValue.object([
+            "id": frame["id"] ?? .null, "ok": .bool(true),
+            "result": .object([
+                "subscribed": .bool(true), "approvals": .bool(true), "notify": .array([.string("needs-you")]),
+                "projects": .array([]),
+            ]),
+        ])
+        client.receive(String(decoding: try reply.encoded(), as: UTF8.self))
+    }
 }
 
 private actor NotificationSyncProbe {
@@ -317,7 +396,7 @@ private final class RuntimeStartupStore: SessionStore {
 }
 
 private actor RuntimeStartupProbe {
-    private let providerFailure: Bool
+    private var providerFailure: Bool
     private var providerCalls = 0
     private var machineCalls = 0
     private var arrived = false
@@ -326,6 +405,7 @@ private actor RuntimeStartupProbe {
     private var requests: [CheckedContinuation<Void, Never>] = []
 
     init(providerFailure: Bool) { self.providerFailure = providerFailure }
+    func recoverProviders() { providerFailure = false }
     func counts() -> (machines: Int, providers: Int) { (machineCalls, providerCalls) }
     func waitForMachines() async {
         if !arrived { await withCheckedContinuation { arrivals.append($0) } }

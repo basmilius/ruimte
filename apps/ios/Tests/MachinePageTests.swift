@@ -67,6 +67,12 @@ final class MachinePageTests: XCTestCase {
             ]))
         XCTAssertEqual(endpoint.update?.headline, "Downloading Ruimte 0.43.0, 42%.")
         XCTAssertEqual(endpoint.update?.action, "Update")
+
+        machine.emit(
+            .endpointChanged,
+            .object(["id": .string("studio"), "label": .string("Studio"), "keepAwake": .string("off")]))
+        XCTAssertEqual(endpoint.keepAwake?.mode, .off)
+        XCTAssertEqual(endpoint.update?.status, "downloading", "A setting does not put back an older step")
         endpoint.stop()
     }
 
@@ -264,6 +270,49 @@ final class MachinePageTests: XCTestCase {
         endpoint.stop()
     }
 
+    @MainActor func testAnInstallWhoseDownloadFailsIsOver() async {
+        let machine = FakeMachine()
+        machine.answers[.endpointInfo] = { _ in self.info() }
+        machine.answers[.endpointInstallUpdate] = { _ in
+            .object(["started": .bool(true), "ending": .object(["terminals": .number(0), "agents": .number(0)])])
+        }
+        let endpoint = await started(machine)
+        await endpoint.askToInstall()
+        await endpoint.confirmInstall()
+        let step = { (status: String) in
+            JSONValue.object(["update": .object(["status": .string(status), "app": .bool(true)])])
+        }
+        machine.emit(.endpointUpdateChanged, step("downloading"))
+        XCTAssertEqual(endpoint.install, .started)
+        machine.emit(.endpointUpdateChanged, step("error"))
+        XCTAssertEqual(endpoint.install, .idle)
+        XCTAssertEqual(endpoint.update?.headline, "Could not update this machine.")
+        endpoint.stop()
+    }
+
+    @MainActor func testAMachineThatIsDownKeepsTheTimeItWasLastConnected() async {
+        let store = defaults()
+        let machine = FakeMachine()
+        machine.answers[.endpointInfo] = { _ in self.info() }
+        machine.setConnected(false)
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let endpoint = MachineEndpoint(client: machine, machineID: "studio", defaults: store, clock: { now })
+        endpoint.start()
+        XCTAssertNil(endpoint.lastConnected)
+        let read = NativeTaskDrain { machine.setConnected(true) }
+        await read.finish()
+        now = Date(timeIntervalSince1970: 1_800_000_060)
+        machine.setConnected(false)
+        XCTAssertEqual(endpoint.lastConnected, now, "The moment the link went")
+        endpoint.stop()
+
+        now = Date(timeIntervalSince1970: 1_800_090_000)
+        let later = MachineEndpoint(client: machine, machineID: "studio", defaults: store, clock: { now })
+        later.start()
+        XCTAssertEqual(later.lastConnected, Date(timeIntervalSince1970: 1_800_000_060))
+        later.stop()
+    }
+
     @MainActor func testACancelledOrRefusedInstallGoesBackToIdleAndSaysWhy() async {
         let machine = FakeMachine()
         machine.answers[.endpointInfo] = { _ in self.info() }
@@ -423,6 +472,22 @@ final class MachinePageTests: XCTestCase {
                 .bars(session: nil, week: .init(label: "Weekly", used: 0.17)),
             ])
         XCTAssertFalse(card.accountsUnavailable)
+    }
+
+    @MainActor func testThePlansOfOneCLIOnTwoMachinesAreTwoCards() throws {
+        let connections = MachineConnections(monitorPaths: false)
+        defer { connections.shutdown() }
+        let runtime = AppRuntime(connections: connections)
+        let line = try XCTUnwrap(
+            MachineLimits.of(
+                limits: limits([reading("claude", windows: [window("session", "Session", 0.4)])]), accounts: .unknown
+            ).lines.first)
+        let ids = ["studio", "laptop"].map { id in
+            let machine = Machine(
+                id: id, name: id, icon: nil, publicKey: DeviceKey().publicKey, brokerUrl: nil, lastSeenAt: nil)
+            return MachinePlan(session: runtime.session(for: machine), line: line).id
+        }
+        XCTAssertEqual(ids, ["studio:claude:claude", "laptop:claude:claude"])
     }
 
     @MainActor func testOneAccountOfACLIShowsItsOwnLabelOrElseTheCLIsName() {
@@ -793,6 +858,33 @@ final class MachinePageTests: XCTestCase {
             UsagePeriod.today.payload(
                 now: try XCTUnwrap(UsageReport.date("2026-10-03", calendar: calendar)), calendar: calendar)[
                     "resolution"], .string("hour"))
+    }
+
+    func testAnHourOfUsageKeepsItsClockTimeOnADayTheClocksChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Amsterdam"))
+        let clockHours = { (day: String) -> [String] in
+            let summary = JSONValue.object([
+                "from": .string(day), "to": .string(day), "resolution": .string("hour"),
+                "timeZone": .string("Europe/Amsterdam"), "sessions": .number(0),
+                "scan": .object([
+                    "at": .number(0), "files": .number(0), "changedFiles": .number(0), "durationMs": .number(0),
+                    "running": .bool(false), "failed": .bool(false),
+                ]),
+                "pricing": .object(["source": .string("none"), "fetchedAt": .null, "models": .number(0)]),
+                "rate": .null, "roots": .array([]), "buckets": .array([]), "models": .array([]),
+                "projects": .array([]),
+            ])
+            return UsageReport(summary.usageSummary, calendar: calendar).slots.map { slot in
+                let hour = calendar.component(.hour, from: slot.date)
+                let date = "\(UsageReport.day(slot.date, calendar: calendar))T\(String(format: "%02d", hour))"
+                XCTAssertEqual(slot.id, date)
+                return String(slot.id.suffix(2))
+            }
+        }
+        let hours = (0..<24).map { String(format: "%02d", $0) }
+        XCTAssertEqual(clockHours("2026-03-29"), hours.filter { $0 != "02" }, "The clocks skip two o'clock")
+        XCTAssertEqual(clockHours("2026-10-25"), hours)
     }
 
     func testProcessesGroupPerProjectWithMachineTasksLast() {

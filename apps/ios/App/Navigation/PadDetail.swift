@@ -210,20 +210,16 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         // Not a task with an id: in a window with one column that one does not start again once the project is there.
         .onChange(of: workspace.ready, initial: true) { _, ready in
             guard ready else { return }
-            Task { await openPending() }
+            Task { await router.openPending(in: navigation) }
+        }
+        .onChange(of: navigation.pendingViewID) { _, pending in
+            guard workspace.ready, pending != nil else { return }
+            Task { await router.openPending(in: navigation) }
         }
         .onChange(of: workspace.views.map(\.stableID)) { _, _ in
             guard workspace.ready else { return }
             router.forget { workspace.item($0) != nil }
         }
-    }
-
-    private func openPending() async {
-        if let id = navigation.pendingViewID {
-            navigation.pendingViewID = nil
-            if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
-        }
-        router.adoptActiveView()
     }
 
     private var shownKey: String {
@@ -293,6 +289,8 @@ private struct PadSubagentPage: View {
         .task {
             guard model == nil else { return }
             if let chat = workspace.item(subagent.chatID) { try? await workspace.ensureSession(chat) }
+            // The page went while its chat started, and nothing would release the chat after that.
+            guard !Task.isCancelled else { return }
             let session = workspace.session
             model = session.retainChat(
                 ChatModel(client: workspace.client, chatID: subagent.chatID, machineID: session.machine.id))

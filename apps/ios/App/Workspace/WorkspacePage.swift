@@ -118,7 +118,12 @@ struct WorkspacePage: View {
                     HStack {
                         Text(problem).font(.caption)
                         Spacer()
-                        Button("Try saving again") { Task { await workspace.save() } }
+                        if workspace.canSaveAgain {
+                            Button("Try saving again") { Task { await workspace.save() } }
+                        } else {
+                            Button(String(localized: "Dismiss"), lucideIcon: "x") { workspace.problem = nil }
+                                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        }
                     }.padding().background(.thinMaterial)
                 }
                 if workspace.endingFailed {
@@ -266,10 +271,11 @@ struct WorkspacePage: View {
         ) {
             TextField("Name", text: $renameText)
             Button("Save") {
-                guard let id = renamed?.id, !renameText.isEmpty else { return }
+                let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let id = renamed?.id, !name.isEmpty else { return }
                 Task {
                     await workspace.updateView(id) {
-                        $0.setting("name", .string(renameText)).setting("titleSource", .string("user"))
+                        $0.setting("name", .string(name)).setting("titleSource", .string("user"))
                     }
                 }
                 renamed = nil
@@ -542,9 +548,7 @@ struct WorkspacePage: View {
     }
 
     private func openPendingView() async {
-        guard workspace.ready, let id = navigation.pendingViewID else { return }
-        navigation.pendingViewID = nil
-        if await workspace.arrival(of: id) { openView(id) }
+        if let id = await navigation.takePendingView() { openView(id) }
     }
 
     private func openView(_ id: String) {
@@ -703,9 +707,11 @@ func newCanvas() -> JSONValue {
     ])
 }
 
-/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows.
+/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows. Only a title
+/// a person `named` it by is marked as theirs, since a marked one never gives way to the session's own.
 func newCanvasNode(
-    kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:], center: CGPoint? = nil
+    kind: String, title: String, named: Bool = false, after nodes: [JSONValue], extra: [String: JSONValue] = [:],
+    center: CGPoint? = nil
 ) -> JSONValue {
     let right = nodes.map { $0.number("x") + $0.number("w") }.max() ?? -40
     let width: Double = kind == "chat" ? 480 : 400
@@ -715,9 +721,10 @@ func newCanvasNode(
     }
     var node: [String: JSONValue] = [
         "id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind), "title": .string(title),
-        "titleSource": .string("user"), "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0),
-        "w": .number(width), "h": .number(height),
+        "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0), "w": .number(width),
+        "h": .number(height),
     ]
+    if named { node["titleSource"] = .string("user") }
     node.merge(extra) { _, new in new }
     return .object(node)
 }
@@ -774,6 +781,8 @@ struct ProjectItemPage: View {
     var canvasName: String?
     /// A selection or a line set on a canvas from outside its gestures, for the design harness.
     var canvasPreset = CanvasPreset()
+    /// The chat a design opens on; nil opens its newest.
+    var designChat: String?
     @State private var renaming = false
     @State private var renameText = ""
     @State private var ending = false
@@ -803,7 +812,7 @@ struct ProjectItemPage: View {
                 if let design = workspace.rawItem(current.id).flatMap({
                     DesignPlace($0, canvasID: current.isView ? nil : canvasHolding.stableID)
                 }) {
-                    DesignPage(workspace: workspace, design: design, title: title)
+                    DesignPage(workspace: workspace, design: design, title: title, picked: designChat)
                 } else {
                     ContentUnavailableView(
                         String(localized: "No folder for this design"), lucideIcon: "swatch-book",
@@ -956,7 +965,7 @@ struct ProjectItemPage: View {
                 subtitle: shownSubtitle)
         case "file":
             FileContentPage(
-                client: workspace.client, path: absolutePath(current.path ?? ""),
+                client: workspace.client, path: MachinePath.resolve(current.path ?? "", in: workspace.folder),
                 project: FilesProject(workspace: workspace),
                 isView: current.isView, projectName: projectTitle)
         case "note": NotePage(workspace: workspace, nodeID: current.id, preview: item.body ?? "")
@@ -1042,9 +1051,6 @@ struct ProjectItemPage: View {
     /// here would win over theirs, so they set it themselves.
     private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file", "terminal"]
     private var title: String { current.name }
-    private func absolutePath(_ path: String) -> String {
-        path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path
-    }
     private func prepare() async {
         guard workspace.ready, isPresent else { return }
         let needsSession = ["chat", "terminal"].contains(current.kind)

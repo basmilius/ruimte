@@ -6325,6 +6325,16 @@
         }
       }
     },
+    "Not scheduled" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gepland"
+          }
+        }
+      }
+    },
     "Not started" : {
       "localizations" : {
         "nl" : {
@@ -11855,6 +11865,16 @@
         }
       }
     },
+    "Could not close the project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon het project niet sluiten"
+          }
+        }
+      }
+    },
     "Could not compact" : {
       "localizations" : {
         "nl" : {
@@ -15412,6 +15432,16 @@
         }
       }
     },
+    "Cost per hour" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kosten per uur"
+          }
+        }
+      }
+    },
     "Could not connect to your machine." : {
       "localizations" : {
         "nl" : {
@@ -15516,6 +15546,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kon de tekening niet laden"
+          }
+        }
+      }
+    },
+    "Could not load routines" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de routines niet laden"
           }
         }
       }
@@ -21150,12 +21190,12 @@
         }
       }
     },
-    "Ruimte saves nothing until you import. What you import counts as your approval on this machine." : {
+    "Ruimte saves nothing until you import. Before a launch first runs, this machine asks for your approval." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ruimte slaat niets op tot je importeert. Wat je importeert, telt als jouw goedkeuring op deze machine."
+            "value" : "Ruimte slaat niets op tot je importeert. Voordat een launch voor het eerst draait, vraagt deze machine om je goedkeuring."
           }
         }
       }
@@ -26480,6 +26520,46 @@
         }
       }
     },
+    "The first %lld files" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The first file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The first %lld files"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Het eerste bestand"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "De eerste %lld bestanden"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "The first %lld matches in %lld files. Narrow the search for the rest." : {
       "localizations" : {
         "en" : {
@@ -26636,6 +26716,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De launches zijn elders gewijzigd. Kijk opnieuw voordat je iets verwijdert."
+          }
+        }
+      }
+    },
+    "Also ends any agents it opened. Their nodes and work so far stay on the canvas." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopt ook eventuele agents die het opende. Hun nodes en werk tot nu toe blijven op het canvas."
+          }
+        }
+      }
+    },
+    "Stopped on a limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestopt op een limiet"
+          }
+        }
+      }
+    },
+    "The limit has reset. Send a message to go on." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De limiet is gereset. Stuur een bericht om verder te gaan."
           }
         }
       }
@@ -33217,22 +33327,12 @@
         }
       }
     },
-    "Turn off" : {
+    "Turn on %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uitzetten"
-          }
-        }
-      }
-    },
-    "Turn on" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aanzetten"
+            "value" : "%@ aanzetten"
           }
         }
       }

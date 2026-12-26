@@ -109,6 +109,8 @@ final class MobileWorkspace {
     }
     /// Whether edits wait on this phone for the machine to be back.
     var hasUnsavedEdits: Bool { ready && pendingSave && !saving && conflict == nil && problem == nil }
+    /// Whether `problem` may go away by saving again; without an edit on its way it is about something else.
+    var canSaveAgain: Bool { pendingSave || saving }
     var storageKey: String { "ruimte.ios.workspace.\(session.machine.id).\(projectID)" }
 
     /// `summary` is the project's row where it was picked, so its page has its title and kind before it opens.
@@ -541,10 +543,12 @@ final class MobileWorkspace {
         views.first { $0.list("nodes").contains { $0.stableID == id } }?.stableID ?? id
     }
 
-    /// Waits for an item the machine wrote to reach this copy of the project. An item that never comes is the case
-    /// the five seconds are for.
+    /// Waits for an item to reach this copy of the project. The machine announces a save to every client but the one
+    /// that sent it, so an item another copy on this phone added is only here after the project is read again. An item
+    /// that never comes is the case the five seconds are for.
     func arrival(of id: String) async -> Bool {
-        await waitUntil(timeout: .seconds(5)) { [self] in item(id) != nil }
+        if ready, item(id) == nil { Task { _ = await mergeNewerRevision() } }
+        return await waitUntil(timeout: .seconds(5)) { [self] in item(id) != nil }
     }
 
     func ensureSession(_ item: ProjectItem) async throws {
@@ -558,10 +562,9 @@ final class MobileWorkspace {
         guard kind == "chat" || kind == "terminal" else { return }
         if kind == "chat", session.hasLiveChat(id) { return }
         let metadata = raw["node"] ?? raw
-        let cwd = metadata.text("cwd")
-        let resolved = cwd.hasPrefix("/") || cwd.hasPrefix("~") ? cwd : (cwd.isEmpty ? folder : folder + "/" + cwd)
         var payload: [String: JSONValue] = [
-            kind == "chat" ? "chatId" : "sessionId": .string(id), "cwd": .string(resolved),
+            kind == "chat" ? "chatId" : "sessionId": .string(id),
+            "cwd": .string(MachinePath.resolve(metadata.text("cwd"), in: folder)),
         ]
         if kind == "terminal" {
             payload["cols"] = .number(100)

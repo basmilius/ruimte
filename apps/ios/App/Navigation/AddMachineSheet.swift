@@ -39,19 +39,24 @@ struct AddMachineSheet: View {
         }
     }
 
-    /// The account says nothing when a machine joins it, so the list is read again until one more is on it.
+    /// The account says nothing when a machine joins it, so the list is read again until one is on it that the list
+    /// before did not have. The first list that loads says which machines were there already.
     private func look() async {
-        let known = runtime.machines.count
+        var known = loadedIDs
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
             await runtime.refreshMachines()
-            if runtime.machines.count > known {
+            guard let current = loadedIDs else { continue }
+            if let known, !current.isSubset(of: known) {
                 dismiss()
                 return
             }
+            known = current
         }
     }
+
+    private var loadedIDs: Set<String>? { runtime.machinesLoaded ? Set(runtime.machines.map(\.id)) : nil }
 }
 
 /// How a machine puts itself on the account, in a dashed box: the Mac app's Account settings, or the CLI elsewhere.

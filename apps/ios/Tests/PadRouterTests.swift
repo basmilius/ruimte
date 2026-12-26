@@ -39,6 +39,21 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(router.detail, .now)
     }
 
+    @MainActor func testAProjectItsMachineDoesNotCloseStaysInViewAndSaysWhy() async {
+        let (runtime, machine, connections) = fixture()
+        defer { connections.shutdown() }
+        let router = PadRouter()
+        let session = runtime.session(for: machine)
+        let navigation = router.openProject(MobileWorkspace(session: session, projectID: "app"))
+        let row = UnifiedProjectRow(
+            machine: machine, summary: ProjectRowWire.summary("app").projectSummary, connected: true)
+
+        await router.close(row, runtime: runtime)
+
+        XCTAssertNotNil(router.closeProblem)
+        XCTAssertTrue(router.project === navigation)
+    }
+
     @MainActor func testAViewOpensBesideTheSidebarsProjectsAndOnlyTheProjectItselfIsPushed() {
         let (runtime, machine, connections) = fixture()
         defer { connections.shutdown() }
@@ -304,7 +319,8 @@ final class PadRouterTests: XCTestCase {
                             "id": .string("canvas"), "kind": .string("canvas"), "name": .string("Main"),
                             "nodes": .array([.object(["id": .string("chat"), "kind": .string("chat")])]),
                         ])),
-                    ProjectWire.view(.object(["id": .string("notes"), "kind": .string("chat"), "name": .string("Notes")])),
+                    ProjectWire.view(
+                        .object(["id": .string("notes"), "kind": .string("chat"), "name": .string("Notes")])),
                     ProjectWire.view(.object(["id": .string("rule"), "kind": .string("separator")])),
                 ]),
             ]))
@@ -338,6 +354,28 @@ final class ProjectWidgetRecorderTests: XCTestCase {
         XCTAssertEqual(views.map(\.id), ["canvas", "chat", "quiet"], "A node is no row of its own")
         XCTAssertEqual(views.map(\.state), [.working, .needsYou, .idle])
         XCTAssertEqual(snapshot.projects[1].views.map(\.state), [.idle])
+    }
+
+    func testAMachineThatDidNotAnswerYetKeepsWhatWasKnown() {
+        let known = ["away", "mac"].map {
+            ProjectWidgetProject(machineID: $0, projectID: "old", name: "Old", machineName: $0, views: [])
+        }
+        let snapshot = ProjectWidgetRecorder.snapshot(
+            [entry("app", view: "chat")], unheard: ["away"], before: known)
+        XCTAssertEqual(snapshot.projects.map(\.id), ["mac:app", "away:old"])
+    }
+
+    func testAViewNeedsYouThroughItsHiddenChildUntilItIsSnoozed() {
+        var lead = entry("app", view: "lead", status: .idle)
+        lead.delegating = true
+        lead.waitingChild = WaitingChild(id: "hidden", title: "Install", reason: .person)
+        var snoozed = lead
+        snoozed.snoozedUntil = .now.addingTimeInterval(600)
+        XCTAssertEqual(ProjectWidgetRecorder.snapshot([lead]).projects[0].views.map(\.state), [.needsYou])
+        XCTAssertEqual(ProjectWidgetRecorder.snapshot([snoozed]).projects[0].views.map(\.state), [.idle])
+        XCTAssertTrue(lead.canSnooze)
+        XCTAssertFalse(entry("app", view: "done", status: .idle).canSnooze)
+        XCTAssertTrue(entry("app", view: "done", status: .idle, snoozed: true).canSnooze)
     }
 
     func testAViewOpensThroughTheWidgetDoor() throws {

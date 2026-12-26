@@ -44,11 +44,23 @@ enum NotificationSounds {
     }
 
     /// Which project each node the app knows stands in, since a push names only its node.
-    static func recordNodes(_ nodes: [(machineID: String, nodeID: String, projectID: String)]) {
-        var map: [String: String] = [:]
-        for node in nodes { map["\(node.machineID):\(node.nodeID)"] = node.projectID }
-        guard map != (defaults?.dictionary(forKey: nodeProjectsKey) as? [String: String]) else { return }
+    static func recordNodes(
+        _ nodes: [(machineID: String, nodeID: String, projectID: String)], unheard: Set<String>
+    ) {
+        let before = defaults?.dictionary(forKey: nodeProjectsKey) as? [String: String]
+        let map = nodeProjects(nodes, unheard: unheard, before: before ?? [:])
+        guard map != before else { return }
         defaults?.set(map, forKey: nodeProjectsKey)
+    }
+
+    /// The project of each node as `machineID:nodeID`. A machine that did not answer yet keeps what was known of it.
+    static func nodeProjects(
+        _ nodes: [(machineID: String, nodeID: String, projectID: String)], unheard: Set<String>,
+        before: [String: String]
+    ) -> [String: String] {
+        var map = before.filter { known in unheard.contains { known.key.hasPrefix("\($0):") } }
+        for node in nodes { map["\(node.machineID):\(node.nodeID)"] = node.projectID }
+        return map
     }
 
     /// The pack a node of a machine sounds in.
@@ -60,9 +72,11 @@ enum NotificationSounds {
         return pack
     }
 
-    static func event(_ kind: PushAlertContentKind, limit: Bool) -> Event {
-        if limit { return .limit }
-        switch kind {
+    /// A machine from before the push named its event leaves only the kind to go by.
+    static func event(_ alert: PushAlertContent) -> Event {
+        if let event = alert.event.flatMap({ Event(rawValue: $0.rawValue) }) { return event }
+        if alert.resetsAt != nil { return .limit }
+        switch alert.kind {
         case .approval: return .question
         case .turn: return .finished
         case .attention: return .alert
@@ -85,8 +99,7 @@ enum NotificationSounds {
     }
 
     static func sound(_ alert: PushAlertContent, machineID: String) -> UNNotificationSound? {
-        let event = event(alert.kind, limit: alert.resetsAt != nil)
-        guard let name = fileName(pack: pack(machineID: machineID, nodeID: alert.nodeId), event: event) else {
+        guard let name = fileName(pack: pack(machineID: machineID, nodeID: alert.nodeId), event: event(alert)) else {
             return nil
         }
         return UNNotificationSound(named: UNNotificationSoundName(name))
@@ -111,6 +124,17 @@ enum NotificationSounds {
             return (try? JSONDecoder().decode([CustomPack].self, from: data)) ?? []
         }
         set { defaults?.set(try? JSONEncoder().encode(newValue), forKey: customPacksKey) }
+    }
+
+    /// Deletes a pack with its files. Where it was the choice, this phone goes back to the default pack and a project
+    /// to sounding as this phone does.
+    static func delete(_ pack: CustomPack) {
+        if let folder = soundsFolder {
+            for file in pack.files.values { try? FileManager.default.removeItem(at: folder.appending(path: file)) }
+        }
+        if self.pack == pack.id { self.pack = defaultPack }
+        defaults?.set(projectPacks.filter { $0.value != pack.id }, forKey: projectPacksKey)
+        customPacks.removeAll { $0.id == pack.id }
     }
 
     /// The folder the system looks in for a sound of the app group.

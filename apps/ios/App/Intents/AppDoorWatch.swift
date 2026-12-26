@@ -35,8 +35,9 @@ struct AppDoorWatch: ViewModifier {
             .onChange(of: moment, initial: true) { _, moment in
                 if moment.active, moment.signedIn, moment.request != nil { answer() }
             }
-            .task(id: phase == .active && runtime.account != nil) {
-                guard phase == .active, runtime.account != nil else { return }
+            // A share's chat opens once, so it lands only after its machine is in the list.
+            .task(id: moment.active && moment.signedIn) {
+                guard moment.active, moment.signedIn else { return }
                 await landShares()
             }
             .mobileSheet(item: $newChat) { request in

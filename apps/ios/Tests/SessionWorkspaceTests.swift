@@ -108,6 +108,105 @@ final class SessionWorkspaceTests: XCTestCase {
         XCTAssertNil(workspace.problem)
     }
 
+    @MainActor func testAChatAnotherCopyOnThisPhoneAddedOpensInTheProjectAlreadyOnTheIPad() async {
+        let fixture = CameraWorkspaceFixture()
+        let workspace = fixture.workspace
+        let router = PadRouter()
+        let navigation = router.openProject(workspace)
+        workspace.start()
+        await workspace.open()
+        router.show(view: "canvas")
+        fixture.wire.add(view: "chat")
+
+        router.openProject(MobileWorkspace(session: workspace.session, projectID: "project"), view: "chat")
+        XCTAssertEqual(navigation.pendingViewID, "chat")
+        await router.openPending(in: navigation)
+
+        XCTAssertEqual(navigation.selectedViewID, "chat")
+        XCTAssertNil(navigation.pendingViewID)
+        XCTAssertTrue(fixture.wire.saves.isEmpty)
+    }
+
+    @MainActor func testAViewThatArrivesLateLeavesTheOneAPersonPickedMeanwhile() async {
+        let fixture = CameraWorkspaceFixture()
+        let workspace = fixture.workspace
+        let router = PadRouter()
+        let navigation = router.openProject(workspace)
+        workspace.start()
+        await workspace.open()
+        fixture.wire.add(view: "late")
+        navigation.pendingViewID = "late"
+        fixture.wire.opening = { router.show(view: "canvas") }
+
+        await router.openPending(in: navigation)
+
+        XCTAssertEqual(navigation.selectedViewID, "canvas")
+        XCTAssertTrue(fixture.wire.saves.isEmpty)
+    }
+
+    @MainActor func testATerminalInAWorktreeOfAWindowsMachineStartsInItsAbsoluteFolder() async throws {
+        let fixture = CameraWorkspaceFixture()
+        let workspace = fixture.workspace
+        fixture.wire.folder = "C:\\project"
+        workspace.start()
+        await workspace.open()
+
+        for cwd in ["C:\\Users\\bas\\worktrees\\x", "packages/app", ""] {
+            try await workspace.ensureSession(
+                id: "shell", kind: "terminal", raw: .object(["node": .object(["cwd": .string(cwd)])]))
+        }
+
+        XCTAssertEqual(
+            fixture.wire.sessions.map { $0.text("cwd") },
+            ["C:\\Users\\bas\\worktrees\\x", "C:\\project/packages/app", "C:\\project"])
+    }
+
+    @MainActor func testAnAccountIsSavedAgainstWhatAnotherClientChoseMeanwhile() async throws {
+        let fixture = CameraWorkspaceFixture()
+        let workspace = fixture.workspace
+        workspace.start()
+        await workspace.open()
+        let model = ProjectAccountsModel(workspace: workspace)
+        let work = ProviderAccountEntry(id: "work", kind: "claude")
+
+        await model.toggle(work)
+        XCTAssertEqual(model.off("claude"), ["work"])
+        fixture.wire.choose(["claude": .object(["default": .string("spare")])])
+        XCTAssertEqual(model.defaultAccount("claude"), "spare")
+        XCTAssertEqual(model.off("claude"), [])
+        await model.toggle(work)
+
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(fixture.wire.accountSaves.last?["seen"], .object(["default": .string("spare")]))
+        XCTAssertEqual(model.off("claude"), ["work"])
+    }
+
+    @MainActor func testADefaultAccountThatCannotMoveKeepsTheOldOneAndSaysWhy() async throws {
+        addTeardownBlock { await AgentDirectory.shared.reset() }
+        let fixture = CameraWorkspaceFixture()
+        let workspace = fixture.workspace
+        workspace.start()
+        await workspace.open()
+        fixture.wire.choose(["claude": .object(["default": .string("claude")])])
+        let model = ProjectAccountsModel(workspace: workspace)
+        await model.catalog.load()
+        XCTAssertEqual(model.chosen?.id, "claude")
+        fixture.wire.refusedAccounts = ["claude"]
+
+        await model.setDefault(model.entries.first { $0.id == "codex" })
+
+        XCTAssertEqual(fixture.wire.accountSaves.map { $0.text("kind") }, ["claude"])
+        XCTAssertNotNil(model.problem)
+        XCTAssertEqual(model.chosen?.id, "claude")
+
+        fixture.wire.refusedAccounts = []
+        await model.setDefault(model.entries.first { $0.id == "codex" })
+
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(model.chosen?.id, "codex")
+        XCTAssertNil(model.defaultAccount("claude"))
+    }
+
     @MainActor func testAViewImageGoesOutAgainstTheSavedRevOnlyToAMachineThatTakesIt() async throws {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
         let machine = Machine(
@@ -496,10 +595,34 @@ final class SessionWorkspaceTests: XCTestCase {
     ])
     static let digest = String(repeating: "f", count: 64)
     var conflicts = 0
+    /// What happens on the phone while the machine reads the project.
+    var opening: () -> Void = {}
     private(set) var saves: [JSONValue] = []
     private(set) var viewImages: [JSONValue] = []
     private(set) var localSaves: [JSONValue] = []
+    private(set) var sessions: [JSONValue] = []
+    private(set) var accountSaves: [JSONValue] = []
+    var folder = "/work/project"
+    /// The CLIs whose accounts the machine refuses to change.
+    var refusedAccounts: Set<String> = []
     lazy var client = MachineClient(send: { [weak self] text in try self?.receive(text) }, connected: true)
+
+    /// Sets the project's accounts and tells the phone, as the machine does for a change of any client.
+    func choose(_ accounts: [String: JSONValue]) {
+        remote = remote.setting("accounts", .object(accounts)).setting("rev", .number(remote.number("rev") + 1))
+        let event: JSONValue = .object([
+            "type": .string("event"), "event": .string("project.changed"),
+            "payload": .object(["projectId": .string("project"), "document": remote]),
+        ])
+        client.receive(String(decoding: try! event.encoded(), as: UTF8.self))
+    }
+
+    /// Adds a chat view as the next revision, without a word to the phone.
+    func add(view id: String) {
+        let view = ProjectWire.view(.object(["id": .string(id), "kind": .string("chat")]))
+        remote = remote.setting("views", .array(remote.list("views") + [view]))
+            .setting("rev", .number(remote.number("rev") + 1))
+    }
 
     private func receive(_ text: String) throws {
         let frame = try JSONValue.decode(Data(text.utf8))
@@ -507,6 +630,7 @@ final class SessionWorkspaceTests: XCTestCase {
         let reply: JSONValue
         switch WireRequest(rawValue: frame.text("type")) {
         case .projectOpen:
+            opening()
             reply = .object([
                 "id": id, "ok": .bool(true),
                 "result": .object([
@@ -543,6 +667,45 @@ final class SessionWorkspaceTests: XCTestCase {
         case .projectSaveLocal:
             localSaves.append(frame["payload"] ?? .null)
             reply = .object(["id": id, "ok": .bool(true), "result": .object([:])])
+        case .sessionCreate:
+            let payload = frame["payload"] ?? .null
+            sessions.append(payload)
+            reply = .object([
+                "id": id, "ok": .bool(true),
+                "result": .object([
+                    "sessionId": .string(payload.text("sessionId")), "cwd": .string(payload.text("cwd")),
+                    "pid": .number(1), "cols": .number(payload.number("cols")), "rows": .number(payload.number("rows")),
+                    "createdAt": .number(0), "attached": .number(0), "exited": .bool(false),
+                ]),
+            ])
+        case .providerList:
+            let list = ProviderWire.list([ProviderWire.provider("claude"), ProviderWire.provider("codex")])
+            reply = .object(["id": id, "ok": .bool(true), "result": list])
+        case .accountsList:
+            let snapshot = AccountsWire.snapshot(accounts: [
+                "claude": .object(["kind": .string("claude")]), "codex": .object(["kind": .string("codex")]),
+            ])
+            reply = .object(["id": id, "ok": .bool(true), "result": snapshot])
+        case .projectSetAccounts:
+            let payload = frame["payload"] ?? .null
+            accountSaves.append(payload)
+            let kind = payload.text("kind")
+            if refusedAccounts.contains(kind) {
+                reply = .object([
+                    "id": id, "ok": .bool(false),
+                    "error": .object(["code": .string("rev-conflict"), "message": .string("The accounts changed.")]),
+                ])
+            } else {
+                var choice: [String: JSONValue] = [:]
+                if payload["default"] != .null { choice["default"] = payload["default"] }
+                if !payload.list("off").isEmpty { choice["off"] = payload["off"] }
+                var accounts = remote["accounts"]?.objectValue ?? [:]
+                accounts[kind] = choice.isEmpty ? nil : .object(choice)
+                choose(accounts)
+                reply = .object([
+                    "id": id, "ok": .bool(true), "result": .object(["accounts": .object(accounts)]),
+                ])
+            }
         default:
             reply = .object(["id": id, "ok": .bool(true), "result": .object([:])])
         }
@@ -552,7 +715,7 @@ final class SessionWorkspaceTests: XCTestCase {
     private var summary: JSONValue {
         .object([
             "projectId": .string("project"), "name": .string("Ruimte"), "color": .string("#155dfc"),
-            "folder": .string("/work/project"), "lastOpenedAt": .number(1), "closedAt": .null, "available": .bool(true),
+            "folder": .string(folder), "lastOpenedAt": .number(1), "closedAt": .null, "available": .bool(true),
             "icon": .object(["kind": .string("initial"), "value": .string("R")]), "nameSource": .string("chosen"),
         ])
     }

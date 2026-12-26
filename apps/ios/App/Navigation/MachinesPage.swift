@@ -48,13 +48,19 @@ struct MachinesPage: View {
                     }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
-                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session, $0) }
+                    MachineLimits.card(item.session.usageWidget).lines.map {
+                        MachinePlan(session: item.session, line: $0)
+                    }
                 }
                 if !plans.isEmpty {
                     PageSection(String(localized: "Plans"))
-                    ForEach(plans, id: \.1.id) { session, line in
-                        MachinePlanCard(line: line) {
-                            limits = MachineLimitsTarget(session: session, account: line.accountID)
+                    ForEach(plans) { plan in
+                        let session = plan.session
+                        MachinePlanCard(
+                            line: plan.line,
+                            machine: sessions.count > 1 ? session.endpoint.label ?? session.machine.name : nil
+                        ) {
+                            limits = MachineLimitsTarget(session: session, account: plan.line.accountID)
                         }
                     }
                 }
@@ -81,6 +87,15 @@ struct MachinesPage: View {
             return session.connected && !MachineLimits.card(session.usageWidget).lines.isEmpty
         }
     }
+}
+
+/// An account's plan on one machine. The default account of a CLI has the same id on every machine, so the machine is
+/// part of the plan's.
+struct MachinePlan: Identifiable {
+    let session: SharedMachineSession
+    let line: MachineLimitLine
+
+    var id: String { "\(session.machine.id):\(line.id)" }
 }
 
 /// The limits of one account on one machine, which a plan's card opens.

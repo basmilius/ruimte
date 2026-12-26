@@ -41,7 +41,7 @@ struct ConnectionScreen: View {
                         }
                         if runtime.providers.isEmpty {
                             Text("No sign-in options are available.").foregroundStyle(MobileStyle.muted)
-                            Button("Retry") { Task { await runtime.start() } }
+                            Button("Retry") { Task { await runtime.retryProviders() } }
                         }
                         if runtime.signingIn {
                             MobileLoadingRow(String(localized: "Signing in"))

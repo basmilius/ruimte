@@ -316,10 +316,12 @@ private struct PaletteField: View {
 final class SearchMessages {
     struct Hit: Identifiable {
         let target: ProjectViewTarget
+        /// The message in the chat, since two of them may read the same.
+        let messageID: String
         let chatTitle: String
         let snippet: String
         let createdAt: Date
-        var id: String { "\(target.id):\(snippet)" }
+        var id: String { "\(target.id):\(messageID)" }
     }
 
     static let shortest = 3
@@ -363,7 +365,7 @@ final class SearchMessages {
                         target: ProjectViewTarget(
                             machineID: row.machine.id, projectID: row.summary.projectId, viewID: chatID,
                             itemID: chatID),
-                        chatTitle: titles[chatID] ?? "", snippet: hit.text("snippet"),
+                        messageID: hit.text("itemId"), chatTitle: titles[chatID] ?? "", snippet: hit.text("snippet"),
                         createdAt: Date(timeIntervalSince1970: hit.number("createdAt") / 1000)))
             }
         }

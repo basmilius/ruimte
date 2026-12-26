@@ -16,6 +16,8 @@ final class AppRuntime {
     var machines: [Machine] = [] {
         didSet { CrashRedactions.remember(machines.map(\.name)) }
     }
+    /// Whether `machines` is the account's list, which an empty one does not say by itself.
+    private(set) var machinesLoaded = false
     var problem: String?
     var signingIn = false
     var signingOut = false
@@ -168,6 +170,19 @@ final class AppRuntime {
         }
     }
 
+    /// Asks again which ways to sign in there are. `start` does nothing once it ran, also when it ran for a restored
+    /// account and the ways to sign in never came.
+    func retryProviders() async {
+        await start()
+        guard key != nil, providers.isEmpty else { return }
+        do {
+            providers = try await client.providers().compactMap(ProviderId.init(rawValue:))
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
     private func restoreSession() async throws -> RestoredSession? {
         if let restored = try await vault?.restore() { return restored }
         #if DEBUG && targetEnvironment(simulator)
@@ -246,6 +261,7 @@ final class AppRuntime {
             guard operation == sessionRevision else { return }
             guard let token else {
                 account = nil
+                machinesLoaded = false
                 applyMachines([])
                 scheduleNotificationSync()
                 problem = nil
@@ -272,6 +288,7 @@ final class AppRuntime {
         let removed = Set(result.removedMachineIds ?? [])
         for id in removed { invalidateMachine(id, forgetPairing: true) }
         applyMachines(result.machines.filter { !removed.contains($0.id) })
+        machinesLoaded = true
     }
 
     func forgetMachine(_ id: String) {
@@ -409,6 +426,7 @@ final class AppRuntime {
         connections.disconnectAll()
         account = nil
         machines = []
+        machinesLoaded = false
         publishWidgetMachines()
         problem = nil
         do {

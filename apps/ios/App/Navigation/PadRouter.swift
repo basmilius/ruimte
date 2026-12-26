@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RuimtePulsar
 import SwiftUI
 
 /// What the iPad's content column shows beside the sidebar.
@@ -69,6 +70,8 @@ final class PadRouter {
     }
     /// A project whose close a person asked for from its row's menu, until they confirm.
     var closingProject: UnifiedProjectRow?
+    /// Why the machine did not close a project, until the person saw it.
+    var closeProblem: String?
     var palette = false
     var paletteQuery = ""
     /// New chat under its button at the top of the sidebar.
@@ -116,6 +119,21 @@ final class PadRouter {
         }
     }
 
+    /// Closes a project on its machine and only then leaves it here, so one that stays open there stays in view.
+    func close(_ row: UnifiedProjectRow, runtime: AppRuntime) async {
+        do {
+            _ = try await runtime.session(for: row.machine).rpc.request(
+                .projectClose, payload: .object(["projectId": .string(row.id.projectID)]))
+        } catch {
+            closeProblem = error.localizedDescription
+            return
+        }
+        guard let open = project?.workspace, open.session.machine.id == row.id.machineID,
+            open.projectID == row.id.projectID
+        else { return }
+        closeProject()
+    }
+
     /// Leaves the project, for one that was closed or a machine that went.
     func closeProject() {
         project = nil
@@ -135,6 +153,14 @@ final class PadRouter {
         file = nil
         subagent = nil
         detail = .project
+    }
+
+    /// Opens the view asked for once the project holds it, unless the person left the project's content meanwhile.
+    func openPending(in navigation: WorkspaceNavigation) async {
+        if let id = await navigation.takePendingView(), detail == .project {
+            open(view: id, in: navigation, animation: nil)
+        }
+        adoptActiveView()
     }
 
     /// A project that opened without a view to show shows the one it had open last, as the desktop reopens it. Without
@@ -195,6 +221,7 @@ final class PadRouter {
 
     func show(file path: String, line: Int? = nil) {
         uncoverContent()
+        project?.pendingViewID = nil
         file = path
         fileLine = line
         subagent = nil
@@ -203,6 +230,7 @@ final class PadRouter {
 
     func show(subagent: PadSubagent) {
         uncoverContent()
+        project?.pendingViewID = nil
         self.subagent = subagent
         file = nil
         detail = .project

@@ -107,16 +107,7 @@ struct WelcomePage: View {
         retrying = true
         Task {
             defer { retrying = false }
-            if runtime.key == nil {
-                await runtime.start()
-            } else {
-                do {
-                    runtime.providers = try await runtime.client.providers().compactMap(ProviderId.init(rawValue:))
-                    runtime.problem = nil
-                } catch {
-                    runtime.problem = error.localizedDescription
-                }
-            }
+            await runtime.retryProviders()
         }
     }
 }

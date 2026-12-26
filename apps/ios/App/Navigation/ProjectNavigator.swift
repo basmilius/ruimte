@@ -33,6 +33,7 @@ extension PhoneRouter: ProjectNavigator {
     func open(view id: String, in navigation: WorkspaceNavigation, animation: Animation?) {
         let workspace = navigation.workspace
         guard workspace.canOpen(id) else { return }
+        navigation.pendingViewID = nil
         let remembered = workspace.rememberedView(opening: id)
         workspace.select(remembered)
         // A node opens in the canvas that holds it, which the list already shows, so there is no selection to animate.
@@ -58,7 +59,7 @@ extension PadRouter: ProjectNavigator {
     var highlightedViewID: String? { detail == .project ? shownID : nil }
 
     func open(view id: String, in navigation: WorkspaceNavigation, animation: Animation?) {
-        guard navigation.workspace.canOpen(id) else { return }
+        guard project === navigation, navigation.workspace.canOpen(id) else { return }
         show(view: id)
     }
 

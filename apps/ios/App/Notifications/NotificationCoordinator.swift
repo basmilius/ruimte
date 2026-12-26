@@ -395,7 +395,8 @@ struct NotificationDestination: Identifiable, Hashable {
         guard let runtime else { return }
         let chosen = NotificationPreferences.load(defaults) != nil
         var adoptKinds = !chosen
-        var next = preferences
+        let before = preferences
+        var next = before
         var outdated = Set<String>()
         for machine in runtime.machines {
             let session = runtime.session(for: machine)
@@ -407,7 +408,10 @@ struct NotificationDestination: Identifiable, Hashable {
             next.adopt(result, machineID: machine.id, kinds: adoptKinds)
             if result["subscribed"] == .bool(true) { adoptKinds = false }
         }
-        if next != preferences { preferences = next }
+        // A cancelled read got no answer from the machines it had not asked yet.
+        guard !Task.isCancelled else { return }
+        // What a person chose while the machines answered goes before what they do.
+        if preferences == before, next != before { preferences = next }
         if outdated != machinesWithoutQuietHours { machinesWithoutQuietHours = outdated }
     }
 
@@ -926,7 +930,8 @@ struct NotificationDestination: Identifiable, Hashable {
 
     init(name: String) {
         identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            Task { @MainActor in self?.end() }
+            // iOS may end an app whose task still runs once this handler returned.
+            MainActor.assumeIsolated { self?.end() }
         }
     }
 
