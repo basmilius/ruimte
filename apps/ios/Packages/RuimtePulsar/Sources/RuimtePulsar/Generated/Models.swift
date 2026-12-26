@@ -3189,8 +3189,9 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
     public let `expiresAt`: Int64
     public let `timeSensitive`: Bool?
     public let `resetsAt`: Int64?
+    public let `event`: PushAlertContentEvent?
 
-    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil) {
+    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil, `event`: PushAlertContentEvent? = nil) {
         self.`kind` = `kind`
         self.`target` = `target`
         self.`nodeId` = `nodeId`
@@ -3201,6 +3202,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         self.`expiresAt` = `expiresAt`
         self.`timeSensitive` = `timeSensitive`
         self.`resetsAt` = `resetsAt`
+        self.`event` = `event`
     }
 
     public init(from decoder: Decoder) throws {
@@ -3216,6 +3218,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         `expiresAt` = try container.decode(Int64.self, forKey: .`expiresAt`)
         `timeSensitive` = try container.decodeIfPresent(Bool.self, forKey: .`timeSensitive`)
         `resetsAt` = try container.decodeIfPresent(Int64.self, forKey: .`resetsAt`)
+        `event` = try container.decodeIfPresent(PushAlertContentEvent.self, forKey: .`event`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -3230,6 +3233,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
         try container.encodeIfPresent(`timeSensitive`, forKey: .`timeSensitive`)
         try container.encodeIfPresent(`resetsAt`, forKey: .`resetsAt`)
+        try container.encodeIfPresent(`event`, forKey: .`event`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -3243,6 +3247,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         case `expiresAt` = "expiresAt"
         case `timeSensitive` = "timeSensitive"
         case `resetsAt` = "resetsAt"
+        case `event` = "event"
     }
 }
 
@@ -3293,6 +3298,14 @@ public enum PushAlertContentChoicesItemKind: String, CaseIterable, Codable, Send
     case `allow` = "allow"
     case `remember` = "remember"
     case `deny` = "deny"
+}
+
+public enum PushAlertContentEvent: String, CaseIterable, Codable, Sendable, Equatable {
+    case `question` = "question"
+    case `alert` = "alert"
+    case `limit` = "limit"
+    case `error` = "error"
+    case `finished` = "finished"
 }
 
 public enum PushEnvelope: Codable, Sendable, Equatable {
@@ -14122,8 +14135,9 @@ public struct GitCommit: Codable, Sendable, Equatable {
     public let `refs`: [String]
     public let `authorEmail`: String?
     public let `remoteRefs`: [String]?
+    public let `body`: String?
 
-    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil) {
+    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil, `body`: String? = nil) {
         self.`hash` = `hash`
         self.`shortHash` = `shortHash`
         self.`subject` = `subject`
@@ -14133,6 +14147,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         self.`refs` = `refs`
         self.`authorEmail` = `authorEmail`
         self.`remoteRefs` = `remoteRefs`
+        self.`body` = `body`
     }
 
     public init(from decoder: Decoder) throws {
@@ -14146,6 +14161,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         `refs` = try container.decode([String].self, forKey: .`refs`)
         `authorEmail` = try container.decodeIfPresent(String.self, forKey: .`authorEmail`)
         `remoteRefs` = try container.decodeIfPresent([String].self, forKey: .`remoteRefs`)
+        `body` = try container.decodeIfPresent(String.self, forKey: .`body`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -14159,6 +14175,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         try container.encode(`refs`, forKey: .`refs`)
         try container.encodeIfPresent(`authorEmail`, forKey: .`authorEmail`)
         try container.encodeIfPresent(`remoteRefs`, forKey: .`remoteRefs`)
+        try container.encodeIfPresent(`body`, forKey: .`body`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -14171,6 +14188,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         case `refs` = "refs"
         case `authorEmail` = "authorEmail"
         case `remoteRefs` = "remoteRefs"
+        case `body` = "body"
     }
 }
 

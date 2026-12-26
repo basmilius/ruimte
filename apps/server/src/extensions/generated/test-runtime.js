@@ -74,13 +74,16 @@ function textOf(element) {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 function findIn(container, text, preferred) {
-  const saying = (element) => textOf(element).includes(text) || element.getAttribute("aria-label") === text;
-  const among = [...container.querySelectorAll(preferred)].filter(saying);
-  if (among.length > 0) {
-    return among.at(-1) ?? null;
+  for (const selector of [preferred, "*"]) {
+    const elements = [...container.querySelectorAll(selector)];
+    const exact = elements.filter((element) => textOf(element) === text || element.getAttribute("aria-label") === text);
+    const saying = exact.length > 0 ? exact : elements.filter((element) => textOf(element).includes(text));
+    const innermost = saying.find((element) => !saying.some((other) => other !== element && element.contains(other)));
+    if (innermost !== undefined) {
+      return innermost;
+    }
   }
-  const all = [...container.querySelectorAll("*")].filter(saying);
-  return all.find((element) => ![...element.children].some(saying)) ?? null;
+  return null;
 }
 function fieldIn(container, name) {
   const fields = [...container.querySelectorAll("input, textarea")];
@@ -6296,7 +6299,7 @@ function saveFileProblem(file, isOwnToast = () => false) {
   if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
     return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
   }
-  if (!(bytes instanceof Uint8Array)) {
+  if (!isUint8Array(bytes)) {
     return "saveFile: bytes is a Uint8Array";
   }
   if (typeof mime !== "string" || !MIME.test(mime)) {
@@ -6567,7 +6570,7 @@ function extensionWord(words, language, key, values = {}) {
   const count = values.count;
   const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
   const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+  return text.replaceAll(/\{\{([^{}]+)\}\}/g, (placeholder, name) => Object.hasOwn(values, name) ? String(values[name]) : placeholder);
 }
 
 // packages/contracts/src/extension-context.ts
@@ -7559,14 +7562,18 @@ class TestHost {
     const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
     return this.placeNode(kind, bounds, { title: DEFAULT_TITLES[kind] ?? "", ...details });
   }
-  placeNode(kind, bounds, details) {
-    const viewId = this.canvasInFront();
+  newId(kind) {
     let id = `${kind}-${this.nextId}`;
-    while (this.nodes.has(id)) {
+    while (this.nodes.has(id) || this.chats.has(id)) {
       this.nextId += 1;
       id = `${kind}-${this.nextId}`;
     }
     this.nextId += 1;
+    return id;
+  }
+  placeNode(kind, bounds, details) {
+    const viewId = this.canvasInFront();
+    const id = this.newId(kind);
     this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
     this.createdIds.push(id);
     this.changed();
@@ -7591,9 +7598,12 @@ class TestHost {
     return group;
   }
   addChatView(title, provider, hidden = false) {
-    const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
-    this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
-    return view;
+    const { id } = hidden ? { id: this.newId("chat") } : this.addView("chat", title);
+    this.chats.set(id, { id, title, text: "", provider, status: "running" });
+    if (!hidden) {
+      this.viewAgents.set(id, { agent: { provider, status: "running" } });
+    }
+    return { id };
   }
   changeFile(path) {
     const full = this.inProject(path);
@@ -7651,12 +7661,22 @@ class TestHost {
   }
   remove(ids) {
     const viewId = this.canvasInFront();
-    const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
+    const gone = new Set(ids.filter((id) => this.nodes.get(id)?.viewId === viewId));
+    for (const { groupId } of [...gone].flatMap((id) => this.nodes.get(id) ?? [])) {
+      if (groupId !== null && [...this.nodes.values()].every((node) => node.groupId !== groupId || gone.has(node.id))) {
+        gone.add(groupId);
+      }
+    }
+    for (const node of this.nodes.values()) {
+      if (node.groupId !== null && gone.has(node.groupId)) {
+        node.groupId = null;
+      }
+    }
     for (const id of gone) {
       this.nodes.delete(id);
       this.deliver("node.removed", { id });
     }
-    this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+    this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)));
     this.select([]);
   }
   select(ids) {
@@ -7843,6 +7863,9 @@ class TestHost {
   async run(definition, place, extra) {
     const context = this.context(place, extra);
     const entry = this.entry(definition);
+    if (entry.kind !== "action") {
+      throw new TypeError(`${entry.title} is no action`);
+    }
     const shown = this.shown(entry, place, context);
     if (shown === null) {
       return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
@@ -8356,7 +8379,7 @@ function clientApi(host) {
       if (chat === undefined) {
         return null;
       }
-      const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+      const agent = host.agentOf(chatId, host.nodes.get(chatId)?.viewId ?? "");
       return {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
@@ -8901,13 +8924,17 @@ function clientApi(host) {
         });
       }),
       remove: (nodes) => host.settle("canvas.remove", [nodes], () => {
-        host.canvasInFront();
-        const title = removeTitle(nodes.length);
-        const body = removeBody(nodes.length, host.name);
+        const viewId = host.canvasInFront();
+        const ids = nodes.map((node) => node.id).filter((id) => host.nodes.get(id)?.viewId === viewId);
+        if (ids.length === 0) {
+          throw new Refused("not-found", "None of these nodes is on the canvas in front");
+        }
+        const title = removeTitle(ids.length);
+        const body = removeBody(ids.length, host.name);
         if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
           throw new Refused("refused", "The person kept them");
         }
-        host.remove(nodes.map((node) => node.id));
+        host.remove(ids);
       }),
       group: (nodes) => host.attempt("canvas.group", [nodes], () => {
         const group = host.addGroup(nodes.map((node) => node.id));
@@ -8917,7 +8944,13 @@ function clientApi(host) {
         return group;
       }),
       link: (from, to) => host.attempt("canvas.link", [from, to], () => {
-        host.nodeOnCanvas(from);
+        const { viewId } = host.nodeOnCanvas(from);
+        if (host.nodes.get(to.id)?.viewId !== viewId) {
+          throw new Refused("not-found", `No node ${to.id} on the canvas of ${from.id}`);
+        }
+        if (from.id === to.id) {
+          throw new Refused("refused", "No line goes from a node to itself, or to or from a folded one");
+        }
         host.addEdge(from.id, to.id);
         host.changed();
       }),

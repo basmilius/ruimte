@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PushAttentionEntry } from '@ruimte/contracts';
-import type { Transport } from '@/transport-api/transport';
+import type { Transport, TransportStatus } from '@/transport-api/transport';
 import { PushAttentionSync } from './push-attention';
 
 async function flush() {
@@ -19,15 +19,15 @@ interface Held {
 function machine(held: Held) {
     const reads: unknown[] = [];
     let receive = (_entry: PushAttentionEntry): void => undefined;
-    let reopen = (): void => undefined;
+    let tellStatus = (_status: TransportStatus): void => undefined;
     const transport = {
         status: 'open',
         on: (_event: string, listener: typeof receive) => {
             receive = listener;
             return () => undefined;
         },
-        subscribeStatus: (listener: (status: 'open') => void) => {
-            reopen = () => listener('open');
+        subscribeStatus: (listener: typeof tellStatus) => {
+            tellStatus = listener;
             return () => undefined;
         },
         request: async (type: string, payload: unknown) => {
@@ -38,7 +38,7 @@ function machine(held: Held) {
             return {};
         }
     } as unknown as Transport;
-    return { transport, reads, receive: (entry: PushAttentionEntry) => receive(entry), reopen: () => reopen() };
+    return { transport, reads, receive: (entry: PushAttentionEntry) => receive(entry), tellStatus: (status: TransportStatus) => tellStatus(status) };
 }
 
 test('only readable nodes acknowledge results, including results received after focusing', async () => {
@@ -89,19 +89,29 @@ test('what the machine holds unread is known the moment a socket opens, and a re
 
 test('a list asked for again drops what the machine no longer names, and only a machine that says so keeps finished turns', async () => {
     const held: Held = { entries: [{ nodeId: 'pruned', issuedAt: 100, readThrough: 0 }], marksFrom: 50 };
-    const { transport, reopen } = machine(held);
+    const { transport, tellStatus } = machine(held);
     const sync = new PushAttentionSync(transport);
     await flush();
     expect(sync.unread()).toEqual(['pruned']);
     expect(sync.keepsTurns()).toBe(false);
     held.entries = [{ nodeId: 'ended', issuedAt: 120, readThrough: 0 }];
     held.turns = true;
-    reopen();
+    tellStatus('closed');
+    tellStatus('open');
     // The marks stay up while the machine is asked.
     expect(sync.unread()).toEqual(['pruned']);
     await flush();
     expect(sync.unread()).toEqual(['ended']);
     expect(sync.keepsTurns()).toBe(true);
+    sync.dispose();
+});
+
+test('a link whose path moves while the list is asked for still takes the answer', async () => {
+    const { transport, tellStatus } = machine({ entries: [{ nodeId: 'ended', issuedAt: 100, readThrough: 0 }], marksFrom: 50 });
+    const sync = new PushAttentionSync(transport);
+    tellStatus('open');
+    await flush();
+    expect(sync.unread()).toEqual(['ended']);
     sync.dispose();
 });
 
