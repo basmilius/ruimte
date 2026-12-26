@@ -14,7 +14,7 @@ interface PickerState {
     close(): void;
 }
 
-/* What the picker opens on when nothing named a kind: the one a person set, or the last one they took. */
+/* What the picker opens on when nothing named a kind: the one a person set, or the last one they chose in it. */
 function usualKind(): CaptureKind {
     const { captureOpensOn, captureLastKind } = useSettings.getState();
 
@@ -27,7 +27,12 @@ export const useCapturePicker = create<PickerState>((set) => ({
     kind: 'video',
     preset: null,
     show: (kind, preset) => set({ open: true, kind: kind ?? usualKind(), preset }),
-    setKind: (kind) => set({ kind }),
+    // Kept at the switch and not at the capture, so a picker left without one remembers it too, and a door
+    // that names its kind, such as the screenshot key, does not change what the others open on.
+    setKind: (kind) => {
+        useSettings.getState().update({ captureLastKind: kind });
+        set({ kind });
+    },
     close: () => set({ open: false, preset: null })
 }));
 

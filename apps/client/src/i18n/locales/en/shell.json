@@ -972,7 +972,7 @@
             "chatTextLarger": "Larger Chat Text",
             "chatTextSmaller": "Smaller Chat Text",
             "chatTextReset": "Default Chat Text Size",
-            "captureRecord": "Record Ruimte",
+            "captureRecord": "Take a screenshot or recording of Ruimte",
             "captureScreenshot": "Take a screenshot of Ruimte",
             "captureStop": "Stop recording"
         },
@@ -1341,7 +1341,7 @@
         "chatTextLarger": "Larger Chat Text",
         "chatTextSmaller": "Smaller Chat Text",
         "chatTextReset": "Default Chat Text Size",
-        "captureRecord": "Record…",
+        "captureRecord": "Screenshot or Recording…",
         "captureScreenshot": "Take Screenshot…",
         "captureStop": "Stop Recording"
     },

@@ -44,7 +44,6 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
         return;
     }
 
-    useSettings.getState().update({ captureLastKind: kind });
     await drawnWithoutPicker();
 
     if (kind === 'screenshot') {

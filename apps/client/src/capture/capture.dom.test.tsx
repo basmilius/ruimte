@@ -346,7 +346,7 @@ describe('a screenshot', () => {
         await until(() => everything().includes('Screenshot saved'));
     });
 
-    test('the rail opens the picker on the last kind taken, or always on the one a person set', async () => {
+    test('the rail opens the picker on the last kind chosen, or always on the one a person set', async () => {
         await open();
         await openPicker();
         expect(buttonWithText('Start recording')).not.toBeNull();
@@ -417,6 +417,37 @@ describe('a shortcut', () => {
         await clickOn(railButton('Screenshot or recording of this page'));
         await until(() => picker() !== null);
         expect(useCapturePicker.getState().preset).toEqual(NOTE_AIM);
+    });
+
+    test('the capture key opens on the kind last chosen, also after a cancel, and the screenshot key leaves that kind alone', async () => {
+        const press = async (key: string): Promise<void> => {
+            await pressKey(document.body, key, { ...mod(), shiftKey: true });
+            await until(() => picker() !== null);
+        };
+
+        const cancel = async (): Promise<void> => {
+            await pressKey(picker()!, 'Escape');
+            await until(() => picker() === null);
+        };
+
+        await open();
+        await press('S');
+        expect(buttonWithText('Take screenshot')).not.toBeNull();
+        await pressKey(picker()!, 'Enter');
+        await until(() => capture.screenshots.length === 1);
+
+        await press('R');
+        expect(buttonWithText('Start recording')).not.toBeNull();
+        await clickOn(buttonWithText('Screenshot'));
+        await until(() => buttonWithText('Take screenshot') !== null);
+        await cancel();
+
+        await press('R');
+        expect(buttonWithText('Take screenshot')).not.toBeNull();
+        await cancel();
+
+        await openPicker();
+        expect(buttonWithText('Take screenshot')).not.toBeNull();
     });
 
     test('Record from the keyboard opens the picker, and stops a running recording', async () => {

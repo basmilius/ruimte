@@ -329,7 +329,7 @@ export interface Settings {
     captureScale: CaptureScaleChoice;
     captureCopyAfter: boolean;
     captureOpensOn: CaptureOpensOn;
-    /* What a person last took, which `captureOpensOn` follows on `last`; no row shows it. */
+    /* What a person last chose in the picker, which `captureOpensOn` follows on `last`; no row shows it. */
     captureLastKind: 'video' | 'screenshot';
     /* The STUN servers a direct connection asks for this client's public address, separated by spaces.
        Empty offers the addresses of this machine's own interfaces only, which is enough on one network. */

@@ -5,7 +5,8 @@ import { captureServices } from '@/capture/ports';
 import type { CaptureKind } from '@/capture/types';
 import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
 
-function record(): void {
+/* The key the rail button shows, so it opens the picker on the same kind as that button. */
+function captureOrStop(): void {
     // An unsaved recording comes first: stopping it again offers to save it once more.
     if (captureServices()?.recorder.current() != null) {
         void stopCapture();
@@ -13,7 +14,7 @@ function record(): void {
         return;
     }
 
-    openCapturePicker('video');
+    openCapturePicker();
 }
 
 /* A window that cannot capture leaves the key to whatever has the focus. */
@@ -28,7 +29,7 @@ function captureKey(kind: CaptureKind, run: () => void): (press: KeyPress) => bo
 }
 
 export const CAPTURE_BEHAVIORS = defineBehaviors({
-    'capture-record': { run: record, key: captureKey('video', record), offered: canRecord },
+    'capture-record': { run: captureOrStop, key: captureKey('video', captureOrStop), offered: canRecord },
     'capture-screenshot': {
         run: () => openCapturePicker('screenshot'),
         key: captureKey('screenshot', () => openCapturePicker('screenshot')),

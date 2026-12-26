@@ -762,7 +762,7 @@
             "title": "Opnemen",
             "opensOn": {
                 "label": "Openen met",
-                "description": "Waarmee de opnameknop in de werkbalk begint.",
+                "description": "Waarmee de opnameknop in de werkbalk en de sneltoets ervan beginnen.",
                 "options": {
                     "last": "Laatst gebruikt",
                     "video": "Opname",
