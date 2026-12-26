@@ -51,7 +51,7 @@ type Step =
  * client, read here and written there. The machines never talk to each other for it.
  */
 export function AddToMachineDialog() {
-    const request = addToMachineDialog.useRequest((request) => request);
+    const request = addToMachineDialog.useRequest();
     // A clone or a copy goes on without the dialog, out of reach of its Cancel button, so Escape and a click beside it wait for the end.
     const [working, setWorking] = useState(false);
     const close = (): void => addToMachineDialog.set(null);
@@ -248,9 +248,7 @@ function AddToMachineForm({ request, onDone, onWorking }: AddToMachineProps) {
                     read: (path) => readFileContent(here, path),
                     write: async (path, text, mode) => {
                         await there.request('fs.create', { path, kind: 'file', text, overwrite: true, mode });
-                    },
-                    // `fs.create` takes a `mode` from the release that brought `git.clone`; an older machine drops it and writes 0644.
-                    keepsMode: machineAnswers(there.connection, 'git.clone')
+                    }
                 },
                 (done) => setStep({ step: 'copying', clone, done, total: chosen.length })
             );
@@ -501,11 +499,7 @@ function Summary({ machine, clone, outcomes }: { machine: string; clone: string;
                         <li key={outcome.path} className="flex items-center justify-between gap-3 px-2 py-1 text-sm">
                             <span className="min-w-0 truncate font-mono">{outcome.path}</span>
                             <span className="shrink-0 text-xs text-text-muted">
-                                {outcome.copied
-                                    ? ''
-                                    : outcome.reason === 'failed'
-                                      ? (outcome.message ?? t('addToMachine.skip.failed'))
-                                      : t(`addToMachine.skip.${outcome.reason}`)}
+                                {outcome.reason === 'failed' ? (outcome.message ?? t('addToMachine.skip.failed')) : t(`addToMachine.skip.${outcome.reason}`)}
                             </span>
                         </li>
                     ))}

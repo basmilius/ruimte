@@ -9,8 +9,7 @@ import {
     type FromMachine,
     type PeerLink,
     type ReachCheck,
-    type RuntimeMode,
-    type TerminalShell
+    type RuntimeMode
 } from '@ruimte/contracts';
 import { brokerUrlProblem, type BrokerSetting } from '@ruimte/pulsar';
 import { Trash } from 'lucide-react';
@@ -18,13 +17,12 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import { Trans, useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { desktop, openInSystemBrowser } from '@/desktop/bridge';
-import { saveMachineSetting, useMachineSetting, type MachineSettingPatch } from '@/machine-ui/machine-setting';
+import { saveMachineSetting, showSaveFailed, useMachineSetting, type MachineSettingPatch } from '@/machine-ui/machine-setting';
 import { MachineListSection } from '@/machine-ui/MachineListSection';
 import { reachText } from '@/machine-ui/reach-text';
 import { useMachineList } from '@/machine-ui/use-machine-list';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
-import { useToasts } from '@/state/toasts';
 import { knownWord } from '@/transport-api/known-word';
 import { useMachineAnswers } from '@/transport/features';
 import { pool, transportFor, type Transport } from '@/transport/index';
@@ -103,7 +101,6 @@ export function DirectRow({ endpoint }: { endpoint: Endpoint }) {
 type BrokerMode = BrokerSetting['mode'];
 
 const MODES: readonly BrokerMode[] = ['default', 'custom', 'off'];
-const TERMINAL_SHELLS: readonly TerminalShell[] = ['powershell', 'git-bash', 'cmd', 'wsl'];
 
 /* Which broker the machine announces itself to, a connection service to a person. It lives on the machine because the daemon is the one that dials it. */
 export function BrokerRow({ endpoint, reason }: { endpoint: Endpoint; reason: string | null }) {
@@ -255,7 +252,7 @@ export function ReachRow({ endpoint, reason }: { endpoint: Endpoint; reason: str
     const { t } = useTranslation('settings');
     const answers = useMachineAnswers(endpoint.id, 'endpoint.reach');
     const [reach, setReach] = useState<ReachState>({ state: 'checking', last: null });
-    const [attempt, setAttempt] = useState<{ check: boolean; n: number }>({ check: false, n: 0 });
+    const [attempt, setAttempt] = useState({ check: false });
     const now = useNow(MINUTE_MS);
 
     useEffect(() => {
@@ -316,7 +313,7 @@ export function ReachRow({ endpoint, reason }: { endpoint: Endpoint; reason: str
                         aria-label={t('machine.reach.checkAgainLabel', { machine: endpoint.label })}
                         onClick={() => {
                             setReach({ state: 'checking', last: shown });
-                            setAttempt((before) => ({ check: true, n: before.n + 1 }));
+                            setAttempt({ check: true });
                         }}
                     >
                         {t('machine.reach.checkAgain')}
@@ -327,7 +324,7 @@ export function ReachRow({ endpoint, reason }: { endpoint: Endpoint; reason: str
     );
 }
 
-/* One daemon policy covers today's browser stream and the device streams that will follow it. */
+/* One daemon policy covers both browser and device streams. */
 export function StreamingRow({ endpoint, reason }: { endpoint: Endpoint; reason: string | null }) {
     const { t } = useTranslation('settings');
     const allowed = useServers((s) => s.byEndpoint[endpoint.id]?.streamingAllowed ?? true);
@@ -469,12 +466,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
                         </span>
                     }
                     description={t('machine.access.session', {
-                        origin:
-                            session.machineId !== undefined
-                                ? t('machine.access.origin.machine')
-                                : session.origin === 'statement'
-                                  ? t('machine.access.origin.statement')
-                                  : t('machine.access.origin.link'),
+                        origin: t(session.machineId === undefined ? 'machine.access.origin.statement' : 'machine.access.origin.machine'),
                         date: formatNumericDate(session.createdAt),
                         ago: ago(session.lastSeenAt, now)
                     })}
@@ -498,9 +490,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
                         ? t('machine.access.confirm.current')
                         : target?.machineId !== undefined
                           ? t('machine.access.confirm.machine')
-                          : target?.origin === 'statement'
-                            ? t('machine.access.confirm.statement')
-                            : t('machine.access.confirm.link')
+                          : t('machine.access.confirm.statement')
                 }
                 confirmLabel={t('machine.access.confirm.action')}
                 onConfirm={revoke}
@@ -619,7 +609,7 @@ export function TerminalShellRow({ endpoint, reason }: { endpoint: Endpoint; rea
     const shell = useServers((s) => s.byEndpoint[endpoint.id]?.terminalShell) ?? 'powershell';
     const chosen = knownWord(TerminalShellSchema.options, shell);
     const gitBashMissing = useServers((s) => s.byEndpoint[endpoint.id]?.gitBashMissing) === true;
-    const [problem, setProblem] = useState<string | null>(null);
+
     return (
         <SettingsRow
             searchId="terminal.shell"
@@ -632,15 +622,44 @@ export function TerminalShellRow({ endpoint, reason }: { endpoint: Endpoint; rea
                         variant="outlined"
                         value={chosen}
                         disabled={reason !== null}
-                        onValueChange={(terminalShell) => void saveMachineSetting(endpoint, { terminalShell }, setProblem)}
-                        items={TERMINAL_SHELLS.map((id) => ({ value: id, label: t(`machine.terminalShell.options.${id}`) }))}
+                        onValueChange={(terminalShell) => void saveMachineSetting(endpoint, { terminalShell })}
+                        items={TerminalShellSchema.options.map((id) => ({ value: id, label: t(`machine.terminalShell.options.${id}`) }))}
                     />
                 </WithReason>
             }
-        >
-            {problem !== null && <FormError>{problem}</FormError>}
-        </SettingsRow>
+        />
     );
+}
+
+/* The draft of a folder field, saved once it differs from `kept`. `send` shows its own failure and answers whether the machine took the folder. */
+function useFolderDraft(kept: string, send: (folder: string) => Promise<boolean>) {
+    const [draft, setDraft] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    // Enter saves and the field then loses focus: the blur must not save the same value again.
+    const saving = useRef(false);
+
+    const save = async (value: string): Promise<void> => {
+        if (saving.current) {
+            return;
+        }
+
+        if (value.trim() === kept) {
+            setDraft(null);
+            return;
+        }
+
+        saving.current = true;
+        setBusy(true);
+        const saved = await send(value.trim());
+        saving.current = false;
+        setBusy(false);
+
+        if (saved) {
+            setDraft(null);
+        }
+    };
+
+    return { shown: draft ?? kept, busy, setDraft, save };
 }
 
 /*
@@ -650,32 +669,14 @@ export function TerminalShellRow({ endpoint, reason }: { endpoint: Endpoint; rea
 export function WorktreeFolderRow({ endpoint, reason }: { endpoint: Endpoint; reason: string | null }) {
     const { t } = useTranslation('settings');
     const kept = useServers((s) => s.byEndpoint[endpoint.id]?.worktreeRoot);
-    const [draft, setDraft] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    // Enter saves and the field then loses focus: the blur must not save the same value again.
-    const saving = useRef(false);
     const pickFolder = desktop()?.pickFolder;
-    const shown = draft ?? kept ?? '';
 
-    const save = async (value: string): Promise<void> => {
-        if (saving.current) {
-            return;
-        }
-        if (value.trim() === (kept ?? '')) {
-            setDraft(null);
-            return;
-        }
-        saving.current = true;
-        setBusy(true);
+    const { shown, busy, setDraft, save } = useFolderDraft(kept ?? '', (worktreeRoot) => {
         setProblem(null);
-        const saved = await saveMachineSetting(endpoint, { worktreeRoot: value.trim() }, setProblem);
-        saving.current = false;
-        setBusy(false);
-        if (saved) {
-            setDraft(null);
-        }
-    };
+
+        return saveMachineSetting(endpoint, { worktreeRoot }, setProblem);
+    });
 
     const choose = async (): Promise<void> => {
         const picked = await pickFolder?.(kept ?? undefined);
@@ -749,37 +750,16 @@ export function StartFolderRow({ endpoint, reason }: { endpoint: Endpoint; reaso
     const { t } = useTranslation('settings');
     const kept = useServers((s) => s.byEndpoint[endpoint.id]?.startFolder ?? '');
     const platform = useServers((s) => s.byEndpoint[endpoint.id]?.platform ?? null);
-    const [draft, setDraft] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    // Enter saves and the field then loses focus: the blur must not save the same value again.
-    const saving = useRef(false);
-    const shown = draft ?? kept;
 
-    const save = async (value: string): Promise<void> => {
-        if (saving.current) {
-            return;
-        }
-        if (value.trim() === kept) {
-            setDraft(null);
-            return;
-        }
-        saving.current = true;
-        setBusy(true);
+    const { shown, busy, setDraft, save } = useFolderDraft(kept, async (folder) => {
         try {
-            await perform('machine.setStartFolder', { endpointId: endpoint.id, folder: value.trim() });
-            setDraft(null);
+            await perform('machine.setStartFolder', { endpointId: endpoint.id, folder });
+            return true;
         } catch (e) {
-            useToasts.getState().show({
-                id: `endpoint-setting-${endpoint.id}`,
-                kind: 'error',
-                title: t('machine.toast.saveFailed', { machine: endpoint.label }),
-                description: messageOf(e, t('machine.toast.unchanged'))
-            });
-        } finally {
-            saving.current = false;
-            setBusy(false);
+            showSaveFailed(endpoint, e);
+            return false;
         }
-    };
+    });
 
     return (
         <SettingsRow

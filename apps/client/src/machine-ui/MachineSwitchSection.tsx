@@ -2,7 +2,7 @@ import { Switch } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { useMachineSetting } from '@/machine-ui/machine-setting';
-import { MACHINE_SWITCHES, type MachineSwitch } from '@/machine-ui/machine-switches';
+import type { MachineSwitch } from '@/machine-ui/machine-switches';
 import { usePickedMachine } from '@/machines/picked-machine';
 import { SettingsSection } from '@/machines/SettingsSection';
 import type { Endpoint } from '@/state/endpoints';
@@ -18,7 +18,7 @@ const WORDS: Record<MachineSwitch, string> = {
     promptSuggestions: 'promptSuggestions'
 };
 
-function MachineSwitchRow({ endpoint, setting, searchId }: { endpoint: Endpoint; setting: MachineSwitch; searchId?: string }) {
+function MachineSwitchRow({ endpoint, setting }: { endpoint: Endpoint; setting: MachineSwitch }) {
     const { t } = useTranslation('settings');
     const info = useServers((s) => s.byEndpoint[endpoint.id]);
     const connection = useEndpointConnection(endpoint.id);
@@ -28,7 +28,7 @@ function MachineSwitchRow({ endpoint, setting, searchId }: { endpoint: Endpoint;
 
     return (
         <SettingsRow
-            searchId={searchId}
+            searchId={words}
             label={t(`${words}.label`)}
             description={
                 connected
@@ -55,7 +55,7 @@ function MachineSwitchRow({ endpoint, setting, searchId }: { endpoint: Endpoint;
  * chats rather than in the Account pane. That pane is about reaching a machine and whether it answers;
  * this is about an agent.
  */
-export function MachineSwitchSection({ title, settings = MACHINE_SWITCHES }: { title: string; settings?: readonly MachineSwitch[] }) {
+export function MachineSwitchSection({ title, settings }: { title: string; settings: readonly MachineSwitch[] }) {
     const { t } = useTranslation('settings');
     const endpoint = usePickedMachine();
 
@@ -66,7 +66,7 @@ export function MachineSwitchSection({ title, settings = MACHINE_SWITCHES }: { t
     return (
         <SettingsSection title={title} description={t('agents.machine.description')} scope="machine" machine="picked">
             {settings.map((setting) => (
-                <MachineSwitchRow key={`${endpoint.id}:${setting}`} endpoint={endpoint} setting={setting} searchId={`agents.${WORDS[setting]}`} />
+                <MachineSwitchRow key={`${endpoint.id}:${setting}`} endpoint={endpoint} setting={setting} />
             ))}
         </SettingsSection>
     );

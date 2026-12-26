@@ -2,7 +2,7 @@ import { defaultProvider, EMPTY_DRAFT, readChatPreferences, writeDraft } from '@
 import { useProviders } from '@adecore/agents-react/state';
 import { Button, Dialog, ErrorBoundary, FieldHint, FormError, Icon, Select, Skeleton, Switch, messageOf, useNow } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
-import type { DeviceInfo, ProjectNode } from '@ruimte/contracts';
+import { deviceReferenceOf, type DeviceInfo } from '@ruimte/contracts';
 import type { TFunction } from 'i18next';
 import { Server } from 'lucide-react';
 import { useState } from 'react';
@@ -14,7 +14,7 @@ import { remoteMirrorsOf } from '@/clients/project/remote-mirror';
 import type { RemoteNodeRequest } from '@/machine-ui/dialogs';
 import { addToMachineDialog, remoteNodeDialog } from '@/machine-ui/dialogs';
 import { RemoteFolderPicker } from '@/machine-ui/RemoteFolderPicker';
-import { useCheckoutState, useRemoteCheckouts, type CheckoutState, useRemoteDevices } from '@/machine-ui/use-remote-checkouts';
+import { firstIdentity, useCheckoutState, useRemoteCheckouts, type CheckoutState, useRemoteDevices } from '@/machine-ui/use-remote-checkouts';
 import { useMachineIcon } from '@/machines/machine-icon';
 import { machineIdOf, nameOf } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
@@ -31,7 +31,7 @@ import { endpointById, endpointIdOfMachine, useEndpointIdOfMachine, useEndpoints
 import { useProject } from '@/state/project';
 import { nodesOfView } from '@/state/view-nodes';
 import { describeLastSeen } from '@/surface/connection-info';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { transportFor } from '@/transport/index';
 import { useLastSeenAt } from '@/transport/status';
@@ -54,7 +54,7 @@ const MINUTE_MS = 60_000;
  * with the node, and only then does the other machine hear of it.
  */
 export function RemoteNodeDialog() {
-    const request = remoteNodeDialog.useRequest((request) => request);
+    const request = remoteNodeDialog.useRequest();
     const close = (): void => remoteNodeDialog.set(null);
     return (
         <Dialog.Root open={request !== null} onOpenChange={(open) => !open && close()}>
@@ -140,7 +140,7 @@ function RemoteNodeForm({
     // Both ends have to know the requests of the link: this one signs and connects, and that one takes the tasks a link is for.
     const canTake = useMachineAnswers(machineEndpointId, 'peer.taskStart');
     const canLink = canSign && canConnect && canTake;
-    const bundlesHere = useMachineAnswers(workspace?.connection.endpointId ?? '', 'git.bundle');
+    const bundlesHere = useMachineAnswers(hereId, 'git.bundle');
     const bundlesThere = useMachineAnswers(machineEndpointId, 'git.fetchBundle');
     const clonesThere = useMachineAnswers(machineEndpointId, 'git.clone');
     const listsHere = useMachineAnswers(hereId, 'git.ignoredFiles');
@@ -168,11 +168,10 @@ function RemoteNodeForm({
             const opened = await there.request('project.open', { folder });
             // Looking at a folder does not keep its project open there.
             void fireAndForget('project.release', there.request('project.release', { projectId: opened.summary.projectId }));
-            const { identities } = machineAnswers(there.connection, 'git.identity')
-                ? await there.request('git.identity', { paths: [opened.summary.folder] }).catch(() => ({ identities: [] }))
-                : { identities: [] };
-            const identity = identities[0];
-            const known = identity === undefined || 'error' in identity ? null : identity;
+            const answer = machineAnswers(there.connection, 'git.identity')
+                ? await orNull('git.identity', there.request('git.identity', { paths: [opened.summary.folder] }))
+                : null;
+            const known = firstIdentity(answer?.identities ?? []);
             const ours = new Set(checkouts.state === 'ready' ? (checkouts.here?.rootCommits ?? []) : []);
             const next: RemoteCandidate = {
                 projectId: opened.summary.projectId,
@@ -324,7 +323,7 @@ function RemoteNodeForm({
                         cwd: cwd ?? candidate.folder,
                         ...(request.handoff === undefined ? {} : { title: request.handoff.title }),
                         ...(kind === 'chat' ? { provider, providerFixed: true, ...(account === null ? {} : { account }) } : {}),
-                        ...(kind === 'device' && device !== null ? { device: deviceReference(device) } : {})
+                        ...(kind === 'device' && device !== null ? { device: deviceReferenceOf(device) } : {})
                     });
                     // Seeded, never sent: the person reads it and writes the first message, as for a fork on this machine.
                     if (nodeId !== null && handoffText !== null) {
@@ -487,10 +486,6 @@ function startLabel(t: TFunction<['shell', 'common']>, value: StartFrom, machine
 
 function deviceKeyOf(device: DeviceInfo): string {
     return `${device.backendId}:${device.deviceId}`;
-}
-
-function deviceReference(device: DeviceInfo): NonNullable<ProjectNode['device']> {
-    return { platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime };
 }
 
 interface CheckoutFieldProps {

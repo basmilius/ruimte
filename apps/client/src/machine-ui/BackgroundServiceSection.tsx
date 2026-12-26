@@ -1,12 +1,13 @@
 import { Switch, Button, Icon, FormError } from '@adecore/ui';
 import { ConfirmDialog, SettingsRow } from '@adecore/ui/settings';
 import { Power } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktop, type BackgroundServiceState } from '@/desktop/bridge';
 import { backgroundServiceRow } from '@/machine-ui/background-service';
 import { pendingRestartLine } from '@/machine-ui/machine-update';
 import { StopMachineRow } from '@/machine-ui/StopMachineRow';
+import { useBackgroundService } from '@/machine-ui/use-background-service';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { hasLocalMachine } from '@/state/local-machine';
 
@@ -19,26 +20,9 @@ type Confirming = 'stop' | 'linger' | 'restart' | null;
 export function BackgroundServiceSection() {
     const { t } = useTranslation('settings');
     const bridge = desktop()?.backgroundService ?? null;
-    const [state, setState] = useState<BackgroundServiceState | null>(null);
+    const [state, setState] = useBackgroundService();
     const [busy, setBusy] = useState(false);
     const [confirming, setConfirming] = useState<Confirming>(null);
-
-    useEffect(() => {
-        if (!bridge) {
-            return;
-        }
-        let live = true;
-        void bridge.state().then((next) => {
-            if (live) {
-                setState(next);
-            }
-        });
-        const off = bridge.onState(setState);
-        return () => {
-            live = false;
-            off();
-        };
-    }, [bridge]);
 
     if (!bridge || !state) {
         return null;

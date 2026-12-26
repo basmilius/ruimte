@@ -58,7 +58,8 @@ function useStorage(endpointId: string, attempt: number): StorageReading {
     const open = connection.status === 'open';
     const answers = machineAnswers(connection, 'artifact.storage');
     const changes = useArtifacts((state) => changesOn(state.revisions, endpointId));
-    const [held, setHeld] = useState<{ key: string; reading: StorageReading } | null>(null);
+    // The caller is keyed on the machine, so this never holds the reading of another one.
+    const [held, setHeld] = useState(LOADING);
 
     useEffect(() => (answers ? holdArtifacts(endpointId, null) : undefined), [endpointId, answers]);
 
@@ -74,12 +75,12 @@ function useStorage(endpointId: string, attempt: number): StorageReading {
         Promise.all([transport.request('artifact.storage', {}), proposals])
             .then(([storage, list]) => {
                 if (live) {
-                    setHeld({ key: endpointId, reading: { status: 'ready', storage, proposals: list } });
+                    setHeld({ status: 'ready', storage, proposals: list });
                 }
             })
             .catch((error: unknown) => {
                 if (live) {
-                    setHeld({ key: endpointId, reading: isConnectionError(error) ? UNREACHABLE : { status: 'failed' } });
+                    setHeld(isConnectionError(error) ? UNREACHABLE : { status: 'failed' });
                 }
             });
         return () => {
@@ -93,7 +94,7 @@ function useStorage(endpointId: string, attempt: number): StorageReading {
     if (!answers) {
         return TOO_OLD;
     }
-    return held !== null && held.key === endpointId ? held.reading : LOADING;
+    return held;
 }
 
 export function MachineStorage({ endpoint }: { endpoint: Endpoint }) {

@@ -32,6 +32,15 @@ function folderRefusal(e: unknown): string | null {
     }
 }
 
+export function showSaveFailed(endpoint: Endpoint, e: unknown): void {
+    useToasts.getState().show({
+        id: `endpoint-setting-${endpoint.id}`,
+        kind: 'error',
+        title: i18next.t('settings:machine.toast.saveFailed', { machine: endpoint.label }),
+        description: messageOf(e, i18next.t('settings:machine.toast.unchanged'))
+    });
+}
+
 export async function saveMachineSetting(
     endpoint: Endpoint,
     patch: MachineSettingPatch,
@@ -53,12 +62,7 @@ export async function saveMachineSetting(
             return false;
         }
 
-        useToasts.getState().show({
-            id: `endpoint-setting-${endpoint.id}`,
-            kind: 'error',
-            title: i18next.t('settings:machine.toast.saveFailed', { machine: endpoint.label }),
-            description: refusal ?? messageOf(e, i18next.t('settings:machine.toast.unchanged'))
-        });
+        showSaveFailed(endpoint, e);
 
         return false;
     }

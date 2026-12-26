@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { rankCandidates, type RemoteCandidate } from '@/project/remote-candidates';
 import { endpointById } from '@/state/endpoints';
 import type { Transport } from '@/transport-api/transport';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { pool, transportFor } from '@/transport/index';
 import { ensureMachine } from '@/workspace/reach';
 
-export type Checkouts =
+type Checkouts =
     | { state: 'loading' }
     | { state: 'error'; message: string }
     | { state: 'ready'; candidates: RemoteCandidate[]; links: RemoteLink[]; here: GitIdentity | null; linkedFolder: string | null };
@@ -19,8 +19,8 @@ async function identityHere(transport: Transport, folder: string | null): Promis
     if (folder === null || !machineAnswers(transport.connection, 'git.identity')) {
         return null;
     }
-    const { identities } = await transport.request('git.identity', { paths: [folder] }).catch(() => ({ identities: [] }));
-    return firstIdentity(identities);
+    const answer = await orNull('git.identity', transport.request('git.identity', { paths: [folder] }));
+    return firstIdentity(answer?.identities ?? []);
 }
 
 /* The identity of the one path a request asked for, unless the machine could not read it. */
@@ -62,23 +62,24 @@ export function useRemoteCheckouts(
                 if (there === null) {
                     throw new Error('The machine is no longer known.');
                 }
-                const [mine, listed, links] = await Promise.all([
+                const [mine, listed, linksHere] = await Promise.all([
                     identityHere(here, folder),
                     there.request('project.list', {}),
                     projectId === null || !machineAnswers(here.connection, 'remote.list')
-                        ? Promise.resolve({ links: [] })
-                        : here.request('remote.list', { projectId }).catch(() => ({ links: [] }))
+                        ? null
+                        : orNull('remote.list', here.request('remote.list', { projectId }))
                 ]);
+                const links = linksHere?.links ?? [];
                 const projects = listed.projects.filter((project) => project.available).slice(0, 50);
                 const { identities } =
                     projects.length === 0 || !machineAnswers(there.connection, 'git.identity')
                         ? { identities: [] }
                         : await there.request('git.identity', { paths: projects.map((project) => project.folder) });
                 // The folder there of the project this one is linked to already, which linking again keeps the nodes in.
-                const linked = links.links.find((link) => link.machineId === machineId);
+                const linked = links.find((link) => link.machineId === machineId);
                 const linkedFolder = listed.projects.find((project) => project.projectId === linked?.remoteProjectId)?.folder ?? null;
                 if (!controller.signal.aborted) {
-                    setCheckouts({ state: 'ready', candidates: rankCandidates(mine, projects, identities), links: links.links, here: mine, linkedFolder });
+                    setCheckouts({ state: 'ready', candidates: rankCandidates(mine, projects, identities), links, here: mine, linkedFolder });
                 }
             } catch (e) {
                 if (!controller.signal.aborted) {

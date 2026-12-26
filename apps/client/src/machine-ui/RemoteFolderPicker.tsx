@@ -52,7 +52,7 @@ export function RemoteFolderPicker({
                     if (current) {
                         setListing({ ...answer, path });
                         setFailure(null);
-                        // The machine's own way of writing its home folder replaces the tilde once it has said which it is.
+                        // On Windows the home folder as the machine writes it replaces the tilde.
                         setPath(shownPath(path, answer.parentPath, platform));
                     }
                 },
