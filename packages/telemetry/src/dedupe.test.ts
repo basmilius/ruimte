@@ -39,17 +39,18 @@ describe('createDailyDedupe', () => {
         expect(dedupe.admit({ fingerprint: ['helper-exit', 'language-server'], message: 'a' })).toBe(true);
     });
 
-    test('keeps at most the limit, dropping the oldest', () => {
+    test('keeps at most 200 keys, dropping the oldest', () => {
         const time = clock();
         const store = memoryDedupeStore();
-        const dedupe = createDailyDedupe({ now: time.now, store, limit: 2 });
-        for (const value of ['a', 'b', 'c']) {
-            dedupe.admit(errorEvent(value));
+        const dedupe = createDailyDedupe({ now: time.now, store });
+        for (let i = 0; i <= 200; i++) {
+            expect(dedupe.admit(errorEvent(`error ${i}`))).toBe(true);
             time.advance(1);
         }
-        expect(Object.keys(store.read())).toHaveLength(2);
-        expect(dedupe.admit(errorEvent('a'))).toBe(true);
-        expect(dedupe.admit(errorEvent('c'))).toBe(false);
+        expect(Object.keys(store.read())).toHaveLength(200);
+        expect(dedupe.admit(errorEvent('error 1'))).toBe(false);
+        expect(dedupe.admit(errorEvent('error 200'))).toBe(false);
+        expect(dedupe.admit(errorEvent('error 0'))).toBe(true);
     });
 
     test('forgets what is older than a day when it writes', () => {
