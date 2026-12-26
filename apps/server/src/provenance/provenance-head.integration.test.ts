@@ -34,11 +34,12 @@ afterEach(async () => {
     await Promise.all(cleanups.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-/* Commits a change of `other.ts` on a branch, and comes back to where it was. */
-async function commitOther(repo: string, branch: string, text: string, from: string): Promise<void> {
-    await gitIn(repo, ['switch', '--quiet', '--create', branch, from]);
-    await writeFile(join(repo, 'other.ts'), text);
-    await gitIn(repo, ['commit', '--quiet', '--all', '--message', `change on ${branch}`]);
+/* Commits a change of `other.ts` on the branch `side`, and comes back to `main`. */
+async function commitOtherOnSide(repo: string): Promise<void> {
+    await gitIn(repo, ['switch', '--quiet', '--create', 'side']);
+    await writeFile(join(repo, 'other.ts'), OTHER_BRANCH);
+    await gitIn(repo, ['commit', '--quiet', '--all', '--message', 'change on side']);
+    await gitIn(repo, ['switch', '--quiet', 'main']);
 }
 
 /* A turn the way the chat records it: the checkpoint and HEAD at the start, the diff and HEAD at the end. */
@@ -102,8 +103,7 @@ const PERSON_EDIT = OTHER.replace('one', 'ONE');
 describe('HEAD moving during a turn', () => {
     test('a fast-forward pull leaves no run on the files it brought in', async () => {
         const t = await setup();
-        await commitOther(t.repo, 'side', OTHER_BRANCH, 'main');
-        await gitIn(t.repo, ['switch', '--quiet', 'main']);
+        await commitOtherOnSide(t.repo);
         await t.startTurn();
         await writeFile(join(t.repo, 'score.ts'), AGENT_EDIT);
         await gitIn(t.repo, ['merge', '--quiet', '--ff-only', 'side']);
@@ -114,8 +114,7 @@ describe('HEAD moving during a turn', () => {
 
     test("a file the pull touched keeps only a person's uncommitted lines as runs, never the ones the pull brought in", async () => {
         const t = await setup();
-        await commitOther(t.repo, 'side', OTHER_BRANCH, 'main');
-        await gitIn(t.repo, ['switch', '--quiet', 'main']);
+        await commitOtherOnSide(t.repo);
         await t.startTurn();
         await writeFile(join(t.repo, 'other.ts'), PERSON_EDIT);
         await gitIn(t.repo, ['merge', '--quiet', '--autostash', '--ff-only', 'side']);
@@ -155,8 +154,7 @@ describe('HEAD moving during a turn', () => {
 
     test('a turn with no heads still notes the shell edit, and HEAD keeps the lines it holds', async () => {
         const t = await setup(false);
-        await commitOther(t.repo, 'side', OTHER_BRANCH, 'main');
-        await gitIn(t.repo, ['switch', '--quiet', 'main']);
+        await commitOtherOnSide(t.repo);
         await t.startTurn();
         await writeFile(join(t.repo, 'score.ts'), AGENT_EDIT);
         await gitIn(t.repo, ['merge', '--quiet', '--ff-only', 'side']);

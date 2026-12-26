@@ -5,6 +5,7 @@ import { CodedError } from '@adecore/agents';
 import type { AgentEvent } from '@adecore/agents/host';
 import { splitLines } from '@adecore/merge';
 import { KeyedSerializer } from '@adecore/utils/async';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { isWithin } from '@adecore/utils/path';
 import {
     PROVENANCE_LIMITS,
@@ -18,14 +19,15 @@ import {
 import { ClientSinks } from '../client-sinks.ts';
 import { realOrSelf } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
+import { repositoryRoot } from '../git/run.ts';
 import type { SessionSink } from '../wire.ts';
-import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, pathInRepository, repositoryOf } from './file-versions.ts';
+import { filesBetweenCommits, linesAtHead, linesInTree, MAX_TEXT_BYTES, pathInRepository } from './file-versions.ts';
 import { hashLines, sameLines } from './line-hash.ts';
 import { ProvenanceStore } from './provenance-store.ts';
 import { boundedBefore, dropCommitted, lineCount, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type FileRecord, type WriteSignature } from './runs.ts';
 import { toolWrites } from './tool-writes.ts';
 
-class ProvenanceError extends CodedError<'forbidden' | 'not-found'> {}
+class ProvenanceError extends CodedError<'forbidden'> {}
 
 /* Runs older than this are dropped; whoever wrote the lines is in the history of the checkout by then. */
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -84,6 +86,11 @@ function remember(seen: Set<string>, key: string): boolean {
     return true;
 }
 
+function isGone(e: unknown): boolean {
+    return hasErrorCode(e, 'ENOENT', 'ENOTDIR');
+}
+
+/* Null for a file that has no lines to note: gone, too large or binary. One that cannot be read right now throws, since its record must stay. */
 async function readLines(path: string): Promise<{ lines: string[]; mtime: number } | null> {
     try {
         const info = await stat(path);
@@ -92,8 +99,11 @@ async function readLines(path: string): Promise<{ lines: string[]; mtime: number
         }
         const text = await readFile(path, 'utf8');
         return text.includes('\0') ? null : { lines: splitLines(text), mtime: info.mtimeMs };
-    } catch {
-        return null;
+    } catch (e) {
+        if (isGone(e)) {
+            return null;
+        }
+        throw e;
     }
 }
 
@@ -122,7 +132,7 @@ export class ProvenanceService {
         this.options = options;
         this.store = new ProvenanceStore(options.home);
         this.now = options.now ?? Date.now;
-        this.repositoryOf = options.repositoryOf ?? repositoryOf;
+        this.repositoryOf = options.repositoryOf ?? repositoryRoot;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -316,7 +326,7 @@ export class ProvenanceService {
                         }
                     }).catch((e: unknown) => this.fail(path, e));
                 }
-            })()
+            })().catch((e: unknown) => this.fail(`a turn in ${chat.cwd}`, e))
         );
     }
 
@@ -355,7 +365,8 @@ export class ProvenanceService {
     }
 
     private async matchesCommit(top: string, commit: string, file: string): Promise<boolean> {
-        const [working, committed] = await Promise.all([readLines(join(top, file)), linesInTree(top, commit, file)]);
+        // A file that cannot be read counts as different, and says why when its runs are noted.
+        const [working, committed] = await Promise.all([readLines(join(top, file)).catch(() => null), linesInTree(top, commit, file)]);
         return working !== null && committed !== null && sameLines(working.lines, committed);
     }
 
@@ -465,10 +476,7 @@ export class ProvenanceService {
         const files = await this.store.list(projectId);
         const alive: typeof files = [];
         for (const file of files) {
-            const gone = await stat(file.record.path).then(
-                () => false,
-                () => true
-            );
+            const gone = await stat(file.record.path).then(() => false, isGone);
             if (gone || file.record.runs.every((run) => run.at < now - MAX_AGE_MS)) {
                 await this.store.removeNamed(projectId, file.name);
             } else {

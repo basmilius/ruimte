@@ -177,7 +177,7 @@ const BREW_ENV = { HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_ENV_HINTS: '1' };
 export interface OwnInstall {
     version: string | null;
     path: string | null;
-    // The version the pin or the registry names, read again with `refresh`.
+    // The version the registry names, read again with `refresh`.
     latest(refresh: boolean): Promise<string | null>;
     update(): Promise<void>;
 }

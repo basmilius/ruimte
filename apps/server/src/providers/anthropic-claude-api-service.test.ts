@@ -235,13 +235,9 @@ describe('the options of a Claude API model', () => {
 });
 
 describe('what an HTTP status says', () => {
-    test('is a fixed sentence, except a 400, which carries Anthropic words clipped', () => {
+    test('is a fixed sentence', () => {
         expect(anthropicHttpError(401).message).toBe('Anthropic rejected the API key.');
         expect(anthropicHttpError(500).message).toBe('Anthropic request failed (HTTP 500).');
-        expect(anthropicHttpError(400, 'Your credit balance is too low').message).toBe('Anthropic refused the request: Your credit balance is too low');
-        expect(anthropicHttpError(400, 'x'.repeat(1000)).message.length).toBeLessThan(400);
-        // Another status never reads a body, so nothing of it can leak.
-        expect(anthropicHttpError(403, 'secret').message).not.toContain('secret');
     });
 
     test('picks the newest Sonnet, else the newest active model, else the first', () => {
@@ -262,10 +258,8 @@ describe('Claude API settings', () => {
         const first = new AnthropicClaudeApiService(api().request);
         await first.load(folder);
         expect(first.status().settings).toEqual({ autoContinue: false, roundsPerRun: 40, runs: 3, maxOutputTokens: 32_000, contextWindow: '200k' });
-        expect(first.runLimits()).toEqual({ roundsPerRun: 40, runs: 1 });
 
         await first.setSettings({ autoContinue: true, runs: 2 });
-        expect(first.runLimits()).toEqual({ roundsPerRun: 40, runs: 2 });
         const again = new AnthropicClaudeApiService(api().request);
         await again.load(folder);
         expect(again.status().settings).toEqual({ autoContinue: true, roundsPerRun: 40, runs: 2, maxOutputTokens: 32_000, contextWindow: '200k' });

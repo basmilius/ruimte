@@ -5,6 +5,7 @@ import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { ProvenanceRunSchema } from '@ruimte/contracts';
 import { z } from 'zod';
+import { errorText } from '../error-text.ts';
 import type { FileRecord } from './runs.ts';
 
 const FileRecordSchema = z.object({
@@ -43,7 +44,14 @@ export class ProvenanceStore {
     }
 
     async read(projectId: string, path: string): Promise<FileRecord | null> {
-        return this.parse(await readFile(join(this.dirOf(projectId), recordNameOf(path)), 'utf8').catch(() => null));
+        try {
+            return this.parse(await readFile(join(this.dirOf(projectId), recordNameOf(path)), 'utf8'));
+        } catch (e) {
+            if (isNotFound(e)) {
+                return null;
+            }
+            throw e;
+        }
     }
 
     async write(projectId: string, record: FileRecord): Promise<void> {
@@ -64,14 +72,6 @@ export class ProvenanceStore {
         await rm(this.dirOf(projectId), { recursive: true, force: true });
     }
 
-    /* Whether a project already has a record for this file, which tells a new file from one that is only updated. */
-    async has(projectId: string, path: string): Promise<boolean> {
-        return stat(join(this.dirOf(projectId), recordNameOf(path))).then(
-            () => true,
-            () => false
-        );
-    }
-
     /* How many records a project holds, without reading them. */
     async count(projectId: string): Promise<number> {
         return (await this.recordNames(projectId)).length;
@@ -83,14 +83,20 @@ export class ProvenanceStore {
         const files: StoredFile[] = [];
         for (const name of await this.recordNames(projectId)) {
             const path = join(dir, name);
-            const [text, info] = await Promise.all([readFile(path, 'utf8').catch(() => null), stat(path).catch(() => null)]);
-            const record = this.parse(text);
-            if (record === null || info === null) {
-                // A record that cannot be read is cleared out with the rest.
-                await rm(path, { force: true });
-                continue;
+            try {
+                const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)]);
+                const record = this.parse(text);
+                if (record === null) {
+                    // A record that does not parse is cleared out with the rest.
+                    await rm(path, { force: true });
+                    continue;
+                }
+                files.push({ name, record, writtenAt: info.mtimeMs });
+            } catch (e) {
+                if (!isNotFound(e)) {
+                    console.error(`Reading the provenance record ${path} failed:`, errorText(e));
+                }
             }
-            files.push({ name, record, writtenAt: info.mtimeMs });
         }
         return files;
     }
@@ -105,10 +111,7 @@ export class ProvenanceStore {
         return names.filter((name) => name.endsWith('.json'));
     }
 
-    private parse(text: string | null): FileRecord | null {
-        if (text === null) {
-            return null;
-        }
+    private parse(text: string): FileRecord | null {
         try {
             const parsed = FileRecordSchema.safeParse(JSON.parse(text));
             return parsed.success ? parsed.data : null;

@@ -47,8 +47,8 @@ describe('personShell', () => {
 
 describe('signalExitCode', () => {
     test('reports a signal death the way shells do', () => {
-        expect(signalExitCode('SIGKILL', { SIGKILL: 9 })).toBe(137);
-        expect(signalExitCode('SIGWEIRD', {})).toBe(128);
+        expect(signalExitCode('SIGKILL')).toBe(137);
+        expect(signalExitCode('SIGWEIRD')).toBe(128);
     });
 });
 

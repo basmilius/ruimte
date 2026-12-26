@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { chmod, mkdir, mkdtemp, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentEvent } from '@adecore/agents/host';
@@ -397,6 +397,33 @@ describe('what happens to a run afterwards', () => {
         const t = await withRun();
         await unlink(t.path);
         expect(await t.service.read('p1', t.path)).toEqual({ mtime: 0, lines: 0, runs: [] });
+    });
+
+    // Windows keeps no read permission a mode could take away.
+    test.skipIf(process.platform === 'win32')('a file or a record that cannot be read for a moment keeps its runs and what a person decided', async () => {
+        const t = await withRun();
+        const [run] = (await t.service.read('p1', t.path)).runs;
+        await t.service.review('p1', t.path, [run!.id], 'kept');
+        const store = new ProvenanceStore(t.home);
+        const [stored] = await store.list('p1');
+        const failed = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            for (const path of [t.path, join(t.home, 'provenance', 'p1', stored!.name)]) {
+                await chmod(path, 0o000);
+                t.edit('turn-1', '    return list;', '    return sorted;');
+                await t.service.idle();
+                await expect(t.service.read('p1', t.path)).rejects.toMatchObject({ code: 'EACCES' });
+                expect(failed).toHaveBeenCalledWith(`Noting ${t.path} failed:`, expect.stringContaining('EACCES'));
+                failed.mockClear();
+                expect(await store.list('p1')).toHaveLength(path === t.path ? 1 : 0);
+                await chmod(path, 0o600);
+            }
+        } finally {
+            failed.mockRestore();
+        }
+
+        expect((await t.service.read('p1', t.path)).runs.map((entry) => [entry.id, entry.review])).toEqual([[run!.id, 'kept']]);
     });
 
     test('a review sets the state of every piece of a run and tells the clients', async () => {

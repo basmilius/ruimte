@@ -71,7 +71,7 @@ export function ruimteApiTools(launch: BackendLaunch, host: BackendHost, connect
             return { output: mcpResultText(result), failed: result.isError === true };
         },
         close: async () => {
-            const ruimte = await connected?.catch(() => null);
+            const ruimte = await connected;
             await bestEffort('ruimte.connection.close', ruimte?.connection.close());
         }
     };

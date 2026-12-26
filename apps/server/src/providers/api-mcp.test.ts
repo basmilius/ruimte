@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Server, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { cliMcpServers, connectApiMcp, expandMcpEnvironment, readApiMcpConfigSync, RUIMTE_MCP_LIMITS, type ApiHttpMcpServer } from './api-mcp.ts';
+
+const newHome = tempHomes('ruimte-api-mcp-config-');
 
 const SERVER: ApiHttpMcpServer = { type: 'http', url: 'http://127.0.0.1:4210/mcp', headers: {} };
 const PICTURE = Buffer.alloc(800 * 1024, 7).toString('base64');
@@ -83,40 +85,30 @@ describe('connectApiMcp', () => {
 
 describe('api-mcp.json', () => {
     test('loads only enabled servers and expands explicitly named account variables', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-api-mcp-config-'));
+        const home = await newHome();
+        await writeFile(
+            join(home, 'api-mcp.json'),
+            JSON.stringify({
+                mcpServers: { enabled: { command: 'server', env: { TOKEN: '${TEST_TOKEN}' } }, disabled: { command: 'disabled', enabled: false } }
+            })
+        );
 
-        try {
-            await writeFile(
-                join(home, 'api-mcp.json'),
-                JSON.stringify({
-                    mcpServers: { enabled: { command: 'server', env: { TOKEN: '${TEST_TOKEN}' } }, disabled: { command: 'disabled', enabled: false } }
-                })
-            );
-
-            expect(Object.keys(readApiMcpConfigSync(home))).toEqual(['enabled']);
-            expect(expandMcpEnvironment({ TOKEN: '${TEST_TOKEN}', STATIC: 'literal' }, { TEST_TOKEN: 'secret' })).toEqual({
-                TOKEN: 'secret',
-                STATIC: 'literal'
-            });
-            expect(() => expandMcpEnvironment({ TOKEN: '${MISSING_TOKEN}' }, {})).toThrow('MISSING_TOKEN');
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        expect(Object.keys(readApiMcpConfigSync(home))).toEqual(['enabled']);
+        expect(expandMcpEnvironment({ TOKEN: '${TEST_TOKEN}', STATIC: 'literal' }, { TEST_TOKEN: 'secret' })).toEqual({
+            TOKEN: 'secret',
+            STATIC: 'literal'
+        });
+        expect(() => expandMcpEnvironment({ TOKEN: '${MISSING_TOKEN}' }, {})).toThrow('MISSING_TOKEN');
     });
 
     describe('a config pasted from another client', () => {
         const read = async (mcpServers: Record<string, unknown>): Promise<{ servers: string[]; skipped: string[] }> => {
-            const home = await mkdtemp(join(tmpdir(), 'ruimte-api-mcp-config-'));
+            const home = await newHome();
+            await writeFile(join(home, 'api-mcp.json'), JSON.stringify({ mcpServers }));
+            const skipped: string[] = [];
+            const servers = readApiMcpConfigSync(home, (name, type) => skipped.push(`${name}:${type}`));
 
-            try {
-                await writeFile(join(home, 'api-mcp.json'), JSON.stringify({ mcpServers }));
-                const skipped: string[] = [];
-                const servers = readApiMcpConfigSync(home, (name, type) => skipped.push(`${name}:${type}`));
-
-                return { servers: Object.keys(servers), skipped };
-            } finally {
-                await rm(home, { recursive: true, force: true });
-            }
+            return { servers: Object.keys(servers), skipped };
         };
 
         test('"disabled": true turns a server off, like "enabled": false', async () => {

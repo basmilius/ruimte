@@ -41,10 +41,6 @@ export type ApiHttpMcpServer = Extract<ApiMcpServer, { url: string }>;
 const CONFIG_FILE = 'api-mcp.json';
 const MAX_CONFIG_BYTES = 128 * 1024;
 
-function openFailure(error: unknown): Error | null {
-    return isNotFound(error) ? null : new Error('The Api MCP configuration could not be opened.');
-}
-
 function checkConfigFile(info: { isFile(): boolean; size: number }): void {
     if (!info.isFile() || info.size > MAX_CONFIG_BYTES) {
         throw new Error('Api MCP configuration must be a regular JSON file of at most 128 KiB.');
@@ -116,11 +112,10 @@ export function readApiMcpConfigSync(home: string, onSkipped: (name: string, typ
     try {
         fd = openSync(join(home, CONFIG_FILE), 'r');
     } catch (error) {
-        const failure = openFailure(error);
-        if (failure === null) {
+        if (isNotFound(error)) {
             return {};
         }
-        throw failure;
+        throw new Error('The Api MCP configuration could not be opened.', { cause: error });
     }
     try {
         checkConfigFile(fstatSync(fd));
@@ -199,7 +194,7 @@ export interface ApiMcpConnection {
     close(): Promise<void>;
 }
 
-export interface ApiMcpLimits {
+interface ApiMcpLimits {
     callTimeoutMs: number;
     responseBytes: number;
 }
@@ -226,9 +221,6 @@ export async function connectApiMcp(
 ): Promise<ApiMcpConnection> {
     const client = new Client({ name: 'ruimte-api-foundation', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' }, listMaxPages: 5 });
     const url = new URL(server.url);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-        throw new Error('MCP URLs must use HTTP or HTTPS without embedded credentials.');
-    }
     const transport = new StreamableHTTPClientTransport(url, {
         requestInit: { headers: expandMcpEnvironment(server.headers, env) },
         fetch: async (input, init) => {

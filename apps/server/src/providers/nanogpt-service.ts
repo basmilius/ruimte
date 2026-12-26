@@ -1,8 +1,11 @@
+import { appendFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { ChatCompletionsUsage } from '@adecore/agents/chat';
 import { nanoGptVendorOf } from '@adecore/agents/providers';
-import type { ProbeResult } from '@adecore/agents/usage';
+import { hostUsageLine, type ProbeResult } from '@adecore/agents/usage';
 import { DEFAULT_NANOGPT_SETTINGS, NanoGptSettingsSchema, type NanoGptSettings } from '@ruimte/contracts';
 import { z } from 'zod';
+import { errorText } from '../error-text.ts';
 import { readNanoGptUsage } from '../usage/nanogpt-plan.ts';
 import { KeyedApiService, type ApiFetch, type CatalogContent } from './keyed-api-service.ts';
 
@@ -50,10 +53,16 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
                 notLoaded: 'NanoGPT is not loaded on this machine.',
                 enterKey: 'Enter a NanoGPT API key.',
                 noModels: 'NanoGPT returned no models included in the subscription.',
-                unreadableKey: 'The NanoGPT credential could not be read and counts as missing',
-                unloggedCall: 'A NanoGPT call could not be added to the usage log'
+                unreadableKey: 'The NanoGPT credential could not be read and counts as missing'
             }
         });
+    }
+
+    /* The cut of a run of tool rounds, as a person set it: without automatic continuing a chat gets one run. */
+    runLimits(): { roundsPerRun: number; runs: number } {
+        const { autoContinue, roundsPerRun, runs } = this.settings;
+
+        return { roundsPerRun, runs: autoContinue ? runs : 1 };
     }
 
     /* Told after every call a chat made, for whatever should look at the quota it just spent. */
@@ -66,10 +75,15 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
     /*
      * NanoGPT counts the OpenAI way, a prompt that holds its cached part and a completion that holds its reasoning. The
      * log keeps the kinds apart, so the cached part leaves the input here. NanoGPT has no cache write to report.
+     * Never fails a turn: a call that was made counts whether or not its line could be written.
      */
     async logUsage(call: ChatCompletionsUsage): Promise<void> {
         const cacheRead = Math.min(call.prompt, call.cached);
-        await this.appendUsage({
+        const at = Date.now();
+        const month = new Date(at).toISOString().slice(0, 7);
+
+        const line = hostUsageLine({
+            at,
             model: call.model,
             session: call.session,
             cwd: call.cwd,
@@ -79,6 +93,13 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
             output: call.completion,
             reasoning: call.reasoning
         });
+
+        try {
+            await mkdir(this.usageDirectory, { recursive: true, mode: 0o700 });
+            await appendFile(join(this.usageDirectory, `${month}.jsonl`), line, { mode: 0o600 });
+        } catch (e) {
+            console.warn('A NanoGPT call could not be added to the usage log:', errorText(e));
+        }
 
         for (const listener of this.callListeners) {
             listener();
