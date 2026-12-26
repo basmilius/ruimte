@@ -1,8 +1,9 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
-import { isNotFound } from '@adecore/utils/errors';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { digestStream, type FileDigest } from '../disk/hash.ts';
+import { unlessMissing } from '../disk/unless-missing.ts';
 import { writeWhole } from '../disk/write-whole.ts';
 
 /*
@@ -24,8 +25,6 @@ export interface ArtifactFs {
     /* Copies a file from outside the store, flushed, and answers what it wrote. */
     copyIn(from: string, to: string): Promise<FileDigest>;
     digest(path: string): Promise<FileDigest>;
-    /* At most `length` bytes from the start of a file. */
-    readHead(path: string, length: number): Promise<Uint8Array>;
     /* At most `length` bytes from `offset` on; fewer at the end of the file. */
     readRange(path: string, offset: number, length: number): Promise<Uint8Array>;
     syncFile(path: string): Promise<void>;
@@ -43,25 +42,6 @@ async function syncPath(path: string, flags: 'r' | 'r+'): Promise<void> {
     } finally {
         await handle.close();
     }
-}
-
-async function unlessMissing<T>(read: Promise<T>, missing: T): Promise<T> {
-    try {
-        return await read;
-    } catch (e) {
-        if (isNotFound(e)) {
-            return missing;
-        }
-        throw e;
-    }
-}
-
-async function readSlice(path: string, offset: number, length: number): Promise<Uint8Array> {
-    return new Uint8Array(
-        await Bun.file(path)
-            .slice(offset, offset + length)
-            .arrayBuffer()
-    );
 }
 
 export const NODE_ARTIFACT_FS: ArtifactFs = {
@@ -97,8 +77,13 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
         }
     },
     digest: (path) => digestStream(createReadStream(path)),
-    readHead: (path, length) => readSlice(path, 0, length),
-    readRange: readSlice,
+    async readRange(path, offset, length) {
+        return new Uint8Array(
+            await Bun.file(path)
+                .slice(offset, offset + length)
+                .arrayBuffer()
+        );
+    },
     // Windows flushes a file only through a handle that may write to it.
     syncFile: (path) => syncPath(path, 'r+'),
     async syncDir(path) {
@@ -121,5 +106,5 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
 
 /* Whether a failure is the disk running full, which the store answers as `disk-full` and never as a broken write. */
 export function isDiskFull(e: unknown): boolean {
-    return typeof e === 'object' && e !== null && 'code' in e && (e.code === 'ENOSPC' || e.code === 'EDQUOT');
+    return hasErrorCode(e, 'ENOSPC', 'EDQUOT');
 }

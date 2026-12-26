@@ -4,9 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles } from '../agent-files/files.ts';
-import { ArtifactStore } from '../artifacts/artifact-store.ts';
 import { Artifacts, MAX_OPEN_UPLOADS } from '../artifacts/artifacts.ts';
-import { MemoryArtifactFs } from '../artifacts/memory-artifact-fs.ts';
+import { memoryArtifactStore } from '../artifacts/memory-artifact-fs.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 import type { ToolCaller } from './tool.ts';
 
@@ -15,13 +14,10 @@ let host: AgentHost;
 let folder: string;
 
 beforeEach(async () => {
-    let next = 0;
     folder = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-artifact-tools-')));
-    const store = new ArtifactStore({ root: '/home/artifacts', fs: new MemoryArtifactFs(), now: () => 0, newId: () => `id${String(++next).padStart(8, '0')}` });
-    await store.load();
     const projectOf = (id: string): string | null => (id === 'chat-other' ? 'p2' : id.startsWith('chat-') ? 'p1' : null);
     artifacts = new Artifacts({
-        store,
+        store: await memoryArtifactStore({ now: 0 }),
         home: '/home',
         machineId: 'machine-1',
         projects: {
@@ -33,7 +29,8 @@ beforeEach(async () => {
         },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: { refuse: async () => undefined },
-        provenanceOf: async (caller) => ({ maker: 'agent', machineId: 'machine-1', chatId: caller, nodeId: caller })
+        provenanceOf: async (caller) => ({ maker: 'agent', machineId: 'machine-1', chatId: caller, nodeId: caller }),
+        pinned: () => new Set()
     });
     host = {
         projects: {

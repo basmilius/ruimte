@@ -19,8 +19,9 @@ import {
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import type { FileDigest } from '../disk/hash.ts';
+import { SNIFF_HEAD_BYTES } from '../disk/sniff.ts';
 import { isDiskFull, NODE_ARTIFACT_FS, type ArtifactFs } from './artifact-fs.ts';
-import { ArtifactError, checkFileName, checkKey, kindOf, mimeOf, SNIFF_HEAD_BYTES } from './artifact-names.ts';
+import { ArtifactError, checkFileName, checkKey, kindOf, mimeOf } from './artifact-names.ts';
 
 const REGISTER_FILE = 'register.json';
 const STAGING_FOLDER = '.staging';
@@ -237,10 +238,6 @@ export class ArtifactStore {
         return stagingId;
     }
 
-    stagedFile(stagingId: string, index: number): string {
-        return join(this.stagedFiles(stagingId), String(index));
-    }
-
     async stagedSizes(stagingId: string): Promise<Map<number, number>> {
         const sizes = new Map<number, number>();
         for (const name of await this.fs.list(this.stagedFiles(stagingId))) {
@@ -372,10 +369,7 @@ export class ArtifactStore {
             if (removed === 0) {
                 return { removed, freedBytes };
             }
-            await this.writeRegister();
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
             for (const artifactId of changed) {
                 this.emit({ artifactId, projectId: this.entries.get(artifactId)!.artifact.projectId });
             }
@@ -411,10 +405,7 @@ export class ArtifactStore {
                     entry.versions = entry.versions.filter((candidate) => candidate !== version);
                 }
             }
-            await this.writeRegister();
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
             this.emit({ artifactId, projectId: entry.artifact.projectId, ...(whole ? { removed: true } : {}) });
             return { removed: going.length, freedBytes };
         });
@@ -447,11 +438,7 @@ export class ArtifactStore {
                 freedBytes += totalOf(entry.versions);
             }
 
-            await this.writeRegister();
-
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
 
             for (const { artifactId, entry } of going) {
                 this.emit({ artifactId, projectId: entry.artifact.projectId, removed: true });
@@ -468,12 +455,6 @@ export class ArtifactStore {
 
     volume(): Promise<{ free: number; size: number } | null> {
         return this.fs.volume(this.root);
-    }
-
-    /* At most `length` bytes from the start of a file of a version; null for one the register does not hold. */
-    async readStart(artifactId: string, versionId: string, index: number, length: number): Promise<Uint8Array | null> {
-        const found = this.file(artifactId, versionId, index);
-        return found ? this.fs.readHead(found.path, length) : null;
     }
 
     /* At most `length` bytes of a file of a version from `offset` on; null for one the register does not hold. */
@@ -576,7 +557,7 @@ export class ArtifactStore {
             if (digest !== copy) {
                 await this.fs.syncFile(path);
             }
-            const head = await this.fs.readHead(path, SNIFF_HEAD_BYTES);
+            const head = await this.fs.readRange(path, 0, SNIFF_HEAD_BYTES);
             files.push({ name, mime: mimeOf(name, head, digest.size), size: digest.size, sha256: digest.sha256 });
         }
         return files;
@@ -670,6 +651,19 @@ export class ArtifactStore {
         await this.fs.mkdir(join(this.root, STAGING_FOLDER));
         await this.fs.rename(folder, join(this.root, STAGING_FOLDER, staged));
         return staged;
+    }
+
+    /* The register before the bytes, so a stop in between leaves nothing listed whose files are gone. */
+    private async finishRemoval(trash: readonly string[]): Promise<void> {
+        await this.writeRegister();
+
+        for (const staged of trash) {
+            await bestEffort('discardStaging', this.discardStaging(staged));
+        }
+    }
+
+    private stagedFile(stagingId: string, index: number): string {
+        return join(this.stagedFiles(stagingId), String(index));
     }
 
     private stagedFiles(stagingId: string): string {

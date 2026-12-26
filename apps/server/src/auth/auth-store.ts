@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
@@ -7,6 +7,7 @@ import { writeAtomic } from '@adecore/utils/fs';
 import { PushSubscribePayloadSchema, type AuthSession, type PushSubscribePayload } from '@ruimte/contracts';
 import { isPublicKey } from '@ruimte/pulsar/verify-node';
 import { z } from 'zod';
+import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
 
 /*
@@ -319,18 +320,6 @@ export class AuthStore {
         return record.origin !== 'peer' || this.now() <= (record.attestedAt ?? record.createdAt) + PEER_ATTESTATION_TTL_MS;
     }
 
-    /* The machine a session is, or null for a client; a peer is a machine of the account and never an owner. */
-    async peerOf(sessionId: string): Promise<{ machineId: string; machinePublicKey: string } | null> {
-        const record = (await this.load()).sessions.find((entry) => entry.id === sessionId);
-
-        return record === undefined ? null : standingOf(record).peer;
-    }
-
-    /* Whether a session still has its access, which a credential handed out before a revoke has to ask again. */
-    async hasSession(sessionId: string): Promise<boolean> {
-        return (await this.standing(sessionId)) !== null;
-    }
-
     /* Whether a session still has its access and as what, read together; null once it is gone or ran out. */
     async standing(sessionId: string): Promise<SessionStanding | null> {
         const record = (await this.load()).sessions.find((entry) => entry.id === sessionId);
@@ -360,7 +349,7 @@ export class AuthStore {
                 return false;
             }
 
-            record.push = PushSubscribePayloadSchema.parse(subscription);
+            record.push = subscription;
             await this.save(state);
 
             return true;
@@ -385,7 +374,8 @@ export class AuthStore {
         return (await this.load()).sessions.map((entry) => ({
             id: entry.id,
             label: entry.label,
-            origin: entry.origin === 'peer' ? 'statement' : entry.origin,
+            // The wire has no `peer`: a machine is told apart by its `machineId`.
+            origin: 'statement',
             ...(entry.origin === 'peer' ? { machineId: entry.machineId } : {}),
             createdAt: entry.createdAt,
             lastSeenAt: entry.lastSeenAt,
@@ -455,7 +445,10 @@ export class AuthStore {
                 account: stored.account
             };
         } catch (e) {
-            console.warn('The auth file would not parse; starting with no sessions:', errorText(e));
+            // Copied and left in place, since a start without the file takes a statement of any account.
+            const kept = `${this.path}.corrupt`;
+            await bestEffort('keep the unreadable auth file', copyFile(this.path, kept));
+            console.warn(`The auth file would not parse; starting with no sessions and keeping a copy as ${kept}:`, errorText(e));
 
             return emptyState(null);
         }

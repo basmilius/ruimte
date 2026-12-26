@@ -1,4 +1,5 @@
 import type { ServerFrame } from '@ruimte/contracts';
+import type { ByteSources } from '../bytes/read-bytes.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { LanguageHost } from '../language/host.ts';
 import type { ClientAccess } from '../wire.ts';
@@ -44,6 +45,25 @@ export function gitDepsWith(overrides: Partial<GitDeps> = {}): GitDeps {
     };
 }
 
+/* What `bytes.read` serves over what a test names; every other lookup finds nothing. */
+export function byteSourcesWith(overrides: Partial<ByteSources> = {}): ByteSources {
+    return {
+        attachment: async () => null,
+        projectIcon: async () => null,
+        file: async () => null,
+        archiveEntry: async () => {
+            throw new Error('This test names no archive');
+        },
+        bundle: async () => null,
+        bundleRead: async () => undefined,
+        artifact: async () => null,
+        viewIcon: async () => null,
+        designPage: () => null,
+        designPageSent: () => undefined,
+        ...overrides
+    };
+}
+
 /* A machine with no language server running: a file is moved, made and deleted as asked, and no server proposes an edit. */
 export const NO_LANGUAGE_SERVERS: Pick<LanguageHost, 'renameFiles' | 'createFiles' | 'deleteFiles' | 'saved'> = {
     renameFiles: async (_clientId, _projectId, _from, _to, _edits, file) => {
@@ -61,6 +81,13 @@ export const NO_LANGUAGE_SERVERS: Pick<LanguageHost, 'renameFiles' | 'createFile
     saved: async () => undefined
 };
 
+/* A client that presented the local secret: the app on this machine, or `ruimte login`. */
+export const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
+
+/* A client the machine let in through the account, which is not its owner. */
+export const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
+
+/* Asks as a client and answers the first frame that comes back. */
 export async function askOnce(dispatcher: Dispatcher, client: { id: string; access?: ClientAccess }, type: string, payload: unknown): Promise<ServerFrame> {
     const frames: ServerFrame[] = [];
     await dispatcher.handle({ ...client, send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));

@@ -14,7 +14,8 @@ class FakePage implements BrowserPage {
     onNavigationFailed: ((error: Error) => void) | null = null;
     readonly calls: Array<[string, Record<string, unknown> | undefined]> = [];
     favicon: string | null = null;
-    pageText = '';
+    /* Null is a page that does not give its text. */
+    pageText: string | null = '';
     history = {
         currentIndex: 1,
         entries: [
@@ -52,16 +53,17 @@ class FakePage implements BrowserPage {
         await this.operation(() => undefined);
     }
     async evaluate<T>(expression: string): Promise<T> {
-        return this.operation(
-            () =>
-                (expression === 'location.href'
-                    ? this.locationUrl
-                    : expression === 'navigator.userAgent'
-                      ? this.userAgent
-                      : expression.startsWith('(document.body')
-                        ? this.pageText
-                        : this.favicon) as T
-        );
+        return this.operation(() => {
+            if (expression.startsWith('(document.body')) {
+                if (this.pageText === null) {
+                    throw new Error('The page did not answer');
+                }
+
+                return this.pageText as T;
+            }
+
+            return (expression === 'location.href' ? this.locationUrl : expression === 'navigator.userAgent' ? this.userAgent : this.favicon) as T;
+        });
     }
 
     async cdp<T>(method: string, params?: Record<string, unknown>): Promise<T> {
@@ -175,7 +177,7 @@ describe('BrowserManager', () => {
         expect(second.length).toBeGreaterThan(0);
     });
 
-    test('hands over the text of a page it has open, and nothing for a node it has no page of', async () => {
+    test('hands over the text of a page it has open, and nothing for one that does not give it or a node it has no page of', async () => {
         const page = new FakePage();
         const manager = new BrowserManager(new LiveStreamHub(), () => page);
         page.pageText = '  Release notes\n\nEverything is new.  ';
@@ -183,6 +185,10 @@ describe('BrowserManager', () => {
 
         expect(await manager.text('node-1')).toBe('Release notes\n\nEverything is new.');
         expect(await manager.text('node-2')).toBeNull();
+        page.pageText = '';
+        expect(await manager.text('node-1')).toBe('');
+        page.pageText = null;
+        expect(await manager.text('node-1')).toBeNull();
         manager.closeAll();
     });
 
@@ -269,6 +275,25 @@ describe('BrowserManager', () => {
         await resizing;
 
         expect(screencasts().at(-1)).toBe('Page.stopScreencast');
+        manager.closeAll();
+    });
+
+    test('a client that detached hears nothing of its page while an agent drives it, and hears it again once it is back', async () => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        const statuses = statusesOf(manager);
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
+        await until(() => page.activeOperations === 0);
+
+        manager.detach('node-1', 'client-1');
+        const heard = statuses.length;
+        await manager.drive('node-1', { kind: 'go', url: 'https://example.com/driven' });
+        expect(page.url).toBe('https://example.com/driven');
+        expect(statuses).toHaveLength(heard);
+
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
+        await manager.navigate('node-1', 'client-1', 'https://example.com/back');
+        expect(statuses.at(-1)?.url).toBe('https://example.com/back');
         manager.closeAll();
     });
 

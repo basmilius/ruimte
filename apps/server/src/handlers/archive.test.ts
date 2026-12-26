@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServerFrame } from '@ruimte/contracts';
 import { readArchiveEntry } from '../archive/archive.ts';
-import { buildZip } from '../archive/test-archives.ts';
 import { MachineHome } from '../disk/machine-home.ts';
+import { buildZip } from '../disk/test-archives.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { archiveArea } from './archive.ts';
 import { bytesArea } from './bytes.ts';
-import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
+import { askOnce, byteSourcesWith, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
 
 const ZIP = buildZip([{ name: 'docs/readme.md', data: '# Read me' }]);
 
@@ -36,10 +36,7 @@ beforeEach(async () => {
         machineHome,
         language: NO_LANGUAGE_SERVERS
     }).handlers?.(dispatcher);
-    bytesArea({
-        sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile, archiveEntry: readArchiveEntry },
-        machineHome
-    }).handlers?.(dispatcher);
+    bytesArea({ sources: byteSourcesWith({ file: readServedFile, archiveEntry: readArchiveEntry }), machineHome }).handlers?.(dispatcher);
 });
 
 afterEach(async () => {

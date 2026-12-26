@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import {
     BROWSER_FAVICON_MAX_BYTES,
-    BROWSER_FAVICON_MAX_DATA_URL_LENGTH,
+    BrowserInfoSchema,
     PAGE_TEXT_EXPRESSION,
     agentAddressProblem,
     normalizeUrl,
@@ -17,7 +17,7 @@ import {
 import { bestEffort } from '../best-effort.ts';
 import { LiveSinks, type LiveEvent, type LiveSink } from '../client-sinks.ts';
 import { FrameFanout, streamKeyOf } from '../streams/frame-fanout.ts';
-import { LiveStreamHub, type LiveFrameSource } from '../streams/live-stream.ts';
+import type { LiveFrameSource, LiveStreamHub } from '../streams/live-stream.ts';
 
 interface HistoryEntry {
     id: number;
@@ -76,7 +76,6 @@ function addressOf(input: string): string {
 }
 
 const JPEG_QUALITY = 78;
-const FAVICON_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+=*$/i;
 const LOCATION_EXPRESSION = 'location.href';
 const USER_AGENT_EXPRESSION = 'navigator.userAgent';
 const FAVICON_EXPRESSION = `
@@ -106,12 +105,14 @@ function historyEntry(history: NavigationHistory, step: -1 | 1): HistoryEntry | 
     return entry === undefined || entry.url === 'about:blank' ? null : entry;
 }
 
+/* The page answers this itself, and a client refuses a whole status over a favicon the wire does not take. */
 function validFavicon(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= BROWSER_FAVICON_MAX_DATA_URL_LENGTH && FAVICON_DATA_URL.test(value) ? value : null;
+    return BrowserInfoSchema.shape.favicon.safeParse(value).data ?? null;
 }
 
 class BrowserSession implements LiveFrameSource {
-    readonly clients = new Set<string>();
+    // Whether its client still hears its status; a detached page stays open.
+    attached = true;
     readonly id: string;
     readonly clientId: string;
     readonly streamId: string;
@@ -212,10 +213,10 @@ class BrowserSession implements LiveFrameSource {
         return { ...this.state };
     }
 
-    /* The text of the page as it stands. It only reads: nothing here navigates, reloads or clicks. */
-    async text(): Promise<string> {
+    /* The text of the page as it stands, null when it could not be read. Nothing here navigates, reloads or clicks. */
+    async text(): Promise<string | null> {
         const value = await this.enqueuePage(() => this.page.evaluate<unknown>(PAGE_TEXT_EXPRESSION)).catch(() => null);
-        return typeof value === 'string' ? value.trim() : '';
+        return typeof value === 'string' ? value.trim() : null;
     }
 
     /* A png of the page as it stands, for an agent that asked for a picture of what it is working on. */
@@ -238,7 +239,7 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
-    resize(width: number, height: number, deviceScaleFactor = 1): Promise<void> {
+    resize(width: number, height: number, deviceScaleFactor: number): Promise<void> {
         const next = this.resizeTail.then(() => this.performResize(width, height, deviceScaleFactor));
         this.resizeTail = next.catch(() => undefined);
         return next;
@@ -486,7 +487,7 @@ export class BrowserManager {
         this.frames = new FrameFanout(streams, this.sinks);
     }
 
-    static withBun(home: string, streams = new LiveStreamHub()): BrowserManager {
+    static withBun(home: string, streams: LiveStreamHub): BrowserManager {
         const profile = join(home, 'browser');
         return new BrowserManager(
             streams,
@@ -527,11 +528,10 @@ export class BrowserManager {
             session = new BrowserSession(browserId, clientId, `browser:${randomUUID()}`, page, width, height, (info) => this.broadcast(session!, info));
             this.sessions.set(key, session);
             this.unregisterStreams.set(key, this.streams.register(session.streamId, session));
-            session.clients.add(clientId);
             await session.prepare();
             await session.navigate(url);
         } else {
-            session.clients.add(clientId);
+            session.attached = true;
             if (session.info().url === 'about:blank' && addressOf(url) !== 'about:blank') {
                 await session.navigate(url);
             }
@@ -551,7 +551,8 @@ export class BrowserManager {
 
     /*
      * The text of a page this machine has open under that node, for an agent a line into it lets read.
-     * Null when no client opened one here, which on a desktop is the usual answer: that shell draws the page itself.
+     * Null when it could not be read and when no client opened one here, which on a desktop is the usual answer:
+     * that shell draws the page itself.
      */
     async text(browserId: string): Promise<string | null> {
         return (await this.sessionOf(browserId)?.text()) ?? null;
@@ -582,7 +583,7 @@ export class BrowserManager {
         return (await this.sessionOf(browserId)?.capture()) ?? null;
     }
 
-    /* Whichever client opened it, the page under one node is one page, so the first session answers. */
+    /* Every client has a page of its own under a node; an agent reads and drives the one that was opened first. */
     private sessionOf(browserId: string): BrowserSession | undefined {
         return [...this.sessions.values()].find((candidate) => candidate.id === browserId);
     }
@@ -593,7 +594,12 @@ export class BrowserManager {
     }
 
     detach(browserId: string, clientId: string): void {
-        this.sessions.get(sessionKey(browserId, clientId))?.clients.delete(clientId);
+        const session = this.sessions.get(sessionKey(browserId, clientId));
+
+        if (session) {
+            session.attached = false;
+        }
+
         this.frames.stop(browserId, clientId);
     }
 
@@ -648,8 +654,8 @@ export class BrowserManager {
     }
 
     private broadcast(session: BrowserSession, info: BrowserInfo): void {
-        for (const clientId of session.clients) {
-            this.sinks.to(clientId, { event: 'browser.status', payload: info });
+        if (session.attached) {
+            this.sinks.to(session.clientId, { event: 'browser.status', payload: info });
         }
     }
 

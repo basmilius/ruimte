@@ -11,7 +11,7 @@ import { FolderWatcher } from '../fs/watch.ts';
 import { realTimers } from '../timers.ts';
 import { bytesArea } from './bytes.ts';
 import { fsArea } from './fs.ts';
-import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
+import { askOnce, byteSourcesWith, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
 
 const GIF = new TextEncoder().encode('GIF89a and then some');
 
@@ -49,7 +49,7 @@ beforeEach(async () => {
         language: NO_LANGUAGE_SERVERS,
         timers: realTimers
     }).handlers?.(dispatcher);
-    bytesArea({ sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile }, machineHome }).handlers?.(dispatcher);
+    bytesArea({ sources: byteSourcesWith({ file: readServedFile }), machineHome }).handlers?.(dispatcher);
 });
 
 afterEach(async () => {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ArtifactProvenance } from '@ruimte/contracts';
 import { readBytes } from '../bytes/read-bytes.ts';
 import { MachineHome } from '../disk/machine-home.ts';
+import { byteSourcesWith } from '../handlers/test-helpers.ts';
 import { NODE_ARTIFACT_FS, type ArtifactFs } from './artifact-fs.ts';
 import { ArtifactStore, type CommitInput } from './artifact-store.ts';
 import { Artifacts } from './artifacts.ts';
@@ -79,7 +80,8 @@ function artifactsOver(store: ArtifactStore): Artifacts {
         projects: { known: async () => [{ projectId: 'project-1', name: 'Project', folder: project }], projectOf: () => 'project-1' },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: new MachineHome(home),
-        provenanceOf: async () => PROVENANCE
+        provenanceOf: async () => PROVENANCE,
+        pinned: () => new Set()
     });
 }
 
@@ -105,7 +107,7 @@ describe('artifact store on a real disk', () => {
         const made = await store.commit(await stage(store, 'hello'), input());
         const artifacts = artifactsOver(store);
         const piece = await readBytes(
-            { attachment: async () => null, projectIcon: async () => null, file: async () => null, artifact: async (...ids) => artifacts.file(...ids) },
+            byteSourcesWith({ artifact: async (...ids) => artifacts.file(...ids) }),
             { resource: { kind: 'artifact', artifactId: made.artifactId, versionId: made.versionId, file: 0 }, offset: 0, length: 1024 },
             'client'
         );

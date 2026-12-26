@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
@@ -75,7 +75,7 @@ describe('AuthStore', () => {
         expect(await store.revoke(sessionId)).toBe(true);
         expect(await store.revoke(sessionId)).toBe(false);
         expect(await store.noteSeen(sessionId)).toBeNull();
-        expect(await store.hasSession(sessionId)).toBe(false);
+        expect(await store.standing(sessionId)).toBeNull();
     });
 
     test('a revoked key gets nothing for its next statement, however good', async () => {
@@ -157,7 +157,24 @@ describe('AuthStore', () => {
 
         await rm(path, { recursive: true });
         await writeFile(path, kept);
-        expect(await reopened.hasSession(sessionId)).toBe(true);
+        expect(await reopened.standing(sessionId)).toEqual({ peer: null });
+    });
+
+    test('a file that does not fit lets nobody in, says so and is kept beside the one written after it', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            const path = join(home, 'auth.json');
+            const unreadable = JSON.stringify({ sessions: [{ id: 7 }], revokedKeys: ['revoked'], account: { id: 'owner', since: 1 } });
+            await writeFile(path, unreadable);
+
+            expect(await store.admitStatement(statement(generateKeyPair().publicKey))).toEqual({ refused: 'no-account' });
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(await readFile(path, 'utf8')).not.toBe(unreadable);
+            expect(await readFile(`${path}.corrupt`, 'utf8')).toBe(unreadable);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
 

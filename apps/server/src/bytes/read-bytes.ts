@@ -4,7 +4,7 @@ import { BUNDLE_MAX_BYTES, type BytesReadHeader, type BytesReadPayload, type Byt
 
 type BytesErrorCode = 'not-found' | 'bad-offset' | 'bundle-too-large';
 
-export class BytesError extends CodedError<BytesErrorCode> {}
+class BytesError extends CodedError<BytesErrorCode> {}
 
 /*
  * The lookups the HTTP routes make, and nothing more: an attachment only as a chat's thread names it,
@@ -16,19 +16,19 @@ export interface ByteSources {
     projectIcon(projectId: string, theme: 'light' | 'dark'): Promise<{ path: string; mime: string } | null>;
     file(path: string): Promise<{ mime: string } | null>;
     /* One entry of an archive whole, with what its own bytes claim to be. */
-    archiveEntry?(path: string, entry: string): Promise<{ bytes: Uint8Array; mime: string; version: string; language?: string }>;
+    archiveEntry(path: string, entry: string): Promise<{ bytes: Uint8Array; mime: string; version: string; language?: string }>;
     /* The file of a bundle this machine wrote. */
-    bundle?(bundleId: string): Promise<string | null>;
+    bundle(bundleId: string): Promise<string | null>;
     /* A bundle was read to its last byte, so nobody needs the file again. */
-    bundleRead?(bundleId: string): Promise<void>;
+    bundleRead(bundleId: string): Promise<void>;
     /* A file of a saved version, found in the register by its ids only; its hash is its version, since it never changes. */
-    artifact?(artifactId: string, versionId: string, file: number): Promise<{ path: string; mime: string; sha256: string } | null>;
+    artifact(artifactId: string, versionId: string, file: number): Promise<{ path: string; mime: string; sha256: string } | null>;
     /* A view's image, only under the digest its document names now; its bytes are what was hashed. */
-    viewIcon?(projectId: string, viewId: string, theme: 'light' | 'dark', version: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
+    viewIcon(projectId: string, viewId: string, theme: 'light' | 'dark', version: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
     /* A design page this machine built and holds for `design.page`, for the client it was built for only. */
-    designPage?(clientId: string, pageId: string): Uint8Array | null;
+    designPage(clientId: string, pageId: string): Uint8Array | null;
     /* A piece of that page went out to that client. */
-    designPageSent?(clientId: string, pageId: string, offset: number, length: number): void;
+    designPageSent(clientId: string, pageId: string, offset: number, length: number): void;
 }
 
 async function locate(
@@ -36,7 +36,7 @@ async function locate(
     resource: Exclude<ByteResource, { kind: 'designPage' | 'viewIcon' }>
 ): Promise<{ path: string; mime: string; version?: string } | null> {
     if (resource.kind === 'artifact') {
-        const found = await sources.artifact?.(resource.artifactId, resource.versionId, resource.file);
+        const found = await sources.artifact(resource.artifactId, resource.versionId, resource.file);
         return found ? { path: found.path, mime: found.mime, version: found.sha256 } : null;
     }
     if (resource.kind === 'attachment') {
@@ -47,7 +47,7 @@ async function locate(
         return sources.projectIcon(resource.projectId, resource.theme);
     }
     if (resource.kind === 'bundle') {
-        const path = await sources.bundle?.(resource.bundleId);
+        const path = await sources.bundle(resource.bundleId);
         return path ? { path, mime: 'application/x-git-bundle' } : null;
     }
     const served = await sources.file(resource.path).catch(() => null);
@@ -73,7 +73,7 @@ export async function readBytes(sources: ByteSources, payload: BytesReadPayload,
         return readDesignPagePiece(sources, clientId, resource.pageId, payload);
     }
     if (resource.kind === 'viewIcon') {
-        const served = (await sources.viewIcon?.(resource.projectId, resource.viewId, resource.theme, resource.version)) ?? null;
+        const served = await sources.viewIcon(resource.projectId, resource.viewId, resource.theme, resource.version);
         if (served === null) {
             throw new BytesError('not-found', 'Not an image this view wears');
         }
@@ -94,7 +94,7 @@ export async function readBytes(sources: ByteSources, payload: BytesReadPayload,
     const end = Math.min(payload.offset + payload.length, info.size);
     const piece = new Uint8Array(await Bun.file(found.path).slice(payload.offset, end).arrayBuffer());
     if (resource.kind === 'bundle' && end === info.size) {
-        await sources.bundleRead?.(resource.bundleId);
+        await sources.bundleRead(resource.bundleId);
     }
     return {
         mime: found.mime,
@@ -107,16 +107,15 @@ export async function readBytes(sources: ByteSources, payload: BytesReadPayload,
 
 /* A piece of a held design page; its id is its version, since a page is never built again under the same id. */
 function readDesignPagePiece(sources: ByteSources, clientId: string, pageId: string, payload: BytesReadPayload): BytesPieceRead {
-    const bytes = sources.designPage?.(clientId, pageId) ?? null;
-    if (bytes === null) {
+    const page = sources.designPage(clientId, pageId);
+    if (page === null) {
         throw new BytesError('not-found', 'Not a design page this machine holds');
     }
-    if (payload.offset > bytes.length) {
-        throw new BytesError('bad-offset', `Offset ${payload.offset} is past the end of a page of ${bytes.length} bytes`);
-    }
-    const piece = bytes.subarray(payload.offset, Math.min(payload.offset + payload.length, bytes.length));
-    sources.designPageSent?.(clientId, pageId, payload.offset, piece.length);
-    return { mime: 'text/html; charset=utf-8', size: bytes.length, version: pageId, offset: payload.offset, bytes: piece };
+
+    const piece = pieceOf(page, 'text/html; charset=utf-8', pageId, payload);
+    sources.designPageSent(clientId, pageId, payload.offset, piece.bytes.length);
+
+    return piece;
 }
 
 function pieceOf(bytes: Uint8Array, mime: string, version: string, payload: BytesReadPayload): BytesPieceRead {
@@ -134,19 +133,7 @@ function pieceOf(bytes: Uint8Array, mime: string, version: string, payload: Byte
 
 /* A piece of an archive entry, cut from the entry the source unpacked whole; the source keeps it for the pieces after. */
 async function readEntryPiece(sources: ByteSources, path: string, entry: string, payload: BytesReadPayload): Promise<BytesPieceRead> {
-    if (sources.archiveEntry === undefined) {
-        throw new BytesError('not-found', 'Not a file this machine serves');
-    }
     const read = await sources.archiveEntry(path, entry);
-    if (payload.offset > read.bytes.length) {
-        throw new BytesError('bad-offset', `Offset ${payload.offset} is past the end of an entry of ${read.bytes.length} bytes`);
-    }
-    return {
-        mime: read.mime,
-        size: read.bytes.length,
-        version: read.version,
-        offset: payload.offset,
-        bytes: read.bytes.subarray(payload.offset, Math.min(payload.offset + payload.length, read.bytes.length)),
-        ...(read.language === undefined ? {} : { language: read.language })
-    };
+
+    return { ...pieceOf(read.bytes, read.mime, read.version, payload), ...(read.language === undefined ? {} : { language: read.language }) };
 }

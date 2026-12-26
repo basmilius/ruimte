@@ -22,7 +22,7 @@ export function titleOfHtml(html: string): string | undefined {
         return undefined;
     }
     const text = match[1]
-        .replace(/&(amp|lt|gt|quot|apos|#39);/g, (whole, name: string) => ENTITIES[name] ?? whole)
+        .replace(/&(amp|lt|gt|quot|apos|#39);/g, (_whole, name: string) => ENTITIES[name])
         .replace(/\s+/g, ' ')
         .trim();
     return text === '' ? undefined : clipText(text, 200);
