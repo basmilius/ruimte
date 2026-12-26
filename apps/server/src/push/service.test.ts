@@ -387,6 +387,31 @@ describe('offline push delivery', () => {
         expect(alerts()).toMatchObject([{ kind: 'approval' }, { kind: 'attention' }]);
     });
 
+    test('an approval no card can hold leaves the wait to say that the chat needs a person', async () => {
+        service.consume(approvalFrame('node', 'x'.repeat(257)));
+        service.consume(chatInfo('needs-you'));
+        await service.settled();
+
+        expect(pushes.filter((push) => push.pushType === 'alert').map(decrypt)).toMatchObject([{ kind: 'attention' }]);
+    });
+
+    test('an approval of a chat with a very long title still reaches the phone', async () => {
+        service = new PushService({
+            auth,
+            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+            now: () => NOW,
+            send: async (push) => {
+                pushes.push(push);
+                return 204;
+            },
+            titleFor: () => 'x'.repeat(400)
+        });
+        service.consume(approvalFrame('node', 'request'));
+        await service.settled();
+
+        expect(pushes.filter((push) => push.pushType === 'alert').map(decrypt)).toMatchObject([{ kind: 'approval', title: 'x'.repeat(160) }]);
+    });
+
     test('foreground devices still receive ActivityKit phase updates while alerts stay quiet', async () => {
         await auth.setPush(sessionId, { ...subscription, activities: true });
         const disconnected = service.connected(sessionId);

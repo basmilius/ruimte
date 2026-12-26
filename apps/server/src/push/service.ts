@@ -28,6 +28,7 @@ import {
     PUSH_MAX_AGE_MS,
     pushMessage,
     pushCollapseIdMessage,
+    PushAlertContentSchema,
     type PushActivityContent,
     type PushAlertContent,
     type PushEnvelope,
@@ -410,7 +411,7 @@ export class PushService {
             kind: 'approval',
             target: 'chat',
             nodeId: chatId,
-            title: this.titleOf(chatId, this.nodes.get(chatId)?.title ?? 'Agent needs permission'),
+            title: clipText(this.titleOf(chatId, this.nodes.get(chatId)?.title ?? 'Agent needs permission'), TITLE_MAX),
             body: approvalBody(item),
             requestId: item.requestId,
             choices: [
@@ -420,7 +421,14 @@ export class PushService {
             ],
             expiresAt: this.now() + PUSH_APPROVAL_MAX_AGE_MS
         };
+
+        // A card that cannot be sent must not hold back the wait, which still says that the chat needs a person.
+        if (!PushAlertContentSchema.safeParse(card).success) {
+            return;
+        }
+
         waiting.set(item.requestId, card);
+
         if (!this.snoozed(chatId)) {
             this.enqueue(card);
         }
