@@ -19,6 +19,8 @@ interface DirectPeersOptions {
     portRange: [number, number] | null;
     // Addresses to announce as host candidates on top of the interfaces, such as the address a container is published on.
     hostAddresses: string[];
+    /* The IPv6 addresses to offer, asked per offer because they change; null offers every one the machine has. */
+    ipv6Routes(): Promise<string[] | null>;
     /* The handshake on a channel that just opened; null refuses it. */
     authenticate(channel: DirectChannel, binding: string, remoteAddress: string | null): Promise<ClientAccess | null>;
     open(channel: DirectChannel, access: ClientAccess): void;
@@ -110,7 +112,7 @@ export class DirectPeers {
     private async answer(connectionId: string, offerSdp: string, reply: (envelope: SignalEnvelope) => void): Promise<void> {
         const startedAt = performance.now();
         // Before the checks, so nothing awaits between them and the attempt they let in.
-        const createPeer = this.options.createPeer ?? (await weriftPeer());
+        const [createPeer, ipv6] = await Promise.all([this.options.createPeer ?? weriftPeer(), this.options.ipv6Routes()]);
         if (this.attempts.has(connectionId)) {
             return;
         }
@@ -119,11 +121,13 @@ export class DirectPeers {
             reply({ connectionId, signal: { kind: 'close', reason: 'declined' } });
             return;
         }
+        const hostAddresses = [...this.options.hostAddresses, ...(ipv6 ?? [])];
         const peer = createPeer({
             iceServers: this.options.iceServers(),
             iceUseDefaultStunServer: false,
             icePortRange: this.options.portRange ?? undefined,
-            iceAdditionalHostAddresses: this.options.hostAddresses.length > 0 ? this.options.hostAddresses : undefined
+            iceAdditionalHostAddresses: hostAddresses.length > 0 ? hostAddresses : undefined,
+            iceUseIpv6: ipv6 === null
         });
         const timeoutMs = this.options.attemptTimeoutMs ?? DIRECT_ATTEMPT_TIMEOUT_MS;
         const attempt: Attempt = {

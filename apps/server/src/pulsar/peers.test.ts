@@ -37,6 +37,7 @@ describe('DirectPeers', () => {
             iceServers: () => servers,
             portRange: [43100, 43199],
             hostAddresses: [],
+            ipv6Routes: async () => null,
             authenticate: async () => null,
             open: () => undefined,
             log: { log: () => undefined, warn: () => undefined },
@@ -48,6 +49,7 @@ describe('DirectPeers', () => {
         });
         const replies: SignalEnvelope[] = [];
         peers.receive({ connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
+        await settle();
         servers = [{ urls: 'stun:stun.example.com:3478' }, { urls: 'turn:turn.example.com:3478?transport=udp', username: '2:m-x', credential: 'fresh' }];
         peers.receive({ connectionId: 'attempt-2', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
         await settle();
@@ -67,6 +69,33 @@ describe('DirectPeers', () => {
         expect(peersMade.every((peer) => peer.closed)).toBe(true);
     });
 
+    test('offers the chosen IPv6 routes beside the configured addresses, and leaves the choice to ICE without one', async () => {
+        const configurations: unknown[] = [];
+        const chosen: Array<string[] | null> = [['2001:db8:1:1::7'], null];
+        const peers = new DirectPeers({
+            iceServers: () => [],
+            portRange: null,
+            hostAddresses: ['203.0.113.9'],
+            ipv6Routes: async () => chosen.shift() ?? null,
+            authenticate: async () => null,
+            open: () => undefined,
+            log: { log: () => undefined, warn: () => undefined },
+            createPeer: (configuration) => {
+                configurations.push(configuration);
+                return new FakePeer(configuration) as unknown as RTCPeerConnection;
+            }
+        });
+        peers.receive({ connectionId: 'attempt-4', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
+        await settle();
+        peers.receive({ connectionId: 'attempt-5', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
+        await settle();
+
+        expect(configurations).toMatchObject([
+            { iceUseIpv6: false, iceAdditionalHostAddresses: ['203.0.113.9', '2001:db8:1:1::7'] },
+            { iceUseIpv6: true, iceAdditionalHostAddresses: ['203.0.113.9'] }
+        ]);
+    });
+
     test('an offer that throws before its attempt exists is logged, not left to end the daemon', async () => {
         const warnings: string[] = [];
         const peers = new DirectPeers({
@@ -75,6 +104,7 @@ describe('DirectPeers', () => {
             },
             portRange: null,
             hostAddresses: [],
+            ipv6Routes: async () => null,
             authenticate: async () => null,
             open: () => undefined,
             log: { log: () => undefined, warn: (...parts: unknown[]) => warnings.push(parts.join(' ')) },

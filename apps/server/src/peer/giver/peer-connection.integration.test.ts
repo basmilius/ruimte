@@ -103,6 +103,7 @@ beforeAll(async () => {
         iceServers: () => [],
         portRange: null,
         hostAddresses: [],
+        ipv6Routes: async () => null,
         attemptTimeoutMs: 15_000,
         log: { log: () => undefined, warn: () => undefined },
         authenticate: (channel, binding) =>
