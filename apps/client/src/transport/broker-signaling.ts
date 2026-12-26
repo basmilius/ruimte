@@ -35,6 +35,9 @@ interface Member {
     ready(iceServers: IceServer[]): void;
     relayed(frame: BrokerRelayed): void;
     refused(frame: BrokerError | BrokerRateLimited): void;
+    delivered(id: string): void;
+    /* The broker dropped a frame of somebody on this socket for the pace of the whole address, without saying whose. */
+    dropped(reason: string): void;
     lost(reason: string): void;
 }
 
@@ -220,12 +223,26 @@ export class BrokerSockets {
                         }
                         return;
                     }
-                    // Without an id the refusal is about the socket, which is then no use to anybody on it.
-                    lose(
-                        frame.type === 'rate-limited'
-                            ? i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) })
-                            : i18next.t('machines:broker.refusedClient', { host, reason: frame.message })
-                    );
+                    if (frame.type === 'rate-limited') {
+                        const reason = i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) });
+                        if (!peer.isReady) {
+                            lose(reason);
+                            return;
+                        }
+                        // The dropped frame may have been the question for ICE servers, so whoever needs them next asks again.
+                        shared.iceRequestId = null;
+                        for (const member of [...members]) {
+                            member.dropped(reason);
+                        }
+                        return;
+                    }
+                    // Any other refusal without an id is about the socket, which is then no use to anybody on it.
+                    lose(i18next.t('machines:broker.refusedClient', { host, reason: frame.message }));
+                },
+                delivered: (id) => {
+                    for (const member of [...members]) {
+                        member.delivered(id);
+                    }
                 },
                 failed: (reason) => lose(reason)
             }
@@ -290,10 +307,13 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
     return (connectionId, events) => {
         const sockets = options.sockets ?? brokerSockets;
         const host = brokerHostOf(options.brokerUrl);
-        const ids = new Set<string>();
+        // Only offers: a refused candidate costs the attempt one route, and it may well open over another.
+        const offerIds = new Set<string>();
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
+        // Whether this attempt waits on a frame the broker may have dropped: the question for ICE servers, then its offer.
+        let unconfirmed = true;
 
         const fail = (reason: string, absent = false): void => {
             if (closed) {
@@ -314,6 +334,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                 return;
             }
             if (!closed) {
+                unconfirmed = false;
                 events.signal(frame.envelope.signal);
             }
         };
@@ -332,12 +353,13 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                 membership = sockets.join(options.brokerUrl, key, {
                     ready: (iceServers) => {
                         if (!closed) {
+                            unconfirmed = false;
                             events.ready(iceServers);
                         }
                     },
                     relayed: (frame) => void accept(frame, key.publicKey),
                     refused: (frame) => {
-                        if (frame.id === undefined || !ids.has(frame.id)) {
+                        if (frame.id === undefined || !offerIds.has(frame.id)) {
                             return;
                         }
                         if (frame.type === 'rate-limited') {
@@ -349,6 +371,16 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                             return;
                         }
                         fail(i18next.t('machines:broker.refusedSignal', { host, reason: frame.message }));
+                    },
+                    delivered: (id) => {
+                        if (offerIds.has(id)) {
+                            unconfirmed = false;
+                        }
+                    },
+                    dropped: (reason) => {
+                        if (unconfirmed) {
+                            fail(reason);
+                        }
                     },
                     lost: (reason) => fail(reason)
                 });
@@ -362,8 +394,9 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                         return;
                     }
                     void membership?.relay(options.machineKey, { connectionId, signal: ready }).then((id) => {
-                        if (id !== null) {
-                            ids.add(id);
+                        if (id !== null && ready.kind === 'offer') {
+                            offerIds.add(id);
+                            unconfirmed = true;
                         }
                     });
                 });

@@ -114,11 +114,12 @@ describe('extension.agentStream', () => {
         const folder = mkdtempSync(join(tmpdir(), 'ruimte-agent-stream-'));
         const gate = join(folder, 'gate');
 
-        // The CLI prints its second piece only once the test opens the gate, after the other client's stop.
+        // The CLI prints its second piece only once the test opens the gate, after the other client's stop. It does not
+        // wait on the gate after that: a write that has not closed it yet would end the wait, and the CLI with it.
         spawnSync('mkfifo', [gate]);
 
         try {
-            const run = handlersFor(`printf started; read go < '${gate}'; printf " more"; read never < '${gate}'`);
+            const run = handlersFor(`printf started; read go < '${gate}'; printf " more"; exec tail -f /dev/null`);
             const owner = clientOf('client-a');
             const other = clientOf('client-b');
             const running = run.stream(owner);

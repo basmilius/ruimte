@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { integrationFiles } from './test-integration.ts';
+import { integrationFiles, pathWithDeveloperTools, testRuns } from './test-integration.ts';
 
 let root: string;
 beforeAll(async () => {
@@ -55,4 +55,33 @@ test('core and package jobs together cover every automatic integration file exac
 
 test('device discovery selects only tests that need a running simulator or device', () => {
     expect(integrationFiles(root, 'devices')).toEqual(['./apps/server/current.device.integration.test.ts']);
+});
+
+test('several files run side by side, and device tests or a single file in one process', () => {
+    const three = ['./one.integration.test.ts', './two.integration.test.ts', './three.integration.test.ts'];
+    const devices = ['./one.device.integration.test.ts', './two.device.integration.test.ts'];
+
+    expect(testRuns(three, 16)).toEqual([['--parallel=2', '--no-isolate', ...three]]);
+    expect(testRuns(three, 1)).toEqual([three]);
+    expect(testRuns(three.slice(0, 1), 16)).toEqual([three.slice(0, 1)]);
+    expect(testRuns(devices, 16)).toEqual([devices]);
+});
+
+test('a file that measures the machine waits until the others are done', () => {
+    const alone = [
+        './apps/desktop/src/login-path.integration.test.ts',
+        './apps/server/src/processes/darwin.integration.test.ts',
+        './apps/server/src/sessions/background-cwd.integration.test.ts',
+        './apps/server/src/sessions/shell-editor-review.integration.test.ts',
+        './apps/server/src/sessions/shell-editor.integration.test.ts',
+        './apps/server/src/sessions/shell-integration.integration.test.ts'
+    ];
+    const others = ['./one.integration.test.ts', './two.integration.test.ts'];
+
+    expect(testRuns([others[0]!, ...alone, others[1]!], 16)).toEqual([['--parallel=2', '--no-isolate', ...others], alone]);
+    expect(testRuns(alone, 16)).toEqual([alone]);
+});
+
+test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {
+    expect(pathWithDeveloperTools('/opt/homebrew/bin:/usr/bin:/bin', '/Xcode/usr/bin/git')).toBe('/opt/homebrew/bin:/Xcode/usr/bin:/usr/bin:/bin');
 });

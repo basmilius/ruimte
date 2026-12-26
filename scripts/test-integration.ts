@@ -1,13 +1,20 @@
 import { Glob } from 'bun';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { availableParallelism, tmpdir } from 'node:os';
+import { delimiter, dirname, join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const SUITES = ['default', 'core', 'package', 'devices'] as const;
 export type IntegrationSuite = (typeof SUITES)[number];
 
 const EXTENSION_HOST_TESTS = /^extensions\/(?:poc\/)?[^/]+\/test\//;
+const DEVICE_TEST = '.device.integration.test.ts';
+// They hold the counters of a process against `ps` and `top`, or give a real shell a second or two, which busy workers beside them skew.
+const MEASURES_THE_MACHINE =
+    /(?:^|\/)apps\/(?:server\/src\/(?:processes\/|sessions\/(?:background-cwd|shell-editor(?:-review)?|shell-integration)\.)|desktop\/src\/login-path\.)/;
+
+// Most of a run waits on git and shells. Four were hardly faster, and on a Mac full of other agents' work they pushed git tests past their 5 seconds.
+const MAX_WORKERS = 2;
 
 export function integrationFiles(root: string, suite: IntegrationSuite = 'default'): string[] {
     return (
@@ -19,12 +26,83 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
                 if (path.split('/').includes('node_modules') || EXTENSION_HOST_TESTS.test(path)) {
                     return false;
                 }
-                const group = path.endsWith('.device.integration.test.ts') ? 'devices' : path.endsWith('.package.integration.test.ts') ? 'package' : 'core';
+                const group = path.endsWith(DEVICE_TEST) ? 'devices' : path.endsWith('.package.integration.test.ts') ? 'package' : 'core';
                 return suite === 'default' ? group === 'core' || group === 'package' : group === suite;
             })
             .sort()
             .map((path) => `./${path}`)
     );
+}
+
+/**
+ * The runs that together cover `files`, one after another: most files side by side, then the ones that measure the
+ * machine. Device tests share one simulator or phone, so they keep to one process.
+ */
+export function testRuns(files: readonly string[], cores = availableParallelism()): string[][] {
+    if (files.some((file) => file.endsWith(DEVICE_TEST))) {
+        return [[...files]];
+    }
+
+    const alone = files.filter((file) => MEASURES_THE_MACHINE.test(file));
+    const together = files.filter((file) => !MEASURES_THE_MACHINE.test(file));
+    const workers = Math.min(MAX_WORKERS, cores, together.length);
+
+    return [workers < 2 ? together : [`--parallel=${workers}`, '--no-isolate', ...together], alone].filter((run) => run.length > 0);
+}
+
+/*
+ * The tools in /usr/bin that come with Xcode are stand-ins, which look up the developer folder at every start. For git
+ * that takes longer than most of the commands a fixture runs, so the folder they stand in for goes in front of them.
+ */
+export function pathWithDeveloperTools(path: string, git: string): string {
+    return path
+        .split(delimiter)
+        .flatMap((folder) => (folder === '/usr/bin' ? [dirname(git), folder] : [folder]))
+        .join(delimiter);
+}
+
+function testPath(): string {
+    const path = process.env.PATH ?? '';
+
+    if (process.platform !== 'darwin' || Bun.which('git') !== '/usr/bin/git') {
+        return path;
+    }
+
+    const found = Bun.spawnSync(['xcrun', '--find', 'git']);
+
+    return found.success ? pathWithDeveloperTools(path, found.stdout.toString().trim()) : path;
+}
+
+async function runTests(args: readonly string[], env: Record<string, string | undefined>): Promise<{ code: number; stopped: boolean }> {
+    const child = Bun.spawn([process.execPath, '--config=integration.bunfig.toml', 'test', '--conditions=source', ...args], {
+        env,
+        stdin: 'inherit',
+        stdout: 'inherit',
+        stderr: 'inherit'
+    });
+    let stopped = false;
+
+    const interrupt = () => {
+        stopped = true;
+        child.kill('SIGINT');
+    };
+
+    const terminate = () => {
+        stopped = true;
+        child.kill('SIGTERM');
+    };
+
+    process.once('SIGINT', interrupt);
+    process.once('SIGTERM', terminate);
+
+    try {
+        const code = await child.exited;
+
+        return { code, stopped };
+    } finally {
+        process.off('SIGINT', interrupt);
+        process.off('SIGTERM', terminate);
+    }
 }
 
 async function main(): Promise<void> {
@@ -39,34 +117,25 @@ async function main(): Promise<void> {
         if (!(SUITES as readonly string[]).includes(suite)) {
             throw new Error(`Unknown integration suite: ${suite}`);
         }
-        const selected = files.length > 0 ? files : integrationFiles(process.cwd(), suite as IntegrationSuite);
-        if (selected.length === 0) {
+        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
+        const runs = files.length > 0 ? [files] : testRuns(integrationFiles(process.cwd(), suite as IntegrationSuite));
+        if (runs.length === 0) {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }
 
-        const child = Bun.spawn([process.execPath, '--config=integration.bunfig.toml', 'test', '--conditions=source', ...selected], {
-            env: { ...process.env, RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot },
-            stdin: 'inherit',
-            stdout: 'inherit',
-            stderr: 'inherit'
-        });
-        const interrupt = () => {
-            child.kill('SIGINT');
-        };
-        const terminate = () => {
-            child.kill('SIGTERM');
-        };
-        process.once('SIGINT', interrupt);
-        process.once('SIGTERM', terminate);
-        try {
-            const code = await child.exited;
+        const env = { ...process.env, PATH: testPath(), RUIMTE_INTEGRATION_FIXTURE_ROOT: fixtureRoot };
 
+        for (const run of runs) {
+            const { code, stopped } = await runTests(run, env);
+
+            // A later run still goes on after a failed one, so one go shows every failure.
             if (code !== 0) {
                 process.exitCode = code;
             }
-        } finally {
-            process.off('SIGINT', interrupt);
-            process.off('SIGTERM', terminate);
+
+            if (stopped) {
+                break;
+            }
         }
     } finally {
         await rm(fixtureRoot, { recursive: true, force: true });

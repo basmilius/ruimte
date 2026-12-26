@@ -211,6 +211,40 @@ describe('a direct connection', () => {
         }
     }, 20_000);
 
+    test('a route the client sends after the answer can be the only way to open the channel', async () => {
+        const routes = (sdp: string) => sdp.match(/^a=candidate:.*$/gm) ?? [];
+        const withoutRoutes = (sdp: string) => sdp.replace(/^a=(candidate:.*|end-of-candidates)\r?\n/gm, '');
+        let held: string[] = [];
+
+        const client = connect({ kind: 'secret', secret: LOCAL_SECRET, daemonId: DAEMON_ID }, (caller, offer) => {
+            if (offer.signal.kind === 'offer') {
+                held = routes(offer.signal.sdp);
+                offer.signal.sdp = withoutRoutes(offer.signal.sdp);
+            }
+
+            peers.receive(offer, (reply) => {
+                // The client learns no route of the daemon, so only the daemon can find the way.
+                if (reply.signal.kind !== 'answer') {
+                    return;
+                }
+
+                reply.signal.sdp = withoutRoutes(reply.signal.sdp);
+                caller.receiveSignal(reply);
+
+                for (const line of held) {
+                    peers.receive(
+                        { connectionId: offer.connectionId, signal: { kind: 'candidate', candidate: line.slice('a='.length), sdpMid: '0', sdpMLineIndex: 0 } },
+                        () => undefined
+                    );
+                }
+            });
+        });
+        await client.open();
+
+        expect(held).not.toEqual([]);
+        expect(client.isOpen).toBe(true);
+    }, 20_000);
+
     test('a paired key passes the handshake and its requests reach the dispatcher', async () => {
         const key = await pairedKey();
         const client = connect({
@@ -224,6 +258,9 @@ describe('a direct connection', () => {
 
         const opening = logged.find((line) => line.startsWith(`Direct connection ${client.connectionId.slice(0, 8)} opened`));
         expect(opening).toMatch(/answer \d+ ms, channel \d+ ms, handshake \d+ ms/);
+        expect(opening).toMatch(/offered [1-9]\d* IPv4 and \d+ IPv6, host to (host|prflx) over IPv[46], ICE \d+ ms, /);
+        // Counts and kinds only: an address of either side stays out of the log.
+        expect(opening).not.toMatch(/\d+(\.\d+){3}|[\da-f]*:[\da-f]*:/i);
         expect(verdict.ticket).not.toBeNull();
         expect(client.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.channel.compression).toBe(DIRECT_STREAM_COMPRESSION);

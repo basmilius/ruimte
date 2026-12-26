@@ -1,3 +1,4 @@
+import { isIPv6 } from 'node:net';
 import { wait } from '@adecore/utils/async';
 import { channelBinding, DIRECT_ATTEMPT_TIMEOUT_MS, DIRECT_CHANNEL_LABEL, DIRECT_STREAM_COMPRESSION } from '@ruimte/contracts';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
@@ -39,6 +40,9 @@ interface Attempt {
     peer: RTCPeerConnection;
     startedAt: number;
     answeredAt: number;
+    // When ICE settled on a pair, after which only DTLS and SCTP are left before the channel opens.
+    routedAt: number | null;
+    offered: { ipv4: number; ipv6: number };
     timer: ReturnType<typeof setTimeout> | null;
     channel: DirectChannel | null;
 }
@@ -126,6 +130,8 @@ export class DirectPeers {
             peer,
             startedAt,
             answeredAt: 0,
+            routedAt: null,
+            offered: { ipv4: 0, ipv6: 0 },
             channel: null,
             timer: setTimeout(() => {
                 reply({ connectionId, signal: { kind: 'close', reason: 'timeout' } });
@@ -148,6 +154,13 @@ export class DirectPeers {
                 );
             } else if (state === 'closed') {
                 this.end(connectionId, 'the peer connection closed');
+            }
+        });
+
+        peer.iceConnectionStateChange.subscribe((state) => {
+            // werift says `completed` when it is done gathering as well, before any pair was checked.
+            if (state === 'connected') {
+                attempt.routedAt ??= performance.now();
             }
         });
 
@@ -202,6 +215,7 @@ export class DirectPeers {
 
             binding = channelBinding(offerSdp, answerSdp);
             attempt.answeredAt = performance.now();
+            countRoutes(attempt.offered, answerSdp);
             reply({ connectionId, signal: { kind: 'answer', sdp: answerSdp } });
 
             if (peer.canTrickleIceCandidates && peer.iceGatheringState !== 'complete') {
@@ -216,6 +230,7 @@ export class DirectPeers {
 
                     try {
                         reply({ connectionId, signal: { kind: 'candidate', candidate, sdpMid, sdpMLineIndex } });
+                        countRoutes(attempt.offered, candidate);
                     } catch (e) {
                         this.log.warn('Sending a direct connection candidate failed:', errorText(e));
                     }
@@ -256,8 +271,13 @@ export class DirectPeers {
         const channelMs = Math.round(channelAt - attempt.answeredAt);
         const handshakeMs = Math.round(performance.now() - channelAt);
         const compressionLabel = channel.compression === DIRECT_STREAM_COMPRESSION ? ', deflate-stream' : channel.deflating ? ', deflate' : '';
+        const { ipv4, ipv6 } = attempt.offered;
+        const routedLabel = attempt.routedAt === null ? '' : `, ICE ${Math.round(attempt.routedAt - attempt.answeredAt)} ms`;
+        const route = `offered ${ipv4} IPv4 and ${ipv6} IPv6, ${selectedRoute(attempt.peer)}${routedLabel}`;
         const phases = `answer ${answerMs} ms, channel ${channelMs} ms, handshake ${handshakeMs} ms`;
-        this.log.log(`Direct connection ${tagOf(connectionId)} opened (${access.reachability}${compressionLabel}, ${phases}, ${this.attempts.size} alive)`);
+        this.log.log(
+            `Direct connection ${tagOf(connectionId)} opened (${access.reachability}${compressionLabel}, ${route}, ${phases}, ${this.attempts.size} alive)`
+        );
         this.options.open(channel, access);
     }
 
@@ -296,11 +316,32 @@ async function gatherInitialRoutes(peer: RTCPeerConnection): Promise<void> {
     timer.abort();
 }
 
-/* The address the nominated candidate pair talks to, which is all `reachability` goes on; never proof of anything. */
-function remoteAddressOf(peer: RTCPeerConnection): string | null {
+function countRoutes(offered: Attempt['offered'], candidates: string): void {
+    for (const [, address = ''] of candidates.matchAll(/candidate:\S+ \d+ \S+ \d+ (\S+) /g)) {
+        offered[isIPv6(address) ? 'ipv6' : 'ipv4']++;
+    }
+}
+
+function nominatedPair(peer: RTCPeerConnection) {
     try {
-        return peer.iceTransports[0]?.connection.nominated?.remoteAddr[0] ?? null;
+        return peer.iceTransports[0]?.connection.nominated ?? null;
     } catch {
         return null;
     }
+}
+
+/* What kind of route the connection took, for the log, which never gets an address. */
+function selectedRoute(peer: RTCPeerConnection): string {
+    const pair = nominatedPair(peer);
+
+    if (pair === null) {
+        return 'route unknown';
+    }
+
+    return `${pair.localCandidate.type} to ${pair.remoteCandidate.type} over ${isIPv6(pair.remoteAddr[0]) ? 'IPv6' : 'IPv4'}`;
+}
+
+/* The address the nominated candidate pair talks to, which is all `reachability` goes on; never proof of anything. */
+function remoteAddressOf(peer: RTCPeerConnection): string | null {
+    return nominatedPair(peer)?.remoteAddr[0] ?? null;
 }

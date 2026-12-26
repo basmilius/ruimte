@@ -17,8 +17,9 @@ import {
     type DirectChallengeFrame
 } from '@ruimte/contracts';
 import { FakeSocket } from '../../testing/fake-socket';
+import { CandidateTurns } from './ice';
 import type { LinkEvents } from './link-transport';
-import type { SignalingEvents } from './signaling';
+import type { Signal, SignalingEvents } from './signaling';
 import { deflateFrame, inflateFrame, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
 
 const OFFER = 'v=0\r\na=fingerprint:sha-256 AA:AA\r\n';
@@ -28,6 +29,7 @@ class FakeChannel {
     readonly sent: Array<string | Uint8Array> = [];
     readyState = 'open';
     closed = false;
+    onopen: (() => void) | null = null;
     onmessage: ((message: { data: string | ArrayBuffer }) => void) | null = null;
     onclose: (() => void) | null = null;
 
@@ -77,6 +79,7 @@ class FakePeer {
     localDescription: { sdp: string } | null = null;
     remoteDescription: { sdp: string } | null = null;
     iceGatheringState = 'complete';
+    iceConnectionState = 'new';
     connectionState = 'new';
     closed = false;
     onconnectionstatechange: (() => void) | null = null;
@@ -110,9 +113,36 @@ class FakePeer {
 
     async addIceCandidate(): Promise<void> {}
 
-    addEventListener(): void {}
+    private readonly listeners = new EventTarget();
 
-    removeEventListener(): void {}
+    addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void {
+        this.listeners.addEventListener(type, listener, options);
+    }
+
+    removeEventListener(type: string, listener: EventListener): void {
+        this.listeners.removeEventListener(type, listener);
+    }
+
+    /* A browser has a route in its local description by the time it reports it; `listed` false is one it only reports. */
+    find(candidate: string, listed = true): void {
+        if (listed) {
+            this.localDescription!.sdp += `a=${candidate}\r\n`;
+        }
+
+        const found = { candidate: `${candidate} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 };
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: found }));
+    }
+
+    moveIce(state: string): void {
+        this.iceConnectionState = state;
+        this.listeners.dispatchEvent(new Event('iceconnectionstatechange'));
+    }
+
+    finishGathering(): void {
+        this.iceGatheringState = 'complete';
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: null }));
+        this.listeners.dispatchEvent(new Event('icegatheringstatechange'));
+    }
 
     close(): void {
         this.closed = true;
@@ -497,6 +527,320 @@ describe('webRtcLink', () => {
             }
         });
         expect(failed.log.closes).toEqual(['Could not reach the broker at broker.example.com']);
+    });
+});
+
+const HOST = 'candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host';
+const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx raddr 0.0.0.0 rport 0';
+const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
+
+/* A link whose peer is still gathering, with what it signals and a way to answer. */
+async function gathering(extra: Partial<WebRtcLinkOptions> = {}) {
+    const sent: Signal[] = [];
+    let route: SignalingEvents | null = null;
+    const peer = new FakePeer();
+    peer.iceGatheringState = 'gathering';
+
+    const context = setup({
+        candidateTurns: new CandidateTurns(),
+        ...extra,
+        createPeer: () => peer as unknown as RTCPeerConnection,
+        signaling: () => (_connectionId, events) => {
+            route = events;
+            queueMicrotask(() => events.ready());
+
+            return { send: (signal) => sent.push(signal), close: () => undefined };
+        }
+    });
+    await tick();
+
+    return {
+        ...context,
+        peer,
+        sent,
+        kinds: () => sent.map((signal) => signal.kind),
+        candidates: () => sent.flatMap((signal) => (signal.kind === 'candidate' ? [signal.candidate.replace(' generation 0 ufrag abcd', '')] : [])),
+        answer: async () => {
+            route!.signal({ kind: 'answer', sdp: ANSWER });
+            await tick();
+        }
+    };
+}
+
+describe('webRtcLink and routes that take their time', () => {
+    test('the offer leaves with the routes it has after 250 ms, without waiting for a server that does not answer', async () => {
+        const { peer, sent } = await gathering();
+        peer.find(HOST);
+        await sleep(249);
+        expect(sent).toEqual([]);
+        await sleep(1);
+        expect(sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${HOST}\r\n` }]);
+    });
+
+    test('the offer leaves at once when gathering is complete', async () => {
+        const { peer, kinds } = await gathering();
+        peer.find(HOST);
+        await sleep(40);
+        peer.finishGathering();
+        await tick();
+        expect(kinds()).toEqual(['offer']);
+    });
+
+    test('an offer without a route waits for the first one, and for 5 s at most', async () => {
+        const slow = await gathering();
+        await sleep(1_000);
+        expect(slow.sent).toEqual([]);
+        slow.peer.find(REFLEXIVE);
+        await tick();
+        expect(slow.sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${REFLEXIVE}\r\n` }]);
+
+        const none = await gathering();
+        await sleep(4_999);
+        expect(none.sent).toEqual([]);
+        await sleep(1);
+        expect(none.sent).toEqual([{ kind: 'offer', sdp: OFFER }]);
+    });
+
+    test('a later route follows once the machine answered and ICE had a moment, each one once and none the offer had', async () => {
+        const { peer, sent, kinds, answer } = await gathering();
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(HOST, false);
+        peer.find(REFLEXIVE);
+        await sleep(1_000);
+        expect(kinds()).toEqual(['offer']);
+
+        await answer();
+        await sleep(249);
+        expect(kinds()).toEqual(['offer']);
+        await sleep(1);
+        expect(sent.slice(1)).toEqual([{ kind: 'candidate', candidate: `${REFLEXIVE} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+
+        peer.find(REFLEXIVE, false);
+        peer.find(RELAY);
+        peer.finishGathering();
+        await sleep(100);
+        expect(sent.slice(2)).toEqual([{ kind: 'candidate', candidate: `${RELAY} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+    });
+
+    test.each(['connected', 'completed'])(
+        'a later route costs no signal while ICE is %s, and goes out when ICE loses that pair before the channel is open',
+        async (state) => {
+            const { peer, kinds, candidates, answer } = await gathering();
+            peer.find(HOST);
+            await sleep(250);
+            peer.find(REFLEXIVE);
+            await answer();
+            peer.moveIce(state);
+            await sleep(1_000);
+            expect(kinds()).toEqual(['offer']);
+
+            peer.moveIce('disconnected');
+            expect(candidates()).toEqual([REFLEXIVE]);
+        }
+    );
+
+    test('an attempt sends four later routes at most, a relay first, then reflexive and relay in turns and host last', async () => {
+        const { peer, candidates, answer } = await gathering();
+        const other = (candidate: string) => candidate.replace(/^candidate:/, 'candidate:1');
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(other(HOST));
+        peer.find(REFLEXIVE);
+        peer.find(other(REFLEXIVE));
+        peer.find(RELAY);
+        await answer();
+        await sleep(1_000);
+        expect(candidates()).toEqual([RELAY, REFLEXIVE, other(REFLEXIVE), other(HOST)]);
+
+        peer.find(other(RELAY));
+        await sleep(1_000);
+        expect(candidates()).toHaveLength(4);
+    });
+
+    test('the last turn is kept for a relay until one went out or gathering is over', async () => {
+        const reflexive = [1, 2, 3, 4].map((n) => REFLEXIVE.replace(/^candidate:/, `candidate:1${n}`));
+        const withFour = async () => {
+            const context = await gathering();
+            context.peer.find(HOST);
+            await sleep(250);
+            reflexive.forEach((candidate) => context.peer.find(candidate));
+            await context.answer();
+            await sleep(1_000);
+            expect(context.candidates()).toEqual(reflexive.slice(0, 3));
+
+            return context;
+        };
+
+        const relayed = await withFour();
+        relayed.peer.find(RELAY);
+        expect(relayed.candidates()).toEqual([...reflexive.slice(0, 3), RELAY]);
+
+        const without = await withFour();
+        without.peer.finishGathering();
+        expect(without.candidates()).toEqual(reflexive);
+    });
+
+    test.each([false, true])(
+        'after three host routes the last turn goes to a relay and not to a reflexive route found before it, gathering over: %p',
+        async (over) => {
+            const { peer, candidates, answer } = await gathering();
+            const hosts = [1, 2, 3].map((n) => HOST.replace(/^candidate:/, `candidate:1${n}`));
+            peer.find(HOST);
+            await sleep(250);
+            hosts.forEach((candidate) => peer.find(candidate));
+            await answer();
+            await sleep(549);
+            expect(candidates()).toEqual(hosts);
+
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+
+            if (over) {
+                peer.finishGathering();
+            }
+
+            await sleep(1_000);
+            expect(candidates()).toEqual([...hosts, RELAY]);
+        }
+    );
+
+    test('after an attempt the machine answered but that never opened, the next offers wait for every route until one opens', async () => {
+        const memory = { full: false };
+        const attempt = async () => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+            await sleep(250);
+
+            return context;
+        };
+
+        const unanswered = await attempt();
+        unanswered.peer.fail();
+        const answered = await attempt();
+        expect(answered.kinds()).toEqual(['offer']);
+        await answered.answer();
+        answered.peer.fail();
+
+        const patient = await attempt();
+        expect(patient.kinds()).toEqual([]);
+        await sleep(4_749);
+        expect(patient.kinds()).toEqual([]);
+        await sleep(1);
+        expect(patient.kinds()).toEqual(['offer']);
+
+        const opened = await attempt();
+        opened.peer.finishGathering();
+        await tick();
+        await opened.answer();
+        opened.peer.channel.onopen?.();
+        opened.link.close();
+        expect((await attempt()).kinds()).toEqual(['offer']);
+    });
+
+    test('a refused handshake, or a failure after an offer with every route, leaves the next offer fast', async () => {
+        const memory = { full: false };
+        const attempt = async (complete: boolean) => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+
+            if (complete) {
+                context.peer.finishGathering();
+            }
+
+            await sleep(250);
+            expect(context.kinds()).toEqual(['offer']);
+            await context.answer();
+
+            return context;
+        };
+
+        const refused = await attempt(false);
+        refused.peer.channel.onopen?.();
+        refused.peer.channel.deliver({ type: 'direct.refused', reason: 'revoked' });
+        await tick();
+        expect(refused.log.closes).toHaveLength(1);
+
+        const complete = await attempt(true);
+        complete.peer.fail();
+        expect(complete.log.closes).toHaveLength(1);
+
+        await attempt(false);
+    });
+
+    test('links share one line for later routes without being given one', async () => {
+        const machines = [await gathering({ candidateTurns: undefined }), await gathering({ candidateTurns: undefined })];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0]);
+        await sleep(100);
+        expect(counts()).toEqual([1, 1]);
+        // The line rests on the clock of this test, so it has to come to rest before the next one.
+        await sleep(100);
+    });
+
+    test('machines opened together send their later routes one per 100 ms in turn, and an offer or a closed link waits for none of it', async () => {
+        const candidateTurns = new CandidateTurns();
+        const machines = [await gathering({ candidateTurns }), await gathering({ candidateTurns }), await gathering({ candidateTurns })];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(99);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(1);
+        expect(counts()).toEqual([1, 1, 0]);
+        await sleep(100);
+        expect(counts()).toEqual([1, 1, 1]);
+        // A closed link gives its turn to the next machine.
+        machines[0]!.link.close();
+        await sleep(100);
+        expect(counts()).toEqual([1, 2, 1]);
+
+        const late = await gathering({ candidateTurns });
+        late.peer.find(HOST);
+        late.peer.finishGathering();
+        await tick();
+        expect(late.kinds()).toEqual(['offer']);
+
+        await sleep(1_000);
+        expect(counts()).toEqual([1, 2, 2]);
+    });
+
+    test('nothing goes out once the link is closed, before the offer or after the answer', async () => {
+        const early = await gathering();
+        early.peer.find(HOST);
+        early.link.close();
+        expect(jest.getTimerCount()).toBe(0);
+        await sleep(250);
+        expect(early.sent).toEqual([]);
+
+        const late = await gathering();
+        late.peer.find(HOST);
+        await sleep(250);
+        late.peer.find(REFLEXIVE);
+        await late.answer();
+        late.link.close();
+        expect(jest.getTimerCount()).toBe(0);
+        await sleep(250);
+        late.peer.find(RELAY);
+        expect(late.kinds()).toEqual(['offer']);
     });
 });
 
