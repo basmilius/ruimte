@@ -41,46 +41,96 @@ function routeOf(candidate: string): string {
     return [...fields.slice(0, 8), ...(tcpType === -1 ? [] : [fields[tcpType + 1]])].join(' ');
 }
 
+function typeOf(route: string): string {
+    return route.split(' ')[7] ?? '';
+}
+
+// Every signal counts against the broker's limit for this client's key, which all its machines and windows share.
+const MAX_LATE_CANDIDATES = 4;
+
 /*
- * The routes this side finds after its offer left, held until the machine can take them: it drops a
- * candidate for an attempt it does not know yet. Each route goes out once, and never one the offer carried,
- * since every signal counts against the broker's limit for this client's key.
+ * The routes this side finds after its offer left. `next` hands out each route once, at most
+ * `MAX_LATE_CANDIDATES` per attempt and never one the offer carried. Reflexive and relay routes take turns
+ * and host routes come last, since those only help on the network both sides are on.
  */
 export class LateCandidates {
     private readonly known = new Set<string>();
-    private readonly send: (candidate: RTCIceCandidate) => void;
-    private held: RTCIceCandidate[] | null = [];
-
-    constructor(send: (candidate: RTCIceCandidate) => void) {
-        this.send = send;
-    }
+    private readonly waiting = new Map<string, RTCIceCandidate>();
+    private readonly sentTypes: string[] = [];
 
     offered(sdp: string): void {
         for (const line of candidateLines(sdp)) {
-            this.known.add(routeOf(line.slice('a='.length)));
+            const route = routeOf(line.slice('a='.length));
+            this.known.add(route);
+            this.waiting.delete(route);
         }
     }
 
     found(candidate: RTCIceCandidate): void {
-        if (this.held !== null) {
-            this.held.push(candidate);
-            return;
-        }
-
         const route = routeOf(candidate.candidate);
 
         if (!this.known.has(route)) {
             this.known.add(route);
-            this.send(candidate);
+            this.waiting.set(route, candidate);
         }
     }
 
-    release(): void {
-        const held = this.held ?? [];
-        this.held = null;
+    next(): RTCIceCandidate | null {
+        if (this.sentTypes.length >= MAX_LATE_CANDIDATES) {
+            return null;
+        }
 
-        for (const candidate of held) {
-            this.found(candidate);
+        const rank = (route: string): number => {
+            const type = typeOf(route);
+
+            return type === 'host' ? MAX_LATE_CANDIDATES : this.sentTypes.filter((sent) => sent === type).length;
+        };
+        const [first] = [...this.waiting].sort(([left], [right]) => rank(left) - rank(right));
+
+        if (first === undefined) {
+            return null;
+        }
+
+        const [route, candidate] = first;
+        this.waiting.delete(route);
+        this.sentTypes.push(typeOf(route));
+
+        return candidate;
+    }
+}
+
+// The broker drops what one address sends past 20 frames a second, offers and other windows included.
+const CANDIDATE_INTERVAL_MS = 100;
+
+/*
+ * One line for the late candidates of every attempt in this window, so machines opened together do not
+ * send theirs in one burst. A sender answers whether it sent one, and then waits for its next turn at the
+ * back; one that had nothing to send leaves the line and costs no turn.
+ */
+export class CandidateTurns {
+    private readonly senders = new Set<() => boolean>();
+    private resting = false;
+
+    ask(sender: () => boolean): void {
+        this.senders.add(sender);
+
+        if (!this.resting) {
+            this.advance();
+        }
+    }
+
+    private advance(): void {
+        this.resting = false;
+
+        for (const sender of this.senders) {
+            this.senders.delete(sender);
+
+            if (sender()) {
+                this.senders.add(sender);
+                this.resting = true;
+                setTimeout(() => this.advance(), CANDIDATE_INTERVAL_MS);
+                return;
+            }
         }
     }
 }

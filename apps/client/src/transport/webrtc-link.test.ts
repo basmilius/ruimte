@@ -17,6 +17,7 @@ import {
     type DirectChallengeFrame
 } from '@ruimte/contracts';
 import { FakeSocket } from '../../testing/fake-socket';
+import { CandidateTurns } from './ice';
 import type { LinkEvents } from './link-transport';
 import type { Signal, SignalingEvents } from './signaling';
 import { deflateFrame, inflateFrame, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
@@ -113,8 +114,8 @@ class FakePeer {
 
     private readonly listeners = new EventTarget();
 
-    addEventListener(type: string, listener: EventListener): void {
-        this.listeners.addEventListener(type, listener);
+    addEventListener(type: string, listener: EventListener, options?: AddEventListenerOptions): void {
+        this.listeners.addEventListener(type, listener, options);
     }
 
     removeEventListener(type: string, listener: EventListener): void {
@@ -129,6 +130,11 @@ class FakePeer {
 
         const found = { candidate: `${candidate} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 };
         this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: found }));
+    }
+
+    moveIce(state: string): void {
+        this.iceConnectionState = state;
+        this.listeners.dispatchEvent(new Event('iceconnectionstatechange'));
     }
 
     finishGathering(): void {
@@ -528,13 +534,14 @@ const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx radd
 const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
 
 /* A link whose peer is still gathering, with what it signals and a way to answer. */
-async function gathering() {
+async function gathering(candidateTurns = new CandidateTurns()) {
     const sent: Signal[] = [];
     let route: SignalingEvents | null = null;
     const peer = new FakePeer();
     peer.iceGatheringState = 'gathering';
 
     const context = setup({
+        candidateTurns,
         createPeer: () => peer as unknown as RTCPeerConnection,
         signaling: () => (_connectionId, events) => {
             route = events;
@@ -550,6 +557,7 @@ async function gathering() {
         peer,
         sent,
         kinds: () => sent.map((signal) => signal.kind),
+        candidates: () => sent.flatMap((signal) => (signal.kind === 'candidate' ? [signal.candidate.replace(' generation 0 ufrag abcd', '')] : [])),
         answer: async () => {
             route!.signal({ kind: 'answer', sdp: ANSWER });
             await tick();
@@ -609,25 +617,84 @@ describe('webRtcLink and routes that take their time', () => {
         peer.find(REFLEXIVE, false);
         peer.find(RELAY);
         peer.finishGathering();
+        await sleep(100);
         expect(sent.slice(2)).toEqual([{ kind: 'candidate', candidate: `${RELAY} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
     });
 
-    test('a later route costs no signal once ICE connected over another', async () => {
-        const { peer, kinds, answer } = await gathering();
+    test.each(['connected', 'completed'])(
+        'a later route costs no signal while ICE is %s, and goes out when ICE loses that pair before the channel is open',
+        async (state) => {
+            const { peer, kinds, candidates, answer } = await gathering();
+            peer.find(HOST);
+            await sleep(250);
+            peer.find(REFLEXIVE);
+            await answer();
+            peer.moveIce(state);
+            await sleep(1_000);
+            expect(kinds()).toEqual(['offer']);
+
+            peer.moveIce('disconnected');
+            expect(candidates()).toEqual([REFLEXIVE]);
+        }
+    );
+
+    test('an attempt sends four later routes at most, reflexive and relay in turns and host last', async () => {
+        const { peer, candidates, answer } = await gathering();
+        const other = (candidate: string) => candidate.replace(/^candidate:/, 'candidate:1');
         peer.find(HOST);
         await sleep(250);
+        peer.find(other(HOST));
         peer.find(REFLEXIVE);
-        await answer();
-        peer.iceConnectionState = 'connected';
-        await sleep(250);
+        peer.find(other(REFLEXIVE));
         peer.find(RELAY);
-        expect(kinds()).toEqual(['offer']);
+        await answer();
+        await sleep(1_000);
+        expect(candidates()).toEqual([REFLEXIVE, RELAY, other(REFLEXIVE), other(HOST)]);
+
+        peer.find(other(RELAY));
+        await sleep(1_000);
+        expect(candidates()).toHaveLength(4);
+    });
+
+    test('machines opened together send their later routes one per 100 ms, and an offer or a closed link waits for none of it', async () => {
+        const turns = new CandidateTurns();
+        const machines = [await gathering(turns), await gathering(turns), await gathering(turns)];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            peer.find(RELAY);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(99);
+        expect(counts()).toEqual([1, 0, 0]);
+        await sleep(1);
+        expect(counts()).toEqual([2, 0, 0]);
+        // A closed link gives its turn to the next machine.
+        machines[1]!.link.close();
+        await sleep(100);
+        expect(counts()).toEqual([2, 0, 1]);
+
+        const late = await gathering(turns);
+        late.peer.find(HOST);
+        late.peer.finishGathering();
+        await tick();
+        expect(late.kinds()).toEqual(['offer']);
+
+        await sleep(1_000);
+        expect(counts()).toEqual([2, 0, 2]);
     });
 
     test('nothing goes out once the link is closed, before the offer or after the answer', async () => {
         const early = await gathering();
         early.peer.find(HOST);
         early.link.close();
+        expect(jest.getTimerCount()).toBe(0);
         await sleep(250);
         expect(early.sent).toEqual([]);
 
@@ -637,6 +704,7 @@ describe('webRtcLink and routes that take their time', () => {
         late.peer.find(REFLEXIVE);
         await late.answer();
         late.link.close();
+        expect(jest.getTimerCount()).toBe(0);
         await sleep(250);
         late.peer.find(RELAY);
         expect(late.kinds()).toEqual(['offer']);

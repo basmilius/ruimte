@@ -35,6 +35,8 @@ interface Member {
     ready(iceServers: IceServer[]): void;
     relayed(frame: BrokerRelayed): void;
     refused(frame: BrokerError | BrokerRateLimited): void;
+    /* The broker dropped a frame of somebody on this socket for the pace of the whole address, without saying whose. */
+    dropped(reason: string): void;
     lost(reason: string): void;
 }
 
@@ -220,12 +222,21 @@ export class BrokerSockets {
                         }
                         return;
                     }
-                    // Without an id the refusal is about the socket, which is then no use to anybody on it.
-                    lose(
-                        frame.type === 'rate-limited'
-                            ? i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) })
-                            : i18next.t('machines:broker.refusedClient', { host, reason: frame.message })
-                    );
+                    if (frame.type === 'rate-limited') {
+                        const reason = i18next.t('machines:broker.limited', { host, seconds: secondsOf(frame.retryAfterMs) });
+                        if (!peer.isReady) {
+                            lose(reason);
+                            return;
+                        }
+                        // The dropped frame may have been the question for ICE servers, so whoever needs them next asks again.
+                        shared.iceRequestId = null;
+                        for (const member of [...members]) {
+                            member.dropped(reason);
+                        }
+                        return;
+                    }
+                    // Any other refusal without an id is about the socket, which is then no use to anybody on it.
+                    lose(i18next.t('machines:broker.refusedClient', { host, reason: frame.message }));
                 },
                 failed: (reason) => lose(reason)
             }
@@ -295,6 +306,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
+        let answered = false;
 
         const fail = (reason: string, absent = false): void => {
             if (closed) {
@@ -315,6 +327,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                 return;
             }
             if (!closed) {
+                answered ||= frame.envelope.signal.kind === 'answer';
                 events.signal(frame.envelope.signal);
             }
         };
@@ -350,6 +363,12 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                             return;
                         }
                         fail(i18next.t('machines:broker.refusedSignal', { host, reason: frame.message }));
+                    },
+                    dropped: (reason) => {
+                        // An attempt with its answer only has candidates left to send, and can open without them.
+                        if (!answered) {
+                            fail(reason);
+                        }
                     },
                     lost: (reason) => fail(reason)
                 });
