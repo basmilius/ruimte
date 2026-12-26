@@ -413,7 +413,7 @@ export class Worktrees {
         );
 
         if (added.code !== 0) {
-            throw await this.takeBack(main, entries, path, branch, branchExists || !head ? null : { name: branch, commit: head }, added.stderr.trim());
+            throw await this.takeBack(main, path, branchExists || !head ? null : { name: branch, commit: head }, added);
         }
 
         const record: WorktreeRecord | null = fork
@@ -437,19 +437,18 @@ export class Worktrees {
 
     /*
      * Takes back what a failed `worktree add` left: a hook that fails after the checkout leaves the whole worktree, and
-     * any other failure the branch it had just made. A checkout of another branch at that path is someone else's and stays.
-     * Answers the error to throw; `before` is what git listed until then.
+     * any other failure the branch it had just made. Answers the error to throw.
      */
     private async takeBack(
         main: string,
-        before: readonly Listed[],
         path: string,
-        branch: string,
         made: { name: string; commit: string } | null,
-        said: string
+        added: { stdout: string; stderr: string }
     ): Promise<GitError> {
-        const known = before.some((entry) => entry.path === path);
-        const standing = known ? undefined : (await this.read(main)).entries.find((entry) => entry.path === path && entry.branch === branch);
+        const said = added.stderr.trim();
+        // Git names the commit on stdout once it checked out, and sends a hook's own output to stderr. Without that line a checkout at the path is someone else's.
+        const checkedOut = added.stdout.trim() !== '';
+        const standing = checkedOut ? (await this.read(main)).entries.find((entry) => entry.path === path) : undefined;
         let left = '';
 
         if (standing !== undefined) {
