@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { projectSidebarViews, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useSettings } from '@/state/settings';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { menuItem, openContextMenu } from '../../testing/canvas-page';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { useSidebarProjects } from '../project/sidebar-projects';
@@ -75,6 +76,14 @@ test('focus and arrows share one tab stop across active and background project r
     await pressKey(active, 'ArrowDown');
     expect(document.activeElement).toBe(row('view:second-file'));
     expect(page.host.querySelectorAll('[data-sidebar-row][tabindex="0"]')).toHaveLength(1);
+});
+
+test('a view of the project on screen offers a new tab beside the other projects too', async () => {
+    await openContextMenu(row('view:first-file'));
+    expect(menuItem('Open in new tab')).not.toBeNull();
+    await clickOn(menuItem('Open in new tab'));
+    await openContextMenu(row('view:background-first-file'));
+    expect(menuItem('Open in new tab')).toBeNull();
 });
 
 test('a project heading keeps its fold keys and arrows skip its hidden rows', async () => {

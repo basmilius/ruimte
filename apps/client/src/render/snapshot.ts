@@ -85,7 +85,8 @@ const REMOVED_ELEMENTS = [
     'source',
     'track',
     'dialog',
-    'button',
+    // A path in markdown is a button that opens the file: its words belong to the sentence, so only the button goes.
+    'button:not([data-file-path])',
     'select',
     'textarea',
     '[data-render-skip]'
@@ -190,14 +191,14 @@ interface MediaPair {
 
 /*
  * Each picture and canvas of the copy beside the one it was cloned from, paired while the two trees still match, and
- * without what leaves the copy anyway, so a skipped control's picture is never fetched.
+ * without what leaves the copy anyway, so the picture of a control is never fetched.
  */
 function mediaPairs(original: HTMLElement, copy: HTMLElement): MediaPair[] {
     const selector = 'img, canvas, image';
     const sources = [...original.querySelectorAll(selector)];
     return [...copy.querySelectorAll(selector)]
         .map((element, index) => ({ source: sources[index], copy: element }))
-        .filter((pair) => pair.source !== undefined && pair.copy.closest('[data-render-skip]') === null);
+        .filter((pair) => pair.source !== undefined && pair.copy.closest(REMOVED_ELEMENTS) === null);
 }
 
 // A clone has no pixels of a canvas, so each becomes a picture of what the original drew.
@@ -284,7 +285,6 @@ function nameOf(url: string): string {
 
 /* What only works on screen leaves the copy, and nothing in it runs, loads, sends or names a local path. */
 export function cleanOwnDom(root: HTMLElement, privatePaths: readonly string[]): void {
-    // A path in markdown is a button that opens the file, and its words belong to the sentence, so only the button goes.
     for (const link of [...root.querySelectorAll('button[data-file-path]')]) {
         link.replaceWith(...link.childNodes);
     }

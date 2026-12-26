@@ -417,6 +417,22 @@ describe('Routines', () => {
         await until(() => needsYou().includes('Which branch should the summary cover?'));
     });
 
+    test('a run the machine made up for after midnight stands on the day it ran', async () => {
+        const due = zonedTime(2026, 10, 21, 23, 0, AMS);
+        routines = [
+            entry('late', 'Late check', { runs: [run('late-run', 21, { state: 'done', kind: 'caught-up', due, at: zonedTime(2026, 10, 22, 8, 12, AMS) })] })
+        ];
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await openStage();
+        await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'late' }));
+        const row = (): Element | undefined =>
+            [...document.querySelectorAll('section[aria-label="Runs"] button')].find((button) => button.textContent?.includes('Missed'));
+        await until(() => row() !== undefined);
+
+        expect(row()?.textContent).toContain('Thu, Oct 22');
+        expect(row()?.textContent).not.toContain('Oct 21');
+    });
+
     test("a run's chat shows its thread in the routine's own page", async () => {
         const thread = [
             { id: 'u1', kind: 'user', turnId: 'turn-1', createdAt: 0, text: 'Summarize what changed on main.' },

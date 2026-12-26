@@ -145,9 +145,11 @@ export function sceneOf(nodes: readonly ProjectNode[], edges: readonly ProjectEd
 
     for (const text of texts) {
         const rect = textRect(text);
+        // Words wrap whole, which can take more lines than the share of the width `textRect` counts them by.
+        const wrapped = textLines(text).length * text.size * 1.25 + 4;
 
         take(rect.x, rect.y);
-        take(rect.x + rect.w, rect.y + rect.h);
+        take(rect.x + rect.w, rect.y + Math.max(rect.h, wrapped));
     }
 
     for (const line of drawnLines) {
@@ -193,12 +195,6 @@ export function prefixSvgIds(svg: string, prefix: string): string {
     }
 
     return out;
-}
-
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-
-export function escapeXml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => ESCAPES[char]!);
 }
 
 function attributesOf(tag: string): [string, string][] {

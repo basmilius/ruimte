@@ -1,7 +1,6 @@
 import { runtimeModeHint, runtimeModeLabel } from '@adecore/agents-react/chat';
 import { Pill, Tooltip } from '@adecore/ui';
 import { ComputerIndicator } from '@/computer/ComputerIndicator';
-import { useNodeComputerSession } from '@/computer/indicator';
 import { DesignActions } from '@/design/DesignActions';
 import { DeviceToolbar } from '@/devices/DeviceBody';
 import { useDictation } from '@/dictation/controller';
@@ -10,8 +9,7 @@ import { BrowserToolbar } from '@/nodes/BrowserBody';
 import { ForkPill } from '@/nodes/ForkPill';
 import { PlanPill } from '@/plan/PlanPill';
 import { useHasPlans } from '@/plan/plans';
-import { chatIdOf, hostIdOf, KINDS_WITH_TOOLBAR, modeOf, useIsFork } from '@/shell/view-toolbar';
-import { useEndpointId } from '@/state/current-endpoint';
+import { chatIdOf, hostIdOf, KINDS_WITH_TOOLBAR, modeOf, useIsFork, useOperatesComputer } from '@/shell/view-toolbar';
 import { placeOfView } from '@/state/design-chat';
 import { isFileTab } from '@/state/files';
 import { isLooseView, type CellView } from '@/surface/cell-view';
@@ -26,9 +24,8 @@ export function ViewToolbar({ view, focused }: { view: CellView | null; focused:
     const dictationEnabled = useDictation((state) => state.speech?.enabled === true);
     const forked = useIsFork(view);
     const planned = useHasPlans(chatIdOf(view));
-    const endpointId = useEndpointId();
     const ports = useSessionPortControl(view?.kind === 'terminal' ? view.id : '');
-    const operating = useNodeComputerSession(endpointId, view?.kind === 'terminal' ? view.id : chatIdOf(view)) !== null;
+    const operating = useOperatesComputer(view);
 
     // The active renderer of a file, a diagram or an artifact portals its controls up into this slot after the body mounts.
     const slot = <div ref={mount} className="flex min-w-0 grow items-center justify-end gap-1" />;

@@ -1,6 +1,7 @@
 import type { ExtensionErrorCode } from '@ruimte/contracts';
-import { Component, type ReactNode } from 'react';
+import { Component, createRef, type ReactNode } from 'react';
 import { MemberContext, OMITTED_TEXT, RENDER_OMITTED } from './member-failure';
+import { MEMBER_FAILED, RENDER_MEMBER } from './ready';
 import type { Failure } from './sources';
 
 /*
@@ -22,6 +23,7 @@ export class MemberBoundary extends Component<{ children: ReactNode }, { failure
     override state: { failure: Failure | null } = { failure: null };
 
     private readonly omit: (failure: Failure) => void;
+    private readonly drawn = createRef<HTMLDivElement>();
 
     constructor(props: { children: ReactNode }) {
         super(props);
@@ -32,11 +34,21 @@ export class MemberBoundary extends Component<{ children: ReactNode }, { failure
         return { failure: { code: 'failed', message: error instanceof Error ? error.message : String(error) } };
     }
 
+    override componentDidMount() {
+        this.drawn.current?.addEventListener(MEMBER_FAILED, () => this.omit({ code: 'failed', message: 'Part of it could not be drawn' }));
+    }
+
     override render() {
         if (this.state.failure !== null) {
             return <Omitted code={this.state.failure.code} />;
         }
 
-        return <MemberContext.Provider value={this.omit}>{this.props.children}</MemberContext.Provider>;
+        return (
+            <MemberContext.Provider value={this.omit}>
+                <div ref={this.drawn} {...{ [RENDER_MEMBER]: '' }} className="contents">
+                    {this.props.children}
+                </div>
+            </MemberContext.Provider>
+        );
     }
 }

@@ -202,7 +202,7 @@ function RunLine({ run, timeZone, accent, onOpen }: { run: RoutineRun; timeZone:
     return (
         <CardLine icon={<Icon icon={History} size={14} />} accent={accent} onOpen={onOpen}>
             <span className="min-w-0 grow truncate">
-                {dayWords(run.due, timeZone)} <span className="text-text-muted">· {formatClock(run.at, timeZone)}</span>
+                {dayWords(run.at, timeZone)} <span className="text-text-muted">· {formatClock(run.at, timeZone)}</span>
             </span>
             <RunMark run={run} />
             <StateDot run={run} />

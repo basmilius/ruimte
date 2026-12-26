@@ -45,6 +45,7 @@ import {
     snoozeTargetOf,
     viewNameOf,
     type SidebarGroup,
+    type SidebarNode,
     type SidebarNodeRow,
     type SidebarSubagentRow,
     type SidebarViewRow
@@ -189,6 +190,11 @@ function ProcessWarningMark() {
 /* What a "Needs you" row keeps at its right edge, and gives up to the snooze while the pointer is on it. */
 const SNOOZE_MARKS = 'flex shrink-0 items-center gap-2 group-hover/snooze:invisible group-has-[[data-popup-open]]/snooze:invisible';
 
+/* Whether a person can put it aside: a parent whose sub-agent waits too, which takes it out of "Needs you" and the count. */
+function needsYouOf(node: SidebarNode): boolean {
+    return node.status === 'needs-you' || node.childWait?.kind === 'needs-you';
+}
+
 function SnoozableRow({ endpointId, nodeId, children }: { endpointId: string; nodeId: string; children: ReactNode }) {
     return (
         <div className="group/snooze relative">
@@ -216,9 +222,10 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
     const renamedFromMenu = useRef(false);
     const nestedInset = useInset(true);
     const flatInset = useInset(false);
+    const inset = row.viewName === null ? nestedInset : flatInset;
     if (renaming) {
         return (
-            <ListRow variant="inset" className={clsx(ROW, nestedInset)}>
+            <ListRow variant="inset" className={clsx(ROW, inset)}>
                 <span className={ICON_SLOT}>
                     <RowIcon id={node.id} kind={node.kind} provider={node.provider} className="text-text-muted" />
                 </span>
@@ -236,8 +243,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
             </ListRow>
         );
     }
-    // A parent whose sub-agent waits can be put aside too, which takes it out of "Needs you" and the count.
-    const needsYou = node.status === 'needs-you' || node.childWait?.kind === 'needs-you';
+    const needsYou = needsYouOf(node);
     const snooze = needsYou || node.snoozedUntil ? <SnoozeMenuItems endpointId={endpointId} nodeId={snoozeTargetOf(node)} needsYou={needsYou} /> : undefined;
     const menu = (
         <ContextMenu.Root>
@@ -245,7 +251,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
                 render={<ListRow variant="inset" selected={selected} render={<button />} />}
                 data-sidebar-row={row.rowId}
                 tabIndex={tabbable ? 0 : -1}
-                className={clsx(ROW, row.viewName === null ? nestedInset : flatInset, selected ? 'text-text' : ROW_IDLE)}
+                className={clsx(ROW, inset, selected ? 'text-text' : ROW_IDLE)}
                 onClick={() => (row.target ? void openSidebarTarget(row.target) : revealNode(node.id))}
                 onDoubleClick={() => {
                     if (node.chatOf === undefined) {
@@ -570,7 +576,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                         showInChat(row.target?.endpointId ?? endpointId, view.id, null);
                     }
 
-                    if (row.target) {
+                    if (row.target && !ofThisProject) {
                         void openSidebarTarget(row.target);
                     } else {
                         showView(view.id, { newTab: wantsNewTab(event, isApplePlatform()) });
@@ -663,7 +669,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                 )}
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
-                {!row.target && (
+                {ofThisProject && (
                     <>
                         <ContextMenu.Item onClick={() => showView(view.id, { newTab: true })}>
                             <Icon icon={PanelTop} size={14} /> {t('viewMenu.openInNewTab')}
@@ -676,7 +682,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                         <ContextMenu.Separator />
                     </>
                 )}
-                {view.self && <SnoozeMenuItems endpointId={endpointId} nodeId={snoozeTargetOf(view.self)} needsYou={view.self.status === 'needs-you'} />}
+                {view.self && <SnoozeMenuItems endpointId={endpointId} nodeId={snoozeTargetOf(view.self)} needsYou={needsYouOf(view.self)} />}
                 <ViewMenuItems viewId={view.id} kind={view.kind} onSidebar />
             </ContextMenu.Popup>
         </ContextMenu.Root>
@@ -974,7 +980,7 @@ export function BackgroundRow({
             useSidebarProjects.getState().expandView(groupKey, viewId, !expanded);
         }
     };
-    const label = view?.name ?? item?.title ?? '';
+    const label = view?.name ?? (item?.title || t(`nodeKinds.${itemKind ?? 'unknown'}`));
     const status = row.type === 'view' ? row.status : row.node.status;
 
     const open = (): void => {
@@ -992,7 +998,7 @@ export function BackgroundRow({
     // The node a person is asked about: the row's own, or the one a standalone view is.
     const asked = item ?? view?.self ?? null;
     const childWait = expanded ? null : asked ? asked.childWait : view?.nodes.find((node) => node.childWait)?.childWait;
-    const askedNeedsYou = asked?.status === 'needs-you' || asked?.childWait?.kind === 'needs-you';
+    const askedNeedsYou = asked !== null && needsYouOf(asked);
     const snoozes = asked !== null && (askedNeedsYou || Boolean(asked.snoozedUntil));
     const button = (
         <MaybeTooltip label={viewId === undefined ? null : label}>
@@ -1059,7 +1065,7 @@ export function BackgroundRow({
                         <RowIcon id={itemId} kind={itemKind} provider={itemProvider} />
                     ) : null}
                 </span>
-                <span className="min-w-0 truncate">{label || t('sidebar.noViews')}</span>
+                <span className="min-w-0 truncate">{label}</span>
                 {extraName && <span className="min-w-0 shrink truncate text-xs text-text-faint">{extraName}</span>}
                 <span className="grow" />
                 <span className={SNOOZE_MARKS}>

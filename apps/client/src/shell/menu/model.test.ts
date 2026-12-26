@@ -145,6 +145,7 @@ const EVERY_CONTEXT: MenuContext[] = [
                     view,
                     apple,
                     host,
+                    editorAvailable: view === 'file',
                     offers: {
                         ...NO_OFFERS,
                         duplicate: true,

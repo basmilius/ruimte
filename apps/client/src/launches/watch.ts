@@ -11,7 +11,8 @@ import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { watchPool } from '@/transport/pool-watch';
 
-function readDocument(endpointId: string, projectId: string): void {
+/* Asks the machine for the launches of a project; `useLaunches` holds them once it answered. */
+export function readLaunches(endpointId: string, projectId: string): void {
     void fireAndForget(
         'launches.read',
         transportFor(endpointId)
@@ -85,7 +86,7 @@ export function startLaunchWatch(): () => void {
             );
             const open = projectOnScreen();
             if (open !== null && open.endpointId === endpointId) {
-                readDocument(endpointId, open.projectId);
+                readLaunches(endpointId, open.projectId);
 
                 if (starting) {
                     readAtStart = endpointKey(endpointId, open.projectId);
@@ -117,7 +118,7 @@ export function startLaunchWatch(): () => void {
             }
         }
         if (open !== null && key !== readAtStart) {
-            readDocument(open.endpointId, open.projectId);
+            readLaunches(open.endpointId, open.projectId);
         }
     };
     follow();

@@ -164,6 +164,30 @@ export const RENDER_ERROR_CODE = 'data-render-error-code';
  */
 export const DIAGRAM_STATE = 'data-diagram-state';
 
+/* Marks what a member of a scene draws, and the event that tells its boundary to draw the frame instead (`member.tsx`). */
+export const RENDER_MEMBER = 'data-render-member';
+export const MEMBER_FAILED = 'render-member-failed';
+
+/*
+ * Hands a failure found in the page to the member of a scene it stands in, and whether there is one. The member counts as
+ * pending until its boundary took it down, so the stage never settles on what failed.
+ */
+function failMember(element: Element): boolean {
+    const member = element.closest(`[${RENDER_MEMBER}]`);
+
+    if (member === null) {
+        return false;
+    }
+
+    // Only once: writing the mark is a change of the page, which has it looked at again before React draws the frame.
+    if (!member.hasAttribute(RENDER_PENDING)) {
+        member.setAttribute(RENDER_PENDING, 'the frame of a node');
+        member.dispatchEvent(new CustomEvent(MEMBER_FAILED));
+    }
+
+    return true;
+}
+
 function describe(element: Element): string {
     const pending = element.getAttribute(RENDER_PENDING);
 
@@ -191,12 +215,14 @@ export function inspectContainer(container: HTMLElement): ReadyInspection {
         return { failure: failureOf(failed), pending: [], decode: [] };
     }
 
-    if (container.querySelector(`[${DIAGRAM_STATE}="failed"]`) !== null) {
+    const diagrams = [...container.querySelectorAll(`[${DIAGRAM_STATE}="failed"]`)];
+
+    if (diagrams.some((diagram) => !failMember(diagram))) {
         return { failure: { code: 'failed', message: 'A diagram could not be drawn' }, pending: [], decode: [] };
     }
 
     const images = [...container.querySelectorAll('img')];
-    const sourceless = images.find((image) => !image.hasAttribute(RENDER_PENDING) && image.getAttribute('src') === null);
+    const sourceless = images.find((image) => !image.hasAttribute(RENDER_PENDING) && image.getAttribute('src') === null && !failMember(image));
 
     if (sourceless !== undefined) {
         return { failure: { code: 'failed', message: `An image has no source${sourceless.alt ? `: ${sourceless.alt}` : ''}` }, pending: [], decode: [] };
@@ -212,7 +238,15 @@ export function inspectContainer(container: HTMLElement): ReadyInspection {
     return {
         failure: null,
         pending: [...new Set(pending)],
-        decode: images.map((image) => () => image.decode())
+        decode: images.map((image) => async () => {
+            try {
+                await image.decode();
+            } catch (e) {
+                if (!failMember(image)) {
+                    throw e;
+                }
+            }
+        })
     };
 }
 

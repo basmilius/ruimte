@@ -233,7 +233,7 @@ function RunTimeline({ entry, picked, timeZone }: { entry: RoutineEntry; picked:
                     </span>
                     <span className="flex min-w-0 grow flex-col">
                         <span className="text-sm text-text">
-                            {dayWords(run.due, timeZone)}{' '}
+                            {dayWords(run.at, timeZone)}{' '}
                             <span className="text-text-faint">{formatDateTime(run.at, { hour: '2-digit', minute: '2-digit', timeZone })}</span>
                         </span>
                         <span className="text-xs break-words text-text-muted">{runWords(run, timeZone)}</span>

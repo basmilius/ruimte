@@ -67,7 +67,7 @@ describe('a snapshot', () => {
             <iframe src="https://example.com"></iframe>
             <object data="x.swf"></object>
             <form action="https://example.com/send"><label>Kept label</label><input type="text" name="q"></form>
-            <button type="button">Copy</button>
+            <button type="button">Copy<img src="https://example.com/icon.png"></button>
             <div data-render-skip><span>Toolbar</span><img src="blob:skipped"></div>
             <ul><li><input type="checkbox" checked> Done</li></ul>
             <details><summary>More</summary>Hidden on screen</details>

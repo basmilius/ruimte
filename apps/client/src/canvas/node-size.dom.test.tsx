@@ -151,6 +151,31 @@ describe('a default size per node kind', () => {
         expect(sizeOf('Terminal')).toEqual(['640', '360']);
     });
 
+    test('a height typed while the machine still saves the width is saved after it', async () => {
+        await openSettings();
+        const answered = Promise.withResolvers<void>();
+        machine.answer('endpoint.setNodeSize', async ({ kind, size }) => {
+            await answered.promise;
+            sizes = size === null ? {} : { [kind]: size };
+            return info();
+        });
+
+        await typeInto(sideField('Width', 'Terminal'), '640');
+        await pressKey(sideField('Width', 'Terminal'), 'Enter');
+        await typeInto(sideField('Height', 'Terminal'), '400');
+        await pressKey(sideField('Height', 'Terminal'), 'Enter');
+        await typeInto(sideField('Width', 'Terminal'), '700');
+        answered.resolve();
+
+        await until(() => machine.requests('endpoint.setNodeSize').length === 2);
+        expect(machine.requests('endpoint.setNodeSize')).toEqual([
+            { kind: 'terminal', size: { w: 640, h: 360 } },
+            { kind: 'terminal', size: { w: 640, h: 400 } }
+        ]);
+        await until(() => sizes.terminal?.h === 400);
+        expect(sizeOf('Terminal')).toEqual(['700', '400']);
+    });
+
     test('a height typed back to the built-in size on leaving the field puts the kind back to it', async () => {
         sizes = { note: { w: 320, h: 400 } };
         await openSettings();

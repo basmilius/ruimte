@@ -1,3 +1,4 @@
+import { escapeXml } from '@adecore/drawing';
 import {
     absoluteOf,
     EXTENSION_CHAT_DOCUMENT_MAX_TAIL,
@@ -20,7 +21,7 @@ import { canvasEdges, canvasMarks } from '@/surface/canvas-members';
 import { extensionOf, isHtmlName } from '@/surface/panels/file-kind';
 import { chatRunsElsewhere, readChatDocument } from './chat-document';
 import { omitsMember } from './member-failure';
-import { escapeXml, nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
+import { nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
 import { failureOf } from './sources';
 
 /*
