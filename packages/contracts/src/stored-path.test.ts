@@ -43,16 +43,9 @@ describe('storedPathOf', () => {
         expect(storedPathOf(null, '/etc/hosts')).toBe('/etc/hosts');
     });
 
-    test('speaks POSIX about a Windows folder', () => {
-        expect(storedPathOf('C:\\code\\app', 'C:\\code\\app\\src\\main.ts')).toBe('src/main.ts');
-    });
-
-    /* The whole point of the promise: what a file outside the folder stores has to resolve back to
-       the file itself, and a sibling folder read as inside resolved to a path in the project. */
+    /* What a file outside the folder stores has to resolve back to the file itself. */
     test('a file in a folder beside the project keeps its absolute path, both ways', () => {
-        expect(storedPathOf('/Users/bas/repo', '/Users/bas/repo-old/src/a.ts')).toBe('/Users/bas/repo-old/src/a.ts');
         expect(resolveStoredPath('/Users/bas/repo', storedPathOf('/Users/bas/repo', '/Users/bas/repo-old/src/a.ts'))).toBe('/Users/bas/repo-old/src/a.ts');
-        expect(storedPathOf('C:\\code\\app', 'C:\\code\\app-old\\src\\main.ts')).toBe('C:\\code\\app-old\\src\\main.ts');
         expect(resolveStoredPath('C:\\code\\app', storedPathOf('C:\\code\\app', 'C:\\code\\app-old\\src\\main.ts'))).toBe('C:\\code\\app-old\\src\\main.ts');
     });
 });

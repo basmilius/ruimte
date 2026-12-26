@@ -9,6 +9,12 @@ function timedOut(): DOMException {
     return new DOMException('The operation timed out.', 'TimeoutError');
 }
 
+function clock() {
+    let time = 0;
+
+    return { now: () => time, sleep: async (ms: number) => void (time += ms) };
+}
+
 describe('probeHealth', () => {
     test('reads the health a daemon gives', async () => {
         expect(await probeHealth(4210, { fetch: answering({ ok: true, version: '0.4.0', build: 'x', service: true }) })).toEqual({
@@ -49,6 +55,9 @@ describe('probeHealth', () => {
 
     test('anything else, a plain 503 and a port nobody answers are no Ruimte', async () => {
         expect(await probeHealth(4210, { fetch: answering({ status: 'up' }) })).toBeNull();
+        expect(await probeHealth(4210, { fetch: answering({ version: '0.1.0' }) })).toBeNull();
+        expect(await probeHealth(4210, { fetch: answering({ ok: false, version: '0.1.0' }) })).toBeNull();
+        expect(await probeHealth(4210, { fetch: answering({ ok: true }) })).toBeNull();
         expect(await probeHealth(4210, { fetch: answering('ok') })).toBeNull();
         expect(await probeHealth(4210, { fetch: async () => new Response('<html>', { status: 502 }) })).toBeNull();
         expect(await probeHealth(4210, { fetch: async () => new Response('The machine is starting', { status: 503 }) })).toBeNull();
@@ -63,11 +72,6 @@ describe('probeHealth', () => {
 });
 
 describe('waitForHealth', () => {
-    function clock() {
-        let time = 0;
-        return { now: () => time, sleep: async (ms: number) => void (time += ms) };
-    }
-
     test('resolves once the answer is one `accept` takes', async () => {
         const { now, sleep } = clock();
         const builds = ['old', 'old', 'new'];
@@ -162,11 +166,6 @@ describe('waitForHealth', () => {
 });
 
 describe('settledHealth', () => {
-    function clock() {
-        let time = 0;
-        return { now: () => time, sleep: async (ms: number) => void (time += ms) };
-    }
-
     test('waits while the daemon starts and answers what it says when done', async () => {
         const { now, sleep } = clock();
         const answers = [{ starting: true }, { starting: true }, { service: true }];
