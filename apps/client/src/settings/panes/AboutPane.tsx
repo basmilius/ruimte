@@ -7,6 +7,7 @@ import { ArrowDown, ArrowRight, ArrowUpRight, CircleAlert, CircleCheck, Copy, Lo
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { desktop, isDesktop, type Release, type UpdateState } from '@/desktop/bridge';
+import { DESKTOP_SYSTEMS } from '@/endpoint/client-label';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { openOnboarding } from '@/onboarding/open';
 import { hasLocalMachine } from '@/state/local-machine';
@@ -37,8 +38,6 @@ const ABOUT_ORBITS: readonly EclipseOrbit[] = [
     { size: 980, alpha: 0.03 }
 ];
 
-const PLATFORM_NAMES: Record<string, string> = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' };
-
 interface Detail {
     label: string;
     value: string;
@@ -64,7 +63,7 @@ function detailsOf(server: ServerInfo | undefined): Detail[] {
     const platform = server?.platform ?? null;
     const unknown = i18next.t('settings:about.details.unknown');
     rows.push(
-        { label: i18next.t('settings:about.details.platform'), value: platform ? (PLATFORM_NAMES[platform] ?? platform) : unknown },
+        { label: i18next.t('settings:about.details.platform'), value: platform ? (DESKTOP_SYSTEMS[platform] ?? platform) : unknown },
         {
             label: i18next.t('settings:about.details.dataFolder.label'),
             value: server?.home ?? unknown,
@@ -155,7 +154,7 @@ export function AboutPane() {
     const releases = allReleases && releasesOnTrack(allReleases, track, updates.currentVersion);
     const previousSeen = useReleaseNotes((s) => s.previousSeen);
     const withNotes = updates.supported && canShowReleaseNotes();
-    const notesLink = withNotes ? notesView(releases ?? [], updates.currentVersion, updates, previousSeen).link : null;
+    const notesVersion = withNotes ? notesView(releases ?? [], updates.currentVersion, updates, previousSeen).linkVersion : null;
 
     useEffect(() => {
         if (withNotes) {
@@ -182,7 +181,7 @@ export function AboutPane() {
         <div className="relative z-0 flex flex-col gap-7">
             {updates.supported && (
                 <SettingsSection title={t('about.updates.title')}>
-                    <UpdateStatusRow releases={releases} notesVersion={notesLink?.version ?? null} />
+                    <UpdateStatusRow releases={releases} notesVersion={notesVersion} />
                     <SettingsRow
                         searchId="about.updates.auto"
                         label={t('about.updates.auto.label')}

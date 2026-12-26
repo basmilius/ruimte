@@ -4,6 +4,7 @@ import { AccountDot, AgentModelLabel } from '@adecore/agents-react/providers';
 import { Button, EmptyState, ErrorBoundary, FormError, Icon, IconButton, KeyValueList, Pill, ScrollArea, SectionLabel, Segmented, useNow } from '@adecore/ui';
 import { formatDateTime } from '@adecore/ui/format';
 import { isDeclined, isPastOnce, type AgentRoutine, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { Ban, CircleCheck, Hand, SquareArrowOutUpRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +22,7 @@ import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
 import { useRunEdit } from '@/routines/run-edit';
 import { useSeesFailure } from '@/routines/sees-failure';
 import { dayClockWords, dayWords, runWords, scheduleWords, weekdayClock } from '@/routines/words';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
@@ -106,7 +107,7 @@ function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; 
 /* When and where a routine runs, with what its kind adds in `children`. */
 function Facts({ endpointId, entry, children }: { endpointId: string; entry: RoutineEntry; children: ReactNode }) {
     const { t } = useTranslation('routines');
-    const machine = useEndpoints((s) => s.endpoints.find((candidate) => candidate.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
 
     return (
         <KeyValueList.Root>
@@ -311,9 +312,7 @@ function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRu
 /* Over a routine that waits for this person's yes: it runs here only once approved as it stands. */
 function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; entry: RoutineEntry; timeZone: string }) {
     const { t } = useTranslation('routines');
-    const { origin, busy, failure, approve, decline } = useRoutineApproval(endpointId, entry);
-    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
-    // A denial stands until the routine changes; approving it here is the way back.
+    const approval = useRoutineApproval(endpointId, entry);
     const declined = isDeclined(entry);
     return (
         <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-raised bg-clip-padding p-3" role="status">
@@ -321,11 +320,30 @@ function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; e
                 <Icon icon={declined ? Ban : Hand} size={14} className={declined ? 'text-text-muted' : 'text-status-needs-you'} />
                 {t(declined ? 'row.declined' : 'row.held')}
             </span>
-            <span className="text-xs text-text-muted">{origin}</span>
+            <span className="text-xs text-text-muted">{approval.origin}</span>
+            <ApprovalActions entry={entry} approval={approval} timeZone={timeZone} />
+        </div>
+    );
+}
+
+interface ApprovalActionsProps {
+    entry: RoutineEntry;
+    approval: ReturnType<typeof useRoutineApproval>;
+    timeZone: string;
+    className?: string;
+}
+
+/* The foot of a card that asks a person to approve a routine: what stands in the way, and the answers. */
+export function ApprovalActions({ entry, approval: { busy, failure, approve, decline }, timeZone, className }: ApprovalActionsProps) {
+    const { t } = useTranslation('routines');
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
+    return (
+        <>
             {passed && <span className="text-xs text-text">{t('approval.timePassed')}</span>}
             {failure !== null && <FormError className="break-words">{failure}</FormError>}
-            <span className="flex items-center justify-end gap-1.5">
-                {!declined && (
+            <span className={clsx('flex items-center justify-end gap-1.5', className)}>
+                {/* A denial stands until the routine changes; approving it here is the way back. */}
+                {!isDeclined(entry) && (
                     <Button size="sm" disabled={busy} onClick={decline}>
                         {t('approval.deny')}
                     </Button>
@@ -335,6 +353,6 @@ function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; e
                     {t('approval.approve')}
                 </Button>
             </span>
-        </div>
+        </>
     );
 }

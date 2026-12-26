@@ -7,7 +7,7 @@ interface ProposalStore<Proposal> {
 }
 
 /* The cards an agent raises and a person answers, per machine; each kind of card keeps a store of its own. */
-export function createProposalStore<Proposal extends { chatId: string }>() {
+export function createProposalStore<Proposal>(chatOf: (proposal: Proposal) => string | undefined) {
     const none: readonly Proposal[] = [];
 
     const useStore = create<ProposalStore<Proposal>>((set, get) => ({
@@ -30,7 +30,7 @@ export function createProposalStore<Proposal extends { chatId: string }>() {
     function useNodeProposals(endpointId: string, chatId: string): readonly Proposal[] {
         const all = useStore((state) => state.proposals[endpointId] ?? none);
 
-        return all.some((proposal) => proposal.chatId === chatId) ? all.filter((proposal) => proposal.chatId === chatId) : none;
+        return all.some((proposal) => chatOf(proposal) === chatId) ? all.filter((proposal) => chatOf(proposal) === chatId) : none;
     }
 
     return { useStore, proposalsOf, useNodeProposals };

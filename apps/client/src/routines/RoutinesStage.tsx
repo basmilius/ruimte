@@ -14,7 +14,7 @@ import { RoutineDetail } from '@/routines/RoutineDetail';
 import { RemoveRoutineDialog, RoutineMenuItems } from '@/routines/RoutineMenu';
 import { RoutineSide } from '@/routines/RoutineSide';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { leaveRoutines, setRoutinesFilter, setRoutinesLayout, showRoutine, stepWeek, useRoutinesStage } from '@/state/routines-stage';
@@ -54,7 +54,7 @@ function StageBody({ endpointId }: { endpointId: string }) {
     if (list.status !== 'ready') {
         return (
             <>
-                <StageHeader title={t('stage.title')} />
+                <StageHeader />
                 <div className="grid grow place-items-center">
                     {list.status === 'loading' ? (
                         <EmptyState busy>{t('stage.loading')}</EmptyState>
@@ -86,12 +86,12 @@ function StageBody({ endpointId }: { endpointId: string }) {
     return <WeekStage endpointId={endpointId} result={result} projectId={projectId} projectName={projectName} />;
 }
 
-function StageHeader({ title, crumbs, children }: { title: string; crumbs?: React.ReactNode; children?: React.ReactNode }) {
+function StageHeader({ crumbs, children }: { crumbs?: React.ReactNode; children?: React.ReactNode }) {
     const { t } = useTranslation('routines');
     return (
         <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-2 text-sm">
             <Icon icon={Clock} size={14} className="ml-1 text-text-muted" />
-            {crumbs ?? <h2 className="font-medium text-text">{title}</h2>}
+            {crumbs ?? <h2 className="font-medium text-text">{t('stage.title')}</h2>}
             {children}
             <Separator />
             <Button size="sm" onClick={leaveRoutines}>
@@ -112,13 +112,13 @@ function WeekStage({ endpointId, result, projectId, projectName }: { endpointId:
     const grouped = filter === 'all';
     const shown = grouped ? result.routines : result.routines.filter((entry) => entry.projectId === projectId);
     const groups = groupsOf(shown, projectId, projectName);
-    const machine = useEndpoints((s) => s.endpoints.find((candidate) => candidate.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     // As the project switcher does: only another machine is named.
     const filterLabel = (projects: string): string => (isThisMachine(endpointId) ? projects : t('filter.on', { projects, machine }));
 
     return (
         <>
-            <StageHeader title={t('stage.title')}>
+            <StageHeader>
                 <Separator />
                 <span className="truncate font-medium text-text">{rangeWords(week, result.timeZone)}</span>
                 <span className="shrink-0 text-xs text-text-faint">{t('stage.week', { number: week.number })}</span>
@@ -232,7 +232,6 @@ function DetailHeader({ endpointId, entry, rev }: { endpointId: string; entry: R
 
     return (
         <StageHeader
-            title={entry.routine.title}
             crumbs={
                 <nav className="flex min-w-0 items-center gap-1.5" aria-label={t('stage.breadcrumb')}>
                     <button type="button" className="shrink-0 text-text-muted hover:text-text" onClick={() => showRoutine(null)}>

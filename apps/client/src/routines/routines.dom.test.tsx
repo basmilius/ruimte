@@ -9,64 +9,32 @@ import { showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { useUi } from '@/state/ui';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { buttonWithText } from '../../testing/dom-helpers';
+import { buttonWithText, everything, menuLabels, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
+import { AMS, NOW, routineEntry, routineRun } from '../../testing/routine-fixtures';
 
-const AMS = 'Europe/Amsterdam';
 const MAIN = emptyCanvas();
-// Sunday 25 October 2026, 14:20 on the machine's clock.
-const NOW = zonedTime(2026, 10, 25, 14, 20, AMS);
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 let routines: RoutineEntry[];
 
-function run(runId: string, day: number, patch: Partial<RoutineRun> & Pick<RoutineRun, 'state'>): RoutineRun {
-    const due = zonedTime(2026, 10, day, 9, 0, AMS);
-    return { runId, routineId: 'morning', projectId: 'project-atlas', kind: 'scheduled', due, at: due, endedAt: due + 180_000, ...patch };
-}
-
-function entry(id: string, title: string, patch: Partial<RoutineEntry> = {}): RoutineEntry {
-    return {
-        routine: {
-            id,
-            kind: 'agent',
-            title,
-            schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '09:00' },
-            outputKey: id,
-            prompt: 'Summarize what changed on main.',
-            provider: 'claude',
-            mode: 'supervised',
-            perRun: 'new'
-        },
-        projectId: 'project-atlas',
-        projectName: 'Atlas',
-        shared: false,
-        local: {},
-        digest: `digest-${id}`,
-        approved: true,
-        next: zonedTime(2026, 10, 26, 9, 0, AMS),
-        runs: [],
-        ...patch
-    };
-}
-
-const MORNING = entry('morning', 'Morning summary', {
+const MORNING = routineEntry('morning', 'Morning summary', {
     runs: [
-        run('fri', 23, { state: 'skipped', skipped: 'overlap' }),
-        run('thu', 22, { state: 'done', waited: true }),
-        run('wed', 21, { state: 'done', kind: 'caught-up', at: zonedTime(2026, 10, 21, 9, 41, AMS) }),
-        run('tue', 20, { state: 'limit' }),
-        run('mon', 19, { state: 'done' })
+        routineRun('fri', 23, { state: 'skipped', skipped: 'overlap' }),
+        routineRun('thu', 22, { state: 'done', waited: true }),
+        routineRun('wed', 21, { state: 'done', kind: 'caught-up', at: zonedTime(2026, 10, 21, 9, 41, AMS) }),
+        routineRun('tue', 20, { state: 'limit' }),
+        routineRun('mon', 19, { state: 'done' })
     ]
 });
 
 const HELD: RoutineEntry = {
-    ...entry('changelog', 'Weekly changelog draft', { approved: false, held: 'outside', shared: true, next: null }),
+    ...routineEntry('changelog', 'Weekly changelog draft', { approved: false, held: 'outside', shared: true, next: null }),
     routine: {
         ...MORNING.routine,
         id: 'changelog',
@@ -77,10 +45,6 @@ const HELD: RoutineEntry = {
 };
 
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true });
-
-function text(): string {
-    return document.body.textContent ?? '';
-}
 
 function stage(): HTMLElement | null {
     return document.querySelector('[role="dialog"][aria-label="Routines"]');
@@ -108,7 +72,7 @@ function sidePanelShown(): boolean {
 async function openStage(): Promise<void> {
     await until(() => clock() !== null);
     await clickOn(clock());
-    await until(() => stage() !== null && text().includes('Week 43'));
+    await until(() => stage() !== null && everything().includes('Week 43'));
 }
 
 beforeEach(async () => {
@@ -180,10 +144,10 @@ describe('Routines', () => {
     });
 
     test('a paused routine draws the rest of the week as one band, and Resume picks it up again', async () => {
-        const pausedRun = (day: number): RoutineRun => ({ ...run(`bundle-${day}`, day, { state: 'skipped', skipped: 'paused' }), routineId: 'bundle' });
+        const pausedRun = (day: number): RoutineRun => ({ ...routineRun(`bundle-${day}`, day, { state: 'skipped', skipped: 'paused' }), routineId: 'bundle' });
         routines = [
             MORNING,
-            entry('bundle', 'Bundle size report', {
+            routineEntry('bundle', 'Bundle size report', {
                 local: { pausedAt: zonedTime(2026, 10, 13, 10, 0, AMS) },
                 next: null,
                 runs: [pausedRun(23), pausedRun(22), pausedRun(21)]
@@ -201,15 +165,14 @@ describe('Routines', () => {
     });
 
     test('a right click on a row of the week offers what the routine can be asked, with Remove last', async () => {
-        const items = (): (string | undefined)[] => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim());
         await openStage();
         await act(async () => {
             document.body
                 .querySelector('[data-routine="morning"]')!
                 .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
         });
-        await until(() => items().length > 0);
-        expect(items()).toEqual(['Run now', 'Edit', 'Pause', 'Show on canvas', 'Remove']);
+        await until(() => menuLabels().length > 0);
+        expect(menuLabels()).toEqual(['Run now', 'Edit', 'Pause', 'Show on canvas', 'Remove']);
 
         await clickOn(document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')[2] ?? null);
         await until(() => machine.requests('routine.pause').length === 1);
@@ -239,12 +202,12 @@ describe('Routines', () => {
 
         await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'changelog' }));
         await until(() => document.querySelector('section[aria-label="What this routine does"]') !== null);
-        expect(text()).toContain('approving does not start it');
+        expect(everything()).toContain('approving does not start it');
 
         routines = [MORNING, { ...once, approved: true, held: undefined }];
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
-        await until(() => text().includes('Click Run now to run it.'));
-        expect(text()).not.toContain('approving does not start it');
+        await until(() => everything().includes('Click Run now to run it.'));
+        expect(everything()).not.toContain('approving does not start it');
     });
 
     test("what waits in another project shows beside this project's week, so the clock's dot is never unexplained", async () => {
@@ -262,12 +225,6 @@ describe('Routines', () => {
         await clickOn(buttonWithText('New routine', document.body));
         await until(() => document.querySelector('form[aria-label="New routine"]') !== null);
         const form = document.querySelector('form[aria-label="New routine"]')!;
-        const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> => {
-            await act(async () => {
-                Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-        };
         await typePrompt(form, 'Check the build.');
         await clickOn(buttonWithText('Cron', form));
         await until(() => [...form.querySelectorAll('label')].some((label) => label.textContent === 'Cron expression'));
@@ -275,13 +232,13 @@ describe('Routines', () => {
         const field = document.getElementById(label.htmlFor) as HTMLInputElement;
         const create = buttonWithText('Create routine', form) as HTMLButtonElement;
 
-        await type(field, '*/5 * * * *');
+        await typeInto(field, '*/5 * * * *');
         expect(form.querySelector('[role="alert"]')?.textContent).toStartWith('This runs more often than every 15 minutes.');
         expect(create.disabled).toBe(true);
-        await type(field, '0 25 * * *');
+        await typeInto(field, '0 25 * * *');
         expect(form.querySelector('[role="alert"]')?.textContent).toBe('The hour (0-23) field does not take "25".');
 
-        await type(field, ' 30 8  * * 1-5');
+        await typeInto(field, ' 30 8  * * 1-5');
         expect(form.querySelector('[role="alert"]')).toBeNull();
         const shown = (day: number): string =>
             formatDateTime(zonedTime(2026, 10, day, 8, 30, AMS), {
@@ -336,12 +293,6 @@ describe('Routines', () => {
         await clickOn(buttonWithText('New routine', document.body));
         await until(() => document.querySelector('form[aria-label="New routine"]') !== null);
         const form = document.querySelector('form[aria-label="New routine"]')!;
-        const type = async (field: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> => {
-            await act(async () => {
-                Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
-                field.dispatchEvent(new Event('input', { bubbles: true }));
-            });
-        };
         await typePrompt(form, 'Check the build.');
         await clickOn(buttonWithText('Through the day', form));
         await until(() => form.querySelector('[aria-label="How often"]') !== null);
@@ -349,8 +300,8 @@ describe('Routines', () => {
         await clickOn(form.querySelector('[aria-label="How often"]'));
         await until(() => document.querySelector('[role="option"]') !== null);
         await clickOn([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'every 30 minutes') ?? null);
-        await type(form.querySelector<HTMLInputElement>('input[aria-label="First time"]')!, '08:00');
-        await type(form.querySelector<HTMLInputElement>('input[aria-label="Last time"]')!, '18:00');
+        await typeInto(form.querySelector<HTMLInputElement>('input[aria-label="First time"]')!, '08:00');
+        await typeInto(form.querySelector<HTMLInputElement>('input[aria-label="Last time"]')!, '18:00');
         await clickOn(buttonWithText('Create routine', form));
         await until(() => machine.requests('routine.save').length === 1);
         expect(machine.requests('routine.save')[0]!.routine.schedule).toEqual({
@@ -365,12 +316,12 @@ describe('Routines', () => {
     test('the day of a routine through the day folds its runs and its coming times', async () => {
         const hour = (value: number): number => zonedTime(2026, 10, 23, value, 0, AMS);
         const runs = [9, 10, 11, 12].map((value) => ({
-            ...run(`h${value}`, 23, { state: value === 10 ? 'failed' : 'done' }),
+            ...routineRun(`h${value}`, 23, { state: value === 10 ? 'failed' : 'done' }),
             routineId: 'hourly',
             due: hour(value),
             at: hour(value)
         }));
-        const hourly = entry('hourly', 'Build check', { runs });
+        const hourly = routineEntry('hourly', 'Build check', { runs });
         routines = [
             { ...hourly, routine: { ...hourly.routine, schedule: { kind: 'interval', days: [1, 2, 3, 4, 5, 6, 7], every: 60, from: '09:00', to: '17:00' } } }
         ];
@@ -402,7 +353,7 @@ describe('Routines', () => {
     });
 
     test('a run that waits says what its chat asks, once the machine said so', async () => {
-        const waiting = run('sun', 25, { state: 'needs-you', chatId: 'routine-chat-sun', at: zonedTime(2026, 10, 25, 9, 0, AMS) });
+        const waiting = routineRun('sun', 25, { state: 'needs-you', chatId: 'routine-chat-sun', at: zonedTime(2026, 10, 25, 9, 0, AMS) });
         routines = [{ ...MORNING, runs: [waiting, ...MORNING.runs] }];
         await openStage();
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
@@ -420,7 +371,9 @@ describe('Routines', () => {
     test('a run the machine made up for after midnight stands on the day it ran', async () => {
         const due = zonedTime(2026, 10, 21, 23, 0, AMS);
         routines = [
-            entry('late', 'Late check', { runs: [run('late-run', 21, { state: 'done', kind: 'caught-up', due, at: zonedTime(2026, 10, 22, 8, 12, AMS) })] })
+            routineEntry('late', 'Late check', {
+                runs: [routineRun('late-run', 21, { state: 'done', kind: 'caught-up', due, at: zonedTime(2026, 10, 22, 8, 12, AMS) })]
+            })
         ];
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
         await openStage();

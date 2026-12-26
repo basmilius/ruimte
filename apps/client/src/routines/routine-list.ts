@@ -7,9 +7,8 @@ import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { startMachineWatch } from '@/transport/machine-watch';
 
 /*
- * Every routine on a machine, as the toolbar's dot and the stage ask for it. One `routine.watch` per
- * machine serves both, held while either is on screen; a `routine.changed` reads the list again whole,
- * since a list of all projects is what both show.
+ * Every routine on a machine, over all its projects. One `routine.watch` per machine serves every surface
+ * that shows one, held while any is on screen; a `routine.changed` reads the list again whole.
  */
 
 type RoutineListRow = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; result: RoutineListResult };
@@ -64,9 +63,9 @@ function startHold(endpointId: string): MachineHold {
 }
 
 function holdRoutines(endpointId: string): () => void {
-    let hold = holds.get(endpointId);
-    if (hold === undefined) {
-        hold = startHold(endpointId);
+    const held = holds.get(endpointId);
+    const hold = held ?? startHold(endpointId);
+    if (held === undefined) {
         holds.set(endpointId, hold);
         if (useRoutineLists.getState().lists[endpointId]?.status !== 'ready') {
             setRow(endpointId, { status: 'loading' });
@@ -74,19 +73,10 @@ function holdRoutines(endpointId: string): () => void {
         refreshRoutines(endpointId);
     }
     hold.users += 1;
-    let released = false;
     return () => {
-        if (released) {
-            return;
-        }
-        released = true;
-        const current = holds.get(endpointId);
-        if (current === undefined) {
-            return;
-        }
-        current.users -= 1;
-        if (current.users === 0) {
-            current.stop();
+        hold.users -= 1;
+        if (hold.users === 0) {
+            hold.stop();
             holds.delete(endpointId);
         }
     };

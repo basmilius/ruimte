@@ -1,32 +1,17 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import type { EndpointInfo } from '@ruimte/contracts';
-import { act } from 'react';
-import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { useUi } from '@/state/ui';
-import { adoptEndpointInfo } from '@/workspace/server-info';
-import { useWindow } from '@/workspace/window';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
-import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { clickOn, until } from '../../testing/dom';
+import { FakeMachine } from '../../testing/fake-machine';
+import { machineInfo, openMachineRow } from '../../testing/machine-row';
 
 const LABEL = 'Let your devices open sites on This machine';
 
-let page: Mounted;
-let release: () => void;
+let close: () => Promise<void>;
 let machine: FakeMachine;
 let open: boolean | undefined;
 
 function infoOf(): EndpointInfo {
-    return {
-        id: 'machine-1',
-        label: 'Studio',
-        platform: 'darwin',
-        version: '1.0.0',
-        reachability: 'loopback',
-        authenticated: false,
-        features: ['endpoint.info', 'endpoint.setIdentity'],
-        ...(open === undefined ? {} : { devicesOpenLocalServers: open })
-    };
+    return machineInfo({ features: ['endpoint.info', 'endpoint.setIdentity'], devicesOpenLocalServers: open });
 }
 
 function localServersSwitch(): HTMLElement | null {
@@ -41,24 +26,10 @@ async function openRow(): Promise<void> {
 
         return infoOf();
     });
-    release = connectFakeMachine(machine);
-    installDesktop();
-    page = mount();
-    await page.renderApp();
-    await act(async () => adoptEndpointInfo(LOCAL_ENDPOINT_ID, infoOf()));
-    await act(async () => useUi.getState().setSettings({ open: true, section: 'machines', target: 'machines.machine.localServers' }));
+    close = await openMachineRow(machine, infoOf(), 'machines.machine.localServers');
 }
 
-beforeEach(() => {
-    useWindow.getState().setBooting(false);
-});
-
-afterEach(async () => {
-    await act(async () => useUi.getState().setSettings({ open: false, target: null }));
-    await page.unmount();
-    release();
-    removeDesktop();
-});
+afterEach(() => close());
 
 describe('Settings > Account > this machine > Let your devices open sites here', () => {
     test('is on by default, and a person turns it off and on again', async () => {

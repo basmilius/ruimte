@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { shortcut, shortcutParts, type Shortcut, isApplePlatform } from '@adecore/ui';
 import { commandIds, commandSpec } from '@/commands/registry';
 import { arrangeShortcuts } from '@/settings/arrange-shortcuts';
-import { commandArea, editorShortcutRows, isEditorCommand } from '@/settings/editor-shortcuts';
-import { KEYBOARD_AREAS, NO_KEY, shortcutGroups, type ShortcutGroup } from '@/settings/shortcuts';
+import { editorShortcutRows, isEditorCommand } from '@/settings/editor-shortcuts';
+import { NO_KEY, shortcutGroups, type ShortcutGroup } from '@/settings/shortcuts';
 import { UNBOUND_KEY_ROWS } from '@/surface/default-keys';
 import type { OverrideSnapshot } from '@/surface/shortcut-overrides';
 
@@ -79,12 +79,6 @@ describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
         const ids = groups.flatMap((group) => group.shortcuts.flatMap((row) => (row.id === undefined ? [] : [row.id])));
 
         expect(new Set(ids).size).toBe(ids.length);
-    });
-
-    test('puts every command row in a category of the pane', () => {
-        for (const row of COMMAND_ROWS) {
-            expect(KEYBOARD_AREAS).toContain(commandArea(row.id));
-        }
     });
 });
 

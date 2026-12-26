@@ -7,8 +7,9 @@ import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { dropMachine, machineFor } from '@/workspace/connections';
 import { startServerInfo } from '@/workspace/server-info';
-import { startEndpointWatch } from '@/workspace/watch';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { menuItem } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -36,7 +37,7 @@ function info(id: string): EndpointInfo {
 function mode(label: string): HTMLElement | null {
     const group = document.querySelector('[role="radiogroup"][aria-label="Text model"]');
 
-    return ([...(group?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])] as HTMLElement[]).find((radio) => radio.textContent === label) ?? null;
+    return [...(group?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])].find((radio) => radio.textContent === label) ?? null;
 }
 
 function pickerChip(name: string): HTMLButtonElement | null {
@@ -81,17 +82,9 @@ async function start(initial: TextModelChoice | null | 'older' = null): Promise<
 
         return info(REMOTE);
     });
-    stops = [startServerInfo(), startEndpointWatch()];
+    stops = [startServerInfo()];
     workspace = await openFakeWorkspace(here, { views: [] }, { activeViewId: null, views: {} });
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'Build Mac',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Build Mac'));
     stops.push(connectFakeMachine(there, REMOTE));
     // Another surface already has this machine's connection and machine-scoped stores.
     machineFor(REMOTE);
@@ -137,7 +130,7 @@ describe('Settings > Agents > Text model', () => {
         expect(options).toContain('Large on B');
         expect(options).not.toContain('NanoGPT');
 
-        await clickOn([...document.querySelectorAll('[role="option"]')].find((row) => row.textContent?.includes('Large on B'))!);
+        await clickOn(menuItem('Large on B', 'option'));
         await until(() => choice?.model === 'large-b');
         expect(there.requests('endpoint.setIdentity').map((payload) => payload.textModel)).toEqual([
             { provider: 'codex', model: null },
