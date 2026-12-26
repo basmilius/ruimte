@@ -25,6 +25,66 @@ export function mergeIceServers(own: RTCIceServer[], route: IceServer[]): RTCIce
     return merged;
 }
 
+function candidateLines(sdp: string): string[] {
+    return sdp.split(/\r?\n/).filter((line) => line.startsWith('a=candidate:'));
+}
+
+export function hasCandidate(sdp: string | undefined): boolean {
+    return sdp !== undefined && candidateLines(sdp).length > 0;
+}
+
+/* What makes two spellings one route: an SDP line and an event differ in the optional fields behind the type (generation, ufrag, network cost). */
+function routeOf(candidate: string): string {
+    const fields = candidate.trim().split(/\s+/);
+    const tcpType = fields.indexOf('tcptype');
+
+    return [...fields.slice(0, 8), ...(tcpType === -1 ? [] : [fields[tcpType + 1]])].join(' ');
+}
+
+/*
+ * The routes this side finds after its offer left, held until the machine can take them: it drops a
+ * candidate for an attempt it does not know yet. Each route goes out once, and never one the offer carried,
+ * since every signal counts against the broker's limit for this client's key.
+ */
+export class LateCandidates {
+    private readonly known = new Set<string>();
+    private readonly send: (candidate: RTCIceCandidate) => void;
+    private held: RTCIceCandidate[] | null = [];
+
+    constructor(send: (candidate: RTCIceCandidate) => void) {
+        this.send = send;
+    }
+
+    offered(sdp: string): void {
+        for (const line of candidateLines(sdp)) {
+            this.known.add(routeOf(line.slice('a='.length)));
+        }
+    }
+
+    found(candidate: RTCIceCandidate): void {
+        if (this.held !== null) {
+            this.held.push(candidate);
+            return;
+        }
+
+        const route = routeOf(candidate.candidate);
+
+        if (!this.known.has(route)) {
+            this.known.add(route);
+            this.send(candidate);
+        }
+    }
+
+    release(): void {
+        const held = this.held ?? [];
+        this.held = null;
+
+        for (const candidate of held) {
+            this.found(candidate);
+        }
+    }
+}
+
 interface StatsEntry {
     id?: string;
     type?: string;

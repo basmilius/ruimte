@@ -18,7 +18,7 @@ import {
 } from '@ruimte/contracts';
 import { FakeSocket } from '../../testing/fake-socket';
 import type { LinkEvents } from './link-transport';
-import type { SignalingEvents } from './signaling';
+import type { Signal, SignalingEvents } from './signaling';
 import { deflateFrame, inflateFrame, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
 
 const OFFER = 'v=0\r\na=fingerprint:sha-256 AA:AA\r\n';
@@ -77,6 +77,7 @@ class FakePeer {
     localDescription: { sdp: string } | null = null;
     remoteDescription: { sdp: string } | null = null;
     iceGatheringState = 'complete';
+    iceConnectionState = 'new';
     connectionState = 'new';
     closed = false;
     onconnectionstatechange: (() => void) | null = null;
@@ -110,9 +111,31 @@ class FakePeer {
 
     async addIceCandidate(): Promise<void> {}
 
-    addEventListener(): void {}
+    private readonly listeners = new EventTarget();
 
-    removeEventListener(): void {}
+    addEventListener(type: string, listener: EventListener): void {
+        this.listeners.addEventListener(type, listener);
+    }
+
+    removeEventListener(type: string, listener: EventListener): void {
+        this.listeners.removeEventListener(type, listener);
+    }
+
+    /* A browser has a route in its local description by the time it reports it; `listed` false is one it only reports. */
+    find(candidate: string, listed = true): void {
+        if (listed) {
+            this.localDescription!.sdp += `a=${candidate}\r\n`;
+        }
+
+        const found = { candidate: `${candidate} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 };
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: found }));
+    }
+
+    finishGathering(): void {
+        this.iceGatheringState = 'complete';
+        this.listeners.dispatchEvent(Object.assign(new Event('icecandidate'), { candidate: null }));
+        this.listeners.dispatchEvent(new Event('icegatheringstatechange'));
+    }
 
     close(): void {
         this.closed = true;
@@ -497,6 +520,126 @@ describe('webRtcLink', () => {
             }
         });
         expect(failed.log.closes).toEqual(['Could not reach the broker at broker.example.com']);
+    });
+});
+
+const HOST = 'candidate:1 1 udp 2122260223 192.0.2.10 50000 typ host';
+const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx raddr 0.0.0.0 rport 0';
+const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
+
+/* A link whose peer is still gathering, with what it signals and a way to answer. */
+async function gathering() {
+    const sent: Signal[] = [];
+    let route: SignalingEvents | null = null;
+    const peer = new FakePeer();
+    peer.iceGatheringState = 'gathering';
+
+    const context = setup({
+        createPeer: () => peer as unknown as RTCPeerConnection,
+        signaling: () => (_connectionId, events) => {
+            route = events;
+            queueMicrotask(() => events.ready());
+
+            return { send: (signal) => sent.push(signal), close: () => undefined };
+        }
+    });
+    await tick();
+
+    return {
+        ...context,
+        peer,
+        sent,
+        kinds: () => sent.map((signal) => signal.kind),
+        answer: async () => {
+            route!.signal({ kind: 'answer', sdp: ANSWER });
+            await tick();
+        }
+    };
+}
+
+describe('webRtcLink and routes that take their time', () => {
+    test('the offer leaves with the routes it has after 250 ms, without waiting for a server that does not answer', async () => {
+        const { peer, sent } = await gathering();
+        peer.find(HOST);
+        await sleep(249);
+        expect(sent).toEqual([]);
+        await sleep(1);
+        expect(sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${HOST}\r\n` }]);
+    });
+
+    test('the offer leaves at once when gathering is complete', async () => {
+        const { peer, kinds } = await gathering();
+        peer.find(HOST);
+        await sleep(40);
+        peer.finishGathering();
+        await tick();
+        expect(kinds()).toEqual(['offer']);
+    });
+
+    test('an offer without a route waits for the first one, and for 5 s at most', async () => {
+        const slow = await gathering();
+        await sleep(1_000);
+        expect(slow.sent).toEqual([]);
+        slow.peer.find(REFLEXIVE);
+        await tick();
+        expect(slow.sent).toEqual([{ kind: 'offer', sdp: `${OFFER}a=${REFLEXIVE}\r\n` }]);
+
+        const none = await gathering();
+        await sleep(4_999);
+        expect(none.sent).toEqual([]);
+        await sleep(1);
+        expect(none.sent).toEqual([{ kind: 'offer', sdp: OFFER }]);
+    });
+
+    test('a later route follows once the machine answered and ICE had a moment, each one once and none the offer had', async () => {
+        const { peer, sent, kinds, answer } = await gathering();
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(HOST, false);
+        peer.find(REFLEXIVE);
+        await sleep(1_000);
+        expect(kinds()).toEqual(['offer']);
+
+        await answer();
+        await sleep(249);
+        expect(kinds()).toEqual(['offer']);
+        await sleep(1);
+        expect(sent.slice(1)).toEqual([{ kind: 'candidate', candidate: `${REFLEXIVE} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+
+        peer.find(REFLEXIVE, false);
+        peer.find(RELAY);
+        peer.finishGathering();
+        expect(sent.slice(2)).toEqual([{ kind: 'candidate', candidate: `${RELAY} generation 0 ufrag abcd`, sdpMid: '0', sdpMLineIndex: 0 }]);
+    });
+
+    test('a later route costs no signal once ICE connected over another', async () => {
+        const { peer, kinds, answer } = await gathering();
+        peer.find(HOST);
+        await sleep(250);
+        peer.find(REFLEXIVE);
+        await answer();
+        peer.iceConnectionState = 'connected';
+        await sleep(250);
+        peer.find(RELAY);
+        expect(kinds()).toEqual(['offer']);
+    });
+
+    test('nothing goes out once the link is closed, before the offer or after the answer', async () => {
+        const early = await gathering();
+        early.peer.find(HOST);
+        early.link.close();
+        await sleep(250);
+        expect(early.sent).toEqual([]);
+
+        const late = await gathering();
+        late.peer.find(HOST);
+        await sleep(250);
+        late.peer.find(REFLEXIVE);
+        await late.answer();
+        late.link.close();
+        await sleep(250);
+        late.peer.find(RELAY);
+        expect(late.kinds()).toEqual(['offer']);
     });
 });
 

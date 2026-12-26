@@ -290,7 +290,8 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
     return (connectionId, events) => {
         const sockets = options.sockets ?? brokerSockets;
         const host = brokerHostOf(options.brokerUrl);
-        const ids = new Set<string>();
+        // Only offers: a refused candidate costs the attempt one route, and it may well open over another.
+        const offerIds = new Set<string>();
         let membership: BrokerMembership | null = null;
         let signer: ClientKey | null = null;
         let closed = false;
@@ -337,7 +338,7 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                     },
                     relayed: (frame) => void accept(frame, key.publicKey),
                     refused: (frame) => {
-                        if (frame.id === undefined || !ids.has(frame.id)) {
+                        if (frame.id === undefined || !offerIds.has(frame.id)) {
                             return;
                         }
                         if (frame.type === 'rate-limited') {
@@ -362,8 +363,8 @@ export function brokerSignaling(options: BrokerSignalingOptions): SignalingOpene
                         return;
                     }
                     void membership?.relay(options.machineKey, { connectionId, signal: ready }).then((id) => {
-                        if (id !== null) {
-                            ids.add(id);
+                        if (id !== null && ready.kind === 'offer') {
+                            offerIds.add(id);
                         }
                     });
                 });
