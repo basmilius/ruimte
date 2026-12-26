@@ -47,7 +47,7 @@ describe('DirectPeers', () => {
         });
         const replies: SignalEnvelope[] = [];
         peers.receive({ connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
-        await settle();
+        await turnOver();
         servers = [{ urls: 'stun:stun.example.com:3478' }, { urls: 'turn:turn.example.com:3478?transport=udp', username: '2:m-x', credential: 'fresh' }];
         peers.receive({ connectionId: 'attempt-2', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
         await turnOver();
@@ -84,9 +84,9 @@ describe('DirectPeers', () => {
             }
         });
         peers.receive({ connectionId: 'attempt-4', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
-        await settle();
+        await turnOver();
         peers.receive({ connectionId: 'attempt-5', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
-        await settle();
+        await turnOver();
 
         expect(configurations).toMatchObject([
             { iceUseIpv6: false, iceAdditionalHostAddresses: ['203.0.113.9', '2001:db8:1:1::7'] },
