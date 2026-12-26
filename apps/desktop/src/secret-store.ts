@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
+import { isNotFound } from '@adecore/utils/errors';
 import { syncDirectory, writeAtomic } from '@adecore/utils/fs';
 
 /* The part of Electron's `safeStorage` the stores need, so a test can hand in its own. */
@@ -19,10 +20,6 @@ export interface SecretStore {
 interface SecretStoreOptions {
     /* Throw for a secret that is on disk but cannot be read, rather than take it for unset. */
     reportUnreadable?: boolean;
-}
-
-function isMissing(error: unknown): boolean {
-    return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 // One queue per path, shared by every store on it.
@@ -48,7 +45,7 @@ export function fileSecretStore(path: string, cipher: StringCipher, { reportUnre
                 try {
                     return cipher.decryptString(await readFile(path));
                 } catch (error: unknown) {
-                    if (reportUnreadable && !isMissing(error)) {
+                    if (reportUnreadable && !isNotFound(error)) {
                         throw error;
                     }
                     return null;
@@ -63,7 +60,7 @@ export function fileSecretStore(path: string, cipher: StringCipher, { reportUnre
                     await rm(path, { force: true });
                     // Makes the removal itself survive a restart.
                     await syncDirectory(dirname(path)).catch((error: unknown) => {
-                        if (!isMissing(error)) {
+                        if (!isNotFound(error)) {
                             throw error;
                         }
                     });

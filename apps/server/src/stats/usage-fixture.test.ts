@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isoWeekOf, UsageReportBatchSchema } from '@ruimte/pulsar';
+import { isoWeekOf, usageBatchesOf, UsageReportBatchSchema } from '@ruimte/pulsar';
 import type { Launcher } from '../telemetry/reporter.ts';
 import { UsageCounter } from './usage-counter.ts';
-import { usageBatchesOf, usageDayOf } from './usage-reporter.ts';
+import { usageDayOf } from './usage-reporter.ts';
 import {
     countChatStarted,
     countLimit,
@@ -49,7 +49,7 @@ function batchOfTwoDays(): unknown {
     countTurn('claude', 'claude-opus-5-5', 'plan');
     countTurn('codex', 'gpt-5-codex', 'full-access');
     countTurn('nanogpt', 'my-finetune', 'supervised');
-    countTurn('my-own-agent', null, null);
+    countTurn('my-own-agent', '', 'yolo');
     countLimit('claude');
     countToolCall('agent');
     countToolCall('read');

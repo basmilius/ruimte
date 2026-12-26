@@ -1,16 +1,13 @@
 import type { NavigationVerdict } from '@adecore/shell';
 import { DESKTOP_APP_SCHEME } from '@ruimte/contracts';
 import { EXTENSION_FILES_PATH, RENDER_HOST_PATH, VISUAL_HOST_PATH } from '@ruimte/csp';
+import { BROWSER_PARTITION, PREVIEW_PARTITION } from '@ruimte/desktop-bridge';
 
 /*
  * What the shell lets a page do, as pure decisions, so `entry.ts` only wires them to Electron's events.
  * The app's page carries the whole bridge (the local secret included) and a browser node carries any
  * site on the web, so each rule here is a security boundary.
  */
-
-// The partitions a `<webview>` may name: a browser node's (`apps/client/src/browser/registry.ts`), a sealed preview's and a tunnel's that the shell made.
-export const BROWSER_PARTITION = 'persist:ruimte';
-export const PREVIEW_PARTITION = 'preview';
 
 /* The in-memory partition of another machine's local servers (`main/machine-ports.ts`); no `persist:`, so nothing stays on disk. */
 export const MACHINE_PARTITION_PREFIX = 'ruimte-machine-';
@@ -181,7 +178,7 @@ export interface GuestWebPreferences {
  * its own; the guest preload is registered on the session and survives this. A guest never sets the
  * window's full screen itself either, so leaving a video's full screen keeps the window as it was.
  */
-export function hardenGuestPreferences(preferences: GuestWebPreferences, ownsMachinePartition: (partition: string) => boolean = () => false): boolean {
+export function hardenGuestPreferences(preferences: GuestWebPreferences, ownsMachinePartition: (partition: string) => boolean): boolean {
     const partition = preferences.partition;
 
     // A machine's partition is one the shell made for this very window, never a name an element chose.
