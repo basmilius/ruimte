@@ -176,6 +176,7 @@
             "crashed": "Kon de PDF niet tonen",
             "failed": "Kon {{name}} niet openen. {{reason}}",
             "page": "Pagina {{page}} van {{total}}",
+            "pageFailed": "Kon deze pagina niet tonen. {{reason}}",
             "password": "Deze app kan geen PDF's met een wachtwoord openen."
         },
         "tooLarge": "{{name}} is {{size}}. Bestanden boven {{limit}} openen hier niet.",
@@ -241,7 +242,7 @@
             "failedTitle": "Kon sommige bestanden niet opslaan",
             "keepEditing": "Verder bewerken"
         },
-        "revealFailed": "Kon dit bestand niet tonen",
+        "revealFailed": "Kon dit niet tonen in bestandsbeheer",
         "breadcrumb": "Cursorlocatie",
         "agent": {
             "editing": "{{name}} is aan het bewerken",
@@ -289,7 +290,8 @@
             "commentPlaceholder": "Zeg tegen {{name}} wat er anders moet",
             "commentAdds": "Zet {{label}} in het concept in {{chat}}",
             "addToDraft": "Aan concept toevoegen",
-            "noChat": "De chat bestaat niet meer"
+            "noChat": "De chat bestaat niet meer",
+            "notSaved": "Kan je beoordeling van {{label}} niet opslaan"
         },
         "notFound": "{{path}} staat niet op deze machine",
         "choice": {
@@ -424,6 +426,7 @@
         "matches_other": "{{count}} resultaten",
         "noMatch": "Geen bestanden die aan het filter voldoen.",
         "onlyHidden": "Alles in deze map is verborgen of genegeerd. Zet Verborgen en genegeerde bestanden tonen aan in het menu Meer.",
+        "readFailed": "Kon {{name}} niet lezen: {{reason}}",
         "reading": "{{name}} lezen…",
         "root": {
             "project": "Project"
@@ -1108,7 +1111,6 @@
             "commits_other": "{{count}} commits",
             "kept": "De worktree blijft staan: {{reason}}",
             "nothing": "nog niets",
-            "one": "worktree",
             "removed": "De worktree en de branch zijn verwijderd.",
             "removedKeptBranch": "De worktree is verwijderd. De branch blijft staan.",
             "several_one": "{{count}} worktree",

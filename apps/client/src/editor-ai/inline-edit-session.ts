@@ -220,10 +220,6 @@ export class InlineEditSession {
         return session;
     }
 
-    get path(): string {
-        return this.init.path;
-    }
-
     get chat(): string | null {
         return this.chatId;
     }
@@ -407,7 +403,7 @@ export class InlineEditSession {
         }
         const outcome = this.editor === null ? await this.applyToDraft(state.proposal) : this.applyToEditor(this.editor, state.proposal);
         if (outcome === 'applied') {
-            await this.remove();
+            await this.discard();
         } else if (outcome === 'stale') {
             this.store.setState({ stale: true });
         }
@@ -416,7 +412,21 @@ export class InlineEditSession {
 
     /* Takes the chat away with the card: its CLI, its record, its hidden view. */
     async discard(): Promise<void> {
-        await this.remove();
+        this.finish();
+        if (this.chatId === null) {
+            await this.starting;
+        }
+        const { chatId, viewId } = this;
+        if (chatId === null || viewId === null) {
+            return;
+        }
+        this.deps.releaseChat(chatId);
+        try {
+            await this.deps.removeChat(this.init.projectId, viewId);
+            this.deps.forgetRecord(this.init.path, chatId);
+        } catch {
+            // The record stays, so the next sweep of old edits tries again.
+        }
     }
 
     /* Lists the chat as a chat of its own and goes to it; from here on it is the person's conversation. */
@@ -626,24 +636,6 @@ export class InlineEditSession {
         }
         this.store.setState({ phase: 'failed', error: messageOf(error), endedAt: this.deps.now() });
         this.announce();
-    }
-
-    private async remove(): Promise<void> {
-        this.finish();
-        if (this.chatId === null) {
-            await this.starting;
-        }
-        const { chatId, viewId } = this;
-        if (chatId === null || viewId === null) {
-            return;
-        }
-        this.deps.releaseChat(chatId);
-        try {
-            await this.deps.removeChat(this.init.projectId, viewId);
-            this.deps.forgetRecord(this.init.path, chatId);
-        } catch {
-            // The record stays, so the next sweep of old edits tries again.
-        }
     }
 
     private finish(): void {

@@ -1,12 +1,15 @@
 import type { Editor, EditorFolds } from '@adecore/editor';
-import { highlightLayers, LineActionHost, ReviewGroup, RowHost, type HostedAction, type HostedRow, type ReviewMember } from '@adecore/editor-react';
+import { highlightLayers, LineActionHost, RowHost, type HostedAction, type HostedRow, type ReviewGroup, type ReviewMember } from '@adecore/editor-react';
 import { replaceAllLines, replacedWords, type LineReplacement } from '@adecore/editor-react/models';
 import { lineMap, splitLines } from '@adecore/merge';
+import { messageOf } from '@adecore/ui';
 import type { ProvenanceReviewState, ProvenanceRun } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { createStore, type StoreApi } from 'zustand';
 import { registerAgentReview } from '@/language/agent-review-registry';
 import { lineRangeLabel, selectionBlock } from '@/language/selection-to-chat';
 import { useReviewFocus } from '@/state/review-focus';
+import { useToasts } from '@/state/toasts';
 import type { AgentChanges, DrawFrame } from './agent-changes';
 import { unchangedFolds } from './review-folds';
 
@@ -58,7 +61,7 @@ interface ReviewState {
 }
 
 /* The line that tells a chat what a person took back, which is theirs to send. */
-export function revertNote(ranges: readonly string[]): string {
+function revertNote(ranges: readonly string[]): string {
     return ranges.length === 1 ? `I reverted your change in ${ranges[0]}.` : `I reverted your changes in ${ranges.join(', ')}.`;
 }
 
@@ -88,8 +91,8 @@ export class AgentReview implements ReviewMember {
     private foldedFor = '';
     private readonly stopFocus: () => void;
 
-    /* The group is the other editors on the same file in this window; one on its own has a group of one. */
-    constructor(editor: Editor, changes: AgentChanges, source: ReviewSource, group: ReviewGroup = new ReviewGroup()) {
+    /* The group is the editors on the same file in this window. */
+    constructor(editor: Editor, changes: AgentChanges, source: ReviewSource, group: ReviewGroup) {
         this.editor = editor;
         this.changes = changes;
         this.source = source;
@@ -382,19 +385,23 @@ export class AgentReview implements ReviewMember {
         return line < count ? { id, line, placement: 'above', height } : { id, line: count - 1, placement: 'below', height };
     }
 
-    private async settle(runIds: readonly string[], state: ProvenanceReviewState): Promise<boolean> {
+    private async settle(runIds: readonly string[], state: ProvenanceReviewState): Promise<void> {
         if (runIds.length === 0) {
-            return false;
+            return;
         }
         this.group.hide(runIds);
         try {
             await this.source.mark(runIds, state);
-        } catch {
+        } catch (e) {
             this.group.show(runIds);
-            return false;
+            useToasts.getState().show({
+                kind: 'error',
+                title: i18next.t('panels:file.review.notSaved', { label: this.source.label() }),
+                description: messageOf(e)
+            });
+            return;
         }
         this.group.refresh();
-        return true;
     }
 
     /* Puts every run's lines back in one edit, so one undo of the editor takes it all again. */

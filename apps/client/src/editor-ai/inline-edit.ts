@@ -170,7 +170,6 @@ export class InlineEditFeature implements InlineEdit {
             span,
             (diagnostic) => ({ severity: severityOf(diagnostic), message: diagnostic.message, code: codeLabelOf(diagnostic) })
         );
-        this.store.setState({ session: null });
         this.setPrompt({ range, selectedText: editor.textInRange(range), span, problems, ...inlineAgentNow(this.endpointId), instruction: '' });
         // The selection and the tint would mark the lines twice, so the caret waits on the line above while the card is up.
         const selection = editor.getSelection();
@@ -277,11 +276,6 @@ export class InlineEditFeature implements InlineEdit {
         return record?.projectId === useProject.getState().current?.projectId ? record : null;
     }
 
-    /* The row the proposal is drawn in, which the editor makes again whenever it scrolls back into view. */
-    private setContainer(container: HTMLElement | null): void {
-        this.store.setState({ container });
-    }
-
     private setPrompt(prompt: InlinePrompt | null): void {
         this.store.setState({ prompt, ...(prompt === null ? { promptContainer: null } : {}) });
         const render = (container: HTMLElement): void => this.store.setState({ promptContainer: container });
@@ -384,7 +378,7 @@ export class InlineEditFeature implements InlineEdit {
         const { range } = state;
         // A selection that ends at the start of a line did not take that line, so the card goes under the one before it.
         const line = range.end.character === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line;
-        editor.setWidgets([{ id: 'card', line, height: WIDGET_HEIGHT, render: (container) => this.setContainer(container) }], WIDGET_OWNER);
+        editor.setWidgets([{ id: 'card', line, height: WIDGET_HEIGHT, render: (container) => this.store.setState({ container }) }], WIDGET_OWNER);
     }
 
     /* The editor is going: the session goes on without it. */

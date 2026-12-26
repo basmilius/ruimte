@@ -48,8 +48,8 @@ describe('the label a client pairs under', () => {
     test('the desktop app is the app and its system, in Node platform names', () => {
         expect(clientLabelFrom({ desktopPlatform: 'darwin' })).toBe('Ruimte on macOS');
         expect(clientLabelFrom({ desktopPlatform: 'win32' })).toBe('Ruimte on Windows');
-        // The shape a mobile build lands in without anything here changing.
-        expect(clientLabelFrom({ desktopPlatform: 'iphone' })).toBe('Ruimte on iOS');
+        expect(clientLabelFrom({ desktopPlatform: 'linux' })).toBe('Ruimte on Linux');
+        expect(clientLabelFrom({ desktopPlatform: 'freebsd' })).toBe('Ruimte');
     });
 
     test('a Chromium tab takes both from the fields it hands over', () => {

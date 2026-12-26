@@ -1,5 +1,5 @@
 import type { LineSpan, InlineProblem } from '@adecore/editor-react/models';
-import { fenceOf, lineRangeLabel } from '@/language/selection-to-chat';
+import { lineRangeLabel, selectionBlock } from '@/language/selection-to-chat';
 
 interface InlineRequest {
     readonly instruction: string;
@@ -16,12 +16,8 @@ const MAX_PROBLEMS = 20;
 
 // The daemon owns the answer format; the client sends the person's instruction and selected code.
 export function inlineMessage(request: InlineRequest): string {
-    const body = request.text.replace(/\n+$/, '');
-    const fence = fenceOf(body);
-    const parts = [
-        request.instruction.trim(),
-        `File: @${request.path}\nSelected lines ${lineRangeLabel(request.path, request.span.startLine, request.span.endLine)}:\n${fence}${request.language ?? ''}\n${body}\n${fence}`
-    ];
+    const heading = `File: @${request.path}\nSelected lines ${lineRangeLabel(request.path, request.span.startLine, request.span.endLine)}:`;
+    const parts = [request.instruction.trim(), selectionBlock(heading, request.text, request.language)];
     if (request.problems.length > 0) {
         const lines = request.problems
             .slice(0, MAX_PROBLEMS)

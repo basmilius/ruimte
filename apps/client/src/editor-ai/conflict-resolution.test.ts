@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { type FakeEditor, FakeEditorEngine } from '@adecore/editor/fake';
-import type { FsReadResult, FsWriteResult, ProvenanceReadResult, ProvenanceRun } from '@ruimte/contracts';
+import type { FsReadResult, FsWriteResult, ProvenanceReadResult } from '@ruimte/contracts';
 import { bindDraftEditor } from '@/files/draft-editor';
 import { FakeLanguageTransport } from '@/language/fake-daemon';
 import { endpointKey } from '@/state/keys';
 import { type DraftLink, TextDrafts, useTextDrafts } from '@/state/text-drafts';
 import { TransportError } from '@/transport-api/transport';
+import { runOf } from '../../testing/provenance-run';
+import { settleAll } from '../../testing/settle';
 import { useConflictInfo } from './conflict-info';
+import type { ConflictResolution } from './conflict-resolution';
 import { mountConflictResolution, reviewConflict } from './conflict-wiring';
 
 const MACHINE = 'm1';
@@ -14,12 +17,6 @@ const PATH = '/work/app/score.ts';
 const FILE = { endpointId: MACHINE, projectId: 'p1', path: PATH };
 const KEY = endpointKey(MACHINE, PATH);
 const BASE = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].join('\n') + '\n';
-
-async function flush(): Promise<void> {
-    for (let turn = 0; turn < 30; turn++) {
-        await Promise.resolve();
-    }
-}
 
 /* A machine that holds one file and takes every write unless told to refuse the next. */
 class FakeLink implements DraftLink {
@@ -46,32 +43,14 @@ class FakeLink implements DraftLink {
     }
 }
 
-function run(start: number, end: number, extra: Partial<ProvenanceRun> = {}): ProvenanceRun {
-    return {
-        id: 'r1',
-        chatId: 'chat-a',
-        turnId: 'turn-5',
-        turn: 5,
-        provider: 'claude',
-        at: 5,
-        promptExcerpt: '',
-        start,
-        end,
-        review: 'pending',
-        via: 'tool',
-        ...extra
-    };
-}
-
 let link: FakeLink;
 let drafts: TextDrafts;
 let editor: FakeEditor;
 let transport: FakeLanguageTransport;
 let release: () => void;
-let unmount: () => void;
 let answer: ProvenanceReadResult | null;
-/* The conflict the beforeEach mounted, to call its answers from the test. */
-let mounted: ReturnType<typeof mountConflictResolution> | null = null;
+let conflict: ConflictResolution;
+let unmount: () => void;
 
 function lines(text: string): string {
     return text.replace(/\n$/, '').split('\n').join(' ');
@@ -89,8 +68,7 @@ beforeEach(() => {
     transport = new FakeLanguageTransport();
     answer = null;
     transport.answers.set('provenance.read', () => answer ?? { mtime: 0, lines: 0, runs: [] });
-    mounted = mountConflictResolution(editor, transport, FILE, { drafts });
-    unmount = mounted.unmount;
+    ({ conflict, unmount } = mountConflictResolution(editor, transport, FILE, { drafts }));
 });
 
 afterEach(() => {
@@ -120,7 +98,7 @@ describe('what merges by itself', () => {
         editor.onTextChange((change) => changes.push(change.source));
 
         agentWrites(BASE.replace('two', 'agent-two').replace('six', 'agent-six'));
-        await flush();
+        await settleAll();
 
         expect(editor.getText()).toBe(BASE.replace('two', 'agent-two').replace('four', 'FOUR').replace('six', 'agent-six'));
         expect(changes).toEqual(['command']);
@@ -133,7 +111,7 @@ describe('what merges by itself', () => {
     test('an agent that wrote what the person typed asks nothing', async () => {
         editor.type(BASE.replace('three', 'same'));
         agentWrites(BASE.replace('three', 'same'));
-        await flush();
+        await settleAll();
         expect(editor.widgetsByOwner.size).toBe(0);
         expect(draft().problem).toBeNull();
     });
@@ -143,7 +121,7 @@ describe('a stretch both sides changed', () => {
     beforeEach(async () => {
         editor.type(BASE.replace('three', 'mine').replace('six', 'mine-six'));
         agentWrites(BASE.replace('three', 'theirs').replace('six', 'theirs-six'));
-        await flush();
+        await settleAll();
     });
 
     test('gets rows and a tint, and nothing saves while one waits', async () => {
@@ -166,14 +144,13 @@ describe('a stretch both sides changed', () => {
     });
 
     test('Keep theirs puts the other side in the editor, Keep yours leaves the text, and the last answer saves', async () => {
-        const { conflict } = mountedConflict();
         conflict.keepTheirs('5:0');
         expect(editor.getText()).toBe(BASE.replace('three', 'theirs').replace('six', 'mine-six'));
         expect(rowIds()).toEqual(['5:1:yours', '5:1:theirs']);
         expect(link.writes).toHaveLength(0);
 
         conflict.keepYours('5:1');
-        await flush();
+        await settleAll();
         expect(editor.widgetsByOwner.size).toBe(0);
         expect(editor.lineHighlights).toEqual([]);
         expect(link.writes).toEqual([{ text: BASE.replace('three', 'theirs').replace('six', 'mine-six'), expectedMtime: 5 }]);
@@ -181,13 +158,11 @@ describe('a stretch both sides changed', () => {
     });
 
     test('Keep both puts the person first and the other side behind', async () => {
-        const { conflict } = mountedConflict();
         conflict.keepBoth('5:1');
         expect(lines(editor.getText())).toBe('one two mine three four five mine-six theirs-six seven'.replace('mine three', 'mine'));
     });
 
     test('typing above moves the rows with their lines, and the answer still lands on the right ones', async () => {
-        const { conflict } = mountedConflict();
         editor.type(`top\n${editor.getText()}`);
         const rows = editor.widgetsByOwner.get('conflict')!;
         expect(rows.map((row) => row.line)).toEqual([3, 3, 6, 6]);
@@ -197,38 +172,37 @@ describe('a stretch both sides changed', () => {
     });
 
     test('the author of the lines comes from the runs of the file, asked for as soon as the review begins, and another program without one', async () => {
-        const { conflict } = mountedConflict();
-        await flush();
+        await settleAll();
         expect(transport.callsOf('provenance.read')).toHaveLength(1);
         expect(conflict.store.getState().blocks.map((block) => block.author)).toEqual([null, null]);
 
-        answer = { mtime: 5, lines: 7, runs: [run(6, 6)] };
+        answer = { mtime: 5, lines: 7, runs: [runOf('r1', 6, 6, { turn: 5 })] };
         await conflict.refreshAuthors();
         expect(conflict.store.getState().blocks.map((block) => block.author?.turn ?? null)).toEqual([null, 5]);
         expect(useConflictInfo.getState().rows[KEY]!.author).toMatchObject({ chatId: 'chat-a' });
     });
 
     test('Reload drops the review, and a new write is planned again over what the editor holds', async () => {
-        const { conflict } = mountedConflict();
         conflict.keepTheirs('5:0');
         agentWrites(BASE.replace('three', 'theirs').replace('six', 'theirs-six').replace('one', 'agent-one'), 9);
-        await flush();
+        await settleAll();
         expect(lines(editor.getText())).toBe('agent-one two theirs four five mine-six seven');
         expect(rowIds()).toEqual(['9:0:yours', '9:0:theirs']);
 
         link.disk = { text: BASE, mtime: 12 };
         await drafts.reload(MACHINE, PATH);
-        await flush();
+        await settleAll();
         expect(editor.widgetsByOwner.size).toBe(0);
         expect(editor.getText()).toBe(BASE);
     });
 
     test('an edit that spans the edge of a block plans the rows again from the text', async () => {
-        const { conflict } = mountedConflict();
-        editor.type(BASE.replace('three', 'mine').replace('six', 'mine-six').replace('four', 'edited\nfour'));
-        editor.type(editor.getText().replace('mine\nedited', 'mine-edited'));
-        await flush();
-        expect(conflict.store.getState().blocks).toHaveLength(2);
+        expect(conflict.store.getState().blocks.map((block) => block.theirs)).toEqual([['theirs'], ['theirs-six']]);
+        editor.type(editor.getText().replace('mine\nfour', 'merged'));
+        await settleAll();
+        expect(conflict.store.getState().blocks.map((block) => block.theirs)).toEqual([['theirs', 'four'], ['theirs-six']]);
+        expect(editor.widgetsByOwner.get('conflict')!.map((row) => row.line)).toEqual([2, 2, 4, 4]);
+        expect(editor.getText()).toBe('one\ntwo\nmerged\nfive\nmine-six\nseven\n');
     });
 });
 
@@ -236,7 +210,7 @@ describe('the bar that brings the review up', () => {
     test('reaches the editor that has the file, and nothing once it is gone', async () => {
         editor.type(BASE.replace('three', 'mine'));
         agentWrites(BASE.replace('three', 'theirs'));
-        await flush();
+        await settleAll();
         expect(reviewConflict(MACHINE, PATH)).toBe(true);
         expect(editor.revealedLine).toBe(3);
         unmount();
@@ -250,14 +224,13 @@ describe('a stretch one side removed', () => {
     test('the person removed the lines and the agent changed them: the rows stand where the lines were', async () => {
         editor.type(BASE.replace('three\n', ''));
         agentWrites(BASE.replace('three', 'theirs'));
-        await flush();
+        await settleAll();
         const rows = editor.widgetsByOwner.get('conflict')!;
         expect(rows.map((row) => [row.id, row.line, row.placement])).toEqual([
             ['5:0:yours', 2, 'above'],
             ['5:0:theirs', 2, 'above']
         ]);
         expect(editor.lineHighlights).toEqual([]);
-        const { conflict } = mountedConflict();
         conflict.keepTheirs('5:0');
         expect(editor.getText()).toBe(BASE.replace('three', 'theirs'));
     });
@@ -265,8 +238,8 @@ describe('a stretch one side removed', () => {
     test('the agent removed lines the person changed: Keep theirs removes them', async () => {
         editor.type(BASE.replace('three', 'mine'));
         agentWrites(BASE.replace('three\n', ''));
-        await flush();
-        mountedConflict().conflict.keepTheirs('5:0');
+        await settleAll();
+        conflict.keepTheirs('5:0');
         expect(editor.getText()).toBe(BASE.replace('three\n', ''));
     });
 });
@@ -277,7 +250,7 @@ describe('a save the machine refuses', () => {
         link.refuseNext = true;
         link.disk = { text: BASE.replace('three', 'theirs').replace('seven', 'agent-seven'), mtime: 7 };
         const saved = await drafts.save(MACHINE, PATH);
-        await flush();
+        await settleAll();
 
         expect(saved).toBe(false);
         expect(draft()).toMatchObject({ problem: { kind: 'stale' } });
@@ -285,8 +258,8 @@ describe('a save the machine refuses', () => {
         expect(lines(editor.getText())).toBe('one two mine four five six agent-seven');
         expect(rowIds()).toEqual(['7:0:yours', '7:0:theirs']);
 
-        mountedConflict().conflict.keepYours('7:0');
-        await flush();
+        conflict.keepYours('7:0');
+        await settleAll();
         expect(link.writes.at(-1)).toEqual({ text: editor.getText(), expectedMtime: 7 });
         expect(draft()).toMatchObject({ problem: null });
     });
@@ -296,16 +269,9 @@ describe('a save the machine refuses', () => {
         link.refuseNext = true;
         link.disk = { text: BASE, mtime: 7 };
         await drafts.save(MACHINE, PATH);
-        await flush();
+        await settleAll();
         expect(draft().problem).toBeNull();
         expect(draft().incoming).toBeUndefined();
         expect(draft().mtime).toBe(7);
     });
 });
-
-function mountedConflict(): { conflict: ReturnType<typeof mountConflictResolution>['conflict'] } {
-    if (mounted === null) {
-        throw new Error('not mounted');
-    }
-    return mounted;
-}

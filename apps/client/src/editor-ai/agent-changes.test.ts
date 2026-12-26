@@ -1,35 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { ManualTimers } from '@adecore/editor-react/testing';
 import { type FakeEditor, FakeEditorEngine } from '@adecore/editor/fake';
+import { lineMap } from '@adecore/merge';
 import type { ProvenanceChangedEvent, ProvenanceReadResult, ProvenanceRun } from '@ruimte/contracts';
+import { runOf } from '../../testing/provenance-run';
+import { settleAll } from '../../testing/settle';
 import type { AgentChangesSettings } from './agent-changes';
 import { AgentChanges } from './agent-changes';
 import { colorOfChat, drawnRuns } from './agent-runs';
 
 const DISK = ['one', 'two', 'three', 'four', 'five', 'six'].join('\n') + '\n';
-
-function run(id: string, start: number, end: number, extra: Partial<ProvenanceRun> = {}): ProvenanceRun {
-    return {
-        id,
-        chatId: 'chat-a',
-        turnId: 'turn-1',
-        turn: 4,
-        provider: 'claude',
-        at: 1_000,
-        promptExcerpt: 'Add rankCandidates',
-        start,
-        end,
-        review: 'pending',
-        via: 'tool',
-        ...extra
-    };
-}
-
-async function flush(): Promise<void> {
-    for (let turn = 0; turn < 20; turn++) {
-        await Promise.resolve();
-    }
-}
 
 interface Setup {
     editor: FakeEditor;
@@ -43,7 +23,7 @@ interface Setup {
     turns: Map<string, string | null>;
 }
 
-function setup(runs: ProvenanceRun[] = [run('r1', 2, 3)], settings: AgentChangesSettings = { mode: 'gutter', attribution: true }): Setup {
+function setup(runs: ProvenanceRun[] = [runOf('r1', 2, 3)], settings: AgentChangesSettings = { mode: 'gutter', attribution: true }): Setup {
     const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: DISK, theme: 'light' });
     const timers = new ManualTimers();
     const disk = { text: DISK, mtime: 10 };
@@ -74,15 +54,15 @@ function marks(editor: FakeEditor): Array<[number, number]> {
 describe('the bars', () => {
     test('a run is a bar on exactly its lines, in the color of its chat', async () => {
         const { editor } = setup();
-        await flush();
+        await settleAll();
 
         expect(marks(editor)).toEqual([[2, 3]]);
         expect(editor.attributionMarks[0]!.color).toBe(colorOfChat('chat-a'));
     });
 
     test('the same chat has the same color in every file and another chat may have another', async () => {
-        const first = setup([run('first', 1, 2)]);
-        const second = setup([run('second', 4, 5)]);
+        const first = setup([runOf('first', 1, 2)]);
+        const second = setup([runOf('second', 4, 5)]);
         try {
             await Promise.all([first, second].map(({ changes }) => new Promise<void>((resolve) => changes.onDraw(() => resolve()))));
             expect(first.editor.attributionMarks).toHaveLength(1);
@@ -97,8 +77,8 @@ describe('the bars', () => {
     });
 
     test('unsaved edits are respected: lines move with the text and a line typed inside a run splits it', async () => {
-        const { editor, timers } = setup([run('r1', 2, 5)]);
-        await flush();
+        const { editor, timers } = setup([runOf('r1', 2, 5)]);
+        await settleAll();
         editor.type(`top\n${DISK}`);
         timers.advance(200);
         expect(marks(editor)).toEqual([[3, 6]]);
@@ -113,41 +93,41 @@ describe('the bars', () => {
 
     test('text that arrives from disk for a clean draft puts the bars on the lines the agent wrote', async () => {
         const { editor, changes, answer, disk } = setup([]);
-        await flush();
+        await settleAll();
         const written = DISK.replace('three', 'three\nthree-b\nthree-c');
         // The daemon read the new text; the client's disk and then its editor follow.
-        answer.value = { mtime: 11, lines: 8, runs: [run('r2', 4, 5)] };
+        answer.value = { mtime: 11, lines: 8, runs: [runOf('r2', 4, 5)] };
         disk.text = written;
         disk.mtime = 11;
         changes.refresh();
-        await flush();
+        await settleAll();
         editor.setText(written);
-        await flush();
+        await settleAll();
 
         expect(marks(editor)).toEqual([[4, 5]]);
     });
 
     test('runs of another version of the file wait until the client holds that version', async () => {
         const { editor, changes, answer, disk } = setup([]);
-        await flush();
-        answer.value = { mtime: 11, lines: 6, runs: [run('r1', 2, 3)] };
+        await settleAll();
+        answer.value = { mtime: 11, lines: 6, runs: [runOf('r1', 2, 3)] };
         changes.refresh();
-        await flush();
+        await settleAll();
         expect(marks(editor)).toEqual([]);
 
         disk.mtime = 11;
         changes.refresh();
-        await flush();
+        await settleAll();
         expect(marks(editor)).toEqual([[2, 3]]);
     });
 
     test('without attribution there are no bars and no card', async () => {
         const { editor, changes } = setup(undefined, { mode: 'gutter', attribution: false });
-        await flush();
+        await settleAll();
         expect(editor.attributionMarks).toEqual([]);
 
         changes.changed({ projectId: 'p1', path: '/a', chatId: 'chat-a', turnId: 'turn-1', live: true });
-        await flush();
+        await settleAll();
         expect(editor.attributionMarks).toEqual([]);
         expect(editor.remoteCursors).toHaveLength(1);
     });
@@ -156,7 +136,7 @@ describe('the bars', () => {
         const { editor, changes, reads } = setup(undefined, { mode: 'off', attribution: true });
         changes.changed({ projectId: 'p1', path: '/a', chatId: 'chat-a', turnId: 'turn-1', live: true });
         changes.refresh();
-        await flush();
+        await settleAll();
 
         expect(reads.count).toBe(0);
         expect(editor.attributionMarks).toEqual([]);
@@ -166,12 +146,12 @@ describe('the bars', () => {
 
     test('turning the mode off clears what was drawn and turning it on draws again', async () => {
         const { editor, changes } = setup();
-        await flush();
+        await settleAll();
         changes.configure({ mode: 'off', attribution: true });
         expect(editor.attributionMarks).toEqual([]);
 
         changes.configure({ mode: 'gutter', attribution: true });
-        await flush();
+        await settleAll();
         expect(marks(editor)).toEqual([[2, 3]]);
     });
 });
@@ -180,9 +160,9 @@ describe('a turn that is writing', () => {
     const live: ProvenanceChangedEvent = { projectId: 'p1', path: '/a', chatId: 'chat-a', turnId: 'turn-1', live: true };
 
     test('the chip names who writes and the named cursor stands at the end of the last run', async () => {
-        const { editor, changes } = setup([run('r1', 2, 2), run('r2', 4, 5, { at: 2_000 })]);
+        const { editor, changes } = setup([runOf('r1', 2, 2), runOf('r2', 4, 5, { at: 2_000 })]);
         changes.changed(live);
-        await flush();
+        await settleAll();
 
         expect(changes.getState().live).toEqual({ chatId: 'chat-a', turnId: 'turn-1' });
         expect(editor.remoteCursors).toHaveLength(1);
@@ -192,9 +172,9 @@ describe('a turn that is writing', () => {
     test('the end of the turn takes the chip and the cursor away and leaves the bars', async () => {
         const { editor, changes } = setup();
         changes.changed(live);
-        await flush();
+        await settleAll();
         changes.changed({ ...live, live: false });
-        await flush();
+        await settleAll();
 
         expect(changes.getState().live).toBeNull();
         expect(editor.remoteCursors).toEqual([]);
@@ -216,7 +196,7 @@ describe('a turn whose end was never heard', () => {
         const { editor, changes, turns } = setup();
         turns.set('chat-a', 'turn-1');
         changes.changed(live);
-        await flush();
+        await settleAll();
         expect(editor.remoteCursors).toHaveLength(1);
 
         turns.set('chat-a', null);
@@ -229,7 +209,7 @@ describe('a turn whose end was never heard', () => {
     test('so does the chat running another turn', async () => {
         const { changes, turns } = setup();
         changes.changed(live);
-        await flush();
+        await settleAll();
         turns.set('chat-a', 'turn-2');
         changes.chatsChanged();
         expect(changes.getState().live).toBeNull();
@@ -238,7 +218,7 @@ describe('a turn whose end was never heard', () => {
     test('a chat that is still on the turn, or one this client does not know, keeps its chip', async () => {
         const { changes, turns } = setup();
         changes.changed(live);
-        await flush();
+        await settleAll();
         changes.chatsChanged();
         expect(changes.getState().live).not.toBeNull();
         turns.set('chat-a', 'turn-1');
@@ -249,8 +229,8 @@ describe('a turn whose end was never heard', () => {
 
 describe('the card on a bar', () => {
     test('a bar under the pointer opens the card of its run and leaving closes it after a moment', async () => {
-        const { editor, changes, timers } = setup([run('r1', 2, 3, { turn: 4 })]);
-        await flush();
+        const { editor, changes, timers } = setup([runOf('r1', 2, 3, { turn: 4 })]);
+        await settleAll();
         editor.hoverAttribution('r1:0', { left: 10, top: 20, right: 13, bottom: 40 });
 
         expect(changes.getState().hover).toMatchObject({
@@ -268,7 +248,7 @@ describe('the card on a bar', () => {
 
     test('the pointer inside the card keeps it open', async () => {
         const { editor, changes, timers } = setup();
-        await flush();
+        await settleAll();
         editor.hoverAttribution('r1:0');
         editor.hoverAttribution(null);
         changes.holdCard(true);
@@ -281,13 +261,13 @@ describe('the card on a bar', () => {
     });
 
     test('a card that went from under the pointer does not keep the next one open', async () => {
-        const { editor, changes, timers, answer } = setup([run('r1', 2, 3), run('r2', 5, 5)]);
-        await flush();
+        const { editor, changes, timers, answer } = setup([runOf('r1', 2, 3), runOf('r2', 5, 5)]);
+        await settleAll();
         editor.hoverAttribution('r1:0');
         changes.holdCard(true);
-        answer.value = { mtime: 10, lines: 6, runs: [run('r2', 5, 5)] };
+        answer.value = { mtime: 10, lines: 6, runs: [runOf('r2', 5, 5)] };
         changes.refresh();
-        await flush();
+        await settleAll();
         expect(changes.getState().hover).toBeNull();
 
         editor.hoverAttribution('r2:0');
@@ -298,10 +278,13 @@ describe('the card on a bar', () => {
 });
 
 describe('drawnRuns', () => {
-    const lines = (text: string): string[] => text.split(' ');
+    const draw = (runs: ProvenanceRun[], disk: string, text: string) => {
+        const lines = disk.split(' ');
+        return drawnRuns(runs, lines, lineMap(lines, text.split(' ')));
+    };
 
     test('lines replaced since lose the bar and the pieces keep their run', () => {
-        const drawn = drawnRuns([run('r1', 1, 5)], lines('a b c d e'), lines('a b X d e'));
+        const drawn = draw([runOf('r1', 1, 5)], 'a b c d e', 'a b X d e');
         expect(drawn.map((piece) => [piece.markId, piece.startLine, piece.endLine])).toEqual([
             ['r1:0', 1, 2],
             ['r1:1', 4, 5]
@@ -309,6 +292,6 @@ describe('drawnRuns', () => {
     });
 
     test('a run that only removed lines has no bar', () => {
-        expect(drawnRuns([run('r1', 3, 2)], lines('a b d'), lines('a b d'))).toEqual([]);
+        expect(draw([runOf('r1', 3, 2)], 'a b d', 'a b d')).toEqual([]);
     });
 });

@@ -12,7 +12,6 @@ interface ConflictInfoStore {
     /* Per machine and absolute path (`state/keys.ts`), as the drafts are. */
     rows: Record<string, ConflictInfo>;
     set(key: string, info: ConflictInfo | null): void;
-    forget(key: string): void;
 }
 
 /* What the bar over an editor says about the review under way in it. */
@@ -24,6 +23,5 @@ export const useConflictInfo = create<ConflictInfoStore>((set) => ({
                 return state.rows[key] === undefined ? state : { rows: Object.fromEntries(Object.entries(state.rows).filter(([other]) => other !== key)) };
             }
             return { rows: { ...state.rows, [key]: info } };
-        }),
-    forget: (key) => useConflictInfo.getState().set(key, null)
+        })
 }));

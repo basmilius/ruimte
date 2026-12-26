@@ -8,15 +8,7 @@ import { ChevronDown } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { availableAgents } from '@/state/agent-availability';
-import { editorAgentOn, inlineEditAgentOn } from '@/state/ai-settings';
-
-interface InlineAgent {
-    readonly provider: AgentKind;
-    /* Null is the CLI's own default model for an inline edit, and the cheapest available one for the editor model. */
-    readonly model: string | null;
-    /* Absent is the CLI's default account. */
-    readonly account?: string;
-}
+import { editorAgentOn, inlineEditAgentOn, type InlineEditAgent } from '@/state/ai-settings';
 
 /* The accounts of the agent's CLI, only while the person has more than one of it. Picking the CLI's own account takes the pick away. */
 function AccountChip({
@@ -65,8 +57,8 @@ export function InlineAgentPicker({
     footer,
     capability = 'chat'
 }: {
-    agent: InlineAgent;
-    onChange(agent: InlineAgent): void;
+    agent: InlineEditAgent;
+    onChange(agent: InlineEditAgent): void;
     kinds?: readonly AgentKind[];
     capability?: 'chat' | 'terminal';
     footer?: string;

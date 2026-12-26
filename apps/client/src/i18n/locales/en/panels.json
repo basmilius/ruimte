@@ -176,6 +176,7 @@
             "crashed": "Could not show the PDF",
             "failed": "Could not open {{name}}. {{reason}}",
             "page": "Page {{page}} of {{total}}",
+            "pageFailed": "Could not show this page. {{reason}}",
             "password": "This app cannot open password-protected PDFs."
         },
         "tooLarge": "{{name}} is {{size}}. Files over {{limit}} do not open here.",
@@ -241,7 +242,7 @@
             "failedTitle": "Could not save some files",
             "keepEditing": "Keep editing"
         },
-        "revealFailed": "Could not show this file",
+        "revealFailed": "Could not show this in the file manager",
         "breadcrumb": "Cursor location",
         "agent": {
             "editing": "{{name}} is editing",
@@ -289,7 +290,8 @@
             "commentPlaceholder": "Tell {{name}} what to change",
             "commentAdds": "Adds {{label}} to the draft in {{chat}}",
             "addToDraft": "Add to draft",
-            "noChat": "The chat is gone"
+            "noChat": "The chat is gone",
+            "notSaved": "Could not save your review of {{label}}"
         },
         "notFound": "{{path}} is not on this machine",
         "choice": {
@@ -424,6 +426,7 @@
         "matches_other": "{{count}} matches",
         "noMatch": "No files match the filter.",
         "onlyHidden": "Everything in this folder is hidden or ignored. Turn on Show hidden and ignored files in the More menu.",
+        "readFailed": "Could not read {{name}}: {{reason}}",
         "reading": "Reading {{name}}…",
         "root": {
             "project": "Project"
@@ -1108,7 +1111,6 @@
             "commits_other": "{{count}} commits",
             "kept": "The worktree stays: {{reason}}",
             "nothing": "nothing yet",
-            "one": "worktree",
             "removed": "Removed the worktree and its branch.",
             "removedKeptBranch": "Removed the worktree. Its branch stays.",
             "several_one": "{{count}} worktree",

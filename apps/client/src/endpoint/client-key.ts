@@ -47,7 +47,8 @@ async function toClientKey(pair: CryptoKeyPair): Promise<ClientKey> {
 
 /*
  * One key pair for this client, not one per daemon: every daemon is a machine of the same person.
- * Answers null where ed25519 or IndexedDB is missing, and the caller falls back to its session token.
+ * Answers null where ed25519 or IndexedDB is missing, and such a client cannot prove itself to a machine
+ * of the account.
  */
 export function createClientKeyLoader(store: KeyStore = indexedDbKeyStore()): () => Promise<ClientKey | null> {
     let pending: Promise<ClientKey | null> | null = null;
@@ -63,7 +64,7 @@ export function createClientKeyLoader(store: KeyStore = indexedDbKeyStore()): ()
     };
     return () => {
         pending ??= load().catch((e) => {
-            console.warn('This browser has no key pair to sign with; falling back to the session token', e);
+            console.warn('This browser has no key pair to sign with, so it cannot prove itself to a machine', e);
             // Forgotten, so a browser that failed once (a private window, a first run without ed25519) can try again.
             pending = null;
             return null;
