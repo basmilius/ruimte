@@ -231,7 +231,7 @@ function notifyOutcome({ state, output }: Pick<CommandLookCall, 'state' | 'outpu
     return { state: at === 'now' ? 'delivered' : 'waiting', ...(title === undefined || title === '' ? {} : { title }) };
 }
 
-/* A `notify` call as the message it sent, with its text read the way the machine reads it; stdin comes as it is. */
+/* A `notify` call as the message it sent, with the escapes of its text read; stdin comes as it is. */
 export function sentByNotify(call: CommandLookCall): CommandLookSent | null {
     if (call.args[0] !== 'notify') {
         return null;

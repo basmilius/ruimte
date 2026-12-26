@@ -1,6 +1,6 @@
 /*
- * A shell hands `--text "a\nb"` to the daemon with the backslash still in it, so the daemon is what
- * reads the escapes a person types by hand. Only these three: a `\d` in a note stays a `\d`.
+ * A stored thread may hold a `ruimte-context` command, whose `--text "a\nb"` still carries the backslash,
+ * so the client reads the escapes to draw the message. Only these three: a `\d` in a message stays a `\d`.
  */
 export function unescapeText(value: string): string {
     return value.replace(/\\([\\nt])/g, (_match, char: string) => {

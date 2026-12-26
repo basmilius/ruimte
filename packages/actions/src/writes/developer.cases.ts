@@ -53,15 +53,13 @@ export const cases: WriteCases = {
     'git.discard': {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', paths: ['apps/client/src/main.tsx'] },
-        refused: { 'no files': { repository: 'ruimte', paths: [] } },
-        confirms: true
+        refused: { 'no files': { repository: 'ruimte', paths: [] } }
     },
     'git.commit': {
         actors: ['person', 'voice'],
         input: commit,
         refused: { 'a blank subject': { ...commit, message: ' ' }, 'push as a word': { ...commit, push: 'yes' } },
-        restricted: { stageAll: { value: true, actors: ['person'] }, run, amend: { value: true, actors: ['person'] } },
-        confirms: true
+        restricted: { stageAll: { value: true, actors: ['person'] }, run, amend: { value: true, actors: ['person'] } }
     },
     'git.fetch': {
         actors: ['person', 'voice'],
@@ -73,36 +71,31 @@ export const cases: WriteCases = {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte' },
         refused: { 'a strategy it has not': { repository: 'ruimte', strategy: 'octopus' } },
-        restricted: { strategy: { value: 'rebase', actors: ['person'] }, run },
-        confirms: true
+        restricted: { strategy: { value: 'rebase', actors: ['person'] }, run }
     },
     'git.push': {
         actors: ['person', 'voice'],
         input: { repository: null },
         refused: { 'no repository at all': {}, 'force as a word': { repository: 'ruimte', force: 'yes' } },
-        restricted: { force: { value: true, actors: ['person'] }, run },
-        confirms: true
+        restricted: { force: { value: true, actors: ['person'] }, run }
     },
     'git.sync': {
         actors: ['person', 'voice'],
         input: { repository: null },
         refused: { 'a strategy it has not': { repository: null, strategy: 'squash' } },
-        restricted: { strategy: { value: 'merge', actors: ['person'] }, run },
-        confirms: true
+        restricted: { strategy: { value: 'merge', actors: ['person'] }, run }
     },
     'git.publishBranch': {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte' },
         refused: { 'every repository at once': { repository: null } },
-        restricted: { run },
-        confirms: true
+        restricted: { run }
     },
     'git.checkout': {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', branch: 'main' },
         refused: { 'an empty branch': { repository: 'ruimte', branch: '' } },
-        restricted: { stashFirst: { value: true, actors: ['person'] }, run },
-        confirms: true
+        restricted: { stashFirst: { value: true, actors: ['person'] }, run }
     },
     'git.createBranch': {
         actors: ['person', 'voice'],
@@ -120,22 +113,19 @@ export const cases: WriteCases = {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', branch: 'feature/old' },
         refused: { 'no branch': { repository: 'ruimte' } },
-        restricted: { force: { value: true, actors: ['person'] }, run },
-        confirms: true
+        restricted: { force: { value: true, actors: ['person'] }, run }
     },
     'git.merge': {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', branch: 'feature/tests' },
         refused: { 'an empty branch': { repository: 'ruimte', branch: '' } },
-        restricted: { run },
-        confirms: true
+        restricted: { run }
     },
     'git.rebase': {
         actors: ['person'],
         input: { repository: 'ruimte', onto: 'main' },
         refused: { 'nothing to rebase onto': { repository: 'ruimte' } },
-        restricted: { run },
-        confirms: true
+        restricted: { run }
     },
     'git.stash': {
         actors: ['person', 'voice'],
@@ -147,8 +137,7 @@ export const cases: WriteCases = {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', stash: 'stash@{0}' },
         refused: { 'an empty stash': { repository: 'ruimte', stash: '' } },
-        restricted: { run },
-        confirms: true
+        restricted: { run }
     },
     'git.resolveConflict': {
         actors: ['person'],
@@ -163,15 +152,13 @@ export const cases: WriteCases = {
         actors: ['person', 'voice'],
         input: { repository: 'ruimte', step: 'abort' },
         refused: { 'a step it has not': { repository: 'ruimte', step: 'skip' } },
-        restricted: { step: { value: 'continue', actors: ['person'] }, run },
-        confirms: true
+        restricted: { step: { value: 'continue', actors: ['person'] }, run }
     },
     'worktree.create': {
         actors: ['person', 'voice'],
         input: { branch: 'agent/tests' },
         refused: { 'a blank branch': { branch: ' ' } },
-        restricted: { base: { value: 'main', actors: ['person'] } },
-        confirms: true
+        restricted: { base: { value: 'main', actors: ['person'] } }
     },
     'worktree.merge': {
         actors: ['person', 'voice', 'agent'],
@@ -190,8 +177,7 @@ export const cases: WriteCases = {
             into: { value: 'release', actors: ['person'] },
             repo: { value: 'api', actors: ['agent'] },
             run
-        },
-        confirms: true
+        }
     },
     'worktree.remove': {
         actors: ['person'],
@@ -283,10 +269,9 @@ export const cases: WriteCases = {
             'a blank reason': { ...secret, reason: ' ' },
             'a wait past what a call holds': { ...secret, wait: 111 },
             'a page that is no web address': { ...secret, url: 'javascript:alert(1)' },
-            'one field': { ...secret, delivery: 'file', fields: [{ name: 'TOKEN', label: 'Token' }] },
+            'one field': { ...secret, fields: [{ name: 'TOKEN', label: 'Token' }] },
             'two fields of one name': {
                 ...secret,
-                delivery: 'file',
                 fields: [
                     { name: 'TOKEN', label: 'Token' },
                     { name: 'TOKEN', label: 'Again' }

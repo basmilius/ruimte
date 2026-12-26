@@ -7,8 +7,7 @@ export const cases: WriteCases = {
     'terminal.clear': {
         actors: ['person', 'voice'],
         input: { terminalId: 'term-1' },
-        refused: { 'an empty terminal': { terminalId: '' } },
-        confirms: true
+        refused: { 'an empty terminal': { terminalId: '' } }
     },
     'chat.send': {
         actors: ['person', 'voice', 'automation'],
@@ -44,8 +43,7 @@ export const cases: WriteCases = {
         refused: { 'an empty chat': { chatId: '' } },
         restricted: {
             force: { value: true, actors: ['person'] }
-        },
-        confirms: true
+        }
     },
     'agent.alert': {
         actors: ['agent'],

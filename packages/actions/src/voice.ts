@@ -265,10 +265,6 @@ function domainDefinitions(): { domain: ActionDomain; tool: VoiceToolDefinition 
     return builtDefinitions;
 }
 
-export function voiceToolDefinitions(): VoiceToolDefinition[] {
-    return [...domainDefinitions().map(({ tool }) => tool), CONTROL_TOOL];
-}
-
 /* The tools of these domains and the control tool; every call is still checked by the registry, whatever was sent. */
 export function voiceToolsFor(domains: readonly ActionDomain[]): VoiceToolDefinition[] {
     return [

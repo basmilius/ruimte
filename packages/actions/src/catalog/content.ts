@@ -21,12 +21,15 @@ import {
     imageFormat
 } from './fields.ts';
 
+/* What `append` makes of the body of a note. */
+export function withLine(body: string, text: string): string {
+    return body === '' ? text : `${body}${body.endsWith('\n') ? '' : '\n'}${text}`;
+}
+
 export const CONTENT_ACTIONS = {
     'node.update': {
         title: 'Write in a note',
         description: 'Writes the body of a note on a canvas on screen; append puts the text under what is there instead of over it.',
-        agentDescription:
-            'Writes the body of a note you made or a line joins you to, or any note of the canvas a chat view names; append puts the text under what is there instead of over it.',
         effect: 'shared',
         domain: 'content',
         actors: PERSON_VOICE_AND_AGENT,
@@ -42,7 +45,6 @@ export const CONTENT_ACTIONS = {
         title: 'Write in notes',
         description:
             'Writes the bodies of several notes of one canvas in one write, each the way node.update writes one. Every note is checked before any is written, so a refusal writes none.',
-        agentDescription: 'Writes in several notes in one write, each a note you made or a line joins you to, or any note of the canvas a chat view names.',
         effect: 'shared',
         domain: 'content',
         actors: PERSON_AND_AGENT,
@@ -67,7 +69,6 @@ export const CONTENT_ACTIONS = {
     'diagram.replaceContent': {
         title: 'Replace a diagram',
         description: 'Replaces everything a diagram on screen holds with a JSON document; undo brings the old one back while it stays open.',
-        agentDescription: 'Replaces the whole diagram of a diagram view with a JSON document.',
         effect: 'shared',
         domain: 'content',
         actors: PERSON_VOICE_AND_AGENT,
@@ -230,7 +231,7 @@ export const CONTENT_ACTIONS = {
         actors: PERSON_AND_AGENT,
         input: z.object({
             viewId: viewId.describe('A drawing view of this project, or the id of a node that shows one'),
-            revision: revision.describe('The revision of the drawing the edit was decided on, as read --elements printed it'),
+            revision: revision.describe('The revision of the drawing the edit was decided on, as context.read with form elements gives it'),
             edit: z.string().describe('One JSON object with add, update and remove')
         }),
         output: z.object({ viewId, rev: z.number().int(), added: z.array(z.string()), elements: z.number().int() })
