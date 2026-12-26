@@ -198,7 +198,6 @@ export class PushService {
     private readonly nodes = new Map<string, NodeState>();
     /* The approvals each chat still waits on, by request id, so the end of a snooze raises the card again. */
     private readonly approvals = new Map<string, Map<string, PushAlertContent>>();
-    private readonly activityTimes = new Map<string, { phase: string; at: number }>();
     /* The process warnings already pushed, so a warning that stays raised pushes once. */
     private readonly processAlertIds = new Set<string>();
     /* The usage limits already pushed, by `limitKey`, with the time each lifts; a restart forgets them and costs one push more at most. */
@@ -379,11 +378,6 @@ export class PushService {
                 } else {
                     this.agentTurns.delete(chatId);
                 }
-            } else if (chat.type === 'item' && chat.item.kind === 'tool' && chat.item.state === 'running') {
-                const node = this.nodes.get(chatId);
-                if (node) {
-                    this.track(this.deliverActivity(chatId, { title: clipText(node.title, TITLE_MAX), phase: 'tool', startedAt: node.startedAt }));
-                }
             } else if (chat.type === 'item' && chat.item.kind === 'approval') {
                 this.approval(chatId, chat.item);
             }
@@ -468,13 +462,8 @@ export class PushService {
             }
         } else if (stopped) {
             this.turnEnded(this.finishedTurn(target, nodeId, title, status));
-        } else if (ended && !stopped) {
+        } else if (ended) {
             this.stampFinished(nodeId);
-        }
-        if (status === 'running' || status === 'needs-you' || status === 'idle' || status === 'error' || status === 'exited') {
-            // A snoozed wait is as quiet on the node's own activity as in the machine counts.
-            const phase = status === 'running' ? 'running' : status === 'needs-you' && !this.snoozed(nodeId) ? 'needs-you' : 'done';
-            this.track(this.deliverActivity(nodeId, { title: clipText(title, TITLE_MAX), phase, startedAt }));
         }
     }
 
@@ -596,7 +585,7 @@ export class PushService {
                 expiresAt: issuedAt + (content.kind === 'approval' ? PUSH_APPROVAL_MAX_AGE_MS : PUSH_MAX_AGE_MS)
             };
 
-            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, alert.preference, alert.ledger, { sessions: [sessionId], wait: alert.wait }));
+            this.queueAlert(() => this.deliverAlert(fresh, issuedAt, 'needs-you', alert.ledger, { sessions: [sessionId], wait: alert.wait }));
         }
 
         if (activities) {
@@ -654,11 +643,6 @@ export class PushService {
             if (cards.length === 0) {
                 this.waitAlert(node.target, nodeId, this.titleOf(nodeId, node.title));
             }
-        }
-        if (node?.status === 'needs-you') {
-            const title = clipText(this.titleOf(nodeId, node.title), TITLE_MAX);
-            const phase = kind === 'snoozed' ? 'done' : 'needs-you';
-            this.track(this.deliverActivity(nodeId, { title, phase, startedAt: this.nodes.get(nodeId)?.startedAt ?? this.now() }));
         }
         this.synchronizeActivities();
     }
@@ -806,12 +790,12 @@ export class PushService {
             const nodeId = alert.nodeId;
             this.broadcast(
                 {
-                    kind: 'attention',
-                    target: this.nodes.get(nodeId)?.target ?? this.options.targetOf?.(nodeId) ?? 'terminal',
-                    nodeId,
-                    title: clipText(this.titleOf(nodeId, this.nodes.get(nodeId)?.title || 'Agent'), TITLE_MAX),
-                    body: processAlertBody(alert),
-                    expiresAt: this.now() + PUSH_MAX_AGE_MS,
+                    ...this.attentionContent(
+                        this.nodes.get(nodeId)?.target ?? this.options.targetOf?.(nodeId) ?? 'terminal',
+                        nodeId,
+                        this.titleOf(nodeId, this.nodes.get(nodeId)?.title || 'Agent'),
+                        processAlertBody(alert)
+                    ),
                     event: 'error'
                 },
                 'process'
@@ -1102,7 +1086,6 @@ export class PushService {
                         this.quietHold.withhold(sessionId, quiet, {
                             content,
                             issuedAt,
-                            preference,
                             ledger,
                             ...(delivery.wait ? { wait: true } : {}),
                             ...(limit ? { limit: limit.key } : {})
@@ -1165,33 +1148,6 @@ export class PushService {
         });
 
         return true;
-    }
-
-    private async deliverActivity(nodeId: string, activity: PushActivityContent): Promise<void> {
-        for (const { sessionId, subscription } of await this.options.auth.pushSubscriptions()) {
-            if (
-                subscription.activityScope === 'machine' ||
-                !subscription.activities ||
-                !subscription.follow.includes(nodeId) ||
-                (subscription.activityNodeId !== undefined && subscription.activityNodeId !== nodeId)
-            ) {
-                continue;
-            }
-            const quiet = this.quietHoursOf(subscription);
-            if (quiet) {
-                this.quietHold.withholdActivity(sessionId, quiet);
-                continue;
-            }
-            const cacheKey = `${sessionId}:${nodeId}`;
-            const last = this.activityTimes.get(cacheKey);
-            if (last?.phase === activity.phase || (last && this.now() - last.at < 5_000 && activity.phase === 'running')) {
-                continue;
-            }
-            const push = this.signedActivity(this.routing(subscription, nodeId, this.now() + PUSH_MAX_AGE_MS), activity);
-            if ((await this.sendCurrent(sessionId, subscription, push)) === 'sent') {
-                this.activityTimes.set(cacheKey, { phase: activity.phase, at: this.now() });
-            }
-        }
     }
 
     private encrypt(routing: PushRouting, subscription: PushSubscribePayload, content: Parameters<typeof encryptPush>[2]): PushEnvelope {

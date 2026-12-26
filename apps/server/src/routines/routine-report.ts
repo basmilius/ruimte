@@ -2,7 +2,7 @@ import type { RoutineEntry, RoutineListResult } from '@ruimte/contracts';
 import { field } from '../agent-calls/host.ts';
 import { approvalOf, runStateOf, scheduleText } from './routine-words.ts';
 
-// The newest runs a read prints; the stage and `routine_list` reach the rest.
+// The newest runs a read prints; only the client reaches older ones.
 export const REPORTED_RUNS = 10;
 
 /* What `read` of a routine node gives an agent. Only a routine of the reader's own project; any other reads as not there. */
@@ -18,7 +18,8 @@ export async function routineReport(
 
 /*
  * A routine as it stands and its newest runs. Every field `routine_edit` replaces is in it under the name that tool
- * gives it, and the prompt or the command comes last as it is written, since an edit replaces it whole.
+ * gives it, except that `at` prints as `schedule` and the title is a column of the `routine` row. The prompt or the
+ * command comes last as it is written, since an edit replaces it whole.
  */
 export function routineReportLines(entry: RoutineEntry, timeZone: string): string[] {
     const { routine } = entry;

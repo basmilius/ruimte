@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { SecretLifetime, SecretRequest } from '@ruimte/contracts';
-import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { NodeLifecycle } from '../node-lifecycle.ts';
+import { cardFakes, type CardFakes } from '../testing/card-fakes.ts';
+import { settle as flush } from '../testing/settle.ts';
 import type { SessionEvent } from '../wire.ts';
 import { SECRET_CARD_MS, SECRET_WAIT_MS, type SecretAsk } from './secret-requests.ts';
 import { SecretService } from './secret-service.ts';
@@ -52,11 +53,11 @@ function withTarget(changes: Partial<{ launchId: string; launchName: string; var
     return { ...ask, target: { delivery: 'launch', launchId: 'api', launchName: 'API', variable: 'API_KEY', ...changes } };
 }
 
-let timers: ManualTimers;
+let timers: CardFakes['timers'];
 let store: MemoryStore;
 let bound: string[];
 let bindFails: boolean;
-let holds: Map<string, Set<string>>;
+let heldKeys: CardFakes['heldKeys'];
 let published: SecretRequest[][];
 let events: SessionEvent[];
 let service: SecretService;
@@ -66,22 +67,13 @@ let kept: SecretLifetime[];
 let wakes: { nodeId: string; text: string }[];
 let records: { nodeId: string; label: string; outcome: string; fields?: string[] }[];
 
-function heldKeys(nodeId: string): string[] {
-    return [...(holds.get(nodeId) ?? [])];
-}
-
-async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
-
 beforeEach(() => {
-    timers = new ManualTimers();
+    const fakes = cardFakes();
+
+    ({ timers, heldKeys } = fakes);
     store = new MemoryStore();
     bound = [];
     bindFails = false;
-    holds = new Map();
     published = [];
     events = [];
     files = new Map();
@@ -116,8 +108,7 @@ beforeEach(() => {
             }
         },
         chats: {
-            hold: (nodeId, key) => holds.set(nodeId, new Set([...(holds.get(nodeId) ?? []), key])),
-            release: (nodeId, key) => holds.get(nodeId)?.delete(key),
+            ...fakes.ports.chats,
             answered: (nodeId, wake) => wakes.push({ nodeId, text: wake.text }),
             record: (nodeId, record) => records.push({ nodeId, ...record })
         },
@@ -288,7 +279,13 @@ describe('a secret card', () => {
             await service.save(requestId, { value: VALUE }).catch((e: unknown) => touched.push(String(e)));
             bindFails = false;
             await service.save(requestId, { value: VALUE });
-            touched.push(JSON.stringify(await waiting), JSON.stringify(events), JSON.stringify([...holds]), JSON.stringify(records), JSON.stringify(wakes));
+            touched.push(
+                JSON.stringify(await waiting),
+                JSON.stringify(events),
+                JSON.stringify(heldKeys('chat-1')),
+                JSON.stringify(records),
+                JSON.stringify(wakes)
+            );
             for (const spy of spies) {
                 touched.push(JSON.stringify(spy.mock.calls));
             }

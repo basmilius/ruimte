@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { isAbsolute, resolve } from 'node:path';
 import { narrowerMode } from '@adecore/agents/providers';
 import { isWithin } from '@adecore/utils/path';
@@ -31,6 +31,7 @@ import {
 import { PUBLISHED_INLINE_NOTE } from '../context/context-note.ts';
 import { errorText } from '../error-text.ts';
 import type { OutboxWork, RoutineRunEntry } from '../outbox/outbox.ts';
+import { freshId } from '../projects/ids.ts';
 import type { RoutineAuthorStore, RoutineRunStore } from './routine-runs.ts';
 import { RoutineError, type RoutinesDocument, type RoutineStore, type StoredRoutine } from './routine-store.ts';
 
@@ -54,7 +55,7 @@ export interface AgentRunStart {
     routine: AgentRoutine;
     account?: string;
     prompt: string;
-    brief?: string;
+    brief: string;
 }
 
 export interface CommandResult {
@@ -87,7 +88,7 @@ interface RoutineDeps {
     /* The accounts the project prefers and turns off, as its private file has them. */
     accountsOf(projectId: string): ProjectAccounts | undefined;
     commands: { run(cwd: string, command: string, capBytes: number): Promise<CommandResult> };
-    launches?: {
+    launches: {
         approved(projectId: string, launchId: string): Promise<boolean>;
         /* Starts a task as an agent would and resolves once it ended, with the text of its terminal. */
         run(projectId: string, launchId: string): Promise<{ outcome: 'started'; ended: Promise<CommandResult> } | { outcome: 'held' | 'busy' }>;
@@ -147,10 +148,6 @@ function runIdFor(target: string, due: number): string {
         .slice(0, 16)}`;
 }
 
-function freshId(prefix: string): string {
-    return `${prefix}-${Array.from(randomBytes(8), (byte) => (byte % 36).toString(36)).join('')}`;
-}
-
 const LIVE: ReadonlySet<RoutineRunState> = new Set(['starting', 'running', 'needs-you', 'limit']);
 const RESTARTED = 'The machine restarted during the run';
 
@@ -203,7 +200,7 @@ function dueHere({ due, timeZone: owedIn }: RoutineRunEntry['payload'], timeZone
 /* What a run of an agent routine says: the person's prompt as the message, and Ruimte's brief heard beside it. */
 export interface RunMessage {
     prompt: string;
-    brief?: string;
+    brief: string;
 }
 
 /*
@@ -237,9 +234,8 @@ function runBrief(
 export class Routines {
     private readonly deps: RoutineDeps;
     private readonly log: (line: string) => void;
-    // Command and launch runs this daemon started, which end with it, and what each owes once it ends.
+    // Command and launch runs this daemon started, which end with it.
     private readonly live = new Set<string>();
-    private readonly ending = new Set<Promise<void>>();
 
     constructor(deps: RoutineDeps) {
         this.deps = deps;
@@ -275,7 +271,12 @@ export class Routines {
         if (this.deps.agents.starting(chatId)) {
             return;
         }
-        const info = (await this.deps.agents.exists(chatId).catch(() => false)) ? this.deps.agents.info(chatId) : undefined;
+        const exists = await this.deps.agents.exists(chatId).catch((e: unknown) => {
+            this.log(`Opening the chat of routine run ${run.runId} after a restart failed: ${errorText(e)}`);
+
+            return false;
+        });
+        const info = exists ? this.deps.agents.info(chatId) : undefined;
         const now = info === undefined ? null : chatState(info, run);
         // An idle chat keeps the state the run had, which only holds while something will still open a turn in it.
         const goesOn = info !== undefined && (now?.state === 'limit' || !['settled', 'holding'].includes(chatActivity(info)));
@@ -474,13 +475,6 @@ export class Routines {
         this.deps.onChanged(entry.projectId);
     }
 
-    /* Resolves once every command or launch run that ended has delivered and been written down. */
-    async settled(): Promise<void> {
-        while (this.ending.size > 0) {
-            await Promise.all(this.ending);
-        }
-    }
-
     /* Notes what an agent run's chat does now: a wait on a person, its end, a limit. An observer only notes, so ending the CLI of a run that ended is owed to the outbox. */
     async observe(chatId: string, info: ChatInfo): Promise<void> {
         const run = this.deps.runs.ofChat(chatId);
@@ -659,8 +653,8 @@ export class Routines {
                 return await this.beginCommand(base, routine.title, routine.outputKey, () => this.deps.commands.run(cwd, routine.command, OUTPUT_CAP_BYTES));
             }
             if (routine.kind === 'launch') {
-                const launches = this.deps.launches;
-                if (launches === undefined || !(await launches.approved(project.projectId, routine.launchId))) {
+                const { launches } = this.deps;
+                if (!(await launches.approved(project.projectId, routine.launchId))) {
                     const run: RoutineRun = { ...base, state: 'skipped', skipped: 'held' };
                     await this.deps.runs.put(run);
                     return run;
@@ -721,7 +715,7 @@ export class Routines {
         // Before the write, during which the run is already listed and would count as one a restart took down.
         this.live.add(run.runId);
         await this.deps.runs.put(run);
-        const ending = start()
+        void start()
             .then(async (result) => {
                 await this.deps.output
                     .deliver({
@@ -747,10 +741,8 @@ export class Routines {
             .catch((e: unknown) => this.log(`Writing down the end of a routine run failed: ${errorText(e)}`))
             .finally(() => {
                 this.live.delete(run.runId);
-                this.ending.delete(ending);
                 this.deps.onChanged(run.projectId);
             });
-        this.ending.add(ending);
         return run;
     }
 

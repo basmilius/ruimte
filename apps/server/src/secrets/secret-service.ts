@@ -41,7 +41,6 @@ export class SecretService {
         chats: SecretChats;
         now?: () => number;
         timers?: Timers;
-        cardMs?: number;
     }) {
         this.store = options.store;
         this.files = options.files;
@@ -54,8 +53,7 @@ export class SecretService {
             chats: options.chats,
             publish: (requests) => this.sinks.emit({ event: 'secret.requests', payload: { requests } }),
             ...(options.now ? { now: options.now } : {}),
-            ...(options.timers ? { timers: options.timers } : {}),
-            ...(options.cardMs === undefined ? {} : { cardMs: options.cardMs })
+            ...(options.timers ? { timers: options.timers } : {})
         });
     }
 

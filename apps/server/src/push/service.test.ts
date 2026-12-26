@@ -10,6 +10,7 @@ import {
     type AgentRequest,
     type AgentStatus,
     type ChatBackgroundTask,
+    type ChatInfo,
     type ChatRequestSummary,
     type ChatTurnLimit,
     type ProcessAlert,
@@ -52,6 +53,37 @@ let sessionId: string;
 let pushes: PushEnvelope[];
 let service: PushService;
 
+function sign(text: string): string {
+    return signMessage(machine.privateKey, text);
+}
+
+/*
+ * A service that records what it sends. Its timers run on `clock`, which stands still unless the test passes
+ * one of its own: on the real clock, the retry of an alert would go out in a later test once the file takes long enough.
+ */
+function openPush(overrides: Partial<ConstructorParameters<typeof PushService>[0]> = {}, clock = new ManualClock()): PushService {
+    return new PushService({
+        auth,
+        identity: { id: 'machine', sign },
+        now: () => NOW,
+        clock,
+        schedule: (delayMs, run) => {
+            const timer = clock.setTimeout(run, delayMs);
+
+            return () => clock.clearTimeout(timer);
+        },
+        send: async (push) => {
+            pushes.push(push);
+
+            return 204;
+        },
+        onError: (error) => {
+            throw error;
+        },
+        ...overrides
+    });
+}
+
 function decrypt(push: PushEnvelope): unknown {
     if (push.pushType === 'liveactivity') {
         throw new Error('Expected alert');
@@ -75,27 +107,7 @@ beforeEach(async () => {
     await auth.setPush(sessionId, subscription);
     pushes = [];
 
-    // Nothing here waits for a timer. On the real clock, the retry of an alert would go out in a later test once the file takes long enough.
-    const clock = new ManualClock();
-
-    service = new PushService({
-        auth,
-        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-        now: () => NOW,
-        clock,
-        schedule: (delayMs, run) => {
-            const timer = clock.setTimeout(run, delayMs);
-
-            return () => clock.clearTimeout(timer);
-        },
-        send: async (push) => {
-            pushes.push(push);
-            return 204;
-        },
-        onError: (error) => {
-            throw error;
-        }
-    });
+    service = openPush();
 });
 
 afterEach(async () => {
@@ -156,33 +168,25 @@ function shellRequest(command: string): AgentRequest {
     return { id: command, source: '', kind: 'approval', toolName: 'Bash', title: null, text: command, createdAt: NOW };
 }
 
-function chatInfo(value: AgentStatus, requests?: ChatRequestSummary[], background?: ChatBackgroundTask[]): Parameters<PushService['consume']>[0] {
-    return {
-        event: 'chat.event',
-        payload: {
-            chatId: 'node',
-            event: {
-                type: 'info',
-                info: {
-                    chatId: 'node',
-                    provider: 'claude',
-                    cwd: home,
-                    agentSessionId: 'cli',
-                    model: null,
-                    selection: { model: 'default', options: {} },
-                    runtimeMode: 'supervised',
-                    status: value,
-                    running: true,
-                    activeTurnId: 'turn',
-                    slashCommands: [],
-                    usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                    ...(requests ? { requests } : {}),
-                    ...(background ? { background } : {}),
-                    createdAt: NOW
-                }
-            }
-        }
+function chatInfo(value: AgentStatus, overrides: Partial<ChatInfo> = {}): Parameters<PushService['consume']>[0] {
+    const info: ChatInfo = {
+        chatId: 'node',
+        provider: 'claude',
+        cwd: home,
+        agentSessionId: 'cli',
+        model: null,
+        selection: { model: 'default', options: {} },
+        runtimeMode: 'supervised',
+        status: value,
+        running: true,
+        activeTurnId: 'turn',
+        slashCommands: [],
+        usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
+        createdAt: NOW,
+        ...overrides
     };
+
+    return { event: 'chat.event', payload: { chatId: info.chatId, event: { type: 'info', info } } };
 }
 
 function alertBodies(): unknown[] {
@@ -190,41 +194,14 @@ function alertBodies(): unknown[] {
 }
 
 describe('offline push delivery', () => {
-    // A terminal on conversation activities is covered by the foreground test below.
-    for (const [target, activityScope] of [
-        ['terminal', 'machine'],
-        ['chat', undefined]
-    ] as const) {
-        test(`${target} completion updates ${activityScope ?? 'conversation'} activities without an alert and leaves the node unread`, async () => {
-            await auth.setPush(sessionId, { ...subscription, activities: true, activityScope });
+    for (const target of ['terminal', 'chat'] as const) {
+        test(`${target} completion updates the machine activity without an alert and leaves the node unread`, async () => {
+            await auth.setPush(sessionId, { ...subscription, activities: true, activityScope: 'machine' });
             for (const phase of ['running', 'idle'] as const) {
                 if (target === 'terminal') {
                     status(phase);
                 } else {
-                    service.consume({
-                        event: 'chat.event',
-                        payload: {
-                            chatId: 'node',
-                            event: {
-                                type: 'info',
-                                info: {
-                                    chatId: 'node',
-                                    provider: 'codex',
-                                    cwd: home,
-                                    agentSessionId: 'cli',
-                                    model: null,
-                                    selection: { model: 'default', options: {} },
-                                    runtimeMode: 'supervised',
-                                    status: phase,
-                                    running: true,
-                                    activeTurnId: phase === 'running' ? 'turn' : null,
-                                    slashCommands: [],
-                                    usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                                    createdAt: NOW
-                                }
-                            }
-                        }
-                    });
+                    service.consume(chatInfo(phase));
                 }
                 await service.settled();
             }
@@ -251,15 +228,7 @@ describe('offline push delivery', () => {
         status('running');
         status('needs-you');
         await service.settled();
-        const other = new PushService({
-            auth,
-            identity: { id: 'other-machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => NOW,
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            }
-        });
+        const other = openPush({ identity: { id: 'other-machine', sign } });
         status('running', 'node', other);
         status('needs-you', 'node', other);
         await other.settled();
@@ -337,16 +306,7 @@ describe('offline push delivery', () => {
     });
 
     test('an approval goes by the title the project gives its node before any status named it', async () => {
-        service = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => NOW,
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            },
-            titleFor: (nodeId) => (nodeId === 'reviewer' ? 'Reviewer in Lead' : null)
-        });
+        service = openPush({ titleFor: (nodeId) => (nodeId === 'reviewer' ? 'Reviewer in Lead' : null) });
         service.consume(approvalFrame('reviewer', 'request'));
         service.consume(approvalFrame('other', 'request'));
         await service.settled();
@@ -387,37 +347,6 @@ describe('offline push delivery', () => {
         await service.settled();
         expect(alerts()).toMatchObject([{ kind: 'approval' }, { kind: 'attention' }]);
     });
-
-    test('foreground devices still receive ActivityKit phase updates while alerts stay quiet', async () => {
-        await auth.setPush(sessionId, { ...subscription, activities: true });
-        const disconnected = service.connected(sessionId);
-        status('running');
-        await service.settled();
-        status('idle');
-        await service.settled();
-        expect(pushes.map((push) => push.pushType)).toEqual(['liveactivity', 'liveactivity']);
-        expect(pushes.filter((push) => push.pushType === 'liveactivity').map((push) => push.activity.phase)).toEqual(['running', 'done']);
-        expect(pushes.filter((push) => push.pushType === 'liveactivity')[0]!.activity).toEqual({
-            title: 'Secret project',
-            phase: 'running',
-            startedAt: NOW
-        });
-        disconnected();
-    });
-
-    test('an explicit latest chat limits activities without changing alert follows', async () => {
-        await auth.setPush(sessionId, { ...subscription, activities: true, activityNodeId: 'other' });
-        status('running');
-        await service.settled();
-        expect(pushes.length).toBe(0);
-        status('needs-you');
-        await service.settled();
-        expect(pushes.map((push) => push.pushType)).toEqual(['alert']);
-        await auth.setPush(sessionId, { ...subscription, activities: true, activityNodeId: null });
-        status('running');
-        await service.settled();
-        expect(pushes.length).toBe(1);
-    });
 });
 
 describe('what a wait says on the phone', () => {
@@ -445,7 +374,7 @@ describe('what a wait says on the phone', () => {
             approval: { toolName: 'WebFetch', subject: 'example.com', description: null, canAllowAlways: false }
         };
         service.consume(chatInfo('running'));
-        service.consume(chatInfo('needs-you', [question, approval]));
+        service.consume(chatInfo('needs-you', { requests: [question, approval] }));
         await service.settled();
         expect(alertBodies()).toEqual(['Asks a question, and 1 more']);
     });
@@ -458,15 +387,7 @@ describe('automatic machine activities', () => {
     test('each row keeps its own turn start through attention and resets on the next turn', async () => {
         await automatic();
         let now = NOW;
-        const target = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => now,
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            }
-        });
+        const target = openPush({ now: () => now });
         const rowTimes = () =>
             Object.fromEntries(
                 activities()
@@ -522,10 +443,8 @@ describe('automatic machine activities', () => {
     test('subscription sync includes work already running and keeps machine routes separate', async () => {
         await automatic();
         for (const id of ['first-machine', 'second-machine']) {
-            const target = new PushService({
-                auth,
-                identity: { id, sign: (text) => signMessage(machine.privateKey, text) },
-                now: () => NOW,
+            const target = openPush({
+                identity: { id, sign },
                 machineName: () => id,
                 activityNodes: () =>
                     (['running', 'needs-you', 'idle'] as const).map((status, index) => ({
@@ -533,11 +452,7 @@ describe('automatic machine activities', () => {
                         target: 'chat',
                         title: `Agent ${index}`,
                         status
-                    })),
-                send: async (push) => {
-                    pushes.push(push);
-                    return 204;
-                }
+                    }))
             });
             target.synchronizeActivities();
             await target.settled();
@@ -595,13 +510,7 @@ test('a read of a finished turn sends phones nothing, until an alert of the node
 });
 
 test('marks only the nodes a person can open, in the ledger a client asks for and in what it hears', async () => {
-    const shown = new PushService({
-        auth,
-        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-        now: () => NOW,
-        shows: (nodeId) => nodeId === 'node',
-        send: async () => 204
-    });
+    const shown = openPush({ shows: (nodeId) => nodeId === 'node' });
     const heard: string[] = [];
     shown.observeAttention((entry) => heard.push(entry.nodeId));
     status('needs-you', 'node', shown);
@@ -617,12 +526,7 @@ test('marks only the nodes a person can open, in the ledger a client asks for an
 
 test('a client learns when a turn ended, and a later wait does not move that time', async () => {
     let now = NOW;
-    const timed = new PushService({
-        auth,
-        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-        now: () => now,
-        send: async () => 204
-    });
+    const timed = openPush({ now: () => now });
     status('running', 'node', timed);
     now = NOW + 1000;
     status('idle', 'node', timed);
@@ -645,20 +549,13 @@ test('an attention request seen before delivery does not leave an obsolete alert
 
 test('machine cards prioritize attention, bound the rows and sign session destinations', async () => {
     await auth.setPush(sessionId, { ...subscription, activities: true, activityScope: 'machine' });
-    const target = new PushService({
-        auth,
-        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-        now: () => NOW,
+    const target = openPush({
         activityNodes: () => [
             { nodeId: 'first', target: 'terminal', title: 'Build app', status: 'running' },
             { nodeId: 'second', target: 'chat', title: 'Write tests', status: 'needs-you' },
             { nodeId: 'third', target: 'chat', title: 'Also running', status: 'running' },
             { nodeId: 'old', target: 'chat', title: 'Finished', status: 'idle' }
-        ],
-        send: async (push) => {
-            pushes.push(push);
-            return 204;
-        }
+        ]
     });
     target.synchronizeActivities();
     await target.settled();
@@ -680,9 +577,7 @@ test('killing the last terminal ends its machine round before another terminal s
     await auth.setPush(sessionId, { ...subscription, activities: true, activityScope: 'machine' });
     const harness = await makeHarness();
     let now = NOW;
-    const target = new PushService({
-        auth,
-        identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
+    const target = openPush({
         now: () => now,
         activityNodes: () =>
             harness.manager.list().flatMap((session) =>
@@ -696,11 +591,7 @@ test('killing the last terminal ends its machine round before another terminal s
                           }
                       ]
                     : []
-            ),
-        send: async (push) => {
-            pushes.push(push);
-            return 204;
-        }
+            )
     });
     const stop = harness.manager.observe((event) => target.consume(event));
     try {
@@ -761,20 +652,7 @@ describe("a Monitor's turns", () => {
 
     beforeEach(async () => {
         clock = new ManualClock();
-        watching = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => NOW,
-            clock,
-            targetOf: () => 'chat',
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            },
-            onError: (error) => {
-                throw error;
-            }
-        });
+        watching = openPush({ targetOf: () => 'chat' }, clock);
         await auth.setPush(sessionId, { ...subscription, notify: ['turn'] });
     });
 
@@ -808,8 +686,8 @@ describe("a Monitor's turns", () => {
     const turn = (origin: 'user' | 'agent', running: ChatBackgroundTask[], done: ChatBackgroundTask[]): void => {
         turns += 1;
         runningTurn(origin);
-        watching.consume(chatInfo('running', undefined, running));
-        watching.consume(chatInfo('idle', undefined, done));
+        watching.consume(chatInfo('running', { background: running }));
+        watching.consume(chatInfo('idle', { background: done }));
     };
 
     const finished = async (): Promise<number> => {
@@ -837,9 +715,9 @@ describe("a Monitor's turns", () => {
     test('a turn a finished task woke pushes while the Monitor runs, also once the CLI took its prompt', async () => {
         turns += 1;
         runningTurn('agent', { deliveryPending: true, taskIds: ['task-1'] });
-        watching.consume(chatInfo('running', undefined, [monitor]));
+        watching.consume(chatInfo('running', { background: [monitor] }));
         runningTurn('agent', { taskIds: ['task-1'] });
-        watching.consume(chatInfo('idle', undefined, [monitor]));
+        watching.consume(chatInfo('idle', { background: [monitor] }));
         expect(await finished()).toBe(1);
     });
 
@@ -876,16 +754,7 @@ describe('a snoozed node', () => {
     beforeEach(() => {
         clock = new ManualClock();
         snoozes = new SnoozeStore({ clock });
-        snoozing = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => NOW,
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            },
-            snoozes
-        });
+        snoozing = openPush({ snoozes });
     });
 
     afterEach(async () => {
@@ -960,18 +829,6 @@ describe('a snoozed node', () => {
         ]);
     });
 
-    test("a followed node's own activity goes quiet while it is snoozed", async () => {
-        await auth.setPush(sessionId, { ...subscription, activities: true });
-        status('running', 'node', snoozing);
-        status('needs-you', 'node', snoozing);
-        snoozes.set('project', 'node', clock.now() + 60_000);
-        await snoozing.settled();
-        clock.advance(60_000);
-        await snoozing.settled();
-        const phases = pushes.filter((push) => push.pushType === 'liveactivity').map((push) => push.activity.phase);
-        expect(phases).toEqual(['running', 'needs-you', 'done', 'needs-you']);
-    });
-
     test('leaves the machine activity until it runs out', async () => {
         await auth.setPush(sessionId, { ...subscription, follow: [], followAll: true, activities: true, activityScope: 'machine' });
         status('running', 'first', snoozing);
@@ -995,20 +852,7 @@ describe('what a device chose to hear of', () => {
     let chosen: PushService;
 
     beforeEach(() => {
-        chosen = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => NOW,
-            projectOf: (nodeId) => (nodeId.startsWith('quiet') ? 'quiet-project' : 'project'),
-            targetOf: () => 'chat',
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            },
-            onError: (error) => {
-                throw error;
-            }
-        });
+        chosen = openPush({ projectOf: (nodeId) => (nodeId.startsWith('quiet') ? 'quiet-project' : 'project'), targetOf: () => 'chat' });
     });
 
     afterEach(async () => {
@@ -1190,37 +1034,18 @@ describe('what a device chose to hear of', () => {
 });
 
 describe('a person at a desktop', () => {
-    let now: number;
-    let timers: { at: number; run: () => void }[];
+    let clock: ManualClock;
     let held: PushService;
 
     const advance = async (ms: number): Promise<void> => {
-        now += ms;
-        const due = timers.filter((timer) => timer.at <= now);
-        timers = timers.filter((timer) => timer.at > now);
-        due.forEach((timer) => timer.run());
+        clock.advance(ms);
         await held.settled();
     };
 
     beforeEach(() => {
-        now = NOW;
-        timers = [];
-        held = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => now,
-            send: async (push) => {
-                pushes.push(push);
-                return 204;
-            },
-            schedule: (delayMs, run) => {
-                const timer = { at: now + delayMs, run };
-                timers.push(timer);
-                return () => {
-                    timers = timers.filter((entry) => entry !== timer);
-                };
-            }
-        });
+        clock = new ManualClock();
+        clock.advance(NOW - clock.now());
+        held = openPush({ now: () => clock.now() }, clock);
         held.reportPresence('desktop', true);
     });
 
@@ -1312,115 +1137,53 @@ describe('a person at a desktop', () => {
 
 describe('a chat stopped on a usage limit', () => {
     const RESET = NOW + 3_600_000;
-    let now: number;
-    let timers: { at: number; run: () => void }[];
+    let clock: ManualClock;
     let resumes: boolean;
     let snoozed: Set<string>;
     let answer: number;
     let limited: PushService;
 
     const advance = async (ms: number): Promise<void> => {
-        now += ms;
-        const due = timers.filter((timer) => timer.at <= now);
-        timers = timers.filter((timer) => timer.at > now);
-        due.forEach((timer) => timer.run());
+        clock.advance(ms);
         await limited.settled();
     };
 
-    const stop = (chatId: string, limit: ChatTurnLimit | undefined, account = 'blis'): void => {
-        for (const value of ['running', 'error'] as const) {
-            limited.consume({
-                event: 'chat.event',
-                payload: {
-                    chatId,
-                    event: {
-                        type: 'info',
-                        info: {
-                            chatId,
-                            provider: 'codex',
-                            account,
-                            cwd: home,
-                            agentSessionId: 'cli',
-                            model: null,
-                            selection: { model: 'default', options: {} },
-                            runtimeMode: 'supervised',
-                            status: value,
-                            running: true,
-                            activeTurnId: value === 'running' ? 'turn' : null,
-                            slashCommands: [],
-                            usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                            ...(value === 'error' && limit ? { limit } : {}),
-                            createdAt: NOW
-                        }
-                    }
-                }
-            });
-        }
-    };
+    const stop = (chatId: string, limit: ChatTurnLimit, account = 'blis'): void => {
+        const chat = { chatId, provider: 'codex', account } as const;
 
-    const resume = (chatId: string, account = 'blis'): void => {
-        limited.consume({
-            event: 'chat.event',
-            payload: {
-                chatId,
-                event: {
-                    type: 'info',
-                    info: {
-                        chatId,
-                        provider: 'codex',
-                        account,
-                        cwd: home,
-                        agentSessionId: 'cli',
-                        model: null,
-                        selection: { model: 'default', options: {} },
-                        runtimeMode: 'supervised',
-                        status: 'running',
-                        running: true,
-                        activeTurnId: 'resumed',
-                        slashCommands: [],
-                        usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                        createdAt: NOW
-                    }
-                }
-            }
-        });
+        limited.consume(chatInfo('running', chat));
+        limited.consume(chatInfo('error', { ...chat, limit }));
     };
 
     const alerts = (): Record<string, unknown>[] => pushes.filter((push) => push.pushType === 'alert').map((push) => decrypt(push) as Record<string, unknown>);
 
     beforeEach(async () => {
-        now = NOW;
-        timers = [];
+        clock = new ManualClock();
+        clock.advance(NOW - clock.now());
         resumes = false;
         snoozed = new Set();
         answer = 204;
         await auth.setPush(sessionId, { ...subscription, followAll: true, notify: ['needs-you', 'turn'] });
-        limited = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => now,
-            send: async (push) => {
-                if (answer < 300) {
-                    pushes.push(push);
-                }
+        limited = openPush(
+            {
+                now: () => clock.now(),
+                send: async (push) => {
+                    if (answer < 300) {
+                        pushes.push(push);
+                    }
 
-                return answer;
+                    return answer;
+                },
+                snoozes: { isSnoozed: (nodeId) => snoozed.has(nodeId), noteStatus: () => undefined, observe: () => () => undefined },
+                limitContext: () => ({
+                    providerName: 'Codex',
+                    accountLabel: 'Blis',
+                    windows: [{ id: 'weekly', kind: 'weekly', label: 'Weekly', used: 1, resetsAt: RESET, durationMs: null }],
+                    resumes
+                })
             },
-            schedule: (delayMs, run) => {
-                const timer = { at: now + delayMs, run };
-                timers.push(timer);
-                return () => {
-                    timers = timers.filter((entry) => entry !== timer);
-                };
-            },
-            snoozes: { isSnoozed: (nodeId) => snoozed.has(nodeId), noteStatus: () => undefined, observe: () => () => undefined },
-            limitContext: () => ({
-                providerName: 'Codex',
-                accountLabel: 'Blis',
-                windows: [{ id: 'weekly', kind: 'weekly', label: 'Weekly', used: 1, resetsAt: RESET, durationMs: null }],
-                resumes
-            })
-        });
+            clock
+        );
     });
 
     afterEach(async () => {
@@ -1527,7 +1290,7 @@ describe('a chat stopped on a usage limit', () => {
         });
 
         test('a chat that resumed is not alerted for the stop it left behind', async () => {
-            resume('followed');
+            limited.consume(chatInfo('running', { chatId: 'followed', provider: 'codex', account: 'blis' }));
             limited.reportPresence('desktop', false);
             await limited.settled();
             expect(alerts()).toEqual([]);
@@ -1591,25 +1354,21 @@ describe('a device in quiet hours', () => {
     };
 
     const open = (snoozes?: ConstructorParameters<typeof PushService>[0]['snoozes']): PushService =>
-        new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => clock.now(),
-            clock: watched,
-            schedule: (delayMs, run) => {
-                const timer = clock.setTimeout(run, delayMs);
+        openPush(
+            {
+                now: () => clock.now(),
+                clock: watched,
+                send: async (push) => {
+                    if (answer < 300) {
+                        pushes.push(push);
+                    }
 
-                return () => clock.clearTimeout(timer);
+                    return answer;
+                },
+                snoozes
             },
-            send: async (push) => {
-                if (answer < 300) {
-                    pushes.push(push);
-                }
-
-                return answer;
-            },
-            ...(snoozes ? { snoozes } : {})
-        });
+            clock
+        );
 
     const alerts = (handle = subscription.handle): Array<{ kind: string; nodeId: string; body: string; expiresAt: number }> =>
         pushes
@@ -1704,34 +1463,10 @@ describe('a device in quiet hours', () => {
         const RESET = MORNING + 3_600_000;
 
         const stopOnLimit = (chatId: string, resetsAt: number | null = RESET): void => {
-            for (const value of ['running', 'error'] as const) {
-                quiet.consume({
-                    event: 'chat.event',
-                    payload: {
-                        chatId,
-                        event: {
-                            type: 'info',
-                            info: {
-                                chatId,
-                                provider: 'codex',
-                                account: 'blis',
-                                cwd: home,
-                                agentSessionId: 'cli',
-                                model: null,
-                                selection: { model: 'default', options: {} },
-                                runtimeMode: 'supervised',
-                                status: value,
-                                running: true,
-                                activeTurnId: value === 'running' ? 'turn' : null,
-                                slashCommands: [],
-                                usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                                ...(value === 'error' ? { limit: { kind: 'usage' as const, ...(resetsAt === null ? {} : { resetsAt }) } } : {}),
-                                createdAt: NOW
-                            }
-                        }
-                    }
-                });
-            }
+            const chat = { chatId, provider: 'codex', account: 'blis' } as const;
+
+            quiet.consume(chatInfo('running', chat));
+            quiet.consume(chatInfo('error', { ...chat, limit: { kind: 'usage', ...(resetsAt === null ? {} : { resetsAt }) } }));
         };
 
         beforeEach(async () => {
@@ -1904,32 +1639,27 @@ describe('a push that does not arrive', () => {
         answer = () => null;
         otherSession = await admitClient(auth, generateKeyPair().publicKey, 'Tablet');
         await auth.setPush(otherSession, { ...subscription, handle: OTHER_HANDLE });
-        flaky = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => clock.now(),
-            clock,
-            schedule: (delayMs, run) => {
-                const timer = clock.setTimeout(run, delayMs);
+        flaky = openPush(
+            {
+                now: () => clock.now(),
+                send: async (push) => {
+                    tried.push(push);
+                    const code = answer(push);
 
-                return () => clock.clearTimeout(timer);
+                    if (code === null) {
+                        throw new Error('offline');
+                    }
+
+                    if (code < 300) {
+                        pushes.push(push);
+                    }
+
+                    return code;
+                },
+                onError: (error) => errors.push(error)
             },
-            send: async (push) => {
-                tried.push(push);
-                const code = answer(push);
-
-                if (code === null) {
-                    throw new Error('offline');
-                }
-
-                if (code < 300) {
-                    pushes.push(push);
-                }
-
-                return code;
-            },
-            onError: (error) => errors.push(error)
-        });
+            clock
+        );
     });
 
     test('keeps no other device from its own', async () => {
@@ -2116,32 +1846,27 @@ describe('a Live Activity during quiet work', () => {
         sent = [];
         tried = [];
         await auth.setPush(sessionId, { ...subscription, follow: [], activities: true, activityScope: 'machine' });
-        calm = new PushService({
-            auth,
-            identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
-            now: () => clock.now(),
-            clock,
-            schedule: (delayMs, run) => {
-                const timer = clock.setTimeout(run, delayMs);
+        calm = openPush(
+            {
+                now: () => clock.now(),
+                send: async (push) => {
+                    if (push.pushType !== 'liveactivity') {
+                        return 204;
+                    }
 
-                return () => clock.clearTimeout(timer);
+                    const code = push.updateOnly ? refreshAnswer : answer;
+                    tried.push({ at: clock.now(), updateOnly: push.updateOnly });
+
+                    if (code < 300) {
+                        pushes.push(push);
+                        sent.push({ at: clock.now(), phase: push.activity.phase, updateOnly: push.updateOnly });
+                    }
+
+                    return code;
+                }
             },
-            send: async (push) => {
-                if (push.pushType !== 'liveactivity') {
-                    return 204;
-                }
-
-                const code = push.updateOnly ? refreshAnswer : answer;
-                tried.push({ at: clock.now(), updateOnly: push.updateOnly });
-
-                if (code < 300) {
-                    pushes.push(push);
-                    sent.push({ at: clock.now(), phase: push.activity.phase, updateOnly: push.updateOnly });
-                }
-
-                return code;
-            }
-        });
+            clock
+        );
     });
 
     for (const value of ['running', 'needs-you'] as const) {

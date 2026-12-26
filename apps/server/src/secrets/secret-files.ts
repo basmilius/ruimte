@@ -17,9 +17,6 @@ export const SECRET_LIFETIME_MS: Readonly<Record<SecretLifetime, number | null>>
     forever: null
 };
 
-/* The lifetimes a file card offers, the default first. */
-export const SECRET_LIFETIMES: readonly SecretLifetime[] = ['day', 'threeDays', 'week', 'month', 'forever'];
-
 /* What a file without a lifetime in its name gets, as every file of a machine from before lifetimes. */
 const UNNAMED_LIFETIME_MS = DAY_MS;
 

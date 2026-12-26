@@ -27,6 +27,8 @@ let delivered: string[];
 let adapted: Array<{ chatId: string; provider: string; model: string | undefined; account: string | undefined }>;
 let adaptable: boolean;
 let projectAccounts: ProjectAccounts | undefined;
+let logged: string[];
+let heardChange: () => void;
 
 const morning: AgentRoutine = {
     id: 'morning',
@@ -90,6 +92,7 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
                     commands.push({ resolve });
                 })
         },
+        launches: { approved: async () => false, run: async () => ({ outcome: 'held' }) },
         output: {
             latest: () => null,
             byRun: () => new Map(),
@@ -100,10 +103,17 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
         machineId: 'machine',
         now: () => now,
         timeZone: () => zone,
-        onChanged: () => undefined,
-        log: () => undefined
+        onChanged: () => heardChange(),
+        log: (line) => logged.push(line)
     });
     return { routines, store, runs, approvals };
+}
+
+/* Resolves at the next change the routines report, which for a run that ended comes after its last write. */
+function nextChange(): Promise<void> {
+    return new Promise((resolve) => {
+        heardChange = resolve;
+    });
 }
 
 function owed(): RoutineRunEntry[] {
@@ -126,6 +136,8 @@ beforeEach(async () => {
     // Monday 19 Oct 2026, 08:00 in Amsterdam.
     now = zonedTime(2026, 10, 19, 8, 0, ZONE);
     zone = ZONE;
+    logged = [];
+    heardChange = () => undefined;
     started = [];
     continued = [];
     chats = new Map();
@@ -328,6 +340,19 @@ describe('the clock', () => {
         expect(runs.ofChat(second)).toMatchObject({ state: 'failed', error: 'The machine restarted during the run' });
     });
 
+    test('a restart that cannot open the chat of a run fails the run and logs why', async () => {
+        const first = await build();
+        await first.routines.save(PROJECT, 0, morning, false);
+        await first.routines.runNow(PROJECT, 'morning');
+        spyOn(chats, 'has').mockImplementation(() => {
+            throw new Error('chat-unreadable');
+        });
+        const { routines, runs } = await build();
+        await routines.start();
+        expect(runs.ofChat(started[0]!.chatId)?.state).toBe('failed');
+        expect(logged).toEqual([expect.stringContaining('chat-unreadable')]);
+    });
+
     test('a once runs at its time and owes nothing after', async () => {
         const { routines } = await build();
         const nightly: Routine = { ...morning, id: 'nightly', schedule: { kind: 'once', date: '2026-10-19', time: '22:00' } };
@@ -508,8 +533,9 @@ describe('the clock', () => {
         const result = await routines.runNow(PROJECT, 'e2e');
         expect(result.outcome).toBe('started');
         expect(runs.get(result.runId!)?.state).toBe('running');
+        const ended = nextChange();
         commands[0]!.resolve({ exitCode: 1, output: new TextEncoder().encode('1 failed') });
-        await routines.settled();
+        await ended;
         expect(delivered).toEqual([result.runId!]);
         expect(runs.get(result.runId!)?.state).toBe('failed');
     });
@@ -545,8 +571,9 @@ describe('the clock', () => {
         await routines.save(PROJECT, 0, nightly, false);
         await routines.runNow(PROJECT, 'e2e');
         const put = spyOn(runs, 'put').mockRejectedValue(new Error('ENOSPC'));
+        const ended = nextChange();
         commands[0]!.resolve({ exitCode: 0, output: new Uint8Array() });
-        await routines.settled();
+        await ended;
         expect(put).toHaveBeenCalled();
     });
 
@@ -647,6 +674,8 @@ describe('the account', () => {
 describe('approval', () => {
     test('what a person picked in the prompt is approved with it, and a routine without picks keeps its digest', () => {
         const picked = { ...morning, picked: { references: ['canvas-1'] } };
+        // As approvals on disk hold it: another digest would ask a person again for every routine they approved.
+        expect(digestOf(morning)).toBe('305cedbc6e06101bf62a37878d2b4f5d');
         expect(digestOf({ ...morning, picked: undefined })).toBe(digestOf(morning));
         expect(digestOf(picked)).not.toBe(digestOf(morning));
         expect(digestOf({ ...morning, picked: { references: ['canvas-2'] } })).not.toBe(digestOf(picked));
