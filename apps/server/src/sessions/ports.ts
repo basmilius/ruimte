@@ -23,6 +23,8 @@ const UNKNOWN: SessionPortsResult = { status: 'unknown' };
 const INTERVAL_MS = 5000;
 const VERIFY_INTERVAL_MS = 1000;
 const MAX_TREE_PROCESSES = 2048;
+/* Over the trees of all sessions together. */
+const MAX_SCAN_PROCESSES = 2048;
 const MAX_SESSIONS = 128;
 const MAX_PORTS = 128;
 
@@ -152,12 +154,7 @@ export class SessionPorts {
             const others = listed.ports.filter((entry) => entry.port !== listener.port);
             this.cache.set(session, { status: 'ready', ports: inOrder([...others, ...result.ports]) });
         }
-        if (
-            !listener.bindAddress ||
-            this.options.current(id) !== session ||
-            result?.status !== 'ready' ||
-            !result.ports.some((entry) => sameListener(entry, listener))
-        ) {
+        if (this.options.current(id) !== session || result?.status !== 'ready' || !result.ports.some((entry) => sameListener(entry, listener))) {
             throw new CodedError('session-port-unverified', 'This listener could not be verified for this session');
         }
         return { url: `http://${listener.host}:${listener.port}/`, machineId: this.options.machineId, validForMs: SESSION_PORT_VERIFY_MAX_AGE_MS };
@@ -190,11 +187,11 @@ export class SessionPorts {
                     }
                 }
             }
-            const pids = [...new Set([...trees.values()].flatMap((tree) => [...tree.keys()]))];
-            if (pids.length === 0) {
+            const pids = new Set([...trees.values()].flatMap((tree) => [...tree.keys()]));
+            if (pids.size === 0 || pids.size > MAX_SCAN_PROCESSES) {
                 return;
             }
-            const listeners = await probe.read(pids, controller.signal, target?.port);
+            const listeners = await probe.read(controller.signal, target?.port);
             const after = sampler.sample().processes;
             for (const [session, tree] of trees) {
                 const owner = this.owners.get(session);

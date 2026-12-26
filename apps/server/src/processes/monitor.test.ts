@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { FINE_POINTS, type ProcessesAlerts } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { COARSE_INTERVAL_MS, ProcessMonitor } from './monitor.ts';
+import { procOf } from './process-test-helpers.ts';
 import { type ProcessSampler, type RawProcess, type RawSample } from './sampler.ts';
 import { STUCK_THRESHOLDS } from './stuck.ts';
 import type { VolumeReading } from './volumes.ts';
@@ -9,20 +10,7 @@ import type { VolumeReading } from './volumes.ts';
 const MACHINE: RawSample['machine'] = { cores: 4, cpuBusy: 0, cpuTotal: 0, memoryUsed: 1000, memoryTotal: 4000, diskFree: null, diskTotal: null };
 
 function proc(pid: number, ppid: number, cpuNs: number, overrides: Partial<RawProcess> = {}): RawProcess {
-    return {
-        pid,
-        ppid,
-        uid: 501,
-        startTime: pid * 1000,
-        name: `p${pid}`,
-        path: null,
-        readable: true,
-        cpuNs,
-        memory: 10,
-        diskRead: 0,
-        diskWrite: 0,
-        ...overrides
-    };
+    return procOf(pid, { ppid, cpuNs, memory: 10, ...overrides });
 }
 
 class FakeSampler implements ProcessSampler {
@@ -108,18 +96,31 @@ describe('the tempo and the series', () => {
         expect(event?.event === 'processes.sample' && event.payload.fine?.cpu).toBeCloseTo(10);
     });
 
-    test('the fine series is capped and a nudge out of rhythm adds no point', () => {
+    test('a nudge out of rhythm adds no point to the fine series', () => {
         const sampler = new FakeSampler();
         const monitor = monitorWith(sampler);
-        monitor.subscribe('a', () => undefined);
         monitor.follow('a', { scope: 'ruimte', sort: 'cpu' });
+
+        for (let i = 0; i < 3; i++) {
+            sampler.advance(2000);
+            monitor.sampleNow(true);
+        }
+
+        sampler.advance(500);
+        monitor.sampleNow(false);
+        expect(monitor.follow('b', { scope: 'all', sort: 'memory' }).fine).toHaveLength(3);
+    });
+
+    test('the fine series is capped', () => {
+        const sampler = new FakeSampler();
+        const monitor = monitorWith(sampler);
+        monitor.follow('a', { scope: 'ruimte', sort: 'cpu' });
+
         for (let i = 0; i < FINE_POINTS + 20; i++) {
             sampler.advance(2000);
             monitor.sampleNow(true);
         }
-        sampler.advance(500);
-        monitor.sampleNow(false);
-        monitor.follow('b', { scope: 'all', sort: 'memory' });
+
         expect(monitor.follow('b', { scope: 'all', sort: 'memory' }).fine).toHaveLength(FINE_POINTS);
     });
 

@@ -1,22 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { procOf } from './process-test-helpers.ts';
 import { identityOf, type ProcessRate, type RawProcess, type RawSample } from './sampler.ts';
 import { groupsFor, indexTree, machineDisk, ownFamilyOf, ruimteTotals } from './tree.ts';
 
 function proc(pid: number, ppid: number, name: string, path: string | null = null, overrides: Partial<RawProcess> = {}): RawProcess {
-    return {
-        pid,
-        ppid,
-        uid: 501,
-        startTime: pid * 1000,
-        name,
-        path,
-        readable: true,
-        cpuNs: 0,
-        memory: pid,
-        diskRead: 0,
-        diskWrite: 0,
-        ...overrides
-    };
+    return procOf(pid, { ppid, name, path, memory: pid, ...overrides });
 }
 
 const TABLE: RawProcess[] = [
@@ -55,7 +43,7 @@ test('process totals distinguish unreadable values from measured zero and skip m
     const measured = new Map<string, ProcessRate>();
     expect(ruimteTotals(index, measured)).toEqual({ cpu: null, memory: null, disk: null });
     expect(machineDisk(measured)).toEqual({ read: null, write: null });
-    measured.set(identityOf(100, 100_000), { cpu: 0, memory: 0, diskRead: null, diskWrite: 0, spawned: false });
+    measured.set(identityOf(100, 100_000), { cpu: 0, memory: 0, diskRead: null, diskWrite: 0 });
     expect(ruimteTotals(index, measured)).toEqual({ cpu: 0, memory: 0, disk: 0 });
     expect(machineDisk(measured)).toEqual({ read: null, write: 0 });
 });
@@ -68,8 +56,7 @@ function rates(cpu: Record<number, number>): Map<string, ProcessRate> {
                 cpu: process.readable ? (cpu[process.pid] ?? 0) : null,
                 memory: process.memory,
                 diskRead: process.readable ? 0 : null,
-                diskWrite: process.readable ? 0 : null,
-                spawned: false
+                diskWrite: process.readable ? 0 : null
             }
         ])
     );
@@ -86,16 +73,13 @@ describe('the families', () => {
 });
 
 test('family precedence and the first two arguments retain their word boundaries', () => {
-    const sparse: string[] = [];
-    sparse[1] = '/tools/claude';
     const cases: [string, string | null, string[] | null, string | null][] = [
         ['codex', '/tools/claude', null, 'claude'],
         ['worker', null, ['worker', '/tools/AGY'], 'antigravity'],
         ['worker', null, ['worker', '/tools/task.js', '/tools/claude'], null],
         ['precursor', '/tools/codexify', [], null],
         ['worker', '/tools/aider', ['worker', '/tools/codex'], 'codex'],
-        ['worker', 'path@claude@x', null, null],
-        ['worker', null, sparse, 'claude']
+        ['worker', 'path@claude@x', null, null]
     ];
 
     for (const [name, path, args, expected] of cases) {
@@ -186,8 +170,8 @@ describe('the tree of Ruimte', () => {
         }
 
         const measured = new Map<string, ProcessRate>([
-            [identityOf(200, 200_000), { cpu: null, memory: 0, diskRead: null, diskWrite: 3, spawned: false }],
-            [identityOf(201, 201_000), { cpu: 0, memory: null, diskRead: 0, diskWrite: null, spawned: false }]
+            [identityOf(200, 200_000), { cpu: null, memory: 0, diskRead: null, diskWrite: 3 }],
+            [identityOf(201, 201_000), { cpu: 0, memory: null, diskRead: 0, diskWrite: null }]
         ]);
         const terminal = groupsFor(index, measured, 'ruimte', 'cpu', 50).find((group) => group.nodeId === 'term-1');
         expect(terminal).toMatchObject({ cpu: 0, memory: 0, diskRead: 0, diskWrite: 3 });

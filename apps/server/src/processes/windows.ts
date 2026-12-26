@@ -1,4 +1,4 @@
-import { dlopen, FFIType, ptr } from 'bun:ffi';
+import { dlopen, FFIType, ptr, type Pointer } from 'bun:ffi';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import type { ListenerProbe, TcpListener } from './listeners.ts';
 import { diskSpace, identityOf, parseEnvironment, type CommandLine, type ProcessSampler, type RawProcess, type RawSample } from './sampler.ts';
@@ -362,67 +362,67 @@ export class WindowsSampler implements ProcessSampler {
         return found ?? { path: null, own: false, consoleHost: null };
     }
 
-    private withHandle<T>(pid: number, access: number, read: (handle: number) => T | null): T | null {
+    private withHandle<T>(pid: number, access: number, read: (handle: Pointer | bigint) => T | null): T | null {
         const handle = this.kernel.symbols.OpenProcess(access, 0, pid);
         if (handle === null) {
             return null;
         }
         try {
-            return read(handle as unknown as number);
+            return read(handle);
         } finally {
             this.kernel.symbols.CloseHandle(handle);
         }
     }
 
-    private pathOf(handle: number): string | null {
+    private pathOf(handle: Pointer | bigint): string | null {
         const size = new Uint32Array([this.pathBuffer.byteLength / 2]);
-        if (this.kernel.symbols.QueryFullProcessImageNameW(handle as never, 0, ptr(this.pathBuffer), ptr(size)) === 0) {
+        if (this.kernel.symbols.QueryFullProcessImageNameW(handle, 0, ptr(this.pathBuffer), ptr(size)) === 0) {
             return null;
         }
         return Buffer.from(this.pathBuffer.buffer, 0, size[0]! * 2).toString('utf16le');
     }
 
     /* The token's user as text, comparable within one run; null when the token refuses, as an elevated process does. */
-    private sidOf(handle: number): string | null {
+    private sidOf(handle: Pointer | bigint): string | null {
         const out = new BigUint64Array(1);
-        if (this.advapi.symbols.OpenProcessToken(handle as never, TOKEN_QUERY, ptr(out)) === 0) {
+        if (this.advapi.symbols.OpenProcessToken(handle, TOKEN_QUERY, ptr(out)) === 0) {
             return null;
         }
-        const token = Number(out[0]!);
+        const token = Number(out[0]!) as Pointer;
         try {
             const size = new Uint32Array(1);
-            if (this.advapi.symbols.GetTokenInformation(token as never, TOKEN_USER, ptr(this.tokenBuffer), this.tokenBuffer.byteLength, ptr(size)) === 0) {
+            if (this.advapi.symbols.GetTokenInformation(token, TOKEN_USER, ptr(this.tokenBuffer), this.tokenBuffer.byteLength, ptr(size)) === 0) {
                 return null;
             }
             return sidTextOf(this.tokenBuffer, ptr(this.tokenBuffer));
         } finally {
-            this.kernel.symbols.CloseHandle(token as never);
+            this.kernel.symbols.CloseHandle(token);
         }
     }
 
     /* The pid of the console host, with two flag bits below it; null without a console. */
-    private consoleHostOf(handle: number): number | null {
+    private consoleHostOf(handle: Pointer | bigint): number | null {
         const value = new BigUint64Array(1);
-        if (this.nt.symbols.NtQueryInformationProcess(handle as never, PROCESS_CONSOLE_HOST_PROCESS, ptr(value), 8, null) !== 0 || value[0] === 0n) {
+        if (this.nt.symbols.NtQueryInformationProcess(handle, PROCESS_CONSOLE_HOST_PROCESS, ptr(value), 8, null) !== 0 || value[0] === 0n) {
             return null;
         }
         return Number(value[0]! & ~3n);
     }
 
-    private commandLineText(handle: number): string | null {
+    private commandLineText(handle: Pointer | bigint): string | null {
         // A command line is at most 32767 UTF-16 units, behind the string's own header.
         const buffer = new Uint8Array(65536 + 16);
         const size = new Uint32Array(1);
-        if (this.nt.symbols.NtQueryInformationProcess(handle as never, PROCESS_COMMAND_LINE_INFORMATION, ptr(buffer), buffer.byteLength, ptr(size)) !== 0) {
+        if (this.nt.symbols.NtQueryInformationProcess(handle, PROCESS_COMMAND_LINE_INFORMATION, ptr(buffer), buffer.byteLength, ptr(size)) !== 0) {
             return null;
         }
         return unicodeString(buffer, new DataView(buffer.buffer), 0, ptr(buffer));
     }
 
     /* From the process's own memory: Windows has no call for another process's environment. Empty when it refuses. */
-    private environmentOf(handle: number): Record<string, string> {
+    private environmentOf(handle: Pointer | bigint): Record<string, string> {
         const basic = new BigUint64Array(6);
-        if (this.nt.symbols.NtQueryInformationProcess(handle as never, PROCESS_BASIC_INFORMATION, ptr(basic), basic.byteLength, null) !== 0) {
+        if (this.nt.symbols.NtQueryInformationProcess(handle, PROCESS_BASIC_INFORMATION, ptr(basic), basic.byteLength, null) !== 0) {
             return {};
         }
         const peb = basic[1]!;
@@ -436,15 +436,15 @@ export class WindowsSampler implements ProcessSampler {
             return {};
         }
         const block = new Uint8Array(Number(size));
-        if (this.kernel.symbols.ReadProcessMemory(handle as never, address, ptr(block), size, null) === 0) {
+        if (this.kernel.symbols.ReadProcessMemory(handle, address, ptr(block), size, null) === 0) {
             return {};
         }
         return parseEnvironment(parseEnvironmentBlock(block));
     }
 
-    private readPointer(handle: number, address: bigint): bigint | null {
+    private readPointer(handle: Pointer | bigint, address: bigint): bigint | null {
         const value = new BigUint64Array(1);
-        return this.kernel.symbols.ReadProcessMemory(handle as never, address, ptr(value), 8n, null) === 0 ? null : value[0]!;
+        return this.kernel.symbols.ReadProcessMemory(handle, address, ptr(value), 8n, null) === 0 ? null : value[0]!;
     }
 }
 
@@ -468,10 +468,7 @@ export class WindowsListenerProbe implements ListenerProbe {
         GetExtendedTcpTable: { args: [FFIType.ptr, FFIType.ptr, FFIType.i32, FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.u32 }
     });
 
-    async read(pids: number[], signal: AbortSignal, port?: number): Promise<TcpListener[]> {
-        if (pids.length === 0 || pids.length > 2048) {
-            throw new Error('Listener scan exceeds its process budget');
-        }
+    async read(signal: AbortSignal, port?: number): Promise<TcpListener[]> {
         signal.throwIfAborted();
         // Every owner of the destination, including processes outside the session tree, as on macOS.
         const listeners = [...parseTcpTable(this.table(AF_INET), 'ipv4'), ...parseTcpTable(this.table(AF_INET6), 'ipv6')];

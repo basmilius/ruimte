@@ -7,7 +7,7 @@ import type { AgentStatus, ProcessAlert, ProcessAlertKind } from '@ruimte/contra
  * button; nothing here kills anything, and a measurement that failed never raises a warning.
  */
 
-/* Starting values from the report, not yet calibrated on real sessions; they live here and nowhere else. */
+/* Starting values, not yet calibrated on real sessions with `scripts/calibrate-processes.ts`; they live here and nowhere else. */
 export const STUCK_THRESHOLDS = {
     /* Running by the hooks, no hook event for this long. */
     silentAfterMs: 10 * 60_000,
