@@ -141,7 +141,7 @@ final class MachineEndpoint {
         events: [
             .apply(.endpointChanged, raw: { [weak self] value in self?.merge(value) }),
             .apply(.endpointUpdateChanged, as: EndpointUpdateChangedEvent.self) { [weak self] event in
-                self?.update = event.update
+                self?.follow(event.update)
             },
         ],
         connection: { [weak self] connected in self?.connectionChanged(connected) },
@@ -206,8 +206,9 @@ final class MachineEndpoint {
     }
 
     private func connectionChanged(_ connected: Bool) {
+        // The client says at once how the link stands, also for a machine that has been off for days.
+        if connected || self.connected { remember() }
         self.connected = connected
-        remember()
         latency = nil
         if connected, install == .started { install = .idle }
     }
@@ -223,9 +224,15 @@ final class MachineEndpoint {
         apply(next)
     }
 
+    private func follow(_ update: EndpointUpdate?) {
+        self.update = update
+        // The app gives up on the install once the update fails, so the machine does not go away.
+        if install == .started, update?.status == "error" { install = .idle }
+    }
+
     private func apply(_ next: EndpointInfo) {
         info = next
-        update = next.update
+        follow(next.update)
         keepAwake = Self.keepAwake(in: next)
         closedLid = Self.closedLid(in: next)
         learnedLan(LanDoorAddress(next.lan.present))
@@ -241,10 +248,11 @@ final class MachineEndpoint {
         return try? JSONValue.object(fields).decoded(as: EndpointInfo.self)
     }
 
-    /// An event leaves out what it does not change, and never carries whether keep awake is available or the update.
+    /// An event leaves out what it does not change, and never carries whether keep awake is available or the update,
+    /// which may have moved on since `info` was read.
     private func merge(_ value: JSONValue) {
         guard let info, var changes = value.objectValue else { return }
-        changes["update"] = nil
+        changes["update"] = update.flatMap { try? JSONValue(encoding: $0) }
         guard let merged = Self.patched(info, with: changes) else { return }
         apply(merged)
     }

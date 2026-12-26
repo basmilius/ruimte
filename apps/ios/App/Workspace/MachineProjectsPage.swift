@@ -9,6 +9,8 @@ final class MachineProjectList {
     private(set) var projects: [ProjectSummary] = []
     let work = RemotePageState()
     @ObservationIgnored private let session: SharedMachineSession
+    /// Whether the machine or the copy on the phone said what there is, which may be nothing.
+    @ObservationIgnored private var loaded = false
     // A machine that takes `project.watch` says when a project it does not hold changed on disk; the summary events
     // only cover the projects some client holds.
     @ObservationIgnored private lazy var live = LiveResource(
@@ -19,6 +21,7 @@ final class MachineProjectList {
         self.session = session
         if let data = UserDefaults.standard.data(forKey: cacheKey), let cached = try? JSONValue.decode(data) {
             projects = (cached.arrayValue ?? []).compactMap { try? $0.decoded(as: ProjectSummary.self) }
+            loaded = true
         }
     }
 
@@ -28,14 +31,19 @@ final class MachineProjectList {
     var listed: [ProjectSummary] { projects.filter { !$0.isChats } }
     var chats: ProjectSummary? { projects.first(where: \.isChats) }
 
-    func follow() { live.start() }
+    // A push from the machine's page to its projects leaves one page before the next appears.
+    @ObservationIgnored private lazy var viewers = LiveHolds(
+        graceMilliseconds: 2_000, began: { [weak self] in self?.live.start() },
+        ended: { [weak self] in self?.live.stop() })
 
-    func unfollow() { live.stop() }
+    func follow() { viewers.retain() }
+
+    func unfollow() { viewers.release() }
 
     func load() async {
         guard session.connected else { return }
         let connection = session.generation
-        await work.read(loaded: false) { stillTheLatest in
+        await work.read(loaded: loaded) { stillTheLatest in
             let result = try await session.rpc.request(.projectList)
             try stillTheLatest()
             // An answer for a link that has since been rebuilt says nothing about the one on screen now.
@@ -43,6 +51,7 @@ final class MachineProjectList {
             projects = try result.decoded(as: ProjectListResult.self).projects.sorted {
                 $0.lastOpenedAt > $1.lastOpenedAt
             }
+            loaded = true
             if let data = try? JSONEncoder().encode(projects) { UserDefaults.standard.set(data, forKey: cacheKey) }
         }
     }
@@ -121,6 +130,8 @@ struct MachineProjectsPage: View {
                     .disabled(!session.connected)
             }
         }
+        .onAppear { list.follow() }
+        .onDisappear { list.unfollow() }
         .refreshable { await list.load() }
         .mobileSheet(isPresented: $newChat) {
             NewChatSheet(session: session) { place in

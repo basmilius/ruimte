@@ -153,7 +153,6 @@ struct MachinePage: View {
         }
         .task {
             if lease == nil { lease = MachineNavigationLease(session) }
-            projects.follow()
         }
         .task(id: session.generation) {
             guard session.connected else { return }
@@ -162,7 +161,6 @@ struct MachinePage: View {
         .task(id: session.connected) {
             if session.connected { await endpoint.followLatency() }
         }
-        .onDisappear { projects.unfollow() }
         .refreshable {
             await endpoint.refresh()
             await projects.load()
@@ -206,8 +204,12 @@ struct MachinePage: View {
         .onAppear {
             AppUsage.screen(.screenMachine)
             newClients.start()
+            projects.follow()
         }
-        .onDisappear { newClients.stop() }
+        .onDisappear {
+            newClients.stop()
+            projects.unfollow()
+        }
     }
 
     private func remove() async {

@@ -64,6 +64,8 @@ struct MachineDevicesPage: View {
         .task(id: session.connected) {
             if session.connected && session.endpoint.streamingAllowed { await devices.watch() }
         }
+        .onAppear { projects.follow() }
+        .onDisappear { projects.unfollow() }
         .refreshable { await devices.load() }
         .mobileSheet(isPresented: Binding(get: { previewing != nil }, set: { if !$0 { previewing = nil } })) {
             preview

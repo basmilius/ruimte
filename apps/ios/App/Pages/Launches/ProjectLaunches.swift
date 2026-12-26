@@ -32,7 +32,17 @@ enum LaunchesText {
     private(set) var connected = false
     /// The launch cards of every project this phone has open; nil until the machine told them.
     private(set) var approvals: [LaunchApproval]?
-    var problem: String?
+    /// Why the launches could not be read, until a read works again.
+    private var readProblem: String?
+    private var actionProblem: String?
+    /// Why the last action failed, else why the launches could not be read.
+    var problem: String? {
+        get { actionProblem ?? readProblem }
+        set {
+            actionProblem = newValue
+            readProblem = nil
+        }
+    }
     var ask: LaunchAsk?
     // What changed while the link was down was pushed to nobody, so every link reads again.
     @ObservationIgnored private lazy var live = LiveResource(
@@ -50,6 +60,9 @@ enum LaunchesText {
         ],
         connection: { [weak self] available in self?.connected = available },
         read: { [weak self] in await self?.load() })
+    // A push from the list to a launch's output leaves one page before the next appears.
+    @ObservationIgnored private lazy var viewers = LiveHolds(
+        graceMilliseconds: 2_000, began: { [weak self] in self?.start() }, ended: { [weak self] in self?.stop() })
 
     init(client: any MachineRequesting, projectID: String, folder: String) {
         self.client = client
@@ -77,6 +90,11 @@ enum LaunchesText {
 
     func name(_ launchID: String) -> String { document?.launch(launchID)?.name ?? launchID }
 
+    /// A page of the launches came on screen. The machine is followed until the last one went.
+    func appear() { viewers.retain() }
+
+    func disappear() { viewers.release() }
+
     func start() { live.start() }
 
     func stop() { live.stop() }
@@ -84,10 +102,11 @@ enum LaunchesText {
     func load() async {
         do {
             document = try await readDocument()
+            readProblem = nil
         } catch is CancellationError {
             return
         } catch {
-            problem = error.localizedDescription
+            readProblem = error.localizedDescription
             return
         }
         if let list = try? await client.request(.launchList).decoded(as: LaunchListResult.self) {

@@ -249,6 +249,24 @@ final class LaunchEditingTests: XCTestCase {
         XCTAssertTrue(machine.handlers.values.allSatisfy(\.isEmpty))
     }
 
+    func testTheMachineIsFollowedFromTheListIntoTheOutputOfALaunch() {
+        let machine = LaunchMachine()
+        let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
+        defer { store.stop() }
+        store.appear()
+        machine.emit(
+            .launchesChanged,
+            .object(["projectId": .string("p1"), "document": document([launch("x")], approved: ["x"])]))
+        store.disappear()
+        store.appear()
+        machine.emit(.launchStatus, status("x", state: "running"))
+        XCTAssertEqual(store.views["x"]?.phase, .running, "The output page came after the list went")
+        store.appear()
+        store.disappear()
+        machine.emit(.launchStatus, status("x", state: "exited", exit: 1))
+        XCTAssertEqual(store.views["x"]?.phase, .failed, "The list went after the output page came")
+    }
+
     func testAHeldStartAsksAndOnlyTheAnswerApproves() async {
         let machine = LaunchMachine()
         let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
@@ -374,6 +392,32 @@ final class LaunchEditingTests: XCTestCase {
         await store.load()
         XCTAssertNil(store.document)
         XCTAssertEqual(store.problem, "forbidden")
+
+        machine.refusal = nil
+        await store.load()
+        XCTAssertNil(store.problem, "A read that works clears the error of the one before")
+        machine.refusal = "forbidden"
+        await store.stop("web")
+        machine.refusal = nil
+        await store.load()
+        XCTAssertNotNil(store.problem, "A read says nothing about an action that failed")
+    }
+
+    func testStartingOverOnALaunchDeletedElsewhereSaysItIsGone() async {
+        let machine = LaunchMachine()
+        let store = ProjectLaunches(client: machine, projectID: "p1", folder: "/p")
+        await store.load()
+        let editor = LaunchEditorModel(store: store, launchID: "api")
+        machine.refusal = "rev-conflict"
+        let conflicted = await editor.save()
+        XCTAssertFalse(conflicted)
+        XCTAssertFalse(editor.isGone)
+        machine.refusal = nil
+        machine.read = document([launch("web")], approved: [], rev: 9)
+        await store.load()
+        editor.startOver()
+        XCTAssertTrue(editor.isGone)
+        XCTAssertFalse(editor.isNew)
     }
 
     func testAnEditorSavesAgainstTheRevItReadAndStartsOverAfterAConflict() async {

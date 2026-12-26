@@ -246,7 +246,17 @@ enum GitWorktreeText {
     let repo: String
     private(set) var worktrees: [GitWorktree] = []
     private(set) var loaded = false
-    var problem: String?
+    /// Why the list could not be read, until a read works again.
+    private var listProblem: String?
+    private var actionProblem: String?
+    /// Why the last action failed, else why the list could not be read.
+    var problem: String? {
+        get { actionProblem ?? listProblem }
+        set {
+            actionProblem = newValue
+            listProblem = nil
+        }
+    }
     var note: String?
     var busy = false
     var progress: String?
@@ -284,10 +294,11 @@ enum GitWorktreeText {
                 .gitWorktreeList, payload: .object(["repo": .string(repo), "inspect": .bool(true)])
             ).decoded(as: WorktreeListResult.self)
             worktrees = answer.worktrees
+            listProblem = nil
         } catch is CancellationError {
             return
         } catch {
-            problem = error.localizedDescription
+            listProblem = error.localizedDescription
         }
         loaded = true
     }

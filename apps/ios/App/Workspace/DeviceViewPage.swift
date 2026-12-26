@@ -137,7 +137,7 @@ final class DeviceViewModel {
             } else {
                 frames.reset()
                 opened = nil
-                if frame != nil || phase == .streaming { phase = .offline }
+                if frame != nil || phase == .streaming || phase == .starting { phase = .offline }
             }
         }, read: { [weak self] in await self?.refresh() })
     @ObservationIgnored private var opened: [String: JSONValue]?
@@ -194,10 +194,16 @@ final class DeviceViewModel {
             self.device = try await client.request(.deviceBoot, payload: .object(DeviceView.target(device)))
                 .decoded(as: DeviceInfo.self)
             phase = .starting
-            await refresh()
+            await live.refresh()
         } catch {
-            phase = .failed(error.localizedDescription)
+            fail(error)
         }
+    }
+
+    /// A change that ended with the link, or after the page left, is no failure to try again: the next link reads
+    /// where the device stands.
+    private func fail(_ error: Error) {
+        phase = live.isConnected ? .failed(error.localizedDescription) : .offline
     }
 
     func shutdown() async {
@@ -209,7 +215,7 @@ final class DeviceViewModel {
             frame = nil
             phase = .stopped
         } catch {
-            phase = .failed(error.localizedDescription)
+            fail(error)
         }
     }
 
@@ -261,9 +267,9 @@ final class DeviceViewModel {
                 _ = try await client.request(.deviceBoot, payload: .object(DeviceView.target(device)))
             }
             phase = .finding
-            await refresh()
+            await live.refresh()
         } catch {
-            phase = .failed(error.localizedDescription)
+            fail(error)
         }
     }
     func rotate(left: Bool) {
@@ -333,14 +339,21 @@ final class DeviceViewModel {
         payload["stream"] = .string("events")
         payload["formats"] = .array([.string("jpeg")])
         do {
-            let info = try await client.request(.deviceOpen, payload: .object(payload))
-                .decoded(as: DeviceOpenResult.self)
+            // The machine opens the stream even when the view leaves first, so its answer is awaited to detach it.
+            let info = try await withTaskCancellationShield {
+                try await client.request(.deviceOpen, payload: .object(payload)).decoded(as: DeviceOpenResult.self)
+            }
             let opened = DeviceInfo(info)
             self.opened = DeviceView.target(opened)
+            if Task.isCancelled, !live.isStarted {
+                detach()
+                return
+            }
             self.device = opened
             lastSequence = -1
             phase = .streaming
         } catch {
+            guard !Task.isCancelled else { return }
             phase = DeviceView.phase(forOpenError: error)
         }
     }

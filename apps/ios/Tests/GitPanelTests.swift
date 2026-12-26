@@ -130,6 +130,34 @@ final class GitPanelTests: XCTestCase {
         XCTAssertNotEqual(GitPanel.historyTime(at[1], now: now, calendar: calendar), "20h")
     }
 
+    func testALineThatStartsLikeAFileHeaderIsStillAChange() {
+        let lines = GitPatch.lines(
+            """
+            diff --git a/q.sql b/q.sql
+            index 1111111..2222222 100644
+            --- a/q.sql
+            +++ b/q.sql
+            @@ -1,3 +1,3 @@
+             select 1;
+            --- old comment
+            +++count;
+             select 2;
+
+            """)
+        XCTAssertEqual(lines.map(\.kind), [.meta, .meta, .meta, .meta, .hunk, .context, .removed, .added, .context])
+        XCTAssertEqual(lines[6], GitPatchLine(kind: .removed, text: "-- old comment", old: 2))
+        XCTAssertEqual(lines[7], GitPatchLine(kind: .added, text: "++count;", new: 2))
+        XCTAssertEqual(lines[8], GitPatchLine(kind: .context, text: "select 2;", old: 3, new: 3))
+    }
+
+    func testAMissingFinalNewlineIsNoLineOfTheFile() {
+        let lines = GitPatch.lines(
+            "@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n")
+        XCTAssertEqual(
+            Array(lines.dropFirst()),
+            [GitPatchLine(kind: .removed, text: "old", old: 1), GitPatchLine(kind: .added, text: "new", new: 1)])
+    }
+
     @MainActor func testALongLineFarBelowTheVisibleRowsOfAPatchStillScrollsSideways() async throws {
         let diff = (["@@ -1,300 +1,301 @@"] + Array(repeating: " short", count: 300) + [ChatDiffViewTests.long])
             .joined(separator: "\n")

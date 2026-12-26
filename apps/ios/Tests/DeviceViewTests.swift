@@ -226,6 +226,96 @@ import UIKit
         probe.complete(3, image: nil)
     }
 
+    @Test func aPreviewLeftWhileItOpensLetsGoOfTheStreamItGets() async throws {
+        let machine = ScriptedMachine()
+        machine.hold(.deviceOpen)
+        let device = try #require(MachineDevice(Self.device().deviceInfo))
+        let preview = MachineDevicePreview(client: machine, device: device)
+        let page = Task { await preview.start() }
+        await machine.waitForRequest(.deviceOpen)
+        page.cancel()
+        preview.stop()
+        #expect(!machine.requests.contains(.deviceDetach))
+        machine.release(.deviceOpen)
+        await machine.waitForRequest(.deviceDetach)
+        await page.value
+        #expect(preview.unavailable == nil)
+        #expect(machine.sent.last?.payload["deviceId"] == .string("UDID-1"))
+    }
+
+    @Test func aPreviewOpensAgainOnEveryLinkAndDropsAnOldRefusal() async throws {
+        let machine = ScriptedMachine()
+        machine.refusals[.deviceOpen] = "device-not-booted"
+        let device = try #require(MachineDevice(Self.device().deviceInfo))
+        let preview = MachineDevicePreview(client: machine, device: device)
+        await preview.start()
+        defer { preview.stop() }
+        #expect(preview.unavailable != nil)
+        machine.refusals = [:]
+        machine.setConnected(false)
+        let reopened = NativeTaskDrain { machine.setConnected(true) }
+        await reopened.finish()
+        #expect(machine.requests == [.deviceOpen, .deviceOpen])
+        #expect(preview.unavailable == nil)
+    }
+
+    @Test func aDeviceViewLeftWhileItOpensLetsGoOfTheStreamItGets() async {
+        let machine = ScriptedMachine([
+            .deviceList: { _ in .object(["devices": .array([Self.device()])]) },
+            .deviceOpen: { _ in Self.device().setting("streamId", .string("device:1")) },
+        ])
+        machine.hold(.deviceOpen)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        model.start()
+        await machine.waitForRequest(.deviceOpen)
+        model.stop()
+        machine.release(.deviceOpen)
+        await machine.waitForRequest(.deviceDetach)
+        #expect(model.phase == .starting)
+    }
+
+    @Test func aLinkThatDropsWhileADeviceOpensOpensItAgainOnTheNextOne() async {
+        let opened: (JSONValue) throws -> JSONValue = { _ in
+            Self.device().setting("streamId", .string("device:1"))
+        }
+        let machine = ScriptedMachine([
+            .deviceList: { _ in .object(["devices": .array([Self.device()])]) },
+            .deviceOpen: { _ in throw MachineClientError.disconnected },
+        ])
+        machine.hold(.deviceOpen)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        let dropped = NativeTaskDrain { model.start() }
+        defer { model.stop() }
+        await machine.waitForRequest(.deviceOpen)
+        machine.setConnected(false)
+        machine.release(.deviceOpen)
+        await dropped.finish()
+        #expect(model.phase == .offline)
+
+        machine.answers[.deviceOpen] = opened
+        machine.setConnected(true)
+        await waitForNativeState { model.phase == .streaming }
+        #expect(model.phase == .streaming)
+    }
+
+    @Test func aDeviceThatStartsAfterItsPageLeftOpensNoStream() async {
+        let machine = ScriptedMachine([
+            .deviceList: { _ in .object(["devices": .array([Self.device(state: "shutdown")])]) },
+            .deviceBoot: { _ in Self.device() },
+        ])
+        machine.hold(.deviceBoot)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        model.start()
+        await waitForNativeState { model.phase == .stopped }
+        let boot = Task { await model.boot() }
+        await machine.waitForRequest(.deviceBoot)
+        model.stop()
+        machine.answers[.deviceList] = { _ in .object(["devices": .array([Self.device()])]) }
+        machine.release(.deviceBoot)
+        await boot.value
+        #expect(!machine.requests.contains(.deviceOpen))
+    }
+
     @Test func aDeviceViewFiltersAndCoalescesEncodedFramesAndDropsOldResultsOnReopen() async {
         let machine = DeviceMachine(devices: [Self.device()])
         let probe = FrameProbe()

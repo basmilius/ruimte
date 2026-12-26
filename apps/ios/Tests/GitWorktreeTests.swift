@@ -161,6 +161,21 @@ final class GitWorktreeTests: XCTestCase {
         XCTAssertEqual(state.problem, "main is not checked out anywhere.")
     }
 
+    @MainActor func testAListThatReadsAgainClearsItsOwnErrorAndNotThatOfAnAction() async {
+        let machine = ScriptedMachine([.gitWorktreeList: { _ in WorktreeWire.list() }])
+        machine.refusals[.gitWorktreeList] = "git-failed"
+        let state = GitWorktreesState(repo: "/repo")
+        await state.load(client: machine)
+        XCTAssertNotNil(state.problem)
+        machine.refusals = [:]
+        await state.load(client: machine)
+        XCTAssertNil(state.problem)
+
+        machine.refusals[.gitWorktreeAdd] = "git-failed"
+        await state.add(client: machine, branch: "lexer")
+        XCTAssertNotNil(state.problem)
+    }
+
     @MainActor func testAMergeThatConflictsWaitsInTheCheckoutItRanIn() async {
         let machine = WorktreeMachine()
         let state = GitWorktreesState(repo: "/repo")

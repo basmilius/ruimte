@@ -13,7 +13,15 @@ final class MachineDevicePreview {
     private(set) var unavailable: String?
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private let device: MachineDevice
-    @ObservationIgnored private var unsubscribe: (() -> Void)?
+    // The machine lets go of the stream when the link drops, so every link opens it again.
+    @ObservationIgnored private lazy var live = LiveResource(
+        client: client,
+        events: [.apply(.deviceFrame, as: DeviceFrameEvent.self) { [weak self] frame in self?.draw(frame) }],
+        connection: { [weak self] _ in
+            self?.opened = false
+            self?.lastAccepted = nil
+        },
+        read: { [weak self] in await self?.open() })
     @ObservationIgnored private let now: () -> TimeInterval
     @ObservationIgnored private let decode: DeviceFrameDecoder.Decode
     @ObservationIgnored private var lastAccepted: TimeInterval?
@@ -35,23 +43,25 @@ final class MachineDevicePreview {
     }
 
     func start() async {
-        guard unsubscribe == nil else { return }
-        lastAccepted = nil
-        let deviceID = device.deviceID
-        let backendID = device.backendID
-        unsubscribe = client.subscribe(.deviceFrame) { [weak self] payload in
-            guard let frame = try? payload.decoded(as: DeviceFrameEvent.self), frame.deviceId == deviceID,
-                frame.backendId == backendID
-            else { return }
-            self?.draw(frame)
-        }
+        guard !live.isStarted else { return }
+        live.start()
+        await live.refresh()
+    }
+
+    private func open() async {
         do {
-            _ = try await client.request(
-                .deviceOpen,
-                payload: device.target.setting("stream", .string("events")).setting(
-                    "formats", .array([.string("jpeg")])))
+            // The machine opens the stream even when the page leaves first, so its answer is awaited to detach it.
+            _ = try await withTaskCancellationShield {
+                try await client.request(
+                    .deviceOpen,
+                    payload: device.target.setting("stream", .string("events")).setting(
+                        "formats", .array([.string("jpeg")])))
+            }
+            guard live.isStarted else { return detach() }
             opened = true
+            unavailable = nil
         } catch {
+            guard live.isStarted else { return }
             if error.machineCode == .deviceFormatUnsupported {
                 unavailable = String(localized: "Open it as a view to see its screen.")
             } else {
@@ -62,17 +72,21 @@ final class MachineDevicePreview {
 
     func stop() {
         frames.reset()
-        unsubscribe?()
-        unsubscribe = nil
+        live.stop()
         guard opened else { return }
         opened = false
+        detach()
+    }
+
+    private func detach() {
         let client = client
         let target = device.target
         Task { _ = try? await client.request(.deviceDetach, payload: target) }
     }
 
     private func draw(_ frame: DeviceFrameEvent) {
-        guard unsubscribe != nil, (frame.format ?? .jpeg) == .jpeg else { return }
+        guard frame.deviceId == device.deviceID, frame.backendId == device.backendID, (frame.format ?? .jpeg) == .jpeg
+        else { return }
         let instant = now()
         guard lastAccepted.map({ instant - $0 >= Self.frameGap }) ?? true else { return }
         lastAccepted = instant

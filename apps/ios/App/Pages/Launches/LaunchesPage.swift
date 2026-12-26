@@ -66,8 +66,8 @@ struct LaunchesPage: View {
                 .disabled(store.document == nil)
             }
         }
-        .onAppear { store.start() }
-        .onDisappear { store.stop() }
+        .onAppear { store.appear() }
+        .onDisappear { store.disappear() }
         .refreshable { await store.load() }
         .task(id: store.document?.launches.map(\.id)) {
             guard let launches = store.document?.launches else { return }

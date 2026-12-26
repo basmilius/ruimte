@@ -16,7 +16,9 @@ struct GitRepositoriesPage: View {
 
     var body: some View {
         MobileList {
-            Text("This project holds \(checkouts.count) repositories. Fetch, pull and push cover all of them.").font(.callout).foregroundStyle(MobileStyle.muted)
+            Text("This project holds \(checkouts.count) repositories. Fetch, pull and push cover all of them.").font(
+                .callout
+            ).foregroundStyle(MobileStyle.muted)
             if repositories.busy {
                 GitBusyRow(text: repositories.step ?? repositories.progress ?? String(localized: "Working"))
             }
@@ -66,7 +68,8 @@ struct GitRepositoriesPage: View {
                     Text(GitPanel.repositoryState(checkout)).font(.caption)
                         .foregroundStyle(
                             checkout.failure != nil
-                                ? MobileStyle.statusError : GitPanel.diverged(checkout) ? MobileStyle.statusNeedsYou : MobileStyle.muted)
+                                ? MobileStyle.statusError
+                                : GitPanel.diverged(checkout) ? MobileStyle.statusNeedsYou : MobileStyle.muted)
                 }
                 .foregroundStyle(MobileStyle.muted).lineLimit(1)
             }
@@ -78,8 +81,6 @@ struct GitRepositoriesPage: View {
 
 extension GitRepositories {
     func pushAll(client: any MachineRequesting) async {
-        for entry in GitPanel.pushable(checkouts) {
-            await act(client: client, cwd: entry.checkout.path, kind: entry.kind)
-        }
+        await actEach(client: client, targets: GitPanel.pushable(checkouts))
     }
 }
