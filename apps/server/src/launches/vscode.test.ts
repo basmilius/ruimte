@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { shellQuote } from './detect.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { readVscodeLaunch } from './vscode.ts';
 
 const ROOT = resolve('/work/passly');

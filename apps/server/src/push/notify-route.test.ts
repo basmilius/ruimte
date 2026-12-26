@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MACHINE_NOTIFY_PATH } from '@ruimte/contracts';
+import { LOCAL_SECRET, OPTIONS } from '../testing/local-requests.ts';
 import { handleMachineNotify } from './notify-route.ts';
-
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
 
 function ask(body: unknown, authorization: string | null = `Bearer ${LOCAL_SECRET}`) {
     const alerts: Array<{ nodeId: string; text: string }> = [];

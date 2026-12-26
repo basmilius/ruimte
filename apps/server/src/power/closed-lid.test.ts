@@ -91,15 +91,15 @@ describe('the commands', () => {
         expect(validation).toBeGreaterThanOrEqual(0);
         expect(installation).toBeGreaterThanOrEqual(0);
         expect(validation).toBeLessThan(installation);
-        expect(script).toContain(`> '/etc/sudoers.d/ruimte-closed-lid-501.new'`);
-        expect(script).toContain(`/usr/sbin/chown root:wheel '/etc/sudoers.d/ruimte-closed-lid-501.new'`);
-        expect(script).toContain(`/bin/chmod 0440 '/etc/sudoers.d/ruimte-closed-lid-501.new'`);
-        expect(steps.at(-1)).toBe(`/bin/mv -f '/etc/sudoers.d/ruimte-closed-lid-501.new' '/etc/sudoers.d/ruimte-closed-lid-501'`);
+        expect(script).toContain(`> /etc/sudoers.d/ruimte-closed-lid-501.new`);
+        expect(script).toContain(`/usr/sbin/chown root:wheel /etc/sudoers.d/ruimte-closed-lid-501.new`);
+        expect(script).toContain(`/bin/chmod 0440 /etc/sudoers.d/ruimte-closed-lid-501.new`);
+        expect(steps.at(-1)).toBe(`/bin/mv -f /etc/sudoers.d/ruimte-closed-lid-501.new /etc/sudoers.d/ruimte-closed-lid-501`);
         expect(script).toContain(`'bas ALL = (root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0'`);
     });
 
     test('removing turns sleep back on before the rule goes', () => {
-        expect(removeRuleScript(501).split('\n')).toEqual(['/usr/bin/pmset -a disablesleep 0', `/bin/rm -f '/etc/sudoers.d/ruimte-closed-lid-501'`]);
+        expect(removeRuleScript(501).split('\n')).toEqual(['/usr/bin/pmset -a disablesleep 0', '/bin/rm -f /etc/sudoers.d/ruimte-closed-lid-501']);
     });
 
     test('the administrator dialog takes the script and its line as arguments, never quoted into AppleScript', () => {
@@ -122,9 +122,9 @@ describe('the commands', () => {
         expect(watchdogCommand()).toEqual([
             '/bin/sh',
             '-c',
-            `trap '' HUP INT TERM; while read -r line; do :; done; exec '/usr/bin/sudo' '-n' '/usr/bin/pmset' '-a' 'disablesleep' '0'`
+            `trap '' HUP INT TERM; while read -r line; do :; done; exec /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0`
         ]);
-        expect(watchdogCommand(['/usr/bin/touch', "/tmp/it's here"])[2]).toEndWith(`exec '/usr/bin/touch' '/tmp/it'\\''s here'`);
+        expect(watchdogCommand(['/usr/bin/touch', "/tmp/it's here"])[2]).toEndWith(`exec /usr/bin/touch '/tmp/it'\\''s here'`);
     });
 
     test('SleepDisabled is read from the system-wide settings of pmset -g', () => {

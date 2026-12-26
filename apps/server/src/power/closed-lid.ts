@@ -2,6 +2,7 @@ import { CodedError } from '@adecore/agents';
 import { CLOSED_LID_BATTERY_FLOOR } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
+import { shellQuote } from '../shell-quote.ts';
 import { keepAwakeWanted, type KeepAwakeSetting } from './keep-awake.ts';
 
 /*
@@ -86,10 +87,6 @@ export function closedLidRule(user: string): string {
         `${user} ALL = (root) NOPASSWD: ${sleepCommand(true).join(' ')}, ${sleepCommand(false).join(' ')}`,
         ''
     ].join('\n');
-}
-
-function shellQuote(value: string): string {
-    return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 /*

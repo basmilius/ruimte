@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { AgentStatus, ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { activityArea } from '../handlers/activity.ts';
-import type { ClientConnection, SessionEvent } from '../wire.ts';
+import { askOnce } from '../handlers/test-helpers.ts';
+import type { SessionEvent } from '../wire.ts';
 import { NodeActivityStore } from './node-activity.ts';
 
 const PLACES: Record<string, string> = { alpha: 'atlas', bravo: 'atlas', charlie: 'atlas' };
@@ -111,19 +112,13 @@ describe('NodeActivityStore', () => {
 });
 
 describe('the activity requests', () => {
-    const request = (type: string, payload: unknown = {}): string => JSON.stringify({ id: type, type, payload });
-
     test('touch a node, list every node and refuse a node in no project', async () => {
         const dispatcher = new Dispatcher();
         activityArea({ activity: open() }).handlers?.(dispatcher);
-        const frames: ServerFrame[] = [];
-        const client: ClientConnection = { id: 'client-1', send: (frame) => frames.push(frame) };
+        const ask = (type: string, payload: unknown = {}): Promise<ServerFrame> => askOnce(dispatcher, { id: 'client-1' }, type, payload);
 
-        await dispatcher.handle(client, request('activity.touch', { nodeId: 'alpha' }));
-        expect(frames.at(-1)).toMatchObject({ ok: true });
-        await dispatcher.handle(client, request('activity.list'));
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { activity: [{ projectId: 'atlas', nodeId: 'alpha', at: 1_000 }] } });
-        await dispatcher.handle(client, request('activity.touch', { nodeId: 'elsewhere' }));
-        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'node-not-found' } });
+        expect(await ask('activity.touch', { nodeId: 'alpha' })).toMatchObject({ ok: true });
+        expect(await ask('activity.list')).toMatchObject({ ok: true, result: { activity: [{ projectId: 'atlas', nodeId: 'alpha', at: 1_000 }] } });
+        expect(await ask('activity.touch', { nodeId: 'elsewhere' })).toMatchObject({ ok: false, error: { code: 'node-not-found' } });
     });
 });

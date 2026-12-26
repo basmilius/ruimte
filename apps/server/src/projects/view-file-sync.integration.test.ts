@@ -2,19 +2,14 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FakeWatch } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
-import { connectionOpener, socketChannel, type OpenConnection, type SocketChannel } from '../connection.ts';
+import { connectionHostOf, serveConnections } from '../connection-test-helpers.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { diagramArea } from '../handlers/diagram.ts';
 import { drawingArea } from '../handlers/drawing.ts';
-import type { ClientAccess } from '../wire.ts';
-import { DiagramStore } from './diagram-store.ts';
-import { DrawingStore } from './drawing-store.ts';
-import { projectOverlays } from './overlays.ts';
-import { projectLinks } from './project-file-test-helpers.ts';
-import { ProjectStore } from './project-store.ts';
+import { OWNER } from '../handlers/test-helpers.ts';
+import { viewFileStores } from './project-file-test-helpers.ts';
+import type { ProjectStore } from './project-store.ts';
 
 class Peer {
     readonly socket: WebSocket;
@@ -55,48 +50,23 @@ for (const kind of ['drawing', 'diagram'] as const) {
     test(`${kind} saves cross two real sockets without a writer echo`, async () => {
         const root = await mkdtemp(join(tmpdir(), 'ruimte-view-sockets-'));
         let projects: ProjectStore | undefined;
-        let server: Bun.Server<ClientAccess> | undefined;
+        let server: ReturnType<typeof serveConnections> | undefined;
         const peers: Peer[] = [];
-        const connections = new Map<unknown, { connection: OpenConnection; channel: SocketChannel }>();
         try {
             const folder = join(root, 'repo');
             await mkdir(folder);
-            const watch = new FakeWatch();
-            projects = new ProjectStore(
-                join(root, 'home'),
-                projectLinks({ viewFiles: () => [drawings, diagrams] }),
-                projectOverlays(join(root, 'home')),
-                watch
-            );
-            const drawings = new DrawingStore(projects, watch);
-            const diagrams = new DiagramStore(projects, watch);
+            const stores = viewFileStores(join(root, 'home'));
+            const { watch, drawings, diagrams } = stores;
+            projects = stores.projects;
             const projectId = (await projects.openProject({ folder })).summary.projectId;
             await projects.save(projectId, 0, { name: 'repo', color: '#353e53', views: [{ kind, id: 'view', name: 'View' }] });
             const dispatcher = new Dispatcher();
             drawingArea({ store: drawings }).handlers?.(dispatcher);
             diagramArea({ store: diagrams }).handlers?.(dispatcher);
             dispatcher.register('server.hello', () => ({ version: 'test', platform: 'test', home: root }));
-            const connect = connectionOpener(connectionHostOf(dispatcher, [{ name: 'projects', sources: [projects, drawings, diagrams] }]));
-            server = Bun.serve<ClientAccess>({
-                hostname: '127.0.0.1',
-                port: 0,
-                fetch: (request, host) =>
-                    host.upgrade(request, { data: { reachability: 'loopback', sessionId: null } }) ? undefined : new Response('', { status: 400 }),
-                websocket: {
-                    open: (socket) => {
-                        const channel = socketChannel(socket);
-                        connections.set(socket, { connection: connect(channel, socket.data), channel });
-                    },
-                    message: (socket, message) => connections.get(socket)?.connection.receive(message),
-                    close: (socket) => {
-                        connections.get(socket)?.channel.closed();
-                        connections.delete(socket);
-                    },
-                    drain: (socket) => connections.get(socket)?.channel.drained()
-                }
-            });
+            server = serveConnections(connectionHostOf(dispatcher, [{ name: 'projects', sources: [projects, drawings, diagrams] }]), OWNER);
             for (let i = 0; i < 2; i++) {
-                const socket = new WebSocket(`ws://127.0.0.1:${server.port}`);
+                const socket = new WebSocket(server.url);
                 peers.push(new Peer(socket));
                 await new Promise<void>((resolve, reject) => {
                     socket.addEventListener('open', () => resolve(), { once: true });
@@ -127,11 +97,8 @@ for (const kind of ['drawing', 'diagram'] as const) {
         } finally {
             peers.forEach((peer) => peer.socket.close());
             try {
-                await server?.stop(true);
+                await server?.stop();
             } finally {
-                for (const { channel } of connections.values()) {
-                    channel.closed();
-                }
                 projects?.closeAll();
                 await rm(root, { recursive: true, force: true });
             }

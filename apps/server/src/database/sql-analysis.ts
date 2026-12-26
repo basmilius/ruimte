@@ -103,7 +103,7 @@ export function sqlSettingsOf(input: SqlSettingsInput): ProjectSqlSettings {
         }
     }
     const settings = { ...(top ?? {}), ...(overrides.length === 0 ? {} : { overrides }) };
-    return { sql: settings, php: settings, unbound };
+    return { sql: settings, unbound };
 }
 
 interface SqlAnalysisOptions {

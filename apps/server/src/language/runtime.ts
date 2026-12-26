@@ -11,12 +11,11 @@ import { createStreamTransport, type LspTransport } from '@adecore/lsp';
  */
 export interface LanguageRuntime {
     command: string;
-    args: string[];
     env: Record<string, string>;
 }
 
 export function bunRuntime(): LanguageRuntime {
-    return { command: process.execPath, args: [], env: { BUN_BE_BUN: '1' } };
+    return { command: process.execPath, env: { BUN_BE_BUN: '1' } };
 }
 
 export interface LanguageProcessSpec {

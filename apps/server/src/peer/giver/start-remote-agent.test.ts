@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ManualClock } from '@adecore/agents/testing';
 import { MAX_RESULT_LENGTH } from '../../agent-calls/tasks.ts';
-import { projectOverlays } from '../../projects/overlays.ts';
-import { projectLinks } from '../../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../../testing/test-daemon.ts';
+import type { ProjectStore } from '../../projects/project-store.ts';
+import { bootTestDaemon, invokeTool, releasedProject, stopAll, type TestDaemon } from '../../testing/test-daemon.ts';
 import type { PeerLink } from './peer-connection.ts';
 import { leadContent } from './test-helpers.ts';
 
@@ -43,15 +38,7 @@ function fakeLink(): PeerLink {
 }
 
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-remote-agent-'));
-    home = join(root, 'home');
-    folder = join(root, 'repo');
-    await mkdir(folder, { recursive: true });
-    store = new ProjectStore(home, projectLinks(), projectOverlays(home));
-    const opened = await store.openProject({ folder });
-    projectId = opened.summary.projectId;
-    await store.save(projectId, opened.document.rev, leadContent());
-    store.release(projectId);
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-remote-agent-', leadContent()));
     clock = new ManualClock();
     open = null;
     requests = [];
@@ -70,11 +57,7 @@ beforeEach(async () => {
     });
 });
 
-afterEach(async () => {
-    await daemon.stop();
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll([daemon], store, root));
 
 function give(input: Record<string, unknown> = {}): Promise<string[]> {
     return invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Fix the lexer', prompt: 'Fix it', machine: 'Studio', ...input });
