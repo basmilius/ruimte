@@ -89,7 +89,7 @@ export function CanvasChapter({ step }: { readonly step: number }) {
             </CanvasNode>
 
             <PromptDrawer shown={waiting} width={540} inset="px-4">
-                <PromptStack title="Fix signup" status="needs-you" meta="Claude · chat · 12:05">
+                <PromptStack title="Fix signup" meta="Claude · chat · 12:05">
                     <ApprovalCard cwd="~/acme-web" command='git commit -m "fix: keep signup values"' pressed={step === 5} />
                 </PromptStack>
             </PromptDrawer>

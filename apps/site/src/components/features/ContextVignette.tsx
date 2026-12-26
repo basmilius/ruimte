@@ -1,6 +1,6 @@
 'use client';
 
-import { TerminalBody } from '../app/bodies.tsx';
+import { NoteText, TerminalBody } from '../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../app/canvas.tsx';
 import { AssistantText, ToolRow } from '../app/chat.tsx';
 import { useTimeline } from '../film/playback.ts';
@@ -27,10 +27,10 @@ function ContextScene() {
             <CanvasEdge from={NOTE} to={CHAT} shown={step >= 1} />
             <CanvasEdge from={TERMINAL} to={CHAT} shown={step >= 1} delay={0.2} />
             <CanvasNode rect={NOTE} kind="note" title="Checkout brief">
-                <div className="px-3 py-2.5 text-[14px] leading-[21px]">
+                <NoteText>
                     <p className="font-semibold">Keep the cart intact.</p>
                     <p className="mt-2">If a session expires, ask the customer to sign in and resume checkout.</p>
-                </div>
+                </NoteText>
             </CanvasNode>
             <CanvasNode rect={TERMINAL} kind="terminal" title="checkout tests">
                 <TerminalBody>

@@ -2,66 +2,15 @@
 
 import { Button, Field, Icon, Input, Pill, SectionLabel, Switch } from '@adecore/ui';
 import { MasterDetail, MasterItem, SettingsRow, SettingsSection } from '@adecore/ui/settings';
-import {
-    Bot,
-    Brain,
-    Cable,
-    CalendarCheck,
-    ChartNoAxesColumn,
-    ChevronDown,
-    CodeXml,
-    Folder,
-    HardDrive,
-    Info,
-    Keyboard,
-    LayoutGrid,
-    Mic,
-    Puzzle,
-    Search,
-    Server,
-    Settings,
-    SquareTerminal,
-    Store,
-    X,
-    type LucideIcon
-} from 'lucide-react';
+import { CalendarCheck, ChevronDown, HardDrive, Store, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Scaled } from '../../film/Stage.tsx';
+import { SettingsNavigation } from '../guide/SettingsFrame.tsx';
 
 const WIDTH = 1040;
 const HEIGHT = 640;
 const FIELDS_HEIGHT = 840;
 const COLOR = '#0891b2';
-
-const NAV: readonly { readonly label: string | null; readonly items: readonly (readonly [LucideIcon, string])[] }[] = [
-    {
-        label: null,
-        items: [
-            [Settings, 'General'],
-            [Keyboard, 'Keyboard']
-        ]
-    },
-    {
-        label: 'Workspace',
-        items: [
-            [LayoutGrid, 'Views'],
-            [CodeXml, 'Editor'],
-            [SquareTerminal, 'Terminal'],
-            [Folder, 'Files and Git'],
-            [Cable, 'Tunnels'],
-            [Puzzle, 'Extensions']
-        ]
-    },
-    {
-        label: 'AI',
-        items: [
-            [Brain, 'Providers'],
-            [Bot, 'Agents'],
-            [Mic, 'Voice'],
-            [ChartNoAxesColumn, 'Usage']
-        ]
-    }
-];
 
 const PERMISSIONS = [
     ['chats.read', 'Reads your chats to summarize them'],
@@ -72,39 +21,7 @@ const PERMISSIONS = [
 function SettingsWindow({ children }: { readonly children: ReactNode }) {
     return (
         <div className="absolute inset-0 flex overflow-hidden rounded-[14px] border border-border bg-surface-raised text-text shadow-float">
-            <div className="flex w-58 shrink-0 flex-col gap-3.5 border-r border-border bg-surface px-3 py-4">
-                <span className="px-2.5 pt-1 text-base font-semibold">Settings</span>
-                <span className="field relative flex items-center pl-8 text-xs text-text-faint">
-                    <Icon icon={Search} size={14} className="absolute left-2.5" />
-                    Search
-                </span>
-                <div className="flex flex-col gap-3.5">
-                    {NAV.map((group) => (
-                        <div key={group.label ?? 'first'} className="flex flex-col gap-0.5">
-                            {group.label !== null && <span className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-text-faint">{group.label}</span>}
-                            {group.items.map(([glyph, label]) => (
-                                <span
-                                    key={label}
-                                    className={`flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm ${label === 'Extensions' ? 'bg-surface-active text-text' : 'text-text-muted'}`}
-                                >
-                                    <Icon icon={glyph} size={16} className="shrink-0 text-text-faint" />
-                                    {label}
-                                </span>
-                            ))}
-                        </div>
-                    ))}
-                </div>
-                <div className="mt-auto flex flex-col gap-0.5">
-                    <span className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm text-text-muted">
-                        <Icon icon={Info} size={16} className="shrink-0 text-text-faint" />
-                        About
-                    </span>
-                    <span className="flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm text-text-muted">
-                        <Icon icon={Server} size={16} className="shrink-0 text-text-faint" />
-                        Account
-                    </span>
-                </div>
-            </div>
+            <SettingsNavigation active="Extensions" />
             <div className="flex min-w-0 grow flex-col">
                 <div className="flex items-start gap-4 px-8 pt-5.5 pb-4.5">
                     <div className="min-w-0 grow">

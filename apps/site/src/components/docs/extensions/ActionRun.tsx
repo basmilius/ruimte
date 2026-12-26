@@ -2,13 +2,13 @@
 
 import { Spinner } from '@adecore/ui';
 import { Sparkles } from 'lucide-react';
-import { TerminalBody } from '../../app/bodies.tsx';
+import { NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
 import { WindowBar } from '../../app/chrome.tsx';
 import { Button } from '../../app/primitives.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
-import { NoteText, SceneFrame, SelectionBar } from './parts.tsx';
+import { SceneFrame, SelectionBar } from './parts.tsx';
 
 const STEPS = [1600, 2400, 3600] as const;
 const NOTE = { x: 48, y: 72, w: 260, h: 140 };
