@@ -4,7 +4,7 @@
  */
 export type MachineMode = 'local' | 'none' | 'ask';
 
-export interface MachineWorkCount {
+interface MachineWorkCount {
     terminals: number;
     agents: number;
 }
