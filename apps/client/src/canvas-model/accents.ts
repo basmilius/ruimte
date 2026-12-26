@@ -83,7 +83,7 @@ const PAPER_CLASSES: Record<NotePaper, string> = {
 export function notePaperFill(paper: NotePaper | null): string {
     const color = accentColor(paper ?? 'yellow');
 
-    return color === undefined ? 'var(--paper-neutral)' : `color-mix(in srgb, ${color} 20%, var(--surface-raised))`;
+    return color === undefined ? 'var(--paper-neutral)' : accentShades(color).header;
 }
 
 export function notePaperClass(paper: NotePaper | null): string {

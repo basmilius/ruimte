@@ -1,4 +1,4 @@
-import type { Rect } from '@/canvas-model/math';
+import { intersects, type Rect } from '@/canvas-model/math';
 
 /* A node standing on a page, as the shape the page has to leave open for it. */
 export interface PageHole extends Rect {
@@ -11,10 +11,6 @@ interface Corners {
     tr: number;
     br: number;
     bl: number;
-}
-
-function overlaps(first: Rect, second: Rect): boolean {
-    return first.x < second.x + second.w && second.x < first.x + first.w && first.y < second.y + second.h && second.y < first.y + first.h;
 }
 
 /*
@@ -66,7 +62,7 @@ function roundedPath(rect: Rect, corners: Corners): string {
 function groupsOf(holes: readonly Rect[]): Rect[][] {
     const groups: Rect[][] = [];
     for (const hole of holes) {
-        const touching = groups.filter((group) => group.some((other) => overlaps(hole, other)));
+        const touching = groups.filter((group) => group.some((other) => intersects(hole, other)));
         for (const group of touching) {
             groups.splice(groups.indexOf(group), 1);
         }
