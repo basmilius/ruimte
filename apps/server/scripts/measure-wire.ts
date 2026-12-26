@@ -9,7 +9,7 @@ import { projectOverlays } from '../src/projects/overlays.ts';
 import { projectLinks } from '../src/projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../src/projects/project-store.ts';
 import { directChannel, fromWerift, type DirectChannel, type RawDataChannel } from '../src/pulsar/data-channel.ts';
-import { median, pause } from './measure-helpers.ts';
+import { median } from './measure-helpers.ts';
 
 /*
  * What a remote client's frames cost on a direct channel, as text and deflated. A real daemon in a
@@ -19,8 +19,9 @@ import { median, pause } from './measure-helpers.ts';
  *
  *   bun apps/server/scripts/measure-wire.ts <repository> [chats folder, default ~/.ruimte/chats] > wire.json
  *
- * The chats never leave memory and the home is removed afterwards. The daemon gets a PATH without agent
- * CLIs and a HOME of its own, so no agent starts and no setting of this machine is touched.
+ * Copies of the chats stand in that home, under the temp directory, until the run ends and removes it. No
+ * text of a chat ends up in the output. The daemon gets a PATH without agent CLIs and a HOME of its own, so
+ * no agent starts and no setting of this machine is touched.
  */
 
 const CHAT_COUNT = 12;
@@ -120,7 +121,7 @@ async function captureIn(root: string, repository: string, chatSource: string): 
     try {
         let secret: string | null = null;
         for (let attempt = 0; attempt < 100 && secret === null; attempt++) {
-            await pause(200);
+            await Bun.sleep(200);
             secret = await readLocalSecret(home);
         }
         let socket: WebSocket | null = null;
@@ -133,7 +134,7 @@ async function captureIn(root: string, repository: string, chatSource: string): 
                 candidate.onerror = () => resolve(null);
             });
             if (socket === null) {
-                await pause(200);
+                await Bun.sleep(200);
             }
         }
         if (socket === null) {
@@ -194,7 +195,7 @@ async function captureIn(root: string, repository: string, chatSource: string): 
         await request('session.attach', { sessionId: 'term-1', cols: 120, rows: 40 });
         for (const command of ['git log --stat -n 40 | cat', 'ls -la apps/server/src', 'cat apps/server/README.md']) {
             await request('session.write', { sessionId: 'term-1', data: `${command}\r` });
-            await pause(1_500);
+            await Bun.sleep(1_500);
         }
         await request('session.detach', { sessionId: 'term-1' });
         await request('session.attach', { sessionId: 'term-1', cols: 120, rows: 40 });

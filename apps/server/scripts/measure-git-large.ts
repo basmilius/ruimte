@@ -9,7 +9,7 @@ import { runGit } from '../src/git/run.ts';
 import { GitStatusWatcher } from '../src/git/status-watcher.ts';
 import { readStatusAt } from '../src/git/status.ts';
 import { gitIn } from '../src/git/test-repo.ts';
-import { median } from './measure-helpers.ts';
+import { median, recordGitSpawns } from './measure-helpers.ts';
 
 /*
  * The git reads of the panel and the files tree in a large repository: a status after every file's
@@ -25,38 +25,23 @@ const WIDE_FOLDER_FILES = 1_500;
 const CHANGED = Number(process.argv[4] ?? 40);
 const RUNS = 7;
 
-const spawn = Bun.spawn;
-let counting = false;
-let spawned = 0;
-
-Object.assign(Bun, {
-    spawn: (...args: Parameters<typeof Bun.spawn>) => {
-        const [command] = args;
-        const argv = Array.isArray(command) ? command : command.cmd;
-
-        if (counting && argv[0] === 'git') {
-            spawned += 1;
-        }
-
-        return spawn(...args);
-    }
-});
+const git = recordGitSpawns();
 
 async function timed(run: () => Promise<unknown>): Promise<{ ms: number; spawns: number }> {
-    spawned = 0;
-    counting = true;
+    git.subcommands.length = 0;
+    git.counting = true;
     const started = performance.now();
 
     try {
         await run();
     } finally {
-        counting = false;
+        git.counting = false;
     }
 
-    return { ms: performance.now() - started, spawns: spawned };
+    return { ms: performance.now() - started, spawns: git.subcommands.length };
 }
 
-async function report(name: string, run: () => Promise<unknown>, runs = RUNS): Promise<number> {
+async function report(name: string, run: () => Promise<unknown>, runs = RUNS): Promise<void> {
     const samples: number[] = [];
     let spawns = 0;
 
@@ -68,8 +53,6 @@ async function report(name: string, run: () => Promise<unknown>, runs = RUNS): P
 
     const value = median(samples);
     console.log(`${name.padEnd(64)} ${value.toFixed(1).padStart(8)} ms   ${String(spawns).padStart(3)} git`);
-
-    return value;
 }
 
 async function touchAll(repo: string, paths: readonly string[]): Promise<void> {
