@@ -150,7 +150,8 @@ describe('reading', () => {
     });
 
     test('a file with merge conflicts stays where it is and refuses a save', async () => {
-        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        // Longer than usual, as a repository with `conflict-marker-size` has them.
+        const conflicted = '<<<<<<<<<< HEAD\n{ "version": 1 }\n==========\n{}\n>>>>>>>>>> main\n';
         await mkdir(join(folder, '.ruimte'), { recursive: true });
         await writeFile(projectPath(), conflicted);
         const { project } = await store.list('c1', 'p1');

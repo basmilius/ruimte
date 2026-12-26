@@ -75,9 +75,9 @@ export interface JsonDocumentReadOptions {
     setAside?: boolean | 'unless-conflicted';
 }
 
-/* Whether a merge left its markers in the text, each at the start of a line. */
+/* Whether a merge left its markers in the text, each at the start of a line. Git writes seven characters, or more where `conflict-marker-size` says so. */
 function holdsConflict(text: string): boolean {
-    return /^<{7}(?: |\r?$)/m.test(text) && /^>{7}(?: |\r?$)/m.test(text);
+    return /^<{7,}(?: |\r?$)/m.test(text) && /^>{7,}(?: |\r?$)/m.test(text);
 }
 
 /*
