@@ -181,7 +181,7 @@ describe('run configurations', () => {
 
     test('an environment value that names a path keeps the launch on this machine', async () => {
         await write('.run/dev.run.xml', npmDev.replace('name="PORT" value="3000"', 'name="CONFIG" value="$PROJECT_DIR$/config/dev.json"'));
-        expect(await suggested('dev')).toMatchObject({ private: true, launch: { env: { CONFIG: join(folder, 'config/dev.json') } } });
+        expect(await suggested('dev')).toMatchObject({ private: true, launch: { env: { CONFIG: `${folder}/config/dev.json` } } });
     });
 
     test('a script without an interpreter runs from its folder, not from the PATH', async () => {
