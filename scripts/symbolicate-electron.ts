@@ -19,7 +19,7 @@ interface SymbolRange {
     readonly name: string;
 }
 
-export interface SymbolTable {
+interface SymbolTable {
     readonly functions: readonly SymbolRange[];
     readonly publics: readonly SymbolRange[];
 }
@@ -34,10 +34,10 @@ export function parseSymbols(text: string): SymbolTable {
         const shift = fields[1] === 'm' ? 1 : 0;
 
         if (fields[0] === 'FUNC') {
-            const start = parseInt(fields[1 + shift]!, 16);
-            functions.push({ start, end: start + parseInt(fields[2 + shift]!, 16), name: fields.slice(4 + shift).join(' ') });
+            const start = parseInt(fields[1 + shift], 16);
+            functions.push({ start, end: start + parseInt(fields[2 + shift], 16), name: fields.slice(4 + shift).join(' ') });
         } else if (fields[0] === 'PUBLIC') {
-            publicStarts.push({ start: parseInt(fields[1 + shift]!, 16), name: fields.slice(3 + shift).join(' ') });
+            publicStarts.push({ start: parseInt(fields[1 + shift], 16), name: fields.slice(3 + shift).join(' ') });
         }
     }
 
@@ -55,7 +55,7 @@ function find(ranges: readonly SymbolRange[], address: number): SymbolRange | nu
 
     while (low <= high) {
         const middle = (low + high) >> 1;
-        const range = ranges[middle]!;
+        const range = ranges[middle];
 
         if (address < range.start) {
             high = middle - 1;

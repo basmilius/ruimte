@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { clientProblems, conventionProblems, topLevelArrows } from './check-client-conventions.ts';
+import { clientProblems, topLevelArrows } from './check-client-conventions.ts';
 
 function namesIn(text: string): string[] {
     return topLevelArrows('example.ts', text).map((arrow) => arrow.name);
@@ -29,17 +29,6 @@ describe('topLevelArrows', () => {
     test('leaves an arrow inside a function, a let, a function declaration, a destructured binding and a value that is no function alone', () => {
         expect(namesIn('function outer() { const inner = () => 1; return inner; } let slot = () => 1; function named() {}')).toEqual([]);
         expect(namesIn('const { a } = { a: () => 1 }; const LIMIT = 3; const table = { run: () => 1 };')).toEqual([]);
-    });
-});
-
-describe('conventionProblems', () => {
-    test('refuses a component that reaches sessions through the module-level client', () => {
-        const text = "import { sessionClient } from '@/workspace/connections';";
-
-        expect(conventionProblems('apps/client/src/Panel.tsx', text)).toEqual([
-            "apps/client/src/Panel.tsx: reach sessions and chats through the component's machine"
-        ]);
-        expect(conventionProblems('apps/client/src/panel.ts', text)).toEqual([]);
     });
 });
 

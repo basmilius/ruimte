@@ -311,10 +311,9 @@ jobs:
             -c.extraMetadata.version="$RUIMTE_VERSION"
 
   # The deploy of the release the daemon, the shell and the page report under, `ruimte@<version>`, once
-  # it is published, so its commits run from the release before. Bun maps a stack trace of the daemon
-  # back to the source inside the binary; the page's source maps go up from the client job and
-  # Electron's symbols from the platform builds. Reports arrive without it as well, so an error tracker
-  # that is down never holds up a release.
+  # it is published, so its commits run from the release before. The daemon's source maps go up from the
+  # platform builds and the page's from the client job. Reports arrive without it as well, so an error
+  # tracker that is down never holds up a release.
   error-tracking:
     needs: publish
     # A skipped Windows build upstream would otherwise skip this job too, published or not.
@@ -367,14 +366,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         # Latest only moves forward: a run of an older tag that finishes later, or runs again, would
-        # otherwise take it back, and the updater and /download would hand out that older build.
+        # otherwise take it back, and the updater and /download would hand out that older build. A lookup
+        # of Latest that fails stops the step, so the draft stays a draft and the job can run again.
         run: |
           version="${GITHUB_REF_NAME#v}"
           latest=false
           case "$version" in
             *-*) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false ;;
             *)
-              current=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+              current=$(gh release view --json tagName --jq .tagName)
               newest=$(printf '%s\n%s\n' "${current#v}" "$version" | sort -V | tail -n 1)
               if [ "$newest" = "$version" ]; then latest=true; fi
               gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$latest"

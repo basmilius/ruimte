@@ -10,7 +10,7 @@ const BUILT_IN = '@extensions/';
 const offenders: string[] = [];
 
 function specifiersIn(path: string): string[] {
-    return [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom |\bimport |\bimport\(\s*)'([^']+)'/g)].map((match) => match[1] ?? '');
+    return [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom |\bimport |\bimport\(\s*)'([^']+)'/g)].map((match) => match[1]);
 }
 
 for (const found of new Glob('**/*.{ts,tsx}').scanSync(CLIENT)) {

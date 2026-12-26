@@ -19,12 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.paths.outputs.rust }}
-      swift_pulsar: ${{ steps.paths.outputs.RuimtePulsar }}
-      swift_shared: ${{ steps.paths.outputs.RuimteShared }}
-      swift_transport: ${{ steps.paths.outputs.RuimteTransport }}
-      swift_voice: ${{ steps.paths.outputs.RuimteVoice }}
-      swift_intelligent_ui: ${{ steps.paths.outputs.RuimteIntelligentUI }}
-      swift_watch_link: ${{ steps.paths.outputs.RuimteWatchLink }}
+      swift: ${{ steps.swift.outputs.changes }}
       computer_use: ${{ steps.paths.outputs.computer_use }}
       speech_bridge: ${{ steps.paths.outputs.speech_bridge }}
       ios: ${{ steps.paths.outputs.ios }}
@@ -39,6 +34,21 @@ jobs:
             rust:
               - '.github/**'
               - 'apps/ios-device-bridge/**'
+            computer_use:
+              - '.github/**'
+              - 'apps/computer-use/**'
+            speech_bridge:
+              - '.github/**'
+              - 'apps/speech-bridge/**'
+            ios:
+              - '.github/workflows/native.yml'
+              - 'apps/ios/**'
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: swift
+        with:
+          token: ''
+          # Each filter is named after its package, so `changes` is the list `swift` runs over.
+          filters: |
             RuimtePulsar:
               - '.github/**'
               - 'apps/ios/Packages/RuimtePulsar/**'
@@ -61,15 +71,6 @@ jobs:
             RuimteWatchLink:
               - '.github/**'
               - 'apps/ios/Packages/RuimteWatchLink/**'
-            computer_use:
-              - '.github/**'
-              - 'apps/computer-use/**'
-            speech_bridge:
-              - '.github/**'
-              - 'apps/speech-bridge/**'
-            ios:
-              - '.github/workflows/native.yml'
-              - 'apps/ios/**'
 
   rust:
     needs: changes
@@ -91,74 +92,18 @@ jobs:
       - run: cargo clippy --locked --all-targets
 
   # The packages declare swift-tools-version 6.4, which takes Xcode 27; macos-latest still carries 26.
-  swift-pulsar:
-    name: swift (RuimtePulsar)
+  swift:
+    name: swift (${{ matrix.package }})
     needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_pulsar == 'true') }}
+    if: ${{ !cancelled() && (inputs.full || (needs.changes.result == 'success' && needs.changes.outputs.swift != '[]')) }}
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.full && '["RuimtePulsar", "RuimteShared", "RuimteTransport", "RuimteVoice", "RuimteIntelligentUI", "RuimteWatchLink"]' || needs.changes.outputs.swift) }}
     defaults:
       run:
-        working-directory: apps/ios/Packages/RuimtePulsar
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-shared:
-    name: swift (RuimteShared)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_shared == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteShared
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-transport:
-    name: swift (RuimteTransport)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_transport == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteTransport
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-voice:
-    name: swift (RuimteVoice)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_voice == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteVoice
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-intelligent-ui:
-    name: swift (RuimteIntelligentUI)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_intelligent_ui == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteIntelligentUI
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
-
-  swift-watch-link:
-    name: swift (RuimteWatchLink)
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.swift_watch_link == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/RuimteWatchLink
+        working-directory: apps/ios/Packages/${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: swift test
@@ -265,7 +210,7 @@ jobs:
   native:
     name: Native checks
     if: ${{ always() }}
-    needs: [changes, rust, swift-pulsar, swift-shared, swift-transport, swift-voice, swift-intelligent-ui, swift-watch-link, computer-use, speech-bridge, ios-build]
+    needs: [changes, rust, swift, computer-use, speech-bridge, ios-build]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
