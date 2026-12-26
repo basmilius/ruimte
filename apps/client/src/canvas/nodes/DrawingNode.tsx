@@ -1,4 +1,3 @@
-import { boundsOfElements } from '@adecore/drawing';
 import { EmptyState, useContentSize } from '@adecore/ui';
 import type { DrawingElement } from '@ruimte/contracts';
 import { PenTool } from 'lucide-react';
@@ -7,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { cameraToFit } from '@/canvas-model/math';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { useDrawingMirror } from '@/drawing/mirror';
-import { applyCamera, paintElements, paintOptions } from '@/drawing/paint';
+import { applyCamera, paintElements, paintOptions, paintedBounds } from '@/drawing/paint';
 import { showView } from '@/project/views';
 import { useCanvas } from '@/state/canvas';
 import { usePaletteKey } from '@/state/theme';
@@ -30,6 +29,7 @@ export function DrawingNode({ id }: { id: string }) {
     const [fontReady, setFontReady] = useState(false);
     const paletteKey = usePaletteKey();
     const elements = mirror?.snapshot ?? NO_ELEMENTS;
+    const bounds = paintedBounds(elements);
 
     useEffect(() => {
         let alive = true;
@@ -46,7 +46,6 @@ export function DrawingNode({ id }: { id: string }) {
     useEffect(() => {
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
-        const bounds = boundsOfElements(elements);
         if (!canvas || !ctx || width === 0) {
             return;
         }
@@ -61,7 +60,7 @@ export function DrawingNode({ id }: { id: string }) {
         }
         applyCamera(ctx, camera, dpr);
         paintElements(ctx, elements, paintOptions());
-    }, [elements, width, height, paletteKey, fontReady]);
+    }, [elements, bounds, width, height, paletteKey, fontReady]);
 
     return (
         <div ref={boxRef} className="h-full w-full" data-opens-view onDoubleClick={() => viewId && showView(viewId)}>
@@ -72,7 +71,7 @@ export function DrawingNode({ id }: { id: string }) {
             )}
             {!mirror?.gone && elements.length === 0 && !mirror?.loading && (
                 <EmptyState icon={PenTool} className="h-full">
-                    {t('drawing.empty')}
+                    {t(mirror?.failed ? 'drawing.failed' : 'drawing.empty')}
                 </EmptyState>
             )}
             <canvas ref={canvasRef} className="h-full w-full" style={{ display: elements.length === 0 ? 'none' : undefined }} />

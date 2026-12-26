@@ -184,6 +184,23 @@ describe('text', () => {
         expect(ids()).toEqual(['a', 'b']);
     });
 
+    test('a text left as empty as it was placed goes too, and leaves no step to undo', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', '');
+        expect(ids()).toEqual(['a', 'b']);
+        expect(drawing().past).toEqual([]);
+    });
+
+    test('placing a text and writing it is one step, and writing it again is another', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', 'hello');
+        drawing().updateText('t1', 'goodbye');
+        drawing().undo();
+        expect(drawing().elements.at(-1)).toMatchObject({ id: 't1', text: 'hello' });
+        drawing().undo();
+        expect(ids()).toEqual(['a', 'b']);
+    });
+
     test('a style writes only the chosen field, so a text keeps its size unless the size itself is chosen', () => {
         expect(withStyle(text('t1'), { stroke: 'blue' })).toMatchObject({ size: 20, stroke: 'blue' });
         expect(withStyle(text('t1'), { textSize: 36 })).toMatchObject({ size: 36 });

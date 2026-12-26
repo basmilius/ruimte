@@ -1,10 +1,11 @@
-import { DEFAULT_SVG_MARGIN, approximateMeasure, boundsOfElements, toSvg } from '@adecore/drawing';
+import { dayOf } from '@adecore/agents-react/state';
+import { DEFAULT_SVG_MARGIN, approximateMeasure, toSvg } from '@adecore/drawing';
 import type { DrawingElement } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { measureLineIn } from '@/canvas-model/drawing-measure';
 import { readCanvasBackground } from '@/canvas-model/drawing-palette';
 import { saveBlob } from '@/download';
-import { paintElements, paintOptions } from '@/drawing/paint';
+import { paintElements, paintOptions, paintedBounds } from '@/drawing/paint';
 import type { DrawingState } from '@/state/drawing';
 
 /* A PNG is written at twice the size, so it still reads when it is dropped into a document. */
@@ -73,7 +74,7 @@ export function drawingPng(store: DrawingSource, elements: readonly DrawingEleme
 export async function paintDrawingPng(picture: DrawingPicture): Promise<Blob | null> {
     const { elements } = picture;
     const scale = picture.scale ?? PNG_SCALE;
-    const bounds = boundsOfElements(elements);
+    const bounds = paintedBounds(elements);
     if (!bounds) {
         return null;
     }
@@ -104,7 +105,7 @@ export function download(blob: Blob, name: string, mime: string): Promise<void> 
 
 /* Where an export lands unless the person names it otherwise: what it is and the day it was made. */
 export function exportFileName(prefix: string, extension: string): string {
-    return `${prefix}-${new Date().toISOString().slice(0, 10)}.${extension}`;
+    return `${prefix}-${dayOf(new Date())}.${extension}`;
 }
 
 /* Elements as the clipboard carries them, so a paste in another drawing brings the shapes, not a picture. */

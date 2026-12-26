@@ -2,7 +2,7 @@ import { boundsOfElements, elementAt, resizeRect, scaleElement, type ResizeHandl
 import { EmptyState, isInFloatingLayer, Kbd, isModHeld, ContextMenu, isApplePlatform } from '@adecore/ui';
 import { rectFromPoints, type Point, type Rect } from '@adecore/utils/geometry';
 import type { DrawingElement } from '@ruimte/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
@@ -22,7 +22,8 @@ import {
     shapeElement,
     shapeRect,
     snapPoint,
-    textElement
+    textElement,
+    uprightElement
 } from '@/drawing/gestures';
 import { applyCamera, clearPathCache, paintElements, paintOptions } from '@/drawing/paint';
 import { DRAWING_SHORTCUTS } from '@/drawing/shortcuts';
@@ -33,7 +34,7 @@ import { useDocument } from '@/state/document';
 import { isWritten, newSeed, useDrawing, useDrawingStore } from '@/state/drawing';
 import { useSettings } from '@/state/settings';
 import { usePaletteKey } from '@/state/theme';
-import { isSpaceDown } from '@/surface/canvas/space-pan';
+import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 import { isTypingTarget } from '@/surface/canvas/typing-target';
 import { useWheelCamera } from '@/surface/canvas/use-wheel-camera';
 import { DrawingScene } from '@/ui/EmptyScenes';
@@ -55,7 +56,8 @@ type Gesture =
     | { kind: 'pan'; last: Point }
     | { kind: 'draft'; start: Point }
     | { kind: 'marquee'; origin: Point; additive: boolean }
-    | { kind: 'move'; last: Point; first: boolean }
+    /* `from` is the corner of what is moved when the press landed on `start`, and `at` where that corner stands now. */
+    | { kind: 'move'; start: Point; from: Point; at: Point; first: boolean }
     | { kind: 'resize'; handle: ResizeHandle; from: Rect; elements: DrawingElement[]; first: boolean }
     | { kind: 'rotate'; center: Point; id: string; first: boolean }
     | { kind: 'erase' };
@@ -118,6 +120,7 @@ export function DrawingView({ id }: { id: string }) {
     const [marquee, setMarquee] = useState<Rect | null>(null);
     const gesture = useRef<Gesture | null>(null);
     const [gestureKind, setGestureKind] = useState<Gesture['kind'] | null>(null);
+    const spaceDown = useSyncExternalStore(subscribeSpacePan, isSpaceDown, () => false);
     const snapSetting = useSettings((s) => s.drawingSnap);
     /* One keyboard: the tools answer for the drawing in the focused cell, not for one beside it. */
     useDrawingKeys(
@@ -295,7 +298,11 @@ export function DrawingView({ id }: { id: string }) {
             } else if (!state.selection.includes(hit.id)) {
                 state.select([hit.id]);
             }
-            start({ kind: 'move', last: point, first: true }, e);
+            const { elements, selection } = drawingStore.getState();
+            const corner = boundsOfElements(elements.filter((element) => selection.includes(element.id) && !element.locked));
+            if (corner) {
+                start({ kind: 'move', start: point, from: corner, at: corner, first: true }, e);
+            }
             return;
         }
         const from = snapPoint(point, snap);
@@ -372,9 +379,12 @@ export function DrawingView({ id }: { id: string }) {
                 return;
             }
             case 'move': {
-                const to = snapPoint(point, snap);
-                state.moveSelected(to.x - active.last.x, to.y - active.last.y, active.first);
-                active.last = to;
+                const to = snapPoint({ x: active.from.x + point.x - active.start.x, y: active.from.y + point.y - active.start.y }, snap);
+                if (to.x === active.at.x && to.y === active.at.y) {
+                    return;
+                }
+                state.moveSelected(to.x - active.at.x, to.y - active.at.y, active.first);
+                active.at = to;
                 active.first = false;
                 return;
             }
@@ -386,7 +396,7 @@ export function DrawingView({ id }: { id: string }) {
                 const factor = active.from.w === 0 ? 1 : Math.abs(to.w / active.from.w);
                 const moved = new Map(
                     active.elements.map((element) => {
-                        const scaled = scaleElement(element, active.from, to);
+                        const scaled = uprightElement(scaleElement(element, active.from, to));
                         const grown = scaled.kind === 'note' && corner ? { ...scaled, size: scaledTextSize(scaled.size, factor) } : scaled;
                         return [element.id, isWritten(grown) ? { ...grown, ...fitTextBox(grown) } : grown];
                     })
@@ -514,10 +524,7 @@ export function DrawingView({ id }: { id: string }) {
             className="canvas-ground relative h-full w-full touch-none overflow-hidden"
             style={{
                 ...groundPlacement(camera),
-                // Space is held in a ref so a key does not repaint the drawing; the cursor catches
-                // up on the next render, which the pointer move right after it always brings.
-                // oxlint-disable-next-line react/refs
-                cursor: cursorFor(tool, gestureKind, isSpaceDown())
+                cursor: cursorFor(tool, gestureKind, spaceDown)
             }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

@@ -1,4 +1,5 @@
-import { LINE_HEIGHT, pathsOfElement, writingFrameOf, type ElementPath, type WrittenElement } from '@adecore/drawing';
+import { LINE_HEIGHT, drawingScene, pathsOfElement, writingFrameOf, type ElementPath, type WrittenElement } from '@adecore/drawing';
+import type { Rect } from '@adecore/utils/geometry';
 import type { DrawingElement, DrawingFont } from '@ruimte/contracts';
 import { fontOfElement, linesOn } from '@/canvas-model/drawing-measure';
 import { readEdge, readFontStacks, readPalette, readPaper, type DrawingPalette } from '@/canvas-model/drawing-palette';
@@ -129,6 +130,11 @@ export function paintElements(ctx: CanvasRenderingContext2D, elements: readonly 
     for (const element of elements) {
         paintElement(ctx, element, options);
     }
+}
+
+/* The box around the elements as they are painted, each turned by its angle, which `boundsOfElements` leaves out. */
+export function paintedBounds(elements: readonly DrawingElement[]): Rect | null {
+    return elements.length === 0 ? null : drawingScene({ rev: 0, elements: [...elements] }).bounds;
 }
 
 export function paintOptions(scope?: Element): Pick<PaintOptions, 'palette' | 'paper' | 'edge' | 'fonts'> {

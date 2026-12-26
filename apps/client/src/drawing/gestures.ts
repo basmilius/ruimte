@@ -1,4 +1,4 @@
-import type { Point, Rect } from '@adecore/utils/geometry';
+import { rectFromPoints, type Point, type Rect } from '@adecore/utils/geometry';
 import { DRAWING_TEXT_SIZE_MAX, DRAWING_TEXT_SIZE_MIN, type DrawingElement } from '@ruimte/contracts';
 import { snapToGrid } from '@/canvas-model/math';
 import type { DrawingStyle, DrawingTool } from '@/state/drawing';
@@ -117,7 +117,8 @@ export function textElement(at: Point, style: DrawingStyle, id: string, seed: nu
         strokeWidth: style.strokeWidth,
         text: '',
         size: style.textSize,
-        font: style.font
+        font: style.font,
+        align: style.align
     };
 }
 
@@ -127,6 +128,18 @@ export function textElement(at: Point, style: DrawingStyle, id: string, seed: nu
  */
 export function scaledTextSize(size: number, factor: number): number {
     return Math.min(DRAWING_TEXT_SIZE_MAX, Math.max(DRAWING_TEXT_SIZE_MIN, Math.round(size * factor)));
+}
+
+/*
+ * A handle dragged past the side across from it leaves a box with negative sides, which no point is
+ * inside of. A line and a stroke keep theirs, since their points run the same way.
+ */
+export function uprightElement(element: DrawingElement): DrawingElement {
+    if (element.kind === 'line' || element.kind === 'freehand') {
+        return element;
+    }
+
+    return { ...element, ...rectFromPoints(element, { x: element.x + element.w, y: element.y + element.h }) };
 }
 
 export function settleStroke(element: DrawingElement & { kind: 'freehand' }): DrawingElement {

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import type { DrawingDocument, ProjectView } from '@ruimte/contracts';
+import type { DrawingDocument, DrawingElement, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { renamingView } from '@/project/dialogs';
 import { liveDrawing } from '@/state/drawing';
 import { contribute } from '@/state/extension-registry';
+import { useSettings } from '@/state/settings';
+import { holdSpace, releaseSpace } from '@/surface/canvas/space-pan';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -85,6 +87,75 @@ describe('a drawing view', () => {
         });
         await until(() => page.host.textContent?.includes(EMPTY_HINT) === true);
         expect(machine.requests('drawing.save')).toEqual([]);
+    });
+});
+
+describe('the pointer on a drawing', () => {
+    const FILLED = { ...DRAWN.elements[0]!, fill: 'solid' } as DrawingElement;
+
+    const surface = (): HTMLElement => page.host.querySelector<HTMLElement>('.canvas-ground.touch-none')!;
+
+    const drag = async (from: [number, number], ...to: [number, number][]): Promise<void> => {
+        const send = (type: string, [x, y]: [number, number]): void => {
+            surface().dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y }));
+        };
+
+        await act(async () => {
+            send('pointerdown', from);
+            to.forEach((point) => send('pointermove', point));
+            send('pointerup', to.at(-1) ?? from);
+        });
+    };
+
+    beforeEach(async () => {
+        await until(() => liveDrawing(SKETCH.id)?.elements.length === 1);
+        await act(async () => {
+            liveDrawing(SKETCH.id)!.replaceElements([FILLED]);
+            liveDrawing(SKETCH.id)!.setCamera({ x: 0, y: 0, zoom: 1 });
+        });
+    });
+
+    afterEach(async () => {
+        await act(async () => useSettings.getState().update({ drawingSnap: false }));
+    });
+
+    test('a text nobody wrote in is gone once Escape closes it', async () => {
+        await act(async () => liveDrawing(SKETCH.id)!.setTool('text'));
+        await drag([300, 300]);
+        const editor = page.host.querySelector('textarea')!;
+        expect(liveDrawing(SKETCH.id)!.elements).toHaveLength(2);
+
+        await pressKey(editor, 'Escape');
+        expect(liveDrawing(SKETCH.id)!.elements).toEqual([FILLED]);
+    });
+
+    test('with snapping on a moved shape stays on the grid, wherever in it the press landed', async () => {
+        await act(async () => useSettings.getState().update({ drawingSnap: true }));
+        await drag([11, 20], [12, 20]);
+        expect(liveDrawing(SKETCH.id)!.elements).toEqual([FILLED]);
+
+        await drag([11, 20], [12, 20], [60, 77]);
+        expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: 48, y: 56 });
+    });
+
+    test('a handle dragged past the other side leaves a shape that can still be clicked', async () => {
+        await act(async () => liveDrawing(SKETCH.id)!.select(['box']));
+        const handle = page.host.querySelector<HTMLElement>('[data-handle="e"]')!;
+        handle.getBoundingClientRect = () => new DOMRect(96, 26, 8, 8);
+        page.host.querySelectorAll<HTMLElement>('[data-handle]').forEach((other) => {
+            if (other !== handle) {
+                other.getBoundingClientRect = () => new DOMRect(9000, 9000, 8, 8);
+            }
+        });
+        await drag([100, 30], [-50, 30]);
+        expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: -50, y: 0, w: 50, h: 60 });
+    });
+
+    test('shows the grab cursor for as long as Space is held', async () => {
+        await act(async () => holdSpace());
+        expect(surface().style.cursor).toBe('grab');
+        await act(async () => releaseSpace());
+        expect(surface().style.cursor).toBe('default');
     });
 });
 

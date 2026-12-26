@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import type { DrawingElement } from '@ruimte/contracts';
-import { CLIPBOARD_TYPE, drawingSvg, paintDrawingPng, paintDrawingSvg, readDrawingElements } from './export';
+import { CLIPBOARD_TYPE, drawingSvg, exportFileName, paintDrawingPng, paintDrawingSvg, readDrawingElements } from './export';
 
 describe('the clipboard', () => {
     test('elements of this app come back, anything else does not', () => {
@@ -8,6 +8,27 @@ describe('the clipboard', () => {
         expect(readDrawingElements(JSON.stringify({ type: CLIPBOARD_TYPE, elements }))).toEqual(elements as never);
         expect(readDrawingElements(JSON.stringify({ type: 'text/plain', elements }))).toBeNull();
         expect(readDrawingElements('a line someone copied')).toBeNull();
+    });
+});
+
+describe('the name of an export', () => {
+    const zone = process.env.TZ;
+
+    afterEach(() => {
+        setSystemTime();
+
+        if (zone === undefined) {
+            delete process.env.TZ;
+        } else {
+            process.env.TZ = zone;
+        }
+    });
+
+    test('carries the day it is where the person is', () => {
+        process.env.TZ = 'Europe/Amsterdam';
+        setSystemTime(new Date('2026-12-24T23:30:00Z'));
+
+        expect(exportFileName('drawing', 'png')).toBe('drawing-2026-12-25.png');
     });
 });
 
@@ -129,6 +150,18 @@ describe('a picture of a drawing named in full', () => {
         const [one, two] = sizes;
         expect(two).toEqual({ width: one!.width * 2, height: one!.height * 2 });
         expect(one!.width).toBeGreaterThan(100);
+    });
+
+    test('makes a PNG as large as a turned element is painted', async () => {
+        const fits = (width: number, height: number) => {
+            sizes.push({ width, height });
+        };
+
+        await paintDrawingPng({ elements: [rect], background: true, scale: 1, fits });
+        await paintDrawingPng({ elements: [{ ...rect, angle: Math.PI / 2 }], background: true, scale: 1, fits });
+
+        const [flat, turned] = sizes;
+        expect(turned).toEqual({ width: flat!.height, height: flat!.width });
     });
 
     test('makes no canvas for a PNG its check refuses', async () => {
