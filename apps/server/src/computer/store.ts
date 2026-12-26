@@ -1,10 +1,10 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Serializer } from '@adecore/utils/async';
-import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import type { ComputerAppGrants } from '@ruimte/contracts';
 import { z } from 'zod';
+import { readJsonDocument, type JsonDocumentParse } from '../projects/project-files.ts';
 import { helperDirectory } from './helper.ts';
 
 const SettingsSchema = z.object({
@@ -22,16 +22,25 @@ const GrantsSchema = z.object({
 });
 type Grants = z.infer<typeof GrantsSchema>;
 
-async function readJson<Schema extends z.ZodType>(path: string, schema: Schema, fallback: z.infer<Schema>): Promise<z.infer<Schema>> {
-    try {
-        const parsed = schema.safeParse(JSON.parse(await readFile(path, 'utf8')));
-        return parsed.success ? parsed.data : fallback;
-    } catch (error) {
-        if (isNotFound(error) || error instanceof SyntaxError) {
-            return fallback;
+function parserOf<T>(schema: z.ZodType<T>): (text: string) => JsonDocumentParse<T> {
+    return (text) => {
+        try {
+            return { kind: 'ok', document: schema.parse(JSON.parse(text)) };
+        } catch {
+            return { kind: 'unreadable' };
         }
-        throw error;
+    };
+}
+
+/* A damaged file is set aside, so the next write never lands over the grants in it, and the daemon still starts. */
+async function readStored<T>(path: string, schema: z.ZodType<T>, fallback: T): Promise<T> {
+    const read = await readJsonDocument(path, parserOf(schema));
+
+    if (read.kind === 'corrupt') {
+        console.warn(`${path} would not read; it is kept as ${read.setAside} and computer use starts without it`);
     }
+
+    return read.kind === 'ok' ? read.document : fallback;
 }
 
 /*
@@ -52,8 +61,8 @@ export class ComputerUseStore {
     }
 
     async load(): Promise<void> {
-        this.settings = await readJson(this.settingsPath, SettingsSchema, { enabled: false });
-        this.grants = await readJson(this.grantsPath, GrantsSchema, { always: [], terminals: [] });
+        this.settings = await readStored(this.settingsPath, SettingsSchema, { enabled: false });
+        this.grants = await readStored(this.grantsPath, GrantsSchema, { always: [], terminals: [] });
     }
 
     get enabled(): boolean {

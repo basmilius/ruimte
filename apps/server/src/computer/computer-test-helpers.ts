@@ -2,7 +2,7 @@ import { onTestFinished } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentStatus } from '@ruimte/contracts';
+import type { AgentStatus, ComputerUseStatus } from '@ruimte/contracts';
 import type { Timers } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { ComputerUse, type ComputerUseOptions } from './computer-use.ts';
@@ -80,7 +80,6 @@ export class FakeHelper implements HelperTransport {
     // The code the helper puts beside `error`, such as needs-front for a call only the front can do.
     errorCode: string | null = null;
     session: HelperSession = { active: false, mode: 'running', stopped: false };
-    shown: string | null = null;
     // Runs as an app command arrives, before the helper looks at its session: the person's hand in between.
     onAct: (() => void) | null = null;
     // An app that does not run until `open` names its bundle id, which then answers with it.
@@ -258,12 +257,10 @@ export class FakeHelper implements HelperTransport {
             return { ok: true, result: { session: false, shown: null } };
         }
         if (request.state === 'end') {
-            this.shown = null;
             this.session = { active: false, mode: 'running', stopped: false };
             return { ok: true, result: { session: false, shown: null } };
         }
         const { mode } = this.session;
-        this.shown = request.state ?? null;
         // The real helper ends the session once `done`, or a state that ends, has faded.
         this.session = settles ? { active: false, mode: 'running', stopped: false } : { ...this.session, active: true };
         return { ok: true, result: { session: true, shown: mode === 'running' ? request.state : mode === 'paused' ? 'paused' : 'takeover', mode } };
@@ -282,6 +279,8 @@ export interface ComputerSetup {
     helper: FakeHelper;
     timers: ManualTimers;
     computer: ComputerUse;
+    /* The status a client last heard. */
+    status: () => ComputerUseStatus;
     runs: Map<string, string>;
     launches: string[];
 }
@@ -331,10 +330,25 @@ export async function computerSetup(
         timers,
         ...options.overrides
     });
+    const statuses: ComputerUseStatus[] = [];
+    computer.subscribe('status-watch', (event) => {
+        if (event.event === 'computer.status') {
+            statuses.push(event.payload);
+        }
+    });
+
+    const status = (): ComputerUseStatus => {
+        const last = statuses.at(-1);
+        if (last === undefined) {
+            throw new Error('no client heard a status yet');
+        }
+        return last;
+    };
+
     if (options.enabled !== false) {
         await computer.setEnabled(true, 'en');
     }
-    return { home, helper, timers, computer, runs, launches };
+    return { home, helper, timers, computer, status, runs, launches };
 }
 
 /* Lets the promise chains of the service run without a clock: every turn of the event loop, until the condition holds. */

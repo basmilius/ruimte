@@ -47,11 +47,7 @@ describe('ruimte notify', () => {
     });
 
     test('refuses without the local secret, and asks the daemon nothing', async () => {
-        const { asked, err, run } = harness(() => Response.json({}), {
-            readSecret: async () => {
-                throw new Error('ENOENT');
-            }
-        });
+        const { asked, err, run } = harness(() => Response.json({}), { readSecret: async () => null });
         expect(await run()).toBe(1);
         expect(asked).toEqual([]);
         expect(err[0]).toStartWith(

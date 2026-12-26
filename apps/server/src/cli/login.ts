@@ -14,7 +14,7 @@ import {
 import type { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { describeError } from '../error-text.ts';
-import { askLocalDaemon, commandIo, homeSecret, otherHome, startFirst, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
+import { askLocalDaemon, commandIo, homeSecret, noHome, notRunning, otherHome, tooOld, unreadable, type LocalDaemonOptions } from './local-daemon.ts';
 import { readMachineStatus, reachSentence } from './machine-status.ts';
 
 export interface LoginOptions extends LocalDaemonOptions {
@@ -74,16 +74,17 @@ export async function runLogin(options: LoginOptions): Promise<number> {
     const now = options.now ?? Date.now;
     const book = new AddressBookClient({ baseUrl: options.addressBookUrl, fetch: fetcher });
 
-    const secret = await homeSecret(options);
-    if (secret === null) {
-        err(`No Ruimte machine has started with ${options.home} as its home. ${startFirst(options.port)}`);
+    const key = await homeSecret(options, noHome(options));
+    if ('problem' in key) {
+        err(key.problem);
         return 1;
     }
+    const { secret } = key;
 
     const askDaemon = async <T>(path: string, schema: z.ZodType<T>, body?: unknown): Promise<T> => {
         const response = await askLocalDaemon({ port: options.port, fetch: fetcher }, secret, path, { method: 'POST', body });
         if (!response) {
-            throw new LoginFailure(`No Ruimte machine answers on port ${options.port}. ${startFirst(options.port)}`);
+            throw new LoginFailure(notRunning(options.port));
         }
         if (response.status === 404) {
             throw new LoginFailure(tooOld(options.port, 'login'));
@@ -96,7 +97,7 @@ export async function runLogin(options: LoginOptions): Promise<number> {
         }
         const parsed = schema.safeParse(await response.json().catch(() => null));
         if (!parsed.success) {
-            throw new LoginFailure(`The machine on port ${options.port} answered with something this command cannot read.`);
+            throw new LoginFailure(unreadable(options.port));
         }
         return parsed.data;
     };

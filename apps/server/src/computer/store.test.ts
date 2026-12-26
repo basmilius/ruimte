@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
-import { readFile } from 'node:fs/promises';
+import { describe, expect, onTestFinished, spyOn, test } from 'bun:test';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHome } from './computer-test-helpers.ts';
 import { ComputerUseStore } from './store.ts';
@@ -16,6 +16,28 @@ describe('grants given at the same moment', () => {
         await Promise.all(ids.map((id) => store.rememberTerminal(id, 'Shells')));
 
         expect(await grantsFile(home)).toEqual({ always: [], terminals: ids.map((bundleId) => ({ bundleId, name: 'Shells', at: 5 })) });
+    });
+});
+
+describe('a damaged file', () => {
+    test('is set aside before a new grant is written, and starts with nothing granted', async () => {
+        const home = await tempHome();
+        const folder = join(home, 'computer-use');
+        const damaged = '{"always":[],"terminals":[{"bundleId":"com.example.shells"';
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'grants.json'), damaged);
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        onTestFinished(() => warn.mockRestore());
+
+        const store = new ComputerUseStore(home, () => 5);
+        await store.load();
+        await store.allowAlways('com.example.notes', 'Notes');
+
+        const kept = (await readdir(folder)).filter((name) => name.startsWith('grants.json.corrupt-'));
+        expect(kept).toHaveLength(1);
+        expect(await readFile(join(folder, kept[0]!), 'utf8')).toBe(damaged);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(store.lasting()).toEqual({ always: [{ bundleId: 'com.example.notes', name: 'Notes', at: 5 }], terminals: [] });
     });
 });
 

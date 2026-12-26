@@ -1,4 +1,4 @@
-import { commandIo, homeSecret, otherHome, startFirst, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
+import { commandIo, homeSecret, noHome, notRunning, otherHome, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
 import { readMachineStatus, statusLines } from './machine-status.ts';
 
 interface StatusOptions extends LocalDaemonOptions {
@@ -12,15 +12,15 @@ interface StatusOptions extends LocalDaemonOptions {
  */
 export async function runStatus(options: StatusOptions): Promise<number> {
     const { fetcher, out, err } = commandIo(options);
-    const secret = await homeSecret(options);
-    if (secret === null) {
-        err(`No Ruimte machine has started with ${options.home} as its home. ${startFirst(options.port)}`);
+    const key = await homeSecret(options, noHome(options));
+    if ('problem' in key) {
+        err(key.problem);
         return 1;
     }
-    const answer = await readMachineStatus(options.port, secret, fetcher, options.check);
+    const answer = await readMachineStatus(options.port, key.secret, fetcher, options.check);
     if ('problem' in answer) {
         const problems = {
-            'not-running': `No Ruimte machine answers on port ${options.port}. ${startFirst(options.port)}`,
+            'not-running': notRunning(options.port),
             'other-home': otherHome(options),
             'too-old': tooOld(options.port, 'status')
         };

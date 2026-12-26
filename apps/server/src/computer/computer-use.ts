@@ -3,23 +3,25 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import type {
-    ComputerAppGrants,
-    ComputerApproval,
-    ComputerApprovalChoice,
-    ComputerControlAction,
-    ComputerGrant,
-    ComputerRequestGrantResult,
-    ComputerRevokeKind,
-    ComputerUseStatus
+import {
+    RUIMTE_BUNDLE_IDS,
+    type ComputerAppGrants,
+    type ComputerApproval,
+    type ComputerApprovalChoice,
+    type ComputerControlAction,
+    type ComputerGrant,
+    type ComputerRequestGrantResult,
+    type ComputerRevokeKind,
+    type ComputerUseStatus
 } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
+import { mapLimited } from '../map-limited.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import { PERSON_HOLD_CODES, personHoldOfCode, type PersonHoldCode } from '../person-hold.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
-import { APPROVAL_WAIT_MS, CALL_BUDGET_MS, ComputerApprovals, MAX_HOLD_MS, type AppRef, type CallerInfo } from './approvals.ts';
+import { APPROVAL_WAIT_MS, CALL_BUDGET_MS, ComputerApprovals, inTurn, MAX_HOLD_MS, type AppRef, type CallerInfo } from './approvals.ts';
 import {
     ActionResultSchema,
     AppsResultSchema,
@@ -55,9 +57,6 @@ const HOLD_POLL_MS = 500;
 
 /* How often the machine asks how a running session stands, so a pause, a stop or the helper's own end shows without a call. */
 export const SESSION_POLL_MS = 2_000;
-
-/* The release and the dev build of the desktop app. */
-export const RUIMTE_BUNDLE_IDS: ReadonlySet<string> = new Set(['app.ruimte.desktop', 'app.ruimte.desktop.dev']);
 
 /*
  * The person holds the Mac. Nothing the agent does changes that, so the words steer it away from trying. A take-over
@@ -142,23 +141,6 @@ interface InstalledAppSources {
 // Each read is a `plutil` process, and a Mac has hundreds of apps; all at once would start them all together.
 const PLIST_READS_AT_ONCE = 8;
 
-/* `work` over every item, at most `limit` at a time, the answers in the order of the items. */
-export async function mapLimited<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
-    const answers = new Array<R>(items.length);
-    let next = 0;
-    const worker = async (): Promise<void> => {
-        while (next < items.length) {
-            const at = next;
-            next += 1;
-            answers[at] = await work(items[at]!);
-        }
-    };
-
-    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-
-    return answers;
-}
-
 /*
  * An app that does not run yet, for `open`: by the file name of its bundle, or else by the name it
  * shows (`CFBundleDisplayName`), which differs for some apps. Only the second reads every bundle.
@@ -202,7 +184,7 @@ interface AppsOutcome {
     doctor: DoctorResult;
 }
 
-export type Resolved = { kind: 'running'; app: RunningApp } | { kind: 'ambiguous'; matches: RunningApp[] } | { kind: 'none' };
+type Resolved = { kind: 'running'; app: RunningApp } | { kind: 'ambiguous'; matches: RunningApp[] } | { kind: 'none' };
 
 /*
  * The app a query names, the way the helper reads one: a pid, a bundle id, or a name with or without
@@ -233,10 +215,10 @@ function appLine(app: RunningApp): string {
 const APPS_SEE = 'see\tcomputer_apps\tevery app that runs, with its bundle id and pid';
 
 // The actions `computer_act` bundles; every other `cu` command is a tool of its own.
-const ACT_COMMANDS: ReadonlySet<string> = new Set(['click', 'type', 'key', 'set-value', 'scroll', 'drag']);
+export const COMPUTER_ACTS = ['click', 'type', 'key', 'set-value', 'scroll', 'drag'] as const;
 
 function computerTool(command: string): string {
-    return ACT_COMMANDS.has(command) ? 'computer_act' : `computer_${command.replaceAll('-', '_')}`;
+    return COMPUTER_ACTS.some((act) => act === command) ? 'computer_act' : `computer_${command.replaceAll('-', '_')}`;
 }
 
 /*
@@ -263,8 +245,6 @@ export interface ComputerUseOptions {
     findApp?: (name: string) => Promise<AppRef | null>;
     now?: () => number;
     timers?: Timers;
-    waitMs?: number;
-    log?: (message: string) => void;
 }
 
 type HelperAnswer = StateResult | ReadResult | WaitResult | ActionResult;
@@ -285,14 +265,14 @@ const ANSWER_SCHEMAS: Record<Exclude<AppCommand, 'state'>, typeof ReadResultSche
 /* The fields of a helper request an agent's call fills, besides the command and the app. */
 export type OperateInput = Omit<
     HelperRequest,
-    'command' | 'app' | 'secret' | 'sessionID' | 'desktopToken' | 'sequenceToken' | 'deadlineMs' | 'prompt' | 'state' | 'label' | 'step' | 'ends'
+    'command' | 'app' | 'secret' | 'sessionID' | 'desktopToken' | 'sequenceToken' | 'deadlineMs' | 'prompt' | 'state' | 'step' | 'ends'
 >;
 
 /* What a call keeps of its budget for the state `wait` answers with once it stops reading. */
 const WAIT_STATE_MS = 5_000;
 
 /* How many seconds `wait` may read within what is left of its call's budget; the agent calls again for the rest. */
-export function waitSliceS(askedS: number, startedMs: number, nowMs: number): number {
+function waitSliceS(askedS: number, startedMs: number, nowMs: number): number {
     const leftS = Math.floor((startedMs + CALL_BUDGET_MS - WAIT_STATE_MS - nowMs) / 1000);
 
     return Math.max(1, Math.min(askedS, leftS));
@@ -314,8 +294,6 @@ export class ComputerUse {
     private readonly findApp: (name: string) => Promise<AppRef | null>;
     private readonly now: () => number;
     private readonly timers: Timers;
-    private readonly waitMs: number;
-    private readonly log: (message: string) => void;
     private readonly sinks = new ClientSinks();
     private readonly presence: ComputerPresence;
     // The helper's session as last heard: from doctor, a presence reply or a refusal. Null while the helper does not run.
@@ -350,8 +328,6 @@ export class ComputerUse {
         this.findApp = options.findApp ?? findInstalledApp;
         this.now = options.now ?? Date.now;
         this.timers = options.timers ?? realTimers;
-        this.waitMs = options.waitMs ?? APPROVAL_WAIT_MS;
-        this.log = options.log ?? console.warn;
         this.current = this.notRunning();
         this.presence = new ComputerPresence({
             send: (show) => this.showPresence(show),
@@ -361,8 +337,7 @@ export class ComputerUse {
                 this.turn = null;
                 this.setStatus(this.current);
             },
-            onLine: () => this.setStatus(this.current),
-            ...(options.log ? { log: options.log } : {})
+            onLine: () => this.setStatus(this.current)
         });
         this.approvals = new ComputerApprovals({
             grants: options.store,
@@ -372,9 +347,8 @@ export class ComputerUse {
                 this.presence.approvals(approvals);
             },
             grantsChanged: () => this.publishGrants(),
-            ...(options.now ? { now: options.now } : {}),
-            ...(options.timers ? { timers: options.timers } : {}),
-            ...(options.waitMs !== undefined ? { waitMs: options.waitMs } : {})
+            now: this.now,
+            timers: this.timers
         });
     }
 
@@ -405,10 +379,6 @@ export class ComputerUse {
         if (this.turn?.callerId === callerId) {
             this.turn = null;
         }
-    }
-
-    status(): ComputerUseStatus {
-        return this.current;
     }
 
     /* The chat or terminal whose agent holds the Mac: the first to take it, until its turn ends, its node goes or the session ends. */
@@ -449,7 +419,7 @@ export class ComputerUse {
         if (event.event === 'session.status') {
             const { sessionId, agent } = event.payload;
             if (agent) {
-                if (agent.status !== 'running' && agent.status !== 'needs-you') {
+                if (!inTurn(agent.status)) {
                     this.endTurn(sessionId);
                 }
 
@@ -462,7 +432,7 @@ export class ComputerUse {
         } else if (event.event === 'chat.event') {
             const { chatId, event: chat } = event.payload;
             if (chat.type === 'info') {
-                if (chat.info.status !== 'running' && chat.info.status !== 'needs-you') {
+                if (!inTurn(chat.info.status)) {
                     this.endTurn(chatId);
                 }
 
@@ -692,7 +662,7 @@ export class ComputerUse {
         this.presence.calling(callerId);
 
         try {
-            return await this.operateNow(call, command, query, input, Math.min(holdMs ?? this.waitMs, MAX_HOLD_MS), holdMs !== undefined);
+            return await this.operateNow(call, command, query, input, Math.min(holdMs ?? APPROVAL_WAIT_MS, MAX_HOLD_MS), holdMs !== undefined);
         } finally {
             this.pendingCalls.delete(call);
             this.presence.acted(callerId);
@@ -1178,7 +1148,7 @@ export class ComputerUse {
         this.clearing = this.helper
             .ask({ command: 'clear-stop' }, PressResultSchema)
             .then((reply) => this.heard(reply?.session ?? null))
-            .catch((error: unknown) => this.log(`Clearing the stop of the computer use helper failed: ${errorText(error)}`));
+            .catch((error: unknown) => console.warn(`Clearing the stop of the computer use helper failed: ${errorText(error)}`));
     }
 
     private refuseOnceIfStopped(callerId: string): void {

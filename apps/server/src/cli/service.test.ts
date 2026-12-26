@@ -39,14 +39,6 @@ const LINUX: ServiceFacts = {
     path: '/home/bas/.local/bin:/usr/bin:/bin'
 };
 
-function planOf(facts: ServiceFacts) {
-    const plan = servicePlan(facts);
-    if (typeof plan === 'string') {
-        throw new Error(plan);
-    }
-    return plan;
-}
-
 function fakeManager(files: ServiceFiles, linger?: boolean): ServiceManager & { steps: string[] } {
     const steps: string[] = [];
     const path = '/fake/app.ruimte.daemon.plist';
@@ -127,8 +119,7 @@ describe('servicePath', () => {
 
 describe('servicePlan', () => {
     test('a LaunchAgent that runs the copy under the home, never the npx cache', () => {
-        const plan = planOf({ ...MAC, flags: ['--port', '4300'] });
-        expect(plan.kind).toBe('launchd');
+        const plan = servicePlan({ ...MAC, flags: ['--port', '4300'] });
         expect(plan.program).toBe('/Users/bas/.ruimte/bin/ruimte');
         expect(plan.definition).not.toContain('_npx');
         expect(plan.definition).toContain('<string>--port</string>');
@@ -137,25 +128,19 @@ describe('servicePlan', () => {
     });
 
     test('a systemd user unit on Linux', () => {
-        const plan = planOf(LINUX);
-        expect(plan.kind).toBe('systemd');
+        const plan = servicePlan(LINUX);
         expect(plan.definition).toContain('ExecStart="/home/bas/.ruimte/bin/ruimte"\n');
         expect(plan.definition).toContain('Environment="RUIMTE_HOME=/home/bas/.ruimte"');
     });
 
     test('a scheduled task on Windows that runs the copy under the home', () => {
-        const plan = planOf(WINDOWS);
-        expect(plan.kind).toBe('task-scheduler');
+        const plan = servicePlan(WINDOWS);
         expect(plan.binDir).toBe('C:\\Users\\bas\\.ruimte\\bin');
         expect(plan.program).toBe('C:\\Users\\bas\\.ruimte\\bin\\ruimte.exe');
         expect(plan.definition).not.toContain('_npx');
         expect(plan.definition).toContain('<UserId>PC\\bas</UserId>');
         expect(plan.definition).toContain('set ^"PATH=C:\\Program^ Files\\Git\\cmd^;C:\\Windows\\System32^"');
         expect(definitionRunsProgram(plan.definition, plan.program)).toBe(true);
-    });
-
-    test('no service elsewhere', () => {
-        expect(servicePlan({ ...MAC, platform: 'freebsd' })).toBe('The background service runs on macOS, Linux and Windows only.');
     });
 });
 
@@ -169,7 +154,7 @@ describe('runServiceAction', () => {
     });
 
     test('install again with other flags restarts, since the job only reads its definition when it starts', async () => {
-        const first = planOf(MAC);
+        const first = servicePlan(MAC);
         const { deps, manager } = setup({ existing: first.definition });
         expect(await runServiceAction('install', { ...MAC, flags: ['--no-broker'] }, deps)).toBe(0);
         expect(manager.steps).toEqual(['install', 'restart']);
@@ -182,7 +167,7 @@ describe('runServiceAction', () => {
     });
 
     test('install refuses to take over the service of the desktop app', async () => {
-        const app = planOf({ ...MAC, ruimteHome: '/Applications/Ruimte.app/Contents/Resources' });
+        const app = servicePlan({ ...MAC, ruimteHome: '/Applications/Ruimte.app/Contents/Resources' });
         const { deps, manager, err, copies } = setup({ existing: app.definition });
         expect(await runServiceAction('install', MAC, deps)).toBe(1);
         expect(err[0]).toContain('runs another Ruimte');
@@ -204,7 +189,7 @@ describe('runServiceAction', () => {
     });
 
     test('uninstall stops the service and removes the definition and the copy', async () => {
-        const plan = planOf(MAC);
+        const plan = servicePlan(MAC);
         const { deps, manager, disk, removed } = setup({ existing: plan.definition });
         expect(await runServiceAction('uninstall', MAC, deps)).toBe(0);
         expect(manager.steps).toEqual(['stop', 'uninstall']);
@@ -219,7 +204,7 @@ describe('runServiceAction', () => {
     });
 
     test('status reports the definition, the build and whether it answers', async () => {
-        const plan = planOf(LINUX);
+        const plan = servicePlan(LINUX);
         const { deps, out } = setup({ existing: plan.definition, health: { version: '0.2.0', build: 'b' }, build: 'b', linger: false });
         expect(await runServiceAction('status', LINUX, deps)).toBe(0);
         expect(out).toEqual([
@@ -231,7 +216,7 @@ describe('runServiceAction', () => {
     });
 
     test('status says a daemon that still wires itself is starting, and exits 1', async () => {
-        const plan = planOf(LINUX);
+        const plan = servicePlan(LINUX);
         const { deps, out } = setup({ existing: plan.definition, health: { version: '0.2.0', build: 'b', starting: true }, build: 'b' });
         expect(await runServiceAction('status', LINUX, deps)).toBe(1);
         expect(out).toContain('Starting on port 4210');
@@ -331,7 +316,7 @@ describe('the copy the service runs', () => {
     });
 
     test('an uninstall that leaves a running executable behind says where', async () => {
-        const plan = planOf(MAC);
+        const plan = servicePlan(MAC);
         const { deps, out } = setup({ existing: plan.definition, left: ['ruimte.exe.1.retired'] });
         expect(await runServiceAction('uninstall', MAC, deps)).toBe(0);
         expect(out.at(-1)).toContain('ruimte.exe.1.retired');

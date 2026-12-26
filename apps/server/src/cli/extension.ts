@@ -4,10 +4,12 @@ import { existsSync, mkdtempSync, watch } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { isNotFound } from '@adecore/utils/errors';
 import * as prompts from '@clack/prompts';
-import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH } from '@ruimte/contracts';
+import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, ExtensionIdSchema, slugOf } from '@ruimte/contracts';
 import { Command } from 'commander';
 import { bestEffort } from '../best-effort.ts';
+import { describeError } from '../error-text.ts';
 // Bun hands over the file's text, so a compiled daemon carries it.
 import testRuntime from '../extensions/generated/test-runtime.js' with { type: 'text' };
 import { logTail } from '../extensions/log-tail.ts';
@@ -23,13 +25,13 @@ const WATCH_DEBOUNCE_MS = 150;
 const LOG_POLL_MS = 250;
 
 async function askDaemon(options: LocalDaemonOptions, path: string, body: object): Promise<Record<string, unknown>> {
-    const secret = await homeSecret(options);
+    const key = await homeSecret(options, `No Ruimte has started with ${options.home} as its home. ${startFirst(options.port)}`);
 
-    if (secret === null) {
-        throw new Error(`No Ruimte has started with ${options.home} as its home. ${startFirst(options.port)}`);
+    if ('problem' in key) {
+        throw new Error(key.problem);
     }
 
-    const response = await askLocalDaemon(options, secret, path, { method: 'POST', body });
+    const response = await askLocalDaemon(options, key.secret, path, { method: 'POST', body });
     if (response === null) {
         throw new Error(`No Ruimte answers on port ${options.port}. Open the desktop app, or start it with \`ruimte\`.`);
     }
@@ -68,18 +70,13 @@ async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
     const name =
         given.name ??
         unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
-    const slug = name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
     const id =
         given.id ??
         unwrap(
             await prompts.text({
                 message: 'Id',
-                initialValue: `acme.${slug}`,
-                validate: (value) => (/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(value ?? '') ? undefined : 'publisher.name, in lowercase')
+                initialValue: `acme.${slugOf(name, 'extension')}`,
+                validate: (value) => (ExtensionIdSchema.safeParse(value).success ? undefined : 'publisher.name, in lowercase')
             })
         );
     const description = given.description ?? unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
@@ -145,7 +142,11 @@ async function create(values: CreateFlags): Promise<void> {
     }
 
     if (answers.git) {
-        spawnSync('git', ['init', '-q'], { cwd: folder });
+        const init = spawnSync('git', ['init', '-q'], { cwd: folder, encoding: 'utf8' });
+
+        if (init.status !== 0) {
+            console.warn(`The folder is no git repository, since \`git init\` failed: ${init.error?.message ?? init.stderr.trim()}`);
+        }
     }
 
     const failed = installFailure(folder);
@@ -159,13 +160,13 @@ async function create(values: CreateFlags): Promise<void> {
 
 export function installFailure(folder: string, run: typeof spawnSync = spawnSync): string | null {
     const runtime = bunRuntime();
-    const result = run(runtime.command, [...runtime.args, 'install'], { cwd: folder, env: { ...process.env, ...runtime.env }, encoding: 'utf8' });
+    const result = run(runtime.command, ['install'], { cwd: folder, env: { ...process.env, ...runtime.env }, encoding: 'utf8' });
 
     if (result.error !== undefined) {
         return result.error.message;
     }
 
-    return result.status === 0 ? null : `${String(result.stderr ?? '')}${String(result.stdout ?? '')}`.trim() || `It exited with ${result.status}`;
+    return result.status === 0 ? null : `${result.stderr}${result.stdout}`.trim() || `It exited with ${result.status}`;
 }
 
 /*
@@ -264,7 +265,7 @@ async function dev(options: LocalDaemonOptions): Promise<void> {
             await askDaemon(options, EXTENSION_LINK_PATH, { folder: outdir, owner });
             console.log(`${new Date().toLocaleTimeString()} ${manifest.name} is loaded`);
         } catch (e) {
-            console.error(e instanceof Error ? e.message : e);
+            console.error(describeError(e, false));
         }
     });
 
@@ -321,7 +322,7 @@ async function test(args: string[]): Promise<number> {
     }
 
     const runtime = bunRuntime();
-    const child = spawn(runtime.command, [...runtime.args, 'test', ...preloads, ...args], {
+    const child = spawn(runtime.command, ['test', ...preloads, ...args], {
         stdio: 'inherit',
         env: { ...process.env, ...runtime.env }
     });
@@ -342,7 +343,13 @@ async function publish(): Promise<void> {
         throw new Error(`The GitHub CLI could not fork ${STORE_REPOSITORY}: ${fork.error?.message ?? fork.stderr.trim()}. Is \`gh\` installed and signed in?`);
     }
 
-    const login = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' }).stdout.trim();
+    const user = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' });
+
+    if (user.status !== 0) {
+        throw new Error(`The GitHub CLI could not say who is signed in: ${user.error?.message ?? user.stderr.trim()}`);
+    }
+
+    const login = user.stdout.trim();
     const checkout = mkdtempSync(join(tmpdir(), 'ruimte-extension-publish-'));
     const branch = `${manifest.id}-${manifest.version}`;
     const git = (...args: string[]): void => {
@@ -432,7 +439,15 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         .action(async () => {
             const { id } = readManifest('.');
 
-            console.log(await readFile(join(options.home, 'extensions', id, 'server.log'), 'utf8').catch(() => 'Nothing yet.'));
+            const written = await readFile(join(options.home, 'extensions', id, 'server.log'), 'utf8').catch((e: unknown) => {
+                if (isNotFound(e)) {
+                    return 'Nothing yet.';
+                }
+
+                throw e;
+            });
+
+            console.log(written);
         });
 
     try {
@@ -447,7 +462,7 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         }
 
         if (code === undefined || !code.startsWith('commander.')) {
-            console.error(e instanceof Error ? e.message : e);
+            console.error(describeError(e, false));
         }
 
         return 1;

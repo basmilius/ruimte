@@ -215,7 +215,7 @@ describe('ruimte login', () => {
     });
 
     test('without a home, a daemon or the right secret nothing reaches the address book', async () => {
-        const noHome = harness({ polls: [] }, { readSecret: async () => Promise.reject(new Error('ENOENT')) });
+        const noHome = harness({ polls: [] }, { readSecret: async () => null });
         expect(await noHome.run()).toBe(1);
         expect(noHome.recorded.err[0]).toContain('No Ruimte machine has started with /home/ruimte/.ruimte');
 
