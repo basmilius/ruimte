@@ -8,7 +8,7 @@ const CATALOG_REFERENCE = 'catalog:';
 // The root manifest inside the daemon image; it keeps a catalog of its own because the image never sees the root's.
 const DOCKER_MANIFEST = 'apps/server/docker/workspace-package.json';
 const REGISTRY = 'https://registry.npmjs.org';
-// The registry's CDN can answer 404 for a new tarball for several minutes after the publish.
+// npm validates a publish for up to about five minutes before it serves the tarball.
 const REGISTRY_TRIES = 60;
 const REGISTRY_PAUSE_MS = 10_000;
 
@@ -360,21 +360,44 @@ export async function awaitRelease(names: string[], version: string, registry: R
     }
 }
 
-const npmRegistry: Registry = {
-    async has(name, version) {
-        const short = name.slice('@adecore/'.length);
+export type RegistryRequest = (url: string, init: RequestInit) => Promise<Response>;
 
-        try {
-            const response = await fetch(`${REGISTRY}/${name}/-/${short}-${version}.tgz`, { method: 'HEAD' });
+// What Bun sends, since the CDN may keep an answer per kind.
+const INDEX_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*';
 
-            return response.status === 200;
-        } catch {
-            // A network hiccup counts as not there yet; the tries bound the wait.
-            return false;
-        }
-    },
-    pause: () => Bun.sleep(REGISTRY_PAUSE_MS)
-};
+export function npmRegistry(request: RegistryRequest = fetch): Registry {
+    const answers = async (url: string): Promise<boolean> => (await request(url, { method: 'HEAD' })).status === 200;
+
+    const indexLists = async (name: string, version: string, query = ''): Promise<boolean> => {
+        const index = await request(`${REGISTRY}/${name.replace('/', '%2f')}${query}`, { headers: { accept: INDEX_ACCEPT } });
+        const { versions } = (await index.json()) as { versions?: Record<string, unknown> };
+
+        return versions !== undefined && version in versions;
+    };
+
+    return {
+        async has(name, version) {
+            const short = name.slice('@adecore/'.length);
+
+            try {
+                // The CDN keeps an answer for five minutes, a 404 included, so every ask has an address of its own.
+                const fresh = `?ask=${crypto.randomUUID()}`;
+                const tarball = `${REGISTRY}/${name}/-/${short}-${version}.tgz`;
+
+                if (!(await answers(`${tarball}${fresh}`)) || !(await indexLists(name, version, fresh))) {
+                    return false;
+                }
+
+                // What `bun install` reads comes only now that npm itself has both, or these asks would be what caches the old answer.
+                return (await indexLists(name, version)) && (await answers(tarball));
+            } catch {
+                // A network hiccup counts as not there yet; the tries bound the wait.
+                return false;
+            }
+        },
+        pause: () => Bun.sleep(REGISTRY_PAUSE_MS)
+    };
+}
 
 export function lockedOffVersion(lock: string, version: string): string[] {
     const locked = new Set(
@@ -388,7 +411,13 @@ export function lockedPackages(lock: string): string[] {
     return [...new Set([...lock.matchAll(/"(@adecore\/[\w.-]+)@[^"]+"/g)].map((match) => match[1]!))].sort();
 }
 
-export async function bumpPackages(root: string, adecore: string, version: string, run: RunCommand = runBun, registry: Registry = npmRegistry): Promise<void> {
+export async function bumpPackages(
+    root: string,
+    adecore: string,
+    version: string,
+    run: RunCommand = runBun,
+    registry: Registry = npmRegistry()
+): Promise<void> {
     if (!EXACT_VERSION.test(version)) {
         throw new Error(`${version} is not an exact version such as 0.24.0.`);
     }

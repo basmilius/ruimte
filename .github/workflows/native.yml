@@ -216,7 +216,26 @@ jobs:
       # SwiftTerm's shaders need it; an image that has it already answers with an error.
       - run: xcodebuild -downloadComponent MetalToolchain || xcrun -f metal
       # Without it the watch app builds without Voice, so its code would go unchecked until the release.
-      - run: apps/ios/WatchRtc/build.sh
+      # Compiling it takes over three minutes and it changes far less often than the app.
+      - id: watch-rtc-source
+        run: echo "tree=$(git rev-parse HEAD:apps/ios/WatchRtc)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: watch-rtc
+        with:
+          path: |
+            apps/ios/WatchRtc/target/Voice.xcconfig
+            apps/ios/WatchRtc/target/*/release/libwatch_rtc.a
+          key: watch-rtc-v1-${{ steps.setup.outputs.toolchain }}-${{ steps.watch-rtc-source.outputs.tree }}
+      - if: steps.watch-rtc.outputs.cache-hit != 'true'
+        run: apps/ios/WatchRtc/build.sh
+      # Right away, so a build of the app that fails or gives way to a newer push keeps it as well.
+      - if: steps.watch-rtc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/ios/WatchRtc/target/Voice.xcconfig
+            apps/ios/WatchRtc/target/*/release/libwatch_rtc.a
+          key: ${{ steps.watch-rtc.outputs.cache-primary-key }}
       - name: Build
         env:
           SIMULATOR: ${{ steps.setup.outputs.simulator }}

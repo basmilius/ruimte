@@ -314,16 +314,19 @@ final class ChatPresentation {
         rebuild()
     }
 
+    /// A reattach may bring the newest page of the thread in place of the events that were missed, so what a person
+    /// opened stays open as far as the page still has it.
     func replace(_ values: [ChatItem], info: ChatInfo?) {
         records = [:]
         order = []
-        expandedTurns = []
-        expandedGroups = []
-        expandedSubagents = []
         for record in values.map(ChatItemState.init) {
             if records[record.id] == nil { order.append(record.id) }
             records[record.id] = record
         }
+        // By the items of a turn, since a page may start inside one and leave out the turn's own item.
+        expandedTurns.formIntersection(values.compactMap(\.turnId))
+        expandedGroups.formIntersection(order.map(Self.groupID))
+        expandedSubagents.formIntersection(order)
         setInfo(info)
     }
 
@@ -767,13 +770,15 @@ final class ChatPresentation {
         }
     }
 
+    private static func groupID(_ firstCall: String) -> String { "tools-\(firstCall)" }
+
     /// The first call anchors the group so completing calls never moves them between rows.
     private func rowsFor(_ items: [ChatItemState], children: [String: [ChatItemState]]) -> [ChatTimelineEntry] {
         var rows: [ChatTimelineEntry] = []
         var calls: [ChatItemState] = []
         func flush() {
             if let first = calls.first {
-                rows.append(ChatTimelineEntry(id: "tools-\(first.id)", kind: .tools, items: calls))
+                rows.append(ChatTimelineEntry(id: Self.groupID(first.id), kind: .tools, items: calls))
             }
             calls = []
         }
