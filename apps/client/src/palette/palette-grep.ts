@@ -3,6 +3,7 @@ import type { FsGrepMatch } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { perform } from '@/action-port/perform';
+import { runsOf } from '@/runs-of';
 
 // Long enough that a typed word is one search, short enough that the list feels like it follows.
 const GREP_DEBOUNCE_MS = 140;
@@ -61,16 +62,7 @@ interface GrepGroup {
 }
 
 export function groupByFile(matches: readonly FsGrepMatch[]): GrepGroup[] {
-    const groups: GrepGroup[] = [];
-    for (const match of matches) {
-        const last = groups.at(-1);
-        if (last?.path === match.path) {
-            last.matches.push(match);
-        } else {
-            groups.push({ path: match.path, matches: [match] });
-        }
-    }
-    return groups;
+    return runsOf(matches, (match) => match.path).map(({ key, items }) => ({ path: key, matches: items }));
 }
 
 /* The line a hit's context opens on, so the block draws its own numbers without counting back. */

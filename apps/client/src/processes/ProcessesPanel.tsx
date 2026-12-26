@@ -3,21 +3,7 @@ import { niceScale } from '@adecore/agents-react/usage';
 import { messageOf, ScrollArea, Button, Icon, IconButton, ListRow, Menu, PanelEmpty, PromptDialog, SectionLabel, ContextMenu } from '@adecore/ui';
 import { isCanvasView, projectSidebarViews, type ProcessAlert, type ProcessGroupKind, type ProcessRow, type ProcessSignal } from '@ruimte/contracts';
 import clsx from 'clsx';
-import {
-    Activity,
-    AppWindow,
-    ChevronRight,
-    CircleStop,
-    Cpu,
-    MessageSquare,
-    OctagonX,
-    Pause,
-    Server,
-    Terminal,
-    TriangleAlert,
-    X,
-    type LucideIcon
-} from 'lucide-react';
+import { Activity, AppWindow, CircleStop, Cpu, MessageSquare, OctagonX, Pause, Server, Terminal, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
@@ -42,15 +28,16 @@ import { useSidebarMachines } from '@/project/sidebar-projects';
 import { ViewGlyph } from '@/project/ViewGlyph';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { EMPTY_PROCESSES, useProcessAlerts, useProcesses, useVolumeAlerts } from '@/state/processes';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useToasts } from '@/state/toasts';
 import { nodesOfView, useProjectNodes } from '@/state/view-nodes';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
+import { FoldChevron } from '@/surface/FoldChevron';
 import { PanelHeaderSlot } from '@/surface/PanelHeaderSlot';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, readOnEveryOpen } from '@/transport-api/transport';
 import { useEndpointConnection } from '@/transport/status';
 import { RuimteMark } from '@/ui/RuimteMark';
 import { useTransport } from '@/workspace/context';
@@ -95,16 +82,9 @@ function useProcessesFeed(): void {
                 transport.request('processes.subscribe', { scope: 'ruimte', sort: 'cpu' }).then((result) => useProcesses.getState().receive(endpointId, result))
             );
         };
-        if (transport.status === 'open') {
-            subscribe();
-        }
-        const offStatus = transport.subscribeStatus((status) => {
-            if (status === 'open') {
-                subscribe();
-            }
-        });
+        const offStatus = readOnEveryOpen(transport, subscribe);
         const offSample = transport.on('processes.sample', (sample) => {
-            useProcesses.getState().applySample(endpointId, sample, sample.scope === 'ruimte');
+            useProcesses.getState().applySample(endpointId, sample);
         });
         return () => {
             offStatus();
@@ -205,13 +185,7 @@ function FoldRow({
                 <span className={clsx('col-start-1 row-start-1 grid place-items-center', foldable && 'group-hover:hidden group-focus-visible:hidden')}>
                     {glyph}
                 </span>
-                {foldable && (
-                    <Icon
-                        icon={ChevronRight}
-                        size={14}
-                        className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', open && 'rotate-90')}
-                    />
-                )}
+                {foldable && <FoldChevron open={open} />}
             </span>
             {children}
         </ListRow>
@@ -313,7 +287,7 @@ export function ProcessesPanel() {
     useProcessesFeed();
     const endpointId = useEndpointId();
     const connection = useEndpointConnection(endpointId);
-    const machineName = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? null);
+    const machineName = useEndpointLabel(endpointId);
     const row = useProcesses((s) => s.byEndpoint[endpointId] ?? EMPTY_PROCESSES);
     const alerts = useProcessAlerts(endpointId);
     const volumes = useVolumeAlerts(endpointId);
@@ -356,7 +330,7 @@ export function ProcessesPanel() {
     const groups = sample.groups;
     const projects = processOutline(groups, sources, titles);
     const series = chartSeries(row.fine, row.coarse);
-    const diskScale = niceScale(Math.max(1, diskOf(sample.machine) ?? 0, ...series.points.map((point) => point.disk ?? 0))).max;
+    const diskScale = niceScale(Math.max(1, diskOf(sample.machine) ?? 0, ...series.map((point) => point.disk ?? 0))).max;
     // A node is folded until a person opens it; a project and a view are open until a person folds them.
     const isOpen = (key: string): boolean => (key.startsWith('node:') ? toggled.has(key) : !toggled.has(key));
     const toggle = (key: string): void => setToggled(toggled.has(key) ? new Set([...toggled].filter((entry) => entry !== key)) : new Set([...toggled, key]));

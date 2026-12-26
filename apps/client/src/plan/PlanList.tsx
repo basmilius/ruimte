@@ -448,10 +448,6 @@ function StepMark({ row, context, locked, setBy }: { row: Extract<PlanRow, { typ
     const { t } = useTranslation('plan');
     const { plan } = context;
     const state = row.state;
-    // A parent has no state of its own to set; its count at the end of the row says how far it is.
-    if (row.progress !== null) {
-        return null;
-    }
     const label = stateLabel(plan.meta.kind, state);
     const stopped = state === 'active' && !context.working;
     const stoppedHere = t('agent.stoppedHere', { agent: context.agent });

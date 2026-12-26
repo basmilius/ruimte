@@ -77,7 +77,7 @@ export function planRows(plan: Pick<Plan, 'items'>, options: PlanViewOptions): P
             step(item, 0);
             return;
         }
-        if (options.filter !== 'all' && !matches(item.items, options.filter)) {
+        if (!matches(item.items, options.filter)) {
             return;
         }
         const collapsed = folded(item, item.items);
@@ -123,16 +123,10 @@ export function sameActiveSteps(left: readonly ActiveStep[], right: readonly Act
 }
 
 export function activeStepsLabel(steps: readonly ActiveStep[]): string {
-    if (steps.length === 0) {
-        return '';
-    }
     return steps.length === 1 ? steps[0].title : i18next.t('plan:active.more', { title: steps[0].title, count: steps.length - 1 });
 }
 
-export function nextActiveTarget(steps: readonly ActiveStep[], last: string | null): string | null {
-    if (steps.length === 0) {
-        return null;
-    }
+export function nextActiveTarget(steps: readonly ActiveStep[], last: string | null): string {
     const index = steps.findIndex((step) => step.id === last);
     return steps[(index + 1) % steps.length].id;
 }
@@ -184,7 +178,7 @@ export function toggledState(state: PlanStepState): PlanStepState {
 const AGENT_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', copilot: 'Copilot', grok: 'Grok' };
 
 /* `listed` is what the machine calls the provider, for a kind without a short name here. */
-export function agentName(provider: AgentKind | string | null | undefined, listed?: string): string {
+export function agentName(provider: AgentKind | null, listed?: string): string {
     if (!provider) {
         return i18next.t('plan:agent.unknown');
     }

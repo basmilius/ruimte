@@ -3,7 +3,7 @@ import { nameOf, type MachineEntry } from '@/machines/machine-list';
 import { endsWithSeparator, lastSegment } from '@/paths/machine-path';
 import type { ConnectionState } from '@/transport-api/transport';
 
-export interface BrowseAnswer {
+interface BrowseAnswer {
     entries: readonly { name: string }[];
     exists?: boolean;
 }
@@ -96,20 +96,10 @@ type MachineLink =
 
 type LinkWait = { state: 'connecting' } | { state: 'failed'; reason: string };
 
-/*
- * The state of one machine in a list. An open link is the whole story; otherwise the wait a person
- * started speaks first, since it is about the pick they just made, and then what the pool knows. A
- * machine this client never dialed is not a broken one, so it says how it would be reached instead.
- */
-export function machineLink(entry: MachineEntry, connection: ConnectionState, wait: LinkWait | null): MachineLink {
+/* The state of one machine in a list. A machine this client never dialed is not a broken one, so it says how it would be reached instead. */
+export function machineLink(entry: MachineEntry, connection: ConnectionState): MachineLink {
     if (connection.status === 'open') {
         return { kind: 'open' };
-    }
-    if (wait?.state === 'connecting') {
-        return { kind: 'connecting' };
-    }
-    if (wait?.state === 'failed') {
-        return { kind: 'failed', reason: wait.reason };
     }
     if (entry.endpoint === null) {
         return entry.machine?.brokerUrl ? { kind: 'account' } : { kind: 'network-only' };
@@ -157,7 +147,7 @@ export function linkDot(link: MachineLink): string {
     }
 }
 
-export interface MachineRow {
+interface MachineRow {
     /* The row this machine is under, or the id the row will be made under when it has none yet. */
     endpointId: string;
     label: string;

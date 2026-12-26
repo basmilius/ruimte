@@ -158,7 +158,6 @@ describe('the active steps', () => {
         expect(nextActiveTarget(steps, 'fix')).toBe('last');
         expect(nextActiveTarget(steps, 'last')).toBe('fix');
         expect(nextActiveTarget(steps, 'gone')).toBe('fix');
-        expect(nextActiveTarget([], null)).toBeNull();
     });
 });
 

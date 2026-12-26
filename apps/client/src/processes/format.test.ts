@@ -47,10 +47,12 @@ describe('the numbers', () => {
     });
 });
 
-describe('the charts', () => {
-    test('draw the coarse day until the fine series has a line of its own', () => {
-        expect(chartSeries([point(1)], [point(0), point(1)]).fine).toBe(false);
-        expect(chartSeries([point(1), point(2)], []).windowMs).toBe(600_000);
+describe('the series', () => {
+    test('is the coarse day until the fine one has two points', () => {
+        const coarse = [point(0), point(1), point(2)];
+        const fine = [point(1), point(2)];
+        expect(chartSeries([point(1)], coarse)).toBe(coarse);
+        expect(chartSeries(fine, coarse)).toBe(fine);
     });
 });
 
@@ -72,9 +74,9 @@ describe('the warnings', () => {
     });
 
     test('a node this project does not hold still gets a name', () => {
-        expect(groupTitle(group({}), new Map([['node-1', 'dev server']]))).toEqual({ title: 'dev server', known: true });
-        expect(groupTitle(group({}), new Map())).toEqual({ title: 'Terminal', known: false });
-        expect(groupTitle(group({ kind: 'daemon', nodeId: null }), new Map())).toEqual({ title: 'Machine tasks', known: true });
-        expect(groupTitle(group({ nodeId: 'launch-1', label: 'Run server' }), new Map())).toEqual({ title: 'Run server', known: true });
+        expect(groupTitle(group({}), new Map([['node-1', 'dev server']]))).toBe('dev server');
+        expect(groupTitle(group({}), new Map())).toBe('Terminal');
+        expect(groupTitle(group({ kind: 'daemon', nodeId: null }), new Map())).toBe('Machine tasks');
+        expect(groupTitle(group({ nodeId: 'launch-1', label: 'Run server' }), new Map())).toBe('Run server');
     });
 });

@@ -40,9 +40,6 @@ export function ActiveStepButton({ chatId, plan, planKey }: { chatId: string; pl
     const label = working ? title : `${title}. ${t('agent.stoppedHere', { agent })}`;
     const go = (): void => {
         const target = nextActiveTarget(steps, last.current);
-        if (target === null) {
-            return;
-        }
         last.current = target;
         revealPlanStep(planKey, plan, target);
     };

@@ -1,6 +1,7 @@
 import { matchScore, type CommandPaletteInputProps, type CommandPaletteVirtualItemProps } from '@adecore/ui';
 import type { ReactNode } from 'react';
 import type { Command } from '@/commands/behavior';
+import { runsOf } from '@/runs-of';
 
 export interface Entry extends Command {
     icon: ReactNode;
@@ -69,14 +70,5 @@ export function pageKeywords(url: string | undefined, page: { url: string; title
 }
 
 export function groupBySection(entries: readonly Entry[], label: (section: Entry['section']) => string): PaletteGroup<Entry>[] {
-    const groups: { section: Entry['section']; items: Entry[] }[] = [];
-    for (const entry of entries) {
-        const last = groups.at(-1);
-        if (last?.section === entry.section) {
-            last.items.push(entry);
-        } else {
-            groups.push({ section: entry.section, items: [entry] });
-        }
-    }
-    return groups.map((group, index) => ({ value: `${group.section}-${index}`, label: label(group.section), items: group.items }));
+    return runsOf(entries, (entry) => entry.section).map(({ key, items }, index) => ({ value: `${key}-${index}`, label: label(key), items }));
 }

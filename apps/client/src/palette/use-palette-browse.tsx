@@ -37,11 +37,9 @@ import { isRealMachine } from '@/state/local-machine';
 import { shownFolderOf, useProject } from '@/state/project';
 import { fileManagerName, serverInfoOf, useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
-import type { Transport } from '@/transport-api/transport';
-import { pool, transportFor, type ConnectionState } from '@/transport/index';
+import { machineTransport, pool, type ConnectionState } from '@/transport/index';
 import { useConnections } from '@/transport/status';
 import { refreshAccountMachines } from '@/workspace/account-machines';
-import { useFocusedMachine } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 
 const BROWSE_DEBOUNCE_MS = 60;
@@ -58,10 +56,10 @@ interface BrowseAnswer {
  * machine is asking for it, so its link is brought up first; a machine forgotten mid-browse fails
  * there with its reason.
  */
-async function requestBrowse(endpointId: string, partialPath: string, cwd: string | null, fallback: Transport): Promise<BrowseAnswer> {
+async function requestBrowse(endpointId: string, partialPath: string, cwd: string | null): Promise<BrowseAnswer> {
     try {
-        const socket = transportFor(await ensureMachine(endpointId)) ?? fallback;
-        return { result: await socket.request('fs.browse', { partialPath, cwd: cwd ?? undefined }), failure: null };
+        const transport = machineTransport(await ensureMachine(endpointId));
+        return { result: await transport.request('fs.browse', { partialPath, cwd: cwd ?? undefined }), failure: null };
     } catch (e) {
         return { result: null, failure: messageOf(e, i18next.t('shell:palette.unreadablePath')) };
     }
@@ -112,8 +110,6 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
     const currentEndpointId = useProject((s) => s.currentEndpointId);
     const endpoints = useEndpoints((s) => s.endpoints);
     const activeId = useEndpoints((s) => s.activeId);
-    /* The palette sits outside the workspace, so it works on the machine of the open project, or the active one on the start screen. */
-    const { transport } = useFocusedMachine();
     /* The machine the switcher asked the browser to open on, for a machine it lists nothing of. */
     const browseTarget = useUi((s) => s.paletteBrowseMachine);
     const browseFor = useUi((s) => s.paletteBrowseFor);
@@ -189,7 +185,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
         // Nothing on screen yet is nothing to hold back, so the first listing goes out without the wait.
         const timer = window.setTimeout(
             () => {
-                void requestBrowse(browseEndpointId, query, cwdFor(browseEndpointId), transport).then((answer) => {
+                void requestBrowse(browseEndpointId, query, cwdFor(browseEndpointId)).then((answer) => {
                     if (mine !== generation.current) {
                         return;
                     }
@@ -200,7 +196,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
             listing === null ? 0 : BROWSE_DEBOUNCE_MS
         );
         return () => window.clearTimeout(timer);
-    }, [transport, listing, browsing, machineStep, linkWait, browseEndpointId, query, cwdFor]);
+    }, [listing, browsing, machineStep, linkWait, browseEndpointId, query, cwdFor]);
 
     /*
      * Every step fetches before it commits, so the path and the list change in the same frame and
@@ -224,13 +220,13 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
     const navigateTo = useCallback(
         async (path: string, endpointId: string): Promise<void> => {
             const mine = ++generation.current;
-            const answer = await requestBrowse(endpointId, path, cwdFor(endpointId), transport);
+            const answer = await requestBrowse(endpointId, path, cwdFor(endpointId));
             if (mine !== generation.current) {
                 return;
             }
             commitBrowse(endpointId, path, answer);
         },
-        [transport, commitBrowse, cwdFor]
+        [commitBrowse, cwdFor]
     );
 
     /* The start folder is the machine's own, but the folder may be gone since; home always exists. Kept by hand: an effect depends on it. */
@@ -239,7 +235,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
             const { platform: machinePlatform, startFolder } = serverInfoOf(endpointId);
             const { start: from, home } = browseStart(startFolder, separatorFor(machinePlatform));
             const mine = ++generation.current;
-            const answer = await requestBrowse(endpointId, from, cwdFor(endpointId), transport);
+            const answer = await requestBrowse(endpointId, from, cwdFor(endpointId));
             if (mine !== generation.current) {
                 return;
             }
@@ -249,7 +245,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
             }
             commitBrowse(endpointId, from, answer);
         },
-        [transport, commitBrowse, cwdFor, navigateTo]
+        [commitBrowse, cwdFor, navigateTo]
     );
 
     useEffect(() => {
@@ -354,7 +350,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
             return machines
                 .filter((row) => matches(query, row.label))
                 .map((row) => {
-                    const link = machineLink(row.entry, connectionOf(row.endpointId), null);
+                    const link = machineLink(row.entry, connectionOf(row.endpointId));
                     const hint = linkHint(link);
                     const hintLine =
                         hint === undefined ? null : <span className="max-w-64 min-w-0 shrink-[1000] truncate text-xs text-text-faint">{hint}</span>;

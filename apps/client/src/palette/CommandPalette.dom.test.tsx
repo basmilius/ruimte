@@ -4,10 +4,12 @@ import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { contribute } from '@/state/extension-registry';
 import { useFiles } from '@/state/files';
-import { useServers } from '@/state/server';
+import { serverInfoOf, useServers } from '@/state/server';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -219,15 +221,7 @@ describe('the command palette keeps the keyboard in its field', () => {
 });
 
 function addMachine(id: string, label: string): void {
-    useEndpoints.getState().add({
-        id,
-        label,
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(id, label));
 }
 
 describe('browsing the folders of a machine', () => {
@@ -355,7 +349,7 @@ describe('browsing the folders of a Windows machine', () => {
     });
 
     const keepStartFolder = (startFolder: string): void =>
-        useServers.getState().setIdentity('machine-w', { label: 'Office PC', nameSource: 'default', icon: null, agentsDeleteAnyView: false, startFolder });
+        useServers.getState().setEndpoint('machine-w', { ...serverInfoOf('machine-w'), label: 'Office PC', startFolder });
 
     test('browsing opens in the start folder of the machine', async () => {
         keepStartFolder('D:\\Work');
@@ -529,5 +523,44 @@ describe('a line number after a file name', () => {
         await until(() => useFiles.getState().revealLine !== null);
 
         expect(useFiles.getState().revealLine).toMatchObject({ key: '/work/atlas/src/main.tsx', line: 42, column: 7 });
+    });
+});
+
+describe('a search the machine refuses', () => {
+    const footer = (): string => document.querySelector('[role="dialog"]')?.textContent ?? '';
+
+    test('says why while a file is picked, instead of that no file matches', async () => {
+        const machine = new FakeMachine();
+        machine.answer('fs.search', () => {
+            throw new TransportError('unreadable', 'The folder could not be read');
+        });
+        workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+        await openPalette(
+            () => useUi.getState().openFilePicker({ kind: 'view' }),
+            () => true
+        );
+        await type('main');
+        await until(() => footer().includes('The folder could not be read'));
+
+        expect(footer()).not.toContain('No file in this folder matches');
+    });
+
+    test('says that sessions from outside the app could not be listed, for one agent and for all of them', async () => {
+        const machine = new FakeMachine();
+        machine.answer('chat.external', () => ({ sessions: [], failed: [{ provider: 'codex', reason: 'No access' }] }));
+        workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+        await openPalette(
+            () => useUi.getState().openChatSearch(),
+            () => true
+        );
+        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
+
+        await act(async () => useUi.getState().setPaletteOpen(false));
+        await until(() => field() === null);
+        machine.answer('chat.external', () => {
+            throw new TransportError('not-open', 'Open this project first');
+        });
+        await act(async () => useUi.getState().openChatSearch());
+        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
     });
 });

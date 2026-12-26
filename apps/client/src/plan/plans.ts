@@ -1,7 +1,7 @@
 import type { Plan, PlanOfChat } from '@ruimte/contracts';
 import { create } from 'zustand';
 import { dropEndpoint, endpointKey, isOfEndpoint } from '@/state/keys';
-import { readOnEveryOpen, type Transport } from '@/transport-api/transport';
+import { fireAndForget, readOnEveryOpen, type Transport } from '@/transport-api/transport';
 import { useEndpointId } from '../state/current-endpoint';
 
 /* A chat's plans, newest first. The panel and the pill show the first one unless a person picks another. */
@@ -158,7 +158,7 @@ export class PlanSync {
             }),
             readOnEveryOpen(
                 transport,
-                () => void this.refresh(),
+                () => this.refresh(),
                 () => this.generation++
             )
         ];
@@ -170,15 +170,17 @@ export class PlanSync {
         usePlans.getState().forget(this.endpointId);
     }
 
-    private async refresh(): Promise<void> {
+    /* A failed ask leaves the plans as they were; the next fresh link asks again. */
+    private refresh(): void {
         const generation = this.generation;
-        try {
-            const { plans } = await this.transport.request('plan.list', {});
-            if (generation === this.generation) {
-                usePlans.getState().setMachinePlans(this.endpointId, plans);
-            }
-        } catch {
-            // A failed ask leaves the plans as they were; the next fresh link asks again.
-        }
+
+        void fireAndForget(
+            'plan.list',
+            this.transport.request('plan.list', {}).then(({ plans }) => {
+                if (generation === this.generation) {
+                    usePlans.getState().setMachinePlans(this.endpointId, plans);
+                }
+            })
+        );
     }
 }
