@@ -132,7 +132,7 @@ export function apnsConfigured(env: Env, environment: ApnsEnvironment): boolean 
     return !!(secret && keyId && env.APNS_TEAM_ID && env.APNS_TOPIC);
 }
 
-export function apnsPayload(push: PushEnvelope, startsActivity: boolean, deliveredAt: number = push.issuedAt): object {
+export function apnsPayload(push: PushEnvelope, startsActivity: boolean, deliveredAt: number): object {
     if (push.pushType === 'background') {
         return { aps: { 'content-available': 1 }, ruimte: push };
     }

@@ -2,7 +2,7 @@ import { fromBase64Url } from '@ruimte/pulsar';
 
 const encoder = new TextEncoder();
 
-export interface StatementKey {
+interface StatementKey {
     privateKey: CryptoKey;
     // Raw base64url, what `/health` reports so a deploy can be checked against the pinned key.
     publicKey: string;
