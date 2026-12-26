@@ -534,14 +534,15 @@ const REFLEXIVE = 'candidate:2 1 udp 1686052607 203.0.113.5 50000 typ srflx radd
 const RELAY = 'candidate:3 1 udp 41885439 203.0.113.9 60000 typ relay raddr 203.0.113.5 rport 50000';
 
 /* A link whose peer is still gathering, with what it signals and a way to answer. */
-async function gathering(candidateTurns = new CandidateTurns()) {
+async function gathering(extra: Partial<WebRtcLinkOptions> = {}) {
     const sent: Signal[] = [];
     let route: SignalingEvents | null = null;
     const peer = new FakePeer();
     peer.iceGatheringState = 'gathering';
 
     const context = setup({
-        candidateTurns,
+        candidateTurns: new CandidateTurns(),
+        ...extra,
         createPeer: () => peer as unknown as RTCPeerConnection,
         signaling: () => (_connectionId, events) => {
             route = events;
@@ -656,9 +657,88 @@ describe('webRtcLink and routes that take their time', () => {
         expect(candidates()).toHaveLength(4);
     });
 
-    test('machines opened together send their later routes one per 100 ms, and an offer or a closed link waits for none of it', async () => {
-        const turns = new CandidateTurns();
-        const machines = [await gathering(turns), await gathering(turns), await gathering(turns)];
+    test('the last turn is kept for a relay until one went out or gathering is over', async () => {
+        const reflexive = [1, 2, 3, 4].map((n) => REFLEXIVE.replace(/^candidate:/, `candidate:1${n}`));
+        const withFour = async () => {
+            const context = await gathering();
+            context.peer.find(HOST);
+            await sleep(250);
+            reflexive.forEach((candidate) => context.peer.find(candidate));
+            await context.answer();
+            await sleep(1_000);
+            expect(context.candidates()).toEqual(reflexive.slice(0, 3));
+
+            return context;
+        };
+
+        const relayed = await withFour();
+        relayed.peer.find(RELAY);
+        expect(relayed.candidates()).toEqual([...reflexive.slice(0, 3), RELAY]);
+
+        const without = await withFour();
+        without.peer.finishGathering();
+        expect(without.candidates()).toEqual(reflexive);
+    });
+
+    test('after an attempt the machine answered but that never opened, the next offers wait for every route until one opens', async () => {
+        const memory = { full: false };
+        const attempt = async () => {
+            const context = await gathering({ gathering: memory });
+            context.peer.find(HOST);
+            await sleep(250);
+
+            return context;
+        };
+
+        const unanswered = await attempt();
+        unanswered.peer.fail();
+        const answered = await attempt();
+        expect(answered.kinds()).toEqual(['offer']);
+        await answered.answer();
+        answered.peer.fail();
+
+        const patient = await attempt();
+        expect(patient.kinds()).toEqual([]);
+        await sleep(4_749);
+        expect(patient.kinds()).toEqual([]);
+        await sleep(1);
+        expect(patient.kinds()).toEqual(['offer']);
+
+        const opened = await attempt();
+        opened.peer.finishGathering();
+        await tick();
+        await opened.answer();
+        opened.peer.channel.deliver(CHALLENGE);
+        await tick();
+        opened.peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+        await tick();
+        expect(opened.log.opened).toBe(1);
+
+        expect((await attempt()).kinds()).toEqual(['offer']);
+    });
+
+    test('links share one line for later routes without being given one', async () => {
+        const machines = [await gathering({ candidateTurns: undefined }), await gathering({ candidateTurns: undefined })];
+        machines.forEach(({ peer }) => peer.find(HOST));
+        await sleep(250);
+
+        for (const { peer, answer } of machines) {
+            peer.find(REFLEXIVE);
+            await answer();
+        }
+
+        const counts = () => machines.map(({ candidates }) => candidates().length);
+        await sleep(250);
+        expect(counts()).toEqual([1, 0]);
+        await sleep(100);
+        expect(counts()).toEqual([1, 1]);
+        // The line rests on the clock of this test, so it has to come to rest before the next one.
+        await sleep(100);
+    });
+
+    test('machines opened together send their later routes one per 100 ms in turn, and an offer or a closed link waits for none of it', async () => {
+        const candidateTurns = new CandidateTurns();
+        const machines = [await gathering({ candidateTurns }), await gathering({ candidateTurns }), await gathering({ candidateTurns })];
         machines.forEach(({ peer }) => peer.find(HOST));
         await sleep(250);
 
@@ -674,20 +754,22 @@ describe('webRtcLink and routes that take their time', () => {
         await sleep(99);
         expect(counts()).toEqual([1, 0, 0]);
         await sleep(1);
-        expect(counts()).toEqual([2, 0, 0]);
-        // A closed link gives its turn to the next machine.
-        machines[1]!.link.close();
+        expect(counts()).toEqual([1, 1, 0]);
         await sleep(100);
-        expect(counts()).toEqual([2, 0, 1]);
+        expect(counts()).toEqual([1, 1, 1]);
+        // A closed link gives its turn to the next machine.
+        machines[0]!.link.close();
+        await sleep(100);
+        expect(counts()).toEqual([1, 2, 1]);
 
-        const late = await gathering(turns);
+        const late = await gathering({ candidateTurns });
         late.peer.find(HOST);
         late.peer.finishGathering();
         await tick();
         expect(late.kinds()).toEqual(['offer']);
 
         await sleep(1_000);
-        expect(counts()).toEqual([2, 0, 2]);
+        expect(counts()).toEqual([1, 2, 2]);
     });
 
     test('nothing goes out once the link is closed, before the offer or after the answer', async () => {

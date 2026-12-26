@@ -164,26 +164,29 @@ describe('brokerSignaling', () => {
         expect(log.failures).toEqual([expect.stringContaining(reason)]);
     });
 
-    test('a frame the broker drops for the pace of the address ends only the attempts that wait for an answer, and the socket stays', async () => {
+    test('a frame the broker drops for the pace of the address ends only an attempt whose offer may be that frame, and the socket stays', async () => {
         const { sockets, machine, attempt, announce, answerFrom } = setup();
-        const attempts = [attempt('attempt-0001'), attempt('attempt-0002'), attempt('attempt-0003')];
+        const [answered, delivered, unknown, gathering] = ['attempt-0001', 'attempt-0002', 'attempt-0003', 'attempt-0005'].map((id) => attempt(id));
+        const attempts = [answered!, delivered!, unknown!, gathering!];
         const socket = await announce();
 
-        for (const { signaling } of attempts) {
+        for (const { signaling } of attempts.slice(0, 3)) {
             signaling.send({ kind: 'offer', sdp: 'v=0' });
         }
 
+        await settle();
+        const relays = socket.sent.filter((frame) => frame.type === 'relay');
         socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } }));
-        socket.deliver(answerFrom(machine, { connectionId: 'attempt-0002', signal: { kind: 'answer', sdp: 'v=0' } }));
+        socket.deliver({ type: 'delivered', id: relays.find((relay) => relay.envelope.connectionId === 'attempt-0002')!.id });
         await settle();
         socket.deliver({ type: 'rate-limited', scope: 'ip', retryAfterMs: 50 });
         await settle();
-        expect(attempts.map(({ log }) => log.failures)).toEqual([[], [], ['The connection service is limiting this device. Trying again in 1 seconds.']]);
+        expect(attempts.map(({ log }) => log.failures)).toEqual([[], [], ['The connection service is limiting this device. Trying again in 1 seconds.'], []]);
         expect(socket.closed).toBe(false);
 
         socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null } }));
         await settle();
-        expect(attempts[0]!.log.signals.map((signal) => signal.kind)).toEqual(['answer', 'candidate']);
+        expect(answered!.log.signals.map((signal) => signal.kind)).toEqual(['answer', 'candidate']);
 
         const next = attempt('attempt-0004');
         await settle();

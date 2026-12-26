@@ -75,7 +75,7 @@ export class LateCandidates {
         }
     }
 
-    next(): RTCIceCandidate | null {
+    next(gathering: boolean): RTCIceCandidate | null {
         if (this.sentTypes.length >= MAX_LATE_CANDIDATES) {
             return null;
         }
@@ -92,8 +92,16 @@ export class LateCandidates {
         }
 
         const [route, candidate] = first;
+        const type = typeOf(route);
+        const lastTurn = this.sentTypes.length === MAX_LATE_CANDIDATES - 1;
+
+        // A relay takes longest to find and is often the only route that works, so the last turn waits for one.
+        if (lastTurn && gathering && type !== 'relay' && !this.sentTypes.includes('relay')) {
+            return null;
+        }
+
         this.waiting.delete(route);
-        this.sentTypes.push(typeOf(route));
+        this.sentTypes.push(type);
 
         return candidate;
     }
@@ -126,9 +134,12 @@ export class CandidateTurns {
             this.senders.delete(sender);
 
             if (sender()) {
-                this.senders.add(sender);
                 this.resting = true;
-                setTimeout(() => this.advance(), CANDIDATE_INTERVAL_MS);
+                setTimeout(() => {
+                    // Not before now, so whoever asked in the meantime goes first.
+                    this.senders.add(sender);
+                    this.advance();
+                }, CANDIDATE_INTERVAL_MS);
                 return;
             }
         }

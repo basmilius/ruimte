@@ -75,6 +75,11 @@ export interface WebRtcLinkOptions {
     signaling?(url: string): SignalingOpener;
     createPeer?(configuration: RTCConfiguration): RTCPeerConnection;
     createSocket?(url: string): WebSocket;
+    /*
+     * Whether the offer waits for every route, kept by whoever opens one attempt after another. True from an
+     * attempt the machine answered but that never opened, since a late route may have got lost, until one opens.
+     */
+    gathering?: { full: boolean };
     /* The line late candidates wait in; the one of this window unless a test brings its own. */
     candidateTurns?: CandidateTurns;
     timeoutMs?: number;
@@ -257,6 +262,8 @@ export class StreamInflater {
  * before reporting the link ready. Direct failures stay visible instead of falling back silently.
  */
 export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
+    const gathering = options.gathering ?? { full: false };
+
     return (url, events): Link => {
         const connectionId = randomToken(16);
         const assembler = new FrameAssembler();
@@ -296,7 +303,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return false;
             }
 
-            const late = lateCandidates.next();
+            const late = lateCandidates.next(peer?.iceGatheringState !== 'complete');
 
             if (late === null) {
                 return false;
@@ -318,6 +325,9 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             ended = true;
+            if (failure !== null && binding !== null && !authenticated) {
+                gathering.full = true;
+            }
             closing.abort();
             if (lateTimer !== null) {
                 clearTimeout(lateTimer);
@@ -511,6 +521,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             authenticated = true;
+            gathering.full = false;
             clearTimeout(timer);
             let received: number | null = null;
             let relayed: boolean | null = null;
@@ -684,8 +695,10 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             );
             // ICE may lose the pair it had before the channel is open, and then the routes held back count again.
             created.addEventListener('iceconnectionstatechange', askForTurn, { signal: closing.signal });
+            created.addEventListener('icegatheringstatechange', askForTurn, { signal: closing.signal });
             await created.setLocalDescription(await created.createOffer());
-            await gatheredForOffer(created, options.gatherMs ?? ICE_GATHER_TIMEOUT_MS, closing.signal);
+            const gatherMs = options.gatherMs ?? ICE_GATHER_TIMEOUT_MS;
+            await gatheredForOffer(created, gathering.full ? gatherMs : INITIAL_GATHER_MS, gatherMs, closing.signal);
             if (ended) {
                 return;
             }
@@ -746,11 +759,11 @@ async function statsOf(peer: RTCPeerConnection): Promise<{ bytes: number | null;
 }
 
 /*
- * Waits until the offer has routes worth sending: ICE is done, or `INITIAL_GATHER_MS` passed and there is
- * at least one. Most offers carry every route, and what is found after it follows as `LateCandidates`.
+ * Waits until the offer has routes worth sending: ICE is done, or `initialMs` passed and there is at least
+ * one. Most offers carry every route, and what is found after it follows as `LateCandidates`.
  * `closing` ends the wait early.
  */
-function gatheredForOffer(peer: RTCPeerConnection, timeoutMs: number, closing: AbortSignal): Promise<void> {
+function gatheredForOffer(peer: RTCPeerConnection, initialMs: number, timeoutMs: number, closing: AbortSignal): Promise<void> {
     return new Promise((resolve) => {
         if (closing.aborted || peer.iceGatheringState === 'complete') {
             resolve();
@@ -777,7 +790,7 @@ function gatheredForOffer(peer: RTCPeerConnection, timeoutMs: number, closing: A
         const initialTimer = setTimeout(() => {
             initialElapsed = true;
             check();
-        }, INITIAL_GATHER_MS);
+        }, initialMs);
         const timer = setTimeout(done, timeoutMs);
         peer.addEventListener('icegatheringstatechange', check);
         peer.addEventListener('icecandidate', check);
