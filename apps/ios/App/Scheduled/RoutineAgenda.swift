@@ -12,19 +12,23 @@ struct RoutineAgendaRun: Identifiable {
 }
 
 enum RoutineAgenda {
-    /// The runs of the last week and the next run of every routine, a section per day in the order of the days.
-    static func days(_ items: [ScheduledItem], now: Date, calendar: Calendar = .current) -> [(Date, [RoutineAgendaRun])]
-    {
-        let since = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
+    /// The runs and the next run of every routine, a section per day in the order of the days: those of `week`, or
+    /// without one the last seven days and everything ahead.
+    static func days(
+        _ items: [ScheduledItem], week: DateInterval?, now: Date, calendar: Calendar = .current
+    ) -> [(Date, [RoutineAgendaRun])] {
+        let since = week?.start ?? calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
+        let until = week?.end ?? .distantFuture
         var runs: [RoutineAgendaRun] = []
         for item in items {
-            for run in item.entry.runs where run.dueDate >= since {
+            for run in item.entry.runs {
                 runs.append(RoutineAgendaRun(item: item, run: run, at: run.dueDate))
             }
             if let next = item.entry.nextDate, item.entry.pausedAt == nil {
                 runs.append(RoutineAgendaRun(item: item, run: nil, at: next))
             }
         }
+        runs.removeAll { $0.at < since || $0.at >= until }
         let grouped = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.at) }
         return grouped.keys.sorted().map { day in (day, grouped[day, default: []].sorted { $0.at < $1.at }) }
     }
@@ -59,7 +63,7 @@ struct RoutineAgendaList: View {
 
     private var all: [ScheduledItem] {
         var seen = Set<String>()
-        return (board.needsYou.map(\.item) + board.today + board.overnight + board.later + board.held)
+        return (board.needsYou.map(\.item) + board.today + board.overnight + board.later + board.held + board.ended)
             .filter { seen.insert($0.id).inserted }
     }
 
@@ -82,9 +86,8 @@ struct RoutineAgendaList: View {
         }
         let start = weekStart
         let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start
-        ForEach(
-            RoutineAgenda.days(items, now: date).filter { !byWeek || ($0.0 >= start && $0.0 < end) }, id: \.0
-        ) { day, runs in
+        let span = byWeek ? DateInterval(start: start, end: end) : nil
+        ForEach(RoutineAgenda.days(items, week: span, now: date), id: \.0) { day, runs in
             PageGroup(heading(day)) {
                 ForEach(runs) { agendaRun in
                     row(agendaRun)
@@ -95,6 +98,12 @@ struct RoutineAgendaList: View {
         if !paused.isEmpty {
             PageGroup(String(localized: "Paused")) {
                 ForEach(paused) { item in still(item, icon: "pause", color: MobileStyle.faint) }
+            }
+        }
+        let ended = board.ended.filter { shown?.holds($0) ?? true }
+        if !ended.isEmpty {
+            PageGroup(String(localized: "Not scheduled")) {
+                ForEach(ended) { item in still(item, icon: "calendar-check", color: MobileStyle.faint) }
             }
         }
         let declined = items.filter(\.entry.isDeclined)

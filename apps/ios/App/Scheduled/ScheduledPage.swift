@@ -22,7 +22,7 @@ struct ScheduledPage: View {
             PageList {
                 if runtime.machines.isEmpty {
                     NoMachinesView(description: Text("Connect a machine to see its routines."), add: addMachine)
-                } else if !board.answered {
+                } else if board.isEmpty, !board.answered || model.connecting || model.problem != nil {
                     unanswered(board)
                 } else if board.isEmpty {
                     ContentUnavailableView(
@@ -53,6 +53,8 @@ struct ScheduledPage: View {
         if model.connecting {
             MobileLoadingRow(String(localized: "Connecting to your machines"))
                 .frame(maxWidth: .infinity, minHeight: 120)
+        } else if let problem = model.problem {
+            RoutinesUnreadView(problem: problem) { await model.refresh() }
         } else if !board.outdated.isEmpty {
             ContentUnavailableView(
                 String(localized: "Your machine needs an update"), lucideIcon: "clock",
@@ -81,6 +83,22 @@ struct ScheduledPage: View {
                 notice = .failure(error)
             }
             resuming.remove(item.id)
+        }
+    }
+}
+
+/// Stands where routines would while a machine's list could not be read.
+struct RoutinesUnreadView: View {
+    let problem: String
+    let retry: () async -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(String(localized: "Could not load routines"), lucideIcon: "triangle-alert", iconSize: 48)
+        } description: {
+            Text(verbatim: problem)
+        } actions: {
+            Button("Try again") { Task { await retry() } }
         }
     }
 }
@@ -246,8 +264,11 @@ struct ScheduledRow: View {
                 .disabled(resuming || !connected)
         } else if entry.approved, let next = entry.nextDate {
             // Today and tonight read as a time alone, the way the groups above them already name the day.
-            Text(next.timeIntervalSince(date) < 86_400 ? Format.clock(next) : Format.weekdayClock(next))
-                .font(.subheadline).monospacedDigit().foregroundStyle(MobileStyle.text)
+            Text(
+                verbatim: next.timeIntervalSince(date) < 86_400
+                    ? Format.clock(next) : RoutineEntry.nextWords(next, now: date)
+            )
+            .font(.subheadline).monospacedDigit().foregroundStyle(MobileStyle.text)
         }
     }
 }

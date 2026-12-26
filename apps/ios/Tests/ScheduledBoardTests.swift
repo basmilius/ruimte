@@ -39,7 +39,44 @@ import Testing
         #expect(board.overnight.map(\.entry.id) == ["morning", "waiting"])
         #expect(board.later.map(\.entry.id) == ["friday"])
         #expect(board.held.map(\.entry.id) == ["paused", "unapproved"])
+        #expect(board.ended.map(\.entry.id) == ["ended"])
         #expect(board.answered)
+    }
+
+    @Test func aOnceThatRanKeepsThePageFromBeingEmpty() {
+        let board = ScheduledBoard.build(
+            [input([entry("once", next: nil, runs: [run("r1", state: "done")])])], now: Self.now,
+            calendar: Self.calendar)
+        #expect(!board.isEmpty)
+        #expect(agenda(board.ended, week: nil) == [0])
+    }
+
+    @Test func anEarlierWeekHoldsAllOfItsRuns() throws {
+        let daily = entry(
+            "daily", next: Self.now.addingTimeInterval(86_400),
+            runs: (0...14).map { day in run("r\(day)", state: "done", daysAgo: day) })
+        let items = ScheduledBoard.build([input([daily])], now: Self.now, calendar: Self.calendar).later
+        let monday = Self.calendar.startOfDay(for: Self.now)
+        func week(_ offset: Int) throws -> DateInterval {
+            let start = try #require(Self.calendar.date(byAdding: .day, value: offset * 7, to: monday))
+            return DateInterval(start: start, end: start.addingTimeInterval(7 * 86_400))
+        }
+        #expect(agenda(items, week: try week(-1)) == [-7, -6, -5, -4, -3, -2, -1])
+        #expect(agenda(items, week: try week(-2)) == [-14, -13, -12, -11, -10, -9, -8])
+        #expect(agenda(items, week: try week(0)) == [0, 1])
+        #expect(agenda(items, week: nil) == [-7, -6, -5, -4, -3, -2, -1, 0, 1])
+    }
+
+    @Test func aNextRunFromAWeekOffNamesItsDate() {
+        func words(_ days: Double) -> String {
+            RoutineEntry.nextWords(
+                Self.now.addingTimeInterval(days * 86_400), now: Self.now, calendar: Self.calendar, in: Self.english)
+        }
+        let time = "14:20"
+        #expect(words(0) == String(localized: "Today \(time)"))
+        #expect(words(1) == String(localized: "Tomorrow \(time)"))
+        #expect(words(6) == "Sun 14:20")
+        #expect(words(7) == "2 Nov at 14:20")
     }
 
     @Test func aMachineWithoutRoutinesIsNamedAndListsNothing() {
@@ -110,8 +147,17 @@ import Testing
         ScheduledMachineInput(machineID: "mac", machineName: "Mac", answers: true, entries: entries)
     }
 
-    private func run(_ id: String, state: String, chat: String? = nil) -> JSONValue {
-        RoutineWire.run(id, state: state, due: Self.now.timeIntervalSince1970 * 1000, chat: chat)
+    private func run(_ id: String, state: String, chat: String? = nil, daysAgo: Int = 0) -> JSONValue {
+        RoutineWire.run(
+            id, state: state, due: (Self.now.timeIntervalSince1970 - Double(daysAgo) * 86_400) * 1000, chat: chat)
+    }
+
+    /// The days the agenda has a section for, counted from today.
+    private func agenda(_ items: [ScheduledItem], week: DateInterval?) -> [Int] {
+        let today = Self.calendar.startOfDay(for: Self.now)
+        return RoutineAgenda.days(items, week: week, now: Self.now, calendar: Self.calendar).map { day, _ in
+            Int(day.timeIntervalSince(today) / 86_400)
+        }
     }
 
     private func entry(

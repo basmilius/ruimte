@@ -47,8 +47,14 @@ final class ScheduledModel {
             }, now: now)
     }
 
-    /// Whether any machine still connects, which tells a Scheduled page that waits from one that has nothing.
-    var connecting: Bool { feeds.values.contains { $0.answers == nil && $0.session.failedAttempts < 3 } }
+    /// Whether any machine still connects or reads its first list, which tells a Scheduled page that waits from one
+    /// that has nothing.
+    var connecting: Bool {
+        feeds.values.contains { $0.answers == nil && $0.problem == nil && $0.session.failedAttempts < 3 }
+    }
+
+    /// Why a machine's first list could not be read. A later read that fails keeps the list there was.
+    var problem: String? { feeds.values.filter { $0.answers == nil }.compactMap(\.problem).first }
 
     func entry(_ target: RoutineTarget) -> RoutineEntry? {
         feeds[target.machineID]?.entries.first { $0.projectId == target.projectID && $0.id == target.routineID }
@@ -65,17 +71,13 @@ final class ScheduledFeed: MachineFeed {
     private var revs: [String: Int64] = [:]
     /// The machine's time zone, which every schedule is read in.
     private(set) var timeZone: TimeZone?
-    /// Nil until the link opened once, false on a machine that does not answer `routine.list`.
+    /// Nil until the list was read once, false on a machine that does not answer `routine.list`.
     private(set) var answers: Bool?
     private(set) var problem: String?
     // What changed while the link was down was pushed to nobody, so the watch is asked again on every link.
     @ObservationIgnored private lazy var live = LiveResource(
         client: session.rpc, events: [.reread(.routineChanged)], watch: .area(.routineWatch, gated: true),
-        settleMilliseconds: feedSettleMilliseconds,
-        connection: { [weak self] connected in
-            guard let self, connected else { return }
-            answers = session.rpc.answers(.routineList)
-        }, read: { [weak self] in await self?.load() })
+        settleMilliseconds: feedSettleMilliseconds, read: { [weak self] in await self?.load() })
 
     init(session: SharedMachineSession) { self.session = session }
 
@@ -133,7 +135,8 @@ final class ScheduledFeed: MachineFeed {
 
     private func load() async {
         guard session.connected else { return }
-        guard answers == true else {
+        guard session.rpc.answers(.routineList) else {
+            answers = false
             entries = []
             return
         }
@@ -145,6 +148,7 @@ final class ScheduledFeed: MachineFeed {
             entries = result.routines
             revs = result.revs
             timeZone = TimeZone(identifier: result.timeZone)
+            answers = true
             problem = nil
         } catch {
             guard !Task.isCancelled, generation == session.generation else { return }
