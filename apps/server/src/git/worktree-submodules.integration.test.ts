@@ -125,6 +125,19 @@ test('a commit only the submodule of a worktree has is work, wherever it stands 
     expect(await fileExists(worktree.path)).toBe(false);
 });
 
+test('a submodule commit another worktree holds too is no work, also when only the first is asked for', async () => {
+    const first = (await worktrees.add(app, 'first', { madeBy: 'verb' })).worktree;
+    const second = (await worktrees.add(app, 'second', { madeBy: 'verb' })).worktree;
+    const lib = join(first.path, 'lib');
+    await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'shared']);
+    const ahead = async (): Promise<number | undefined> => (await worktrees.list(app, { inspect: true, paths: [first.path] }))[0]?.work?.ahead;
+
+    expect(await ahead()).toBe(1);
+
+    await gitIn(lib, ['push', '--quiet', join(second.path, 'lib'), 'HEAD:refs/heads/shared']);
+    expect(await ahead()).toBe(0);
+});
+
 test('a commit only a tag in the submodule holds is work', async () => {
     const { worktree } = await worktrees.add(app, 'tagged', { madeBy: 'verb' });
     const lib = join(worktree.path, 'lib');

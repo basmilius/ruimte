@@ -585,6 +585,11 @@ export function GitPanel() {
         <div
             className="flex min-h-0 min-w-0 grow flex-col"
             onFocus={(event) => {
+                // An inspection counts the whole list once it has its answer, and its dialog takes focus before that.
+                if (inspection.inspected?.verdict === null) {
+                    return;
+                }
+
                 // Focus moving between controls inside the panel is not the panel gaining it.
                 if (folder !== null && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
                     worktreeLists.refreshCounts(endpointId, folder);

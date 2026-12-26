@@ -30,11 +30,10 @@ export function useWorktreeInspection(folder: string | null) {
         if (folder === null) {
             return;
         }
-        worktreeLists.refreshCounts(endpointId, folder);
         const attempt = ++inspection.current;
         setInspected({ worktree, verdict: null });
         transport
-            .request('git.worktree-list', { repo: folder, inspect: true })
+            .request('git.worktree-list', { repo: folder, inspect: true, paths: [worktree.path] })
             .then((answer) => {
                 if (attempt === inspection.current) {
                     const fresh = answer.worktrees.find((entry) => entry.path === worktree.path) ?? worktree;
@@ -45,7 +44,9 @@ export function useWorktreeInspection(folder: string | null) {
                 if (attempt === inspection.current) {
                     setInspected({ worktree, verdict: { removable: false, reason: messageOf(error, t('worktree.verdict.failed')) } });
                 }
-            });
+            })
+            // The panel counts every worktree, which would hold up the one the person waits for.
+            .finally(() => worktreeLists.refreshCounts(endpointId, folder));
     };
 
     return { inspected, inspect, close };
