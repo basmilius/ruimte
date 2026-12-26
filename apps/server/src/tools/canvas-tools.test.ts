@@ -105,7 +105,9 @@ describe('a closed set that is empty', () => {
     test('says so instead of listing nothing', async () => {
         const noGroups = await fx.invoke('agent_start', { cli: 'claude', group: 'note-1' });
         expect(noGroups.lines[0]).toBe('refused\tunknown-group\tnote-1 is not a group on main');
-        expect(noGroups.lines.slice(1)).toEqual(['note\tmain has no groups on it yet; team opens one of its own, and a person groups nodes on the canvas']);
+        expect(noGroups.lines.slice(1)).toEqual([
+            'note\tmain has no groups on it yet; agent_team opens one of its own, and a person groups nodes on the canvas'
+        ]);
 
         const noNodes = await fx.invoke('node_new', { kind: 'note', text: 'x', view: 'board', beside: 'ghost' });
         expect(noNodes.lines).toEqual(['refused\tunknown-node\tghost is not a node on board', 'note\tboard has no nodes on it yet']);
@@ -212,31 +214,7 @@ describe('revision', () => {
 describe('worktree', () => {
     test('worktree list names a design node whose later chat works in the worktree', async () => {
         const lexer = join(fx.worktree, 'lexer');
-        const current = await fx.store.read(fx.projectId);
-        await fx.replaceContent({
-            ...current,
-            views: current.views.map((view) =>
-                view.id === 'main' && view.kind === 'canvas'
-                    ? {
-                          ...view,
-                          nodes: [
-                              ...view.nodes,
-                              {
-                                  id: 'design-1',
-                                  kind: 'design',
-                                  title: 'Site',
-                                  path: 'site',
-                                  x: 0,
-                                  y: 900,
-                                  w: 480,
-                                  h: 640,
-                                  chats: [{ id: 'later-1', name: 'Header', node: { cwd: lexer } }]
-                              }
-                          ]
-                      }
-                    : view
-            )
-        });
+        await fx.withDesignNode([], { cwd: lexer });
         const listing: AgentHost = {
             ...fx.host(),
             worktrees: {
@@ -350,7 +328,7 @@ describe('several at once', () => {
         const refused = await fx.invoke('link_delete', { edge_id: [mine[0], into] });
         expect(refused.status).toBe(422);
         expect(refused.lines[0]).toBe(
-            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link delete only removes a line whose ends are both yours`
+            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link_delete only removes a line whose ends are both yours`
         );
         expect((await fx.invoke('link_delete', { edge_id: [mine[0], 'nope'] })).lines[0]).toBe('refused\tunknown-edge\tnope is not a line on main');
         expect((await fx.canvasOnDisk()).edges).toHaveLength(4);
@@ -445,40 +423,10 @@ describe('several at once', () => {
 describe('reaching another open project', () => {
     let other: string;
     let otherId: string;
-    let reachOn: boolean;
 
     beforeEach(async () => {
-        reachOn = true;
-        other = join(fx.root, 'other');
-        await mkdir(other);
-        const opened = await fx.store.openProject({ folder: other });
-        otherId = opened.summary.projectId;
-        await fx.store.save(otherId, opened.document.rev, {
-            name: 'other',
-            color: '#654321',
-            views: [
-                {
-                    kind: 'canvas',
-                    id: 'work',
-                    name: 'Work',
-                    nodes: [{ id: 'note-b', kind: 'note', title: 'Their plan', x: 0, y: 0, w: 320, h: 240, body: 'ship it' }],
-                    texts: [],
-                    edges: [],
-                    layouts: []
-                },
-                { kind: 'chat', id: 'chat-b', name: 'Their chat', node: {} }
-            ]
-        });
-        fx.store.hold('client-1', otherId);
-        fx.store.letGo('client-1', otherId);
+        ({ folder: other, projectId: otherId } = await fx.openOther());
     });
-
-    function reaching(): AgentHost {
-        return {
-            ...fx.host(),
-            reach: projectReach(fx.store, () => reachOn)
-        };
-    }
 
     test.each(['canvas', 'chat view'])('a %s reaches a project after switching away, until it is closed', async (surface) => {
         if (surface === 'canvas') {
@@ -492,7 +440,7 @@ describe('reaching another open project', () => {
             await fx.replaceContent({ ...current, views: moved.views });
         }
 
-        const through = reaching();
+        const through = fx.reaching();
         expect((await fx.invoke('project_list', {}, 'chat', through)).lines).toEqual([`project\t${otherId}\tother`]);
         expect((await fx.invoke('view_list', { project: otherId }, 'chat', through)).status).toBe(200);
 
@@ -505,7 +453,7 @@ describe('reaching another open project', () => {
 
         expect((await fx.invoke('project_list', {}, 'chat', through)).lines).toEqual([`project\t${otherId}\tother`]);
 
-        reachOn = false;
+        fx.knobs.reachOpenProjects = false;
 
         expect((await fx.invoke('project_list', {}, 'chat', through)).lines).toEqual([SETTING_LINE]);
         expect((await fx.invoke('view_list', { project: otherId }, 'chat', through)).lines[0]).toStartWith('refused\tprojects-not-reachable\t');
@@ -515,12 +463,12 @@ describe('reaching another open project', () => {
         const scratch = await fx.store.ensureProject(fx.store.scratchFolder, { name: 'Chats', icon: { kind: 'lucide', value: 'messages-square' } });
         fx.store.hold('client-2', scratch.projectId);
 
-        expect((await fx.invoke('project_list', {}, 'chat', reaching())).lines).toEqual([`project\t${otherId}\tother`]);
-        expect((await fx.invoke('view_list', { project: scratch.projectId }, 'chat', reaching())).lines[0]).toStartWith('refused\tproject-not-open\t');
+        expect((await fx.invoke('project_list', {}, 'chat', fx.reaching())).lines).toEqual([`project\t${otherId}\tother`]);
+        expect((await fx.invoke('view_list', { project: scratch.projectId }, 'chat', fx.reaching())).lines[0]).toStartWith('refused\tproject-not-open\t');
     });
 
     test('project refuses the own project', async () => {
-        expect((await fx.invoke('view_list', { project: fx.projectId }, 'term', reaching())).lines).toEqual([
+        expect((await fx.invoke('view_list', { project: fx.projectId }, 'term', fx.reaching())).lines).toEqual([
             `refused\town-project\t${fx.projectId} is your own project; leave project out to work in it`,
             `project\t${otherId}\tother`
         ]);
@@ -528,22 +476,22 @@ describe('reaching another open project', () => {
 
     test('project open takes a project back out of Recent without anyone holding it, and only behind the switch', async () => {
         await fx.store.closeProject(otherId, 'client-1');
-        reachOn = false;
+        fx.knobs.reachOpenProjects = false;
 
-        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', reaching())).lines[0]).toStartWith('refused\tprojects-not-reachable\t');
+        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', fx.reaching())).lines[0]).toStartWith('refused\tprojects-not-reachable\t');
         expect(await fx.store.isClosed(otherId)).toBe(true);
 
-        reachOn = true;
+        fx.knobs.reachOpenProjects = true;
 
-        expect((await fx.invoke('project_open', { project_id: fx.projectId }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_open', { project_id: fx.projectId }, 'chat', fx.reaching())).lines).toEqual([
             `refused\town-project\t${fx.projectId} is your own project; project_id names another one`,
             `recent\t${otherId}\tother`
         ]);
-        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', reaching())).lines).toEqual([`project\t${otherId}\tother\topened`]);
+        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', fx.reaching())).lines).toEqual([`project\t${otherId}\tother\topened`]);
         expect(await fx.store.isClosed(otherId)).toBe(false);
         expect(fx.store.holdersOf(otherId)).toEqual([]);
-        expect((await fx.invoke('project_list', {}, 'chat', reaching())).lines).toEqual([`project\t${otherId}\tother`]);
-        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', reaching())).lines).toEqual([`project\t${otherId}\tother\talready open`]);
+        expect((await fx.invoke('project_list', {}, 'chat', fx.reaching())).lines).toEqual([`project\t${otherId}\tother`]);
+        expect((await fx.invoke('project_open', { project_id: otherId }, 'chat', fx.reaching())).lines).toEqual([`project\t${otherId}\tother\talready open`]);
     });
 
     test('project activate and project close only ask the clients with the caller project on screen', async () => {
@@ -555,15 +503,15 @@ describe('reaching another open project', () => {
             }
         });
 
-        expect((await fx.invoke('project_activate', { project_id: otherId }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_activate', { project_id: otherId }, 'chat', fx.reaching())).lines).toEqual([
             `showing\t${otherId}\tother`,
             'sent\tno\tNobody has your project on screen right now, so nothing was shown'
         ]);
 
         fx.store.hold('client-2', fx.projectId, { startsLaunches: false });
 
-        expect((await fx.invoke('project_activate', { project_id: otherId }, 'chat', reaching())).lines[1]).toStartWith('sent\tyes\t');
-        expect((await fx.invoke('project_close', { project_id: otherId }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_activate', { project_id: otherId }, 'chat', fx.reaching())).lines[1]).toStartWith('sent\tyes\t');
+        expect((await fx.invoke('project_close', { project_id: otherId }, 'chat', fx.reaching())).lines).toEqual([
             `asked\t${otherId}\tother`,
             'sent\tyes\tIt closes only once a person confirms; project_list shows whether it did'
         ]);
@@ -578,10 +526,10 @@ describe('reaching another open project', () => {
         await fx.store.closeProject(otherId, 'client-1');
 
         for (const tool of ['project_activate', 'project_close']) {
-            expect((await fx.invoke(tool, { project_id: otherId }, 'chat', reaching())).lines).toEqual([
+            expect((await fx.invoke(tool, { project_id: otherId }, 'chat', fx.reaching())).lines).toEqual([
                 `refused\tproject-not-open\t${otherId} is no project open on this machine; project_open takes one back out of Recent`
             ]);
-            expect((await fx.invoke(tool, { project_id: fx.projectId }, 'chat', reaching())).lines[0]).toStartWith('refused\town-project\t');
+            expect((await fx.invoke(tool, { project_id: fx.projectId }, 'chat', fx.reaching())).lines[0]).toStartWith('refused\town-project\t');
         }
     });
 
@@ -595,7 +543,7 @@ describe('reaching another open project', () => {
         fx.store.hold('client-2', fx.projectId, { startsLaunches: false });
         fx.store.subscribe('client-2', (event) => asked.push(event));
 
-        const lines = (await fx.invoke('project_open', { folder: cloned }, 'chat', reaching())).lines;
+        const lines = (await fx.invoke('project_open', { folder: cloned }, 'chat', fx.reaching())).lines;
         const real = await realpath(cloned);
         const opened = (await fx.store.list()).find((project) => project.folder === real);
 
@@ -603,8 +551,8 @@ describe('reaching another open project', () => {
         expect(lines).toEqual([`project\t${opened?.projectId}\tCloned\topened`]);
         expect(fx.store.holdersOf(opened?.projectId ?? '')).toEqual([]);
         expect(asked.filter((event) => event.event === 'project.askOpen')).toEqual([]);
-        expect((await fx.invoke('project_list', {}, 'chat', reaching())).lines).toContain(`project\t${opened?.projectId}\tCloned`);
-        expect((await fx.invoke('project_open', { folder: cloned }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_list', {}, 'chat', fx.reaching())).lines).toContain(`project\t${opened?.projectId}\tCloned`);
+        expect((await fx.invoke('project_open', { folder: cloned }, 'chat', fx.reaching())).lines).toEqual([
             `refused\tfolder-is-project\tfolder ${cloned} is the folder of ${opened?.projectId}; open it with project_id instead`,
             `project\t${opened?.projectId}\tCloned`
         ]);
@@ -622,14 +570,14 @@ describe('reaching another open project', () => {
             }
         });
 
-        expect((await fx.invoke('project_open', { folder: fresh }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_open', { folder: fresh }, 'chat', fx.reaching())).lines).toEqual([
             `asked\t${real}`,
             'sent\tno\tNobody has your project on screen right now, so nobody was asked and nothing was made'
         ]);
 
         fx.store.hold('client-2', fx.projectId, { startsLaunches: false });
 
-        expect((await fx.invoke('project_open', { folder: fresh }, 'chat', reaching())).lines).toEqual([
+        expect((await fx.invoke('project_open', { folder: fresh }, 'chat', fx.reaching())).lines).toEqual([
             `asked\t${real}`,
             'sent\tyes\tIt becomes a project only once a person confirms; project_list shows whether it did'
         ]);
@@ -651,7 +599,7 @@ describe('reaching another open project', () => {
             ...fx.host(),
             reach: projectReach(
                 fx.store,
-                () => reachOn,
+                () => fx.knobs.reachOpenProjects,
                 () => chosenRoot
             )
         };
@@ -680,28 +628,28 @@ describe('reaching another open project', () => {
 
         expect((await fx.invoke('project_open', { folder: other }, 'chat', through)).lines[1]).toBe(`recent\t${otherId}\tother`);
 
-        reachOn = false;
+        fx.knobs.reachOpenProjects = false;
 
         expect(await codeOf({ folder: join(fx.root, 'repo') })).toBe('refused\tprojects-not-reachable');
     });
 
     test('a tool that does not cross refuses project as a field it does not take, before it does anything', async () => {
-        const refused = await fx.invoke('node_new', { kind: 'note', title: 'x', project: otherId }, 'term', reaching());
+        const refused = await fx.invoke('node_new', { kind: 'note', title: 'x', project: otherId }, 'term', fx.reaching());
         expect(refused.lines[0]).toBe('refused\tbad-arguments\tnode_new takes no project');
-        expect((await fx.invoke('launch_list', { project: otherId }, 'term', reaching())).lines[0]).toBe(
+        expect((await fx.invoke('launch_list', { project: otherId }, 'term', fx.reaching())).lines[0]).toBe(
             'refused\tbad-arguments\tlaunch_list takes no project'
         );
         expect((await fx.store.read(otherId)).views).toHaveLength(2);
     });
 
     test('view list and node list read the other project, a canvas there named with view', async () => {
-        const views = await fx.invoke('view_list', { project: otherId }, 'term', reaching());
+        const views = await fx.invoke('view_list', { project: otherId }, 'term', fx.reaching());
         expect(views.lines.slice(0, 2).map((line) => line.split('\t').slice(0, 3))).toEqual([
             ['work', 'canvas', 'Work'],
             ['chat-b', 'chat', 'Their chat']
         ]);
-        expect((await fx.invoke('node_list', { project: otherId }, 'term', reaching())).lines[0]).toStartWith('refused\tview-required\t');
-        const nodes = await fx.invoke('node_list', { project: otherId, view: 'work' }, 'term', reaching());
+        expect((await fx.invoke('node_list', { project: otherId }, 'term', fx.reaching())).lines[0]).toStartWith('refused\tview-required\t');
+        const nodes = await fx.invoke('node_list', { project: otherId, view: 'work' }, 'term', fx.reaching());
         expect(nodes.lines[0]!.split('\t').slice(0, 3)).toEqual(['note-b', 'note', 'Their plan']);
         expect(nodes.lines[1]).toBe('self\t-\tnone of these nodes is you');
     });

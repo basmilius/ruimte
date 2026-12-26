@@ -61,8 +61,8 @@ export const endChildrenKind = defineOutboxKind(EndChildrenWorkSchema, {
     parked: { text: (entry, title, reason) => `The machine could not end the agents ${title} (${entry.target}) opened: ${reason}` }
 });
 
-/* A summary that was not delivered is said in its fork, by its own handler. */
-export const deliverSummaryKind = defineOutboxKind(DeliverSummarySchema);
+/* A summary that was not delivered is said in its fork, by its own handler, also when the chat it was for is gone. */
+export const deliverSummaryKind = defineOutboxKind(DeliverSummarySchema, { outlivesTarget: true });
 
 const DeliverAnswerSchema = z.object({
     kind: z.literal('deliver-answer'),

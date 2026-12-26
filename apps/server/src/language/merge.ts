@@ -52,12 +52,8 @@ function completionItems(result: unknown, report?: (error: Error) => void): { it
     };
     const indices: number[] = [];
     const items = part.items.flatMap((item, index) => {
-        if (!isRecord(item) || typeof item.label !== 'string') {
-            diagnostic(new TypeError('A completion item must have a string label.'));
-            return [];
-        }
         try {
-            const normalized = applyCompletionDefaults(item as unknown as CompletionItem, (defaults ?? undefined) as CompletionList['itemDefaults'], {
+            const normalized = applyCompletionDefaults(item as CompletionItem, (defaults ?? undefined) as CompletionList['itemDefaults'], {
                 onInvalidRange: diagnostic
             });
             indices.push(index);

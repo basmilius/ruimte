@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
-import type { ChatInfo, ChatItem, ProjectCanvasView, ProjectNode, ProviderInfo } from '@ruimte/contracts';
+import type { ChatInfo, ChatItem, ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { markUnlinked, useRemoteRefusals } from '@/clients/project/remote-refusals';
 import { remoteNodeDialog } from '@/machine-ui/dialogs';
@@ -14,8 +14,9 @@ import { TransportError } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
-import { fakeProvider } from '../../testing/fake-provider';
+import { claudeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const REMOTE = 'machine-b';
@@ -32,21 +33,17 @@ const MAIN: ProjectCanvasView = {
     layouts: []
 };
 
-const CLAUDE = fakeProvider('claude', 'Claude Code', {
-    version: '2.1.0',
-    capabilities: {
-        chat: true,
-        terminal: true,
-        hooks: true,
-        diffs: 'before-after',
-        attachments: true,
-        mentions: true,
-        denyReason: true,
-        allowAlways: true,
-        compaction: 'none',
-        slashCommands: true
-    } as ProviderInfo['capabilities'],
-    resumeCommand: 'claude --resume {id}'
+const CLAUDE = claudeProvider({
+    chat: true,
+    terminal: true,
+    hooks: true,
+    diffs: 'before-after',
+    attachments: true,
+    mentions: true,
+    denyReason: true,
+    allowAlways: true,
+    compaction: 'none',
+    slashCommands: true
 });
 
 const APPROVAL = PROMPT_SAMPLES.find((sample) => sample.label === 'Permission · Command')!.items[0]! as ChatItem;
@@ -81,15 +78,7 @@ beforeEach(async () => {
     there = new FakeMachine();
     there.answer('provider.list', () => ({ providers: [CLAUDE] }));
     there.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [], seq }) as never);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
@@ -127,7 +116,6 @@ describe('a node that runs on another machine', () => {
     test('a permission card of its chat is answered over the machine the chat runs on', async () => {
         await until(() => there.requests('chat.attach').length > 0);
         await tellFromThere({ status: 'needs-you' }, [APPROVAL]);
-        await until(() => page.host.querySelector('[data-prompt-stack]') !== null || document.querySelector('button') !== null);
         const allow = (): HTMLElement | null =>
             ([...page.host.querySelectorAll('button')] as HTMLElement[]).find((button) => /^Allow\b/.test(button.textContent?.trim() ?? '')) ?? null;
         await until(() => allow() !== null);

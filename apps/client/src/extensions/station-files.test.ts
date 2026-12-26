@@ -228,6 +228,17 @@ describe('the extension files of Station', () => {
         expect(cache.paths()).toContain('/__extensions/machine-a/acme.notes/aaa/client/index.js');
     });
 
+    test('puts nothing again of a dev link that did not change, so a full cache costs the window no file it runs', async () => {
+        const served = extension('acme.dev', 'dev-1', 'one', { devFolder: '/work/acme' });
+        const first = await machineExtensions(machine([served]), 'machine-a');
+        const files = cache.paths();
+
+        cache.refuse = 'client/index.js';
+
+        expect(await machineExtensions(machine([served]), 'machine-a', { previous: first.installed })).toEqual(first);
+        expect(cache.paths()).toEqual(files);
+    });
+
     test('reads the list again when an extension changed between the list and its files, so no files sit under the old hash', async () => {
         const served = extension('acme.notes', 'aaa', 'one');
 

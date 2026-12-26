@@ -35,6 +35,11 @@ export function MobileMenu({ pathname, section, hiddenFrom }: MobileMenuProps) {
     const button = useRef<HTMLButtonElement>(null);
     const panel = useRef<HTMLDivElement>(null);
 
+    // The header stays mounted between docs pages, so a page left with Back would find its menu open on the way forward.
+    if (openOn !== null && !open) {
+        setOpenOn(null);
+    }
+
     useEffect(() => {
         if (!open) {
             return;

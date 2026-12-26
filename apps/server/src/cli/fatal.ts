@@ -1,9 +1,10 @@
+import { hasErrorCode } from '@adecore/utils/errors';
 import type { MachineHealth } from '@ruimte/service/health';
 import type { HomeHolder } from '@ruimte/service/home';
 import { portFlag } from '../config.ts';
 
 export function isAddressInUse(error: unknown): boolean {
-    return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'EADDRINUSE';
+    return hasErrorCode(error, 'EADDRINUSE');
 }
 
 export type RunningMachine = Pick<MachineHealth, 'version' | 'service'> & Partial<Pick<MachineHealth, 'starting'>>;

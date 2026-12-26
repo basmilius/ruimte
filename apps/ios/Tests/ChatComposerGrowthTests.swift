@@ -66,9 +66,7 @@ import XCTest
     }
 
     private func savedComposer() async throws -> (ChatComposition, ComposerTextView, UIWindow) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
+        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: temporaryPath())
         let (view, window) = try await composer { _ in CompositionField(composition: composition) }
         return (composition, view, window)
     }
@@ -109,8 +107,12 @@ private struct Field: View {
 
     var body: some View {
         RichChatComposer(
-            text: $draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
-            maximumHeight: 147)
+            text: draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
+            maximumHeight: 147,
+            edited: { text, _ in
+                draft.text = text
+                return []
+            })
     }
 }
 
@@ -120,7 +122,7 @@ private struct CompositionField: View {
 
     var body: some View {
         RichChatComposer(
-            text: $composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
+            text: composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
             pills: composition.pillLooks,
             edited: { text, edit in
                 composition.edit(text, replacing: edit)

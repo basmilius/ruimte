@@ -2,7 +2,7 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// The design of a hidden design agent, opened from its card on top of the chat, after `AgentDesignBody.tsx`: its
+/// The design of a hidden design agent, opened from its card on top of the chat, after `AgentDesignOverlay.tsx`: its
 /// pages and the agent's own thread one in front of the other, as a Design shows them, so a person goes on with the
 /// agent that made it. Nothing of it is written to the project; the way back is the back button.
 struct AgentDesignPage: View {
@@ -21,11 +21,6 @@ struct AgentDesignPage: View {
     }
 
     private var pages: [FsEntry] { listing.pages ?? [] }
-
-    /// The project folder sees the design's folder come; a folder outside it is watched itself.
-    private var watched: String {
-        design.folder.hasPrefix(workspace.folder + "/") ? workspace.folder : design.folder
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -57,7 +52,8 @@ struct AgentDesignPage: View {
             }
         }
         .modifier(
-            DesignListingWatch(client: workspace.client, folder: design.folder, watched: watched, listing: $listing)
+            DesignListingWatch(
+                client: workspace.client, folder: design.folder, projectFolder: workspace.folder, listing: $listing)
         )
         .onChange(of: listing) { _, listing in follow.update(listing.pages ?? []) }
     }

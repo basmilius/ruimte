@@ -92,7 +92,9 @@ struct SoundPackPage: View {
                 newPack
             }
             if project != nil {
-                PageNote(text: String(localized: "So you hear which project calls. Kept on this iPhone, not in the project."))
+                PageNote(
+                    text: String(localized: "So you hear which project calls. Kept on this iPhone, not in the project.")
+                )
             }
         }
         .navigationTitle(String(localized: "Sound pack"))
@@ -187,7 +189,9 @@ struct SoundPackPage: View {
 struct CustomSoundPackPage: View {
     @State var pack: NotificationSounds.CustomPack
     let changed: () -> Void
+    /// The event a picked file is for. It outlives the picker, which closes before it hands over the file.
     @State private var importing: NotificationSounds.Event?
+    @State private var picking = false
     @State private var problem: String?
     @State private var deleting = false
     @Environment(\.dismiss) private var dismiss
@@ -204,10 +208,12 @@ struct CustomSoundPackPage: View {
             PageGroup(String(localized: "Sounds")) {
                 ForEach(NotificationSounds.Event.allCases, id: \.self) { event in
                     let muted = pack.muted.contains(event.rawValue)
+                    let title = SoundPackNames.event(event)
                     Button {
                         importing = event
+                        picking = true
                     } label: {
-                        PageRow(title: SoundPackNames.event(event), subtitle: detail(event, muted: muted)) {
+                        PageRow(title: title, subtitle: detail(event, muted: muted)) {
                             EmptyView()
                         } trailing: {
                             HStack(spacing: MobileSpacing.small) {
@@ -218,6 +224,7 @@ struct CustomSoundPackPage: View {
                                         .background(MobileStyle.fill, in: .circle)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(Text("Play \(title)"))
                                 Button {
                                     if muted {
                                         pack.muted.remove(event.rawValue)
@@ -232,7 +239,7 @@ struct CustomSoundPackPage: View {
                                     .background(MobileStyle.fill, in: .circle)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(muted ? Text("Turn on") : Text("Turn off"))
+                                .accessibilityLabel(muted ? Text("Turn on \(title)") : Text("Turn off \(title)"))
                             }
                         }
                     }
@@ -261,7 +268,7 @@ struct CustomSoundPackPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .alert("Delete \(pack.name)?", isPresented: $deleting) {
             Button("Delete", role: .destructive) {
-                NotificationSounds.customPacks.removeAll { $0.id == pack.id }
+                NotificationSounds.delete(pack)
                 changed()
                 dismiss()
             }
@@ -270,12 +277,12 @@ struct CustomSoundPackPage: View {
             Text("This cannot be undone.")
         }
         .onChange(of: pack.name) { _, _ in save() }
-        .fileImporter(
-            isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }),
-            allowedContentTypes: [.audio]
-        ) { result in
-            guard let event = importing, case .success(let url) = result else { return }
-            take(url, for: event)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio]) { result in
+            guard let event = importing else { return }
+            switch result {
+            case .success(let url): take(url, for: event)
+            case .failure(let error): problem = error.localizedDescription
+            }
         }
     }
 

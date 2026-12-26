@@ -58,15 +58,6 @@ function changed(state: DiagramState, content: DiagramContent, first = true): Pa
     };
 }
 
-/* Without a frame, as in a test, at once. */
-function nextFrame(callback: () => void): void {
-    if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => callback());
-    } else {
-        callback();
-    }
-}
-
 /* The content with one node rewritten, or null when there is no such node or nothing would change. */
 function withNode(content: DiagramContent, id: string, rewrite: (node: DiagramNode) => DiagramNode): DiagramContent | null {
     const node = content.nodes.find((candidate) => candidate.id === id);
@@ -85,7 +76,7 @@ function withNode(content: DiagramContent, id: string, rewrite: (node: DiagramNo
  * store, without tools or a selection, because a diagram is written rather than drawn: a person only
  * moves, renames and colors what an agent or the file put there.
  */
-export function createDiagramStore(frame: (callback: () => void) => void = nextFrame): StoreApi<DiagramState> {
+export function createDiagramStore(frame: (callback: () => void) => void = (callback) => void requestAnimationFrame(callback)): StoreApi<DiagramState> {
     return createStore<DiagramState>((set, get) => {
         // The content the layout was computed from. A drag lays out once a frame at most, since a
         // layout takes long enough to drop the frames of a pointer that moves every few milliseconds.

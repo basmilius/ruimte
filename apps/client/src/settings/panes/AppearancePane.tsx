@@ -1,7 +1,7 @@
 import { Select } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
 import clsx from 'clsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { chooseExtensionTheme, listExtensionThemes, type ThemeChoice } from '@/extensions/themes';
@@ -10,7 +10,7 @@ import { AccentRow, PaletteRow } from '@/settings/panes/ColorRows';
 import { FontSection } from '@/settings/panes/FontSection';
 import { useContributions } from '@/state/extension-registry';
 import { useExtensionTheme } from '@/state/extension-theme';
-import { useSettings } from '@/state/settings';
+import { PANEL_LAYOUTS, useSettings } from '@/state/settings';
 import { useTheme, type Theme } from '@/state/theme';
 import { SettingSwitchRow } from '@/surface/SettingSwitchRow';
 
@@ -56,10 +56,19 @@ function useExtensionThemes(): readonly ThemeChoice[] {
     return themes;
 }
 
-function sampleFrame(checked: boolean): string {
-    return clsx(
-        'relative flex h-24 w-39 overflow-hidden rounded-[10px]',
-        checked ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : 'ring-1 ring-border-strong'
+function ThemeTile({ checked, label, onClick, children }: { checked: boolean; label: string; onClick(): void; children: ReactNode }) {
+    return (
+        <button type="button" role="radio" aria-checked={checked} className="flex flex-col items-center gap-2 rounded-lg" onClick={onClick}>
+            <span
+                className={clsx(
+                    'relative flex h-24 w-39 overflow-hidden rounded-[10px]',
+                    checked ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : 'ring-1 ring-border-strong'
+                )}
+            >
+                {children}
+            </span>
+            <span className={clsx('max-w-39 truncate text-xs', checked ? 'text-text' : 'text-text-muted')}>{label}</span>
+        </button>
     );
 }
 
@@ -72,48 +81,31 @@ function ThemePicker() {
     return (
         <div className="flex flex-wrap gap-3.5" role="radiogroup" aria-label={t('appearance.theme.label')}>
             {THEMES.map((id) => (
-                <button
+                <ThemeTile
                     key={id}
-                    type="button"
-                    role="radio"
-                    aria-checked={extensionTheme === null && theme === id}
-                    className="flex flex-col items-center gap-2 rounded-lg"
+                    checked={extensionTheme === null && theme === id}
+                    label={t(`appearance.theme.options.${id}`)}
                     onClick={() => {
                         chooseExtensionTheme(null);
                         setTheme(id);
                     }}
                 >
-                    <span className={sampleFrame(extensionTheme === null && theme === id)}>
-                        {id === 'system' ? (
-                            <>
-                                <ThemeSample side="light" half />
-                                <ThemeSample side="dark" half />
-                                {/* Across the split, since the accent is the same on either side. */}
-                                <AccentMark className="absolute bottom-2.5 left-1/2 -translate-x-1/2" />
-                            </>
-                        ) : (
-                            <ThemeSample side={id} half={false} />
-                        )}
-                    </span>
-                    <span className={clsx('text-xs', extensionTheme === null && theme === id ? 'text-text' : 'text-text-muted')}>
-                        {t(`appearance.theme.options.${id}`)}
-                    </span>
-                </button>
+                    {id === 'system' ? (
+                        <>
+                            <ThemeSample side="light" half />
+                            <ThemeSample side="dark" half />
+                            {/* Across the split, since the accent is the same on either side. */}
+                            <AccentMark className="absolute bottom-2.5 left-1/2 -translate-x-1/2" />
+                        </>
+                    ) : (
+                        <ThemeSample side={id} half={false} />
+                    )}
+                </ThemeTile>
             ))}
             {extensionThemes.map((choice) => (
-                <button
-                    key={choice.key}
-                    type="button"
-                    role="radio"
-                    aria-checked={extensionTheme === choice.key}
-                    className="flex flex-col items-center gap-2 rounded-lg"
-                    onClick={() => chooseExtensionTheme(choice)}
-                >
-                    <span className={sampleFrame(extensionTheme === choice.key)}>
-                        <img src={choice.thumbnailUrl} alt="" className="h-full w-full object-cover" draggable={false} />
-                    </span>
-                    <span className={clsx('max-w-39 truncate text-xs', extensionTheme === choice.key ? 'text-text' : 'text-text-muted')}>{choice.name}</span>
-                </button>
+                <ThemeTile key={choice.key} checked={extensionTheme === choice.key} label={choice.name} onClick={() => chooseExtensionTheme(choice)}>
+                    <img src={choice.thumbnailUrl} alt="" className="h-full w-full object-cover" draggable={false} />
+                </ThemeTile>
             ))}
         </div>
     );
@@ -157,7 +149,7 @@ export function AppearancePane() {
                             value={panelLayout}
                             label={t('appearance.interface.layout.label')}
                             align="end"
-                            items={(['standard', 'roomy'] as const).map((value) => ({ value, label: t(`appearance.interface.layout.${value}`) }))}
+                            items={PANEL_LAYOUTS.map((value) => ({ value, label: t(`appearance.interface.layout.${value}`) }))}
                             onValueChange={(value) => update({ panelLayout: value })}
                         />
                     }

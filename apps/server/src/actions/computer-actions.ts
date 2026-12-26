@@ -1,7 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers, ActionOutput } from '@ruimte/actions';
 import type { ComputerHost } from '../computer/agent-host.ts';
-import type { OperateInput } from '../computer/computer-use.ts';
+import { agentWords, type OperateInput } from '../computer/computer-use.ts';
 import type { ActionResult, AppCommand, StateResult } from '../computer/helper-protocol.ts';
 import type { TreeView } from '../computer/tree-diff.ts';
 import { hostService, type ServerActionContext } from './context.ts';
@@ -38,12 +38,12 @@ function stateOf(state: StateResult, view: TreeView | null = null): ComputerStat
         app: appRefOf(state.app),
         window: { title: state.window.title, ...state.window.frame, sheet: state.window.sheet ?? null },
         screenshot: shot,
-        screenshotError: shot === null ? (screenshot.error ?? 'no picture was taken') : null,
+        screenshotError: shot === null ? agentWords(screenshot.error ?? 'no picture was taken') : null,
         elements: state.elements,
         tree: view?.kind === 'diff' ? view.lines : state.tree,
         truncated: state.truncated ?? null,
         hidden: state.hidden === true,
-        note: state.note ?? null,
+        note: state.note === undefined ? null : agentWords(state.note),
         diff: view?.kind === 'diff' ? { added: view.added, gone: view.gone, changed: view.changed } : null,
         full: view?.kind === 'full' ? view.reason : null,
         matches: state.matches ?? null,
@@ -74,7 +74,7 @@ function scalar(value: unknown): string | null {
 /* A state that came after an action, told as the agent asked: what changed, or all of it. */
 type StateSeen = (state: StateResult) => TreeView;
 
-export function outcomeOf(result: ActionResult, seen: StateSeen = () => ({ kind: 'full', reason: null })): ComputerOutcome {
+function outcomeOf(result: ActionResult, seen: StateSeen = () => ({ kind: 'full', reason: null })): ComputerOutcome {
     const details: Record<string, string> = {};
     for (const [key, value] of Object.entries(result)) {
         const text = SHARED.has(key) ? null : scalar(value);
@@ -102,7 +102,7 @@ export function outcomeOf(result: ActionResult, seen: StateSeen = () => ({ kind:
         note: [result.note, result.truncated].filter((part): part is string => part !== undefined).join('; ') || null,
         settled: result.settled ?? null,
         state: state !== undefined && !('error' in state) ? stateOf(state, seen(state)) : null,
-        stateError: state !== undefined && 'error' in state ? state.error : null
+        stateError: state !== undefined && 'error' in state ? agentWords(state.error) : null
     };
 }
 
@@ -288,7 +288,7 @@ export const computerActions: ActionHandlers<ServerActionContext> = {
                 condition: result.condition,
                 waited: result.waited,
                 state: 'error' in state ? null : stateOf(state, computer.treeView(actor.id, state, input.fullState ? 'full' : 'diff')),
-                stateError: 'error' in state ? state.error : null
+                stateError: 'error' in state ? agentWords(state.error) : null
             }
         };
     },

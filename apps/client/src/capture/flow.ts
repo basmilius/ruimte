@@ -1,11 +1,20 @@
 import i18next from 'i18next';
-import { aimIsPage } from '@/capture/aims';
-import { canCapture, canScreenshot } from '@/capture/availability';
+import { canCapture } from '@/capture/availability';
 import { useCapturePicker } from '@/capture/picker-state';
-import { captureServices, type CaptureOutput } from '@/capture/ports';
+import { captureServices, type CaptureOutput, type CaptureServices } from '@/capture/ports';
 import { captureErrorText, problemText } from '@/capture/problems';
-import type { CaptureAim, CaptureKind, CaptureRecorder, FinishedCapture, RecordingSettings, RecordingState, SavedCapture } from '@/capture/types';
+import type {
+    CaptureAim,
+    CaptureKind,
+    CaptureProblem,
+    CaptureRecorder,
+    FinishedCapture,
+    RecordingSettings,
+    RecordingState,
+    SavedCapture
+} from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
+import { basenameOf } from '@/paths/file-path';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 
@@ -17,7 +26,7 @@ import { useToasts } from '@/state/toasts';
 export function recordingSettings(): RecordingSettings {
     const settings = useSettings.getState();
 
-    return { fps: settings.captureFps, pointer: settings.capturePointer, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
+    return { fps: settings.captureFps, scale: settings.captureScale, copyAfter: settings.captureCopyAfter };
 }
 
 /* The recording last said, so a save the recorder reports and the result of its stop say one file once. */
@@ -48,38 +57,25 @@ export async function confirmCapture(kind: CaptureKind, aim: CaptureAim): Promis
     await drawnWithoutPicker();
 
     if (kind === 'screenshot') {
-        await takeScreenshot(aim);
+        await takeScreenshot(aim, services);
     } else {
-        await startRecording(aim);
+        await startRecording(aim, services);
     }
 }
 
-async function takeScreenshot(aim: CaptureAim): Promise<void> {
-    const services = captureServices();
-
-    if (services === null || !canScreenshot(aim, aimIsPage(aim))) {
-        return;
-    }
-
-    const label = services.sources.labelOf(aim);
+async function takeScreenshot(aim: CaptureAim, { sources, output }: CaptureServices): Promise<void> {
+    const label = sources.labelOf(aim);
 
     try {
-        const png = await services.sources.screenshotOf(aim);
-        const saved = await services.output.saveScreenshot(png, label, useSettings.getState().captureCopyAfter);
-        showSaved('screenshot', saved, services.output);
+        const png = await sources.screenshotOf(aim);
+        const saved = await output.saveScreenshot(png, label, useSettings.getState().captureCopyAfter);
+        showSaved('screenshot', saved, output);
     } catch (error) {
         useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.screenshotFailed'), description: captureErrorText(error) });
     }
 }
 
-async function startRecording(aim: CaptureAim): Promise<void> {
-    const services = captureServices();
-
-    if (services === null) {
-        return;
-    }
-
-    const { recorder, sources } = services;
+async function startRecording(aim: CaptureAim, { recorder, sources }: CaptureServices): Promise<void> {
     saidPath = null;
 
     try {
@@ -130,12 +126,6 @@ async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: ()
         }
 
         showUnsaved(recorder, output);
-    } catch (error) {
-        if (recorder.current()?.phase === 'unsaved') {
-            showUnsaved(recorder, output);
-        } else {
-            useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.saveFailed'), description: captureErrorText(error) });
-        }
     } finally {
         ownSave -= 1;
     }
@@ -145,15 +135,9 @@ async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: ()
  * Every recording that is done, as the recorder reports it: where it went, said once with why it ended
  * when it ended on its own, or why it was lost. The result of a stop names the same file and is not said again.
  */
-export function finished(done: FinishedCapture): void {
-    const services = captureServices();
-
-    if (services === null) {
-        return;
-    }
-
+export function finished(done: FinishedCapture, output: CaptureOutput): void {
     if (done.saved !== null) {
-        showSaved('video', done.saved, services.output, done.problem);
+        showSaved('video', done.saved, output, done.problem);
 
         return;
     }
@@ -289,7 +273,7 @@ async function saveCopy(saveAs: (saved: SavedCapture) => Promise<void>, saved: S
     }
 }
 
-function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput, problem: string | null = null): void {
+function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput, problem: CaptureProblem | null = null): void {
     if (kind === 'video') {
         if (saved.path === saidPath) {
             return;
@@ -330,11 +314,7 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
         kind: 'success',
         // Copied only once the shell said the file is on the clipboard.
         title: i18next.t(saved.copied ? `shell:capture.notice.${words}Copied` : `shell:capture.notice.${words}Saved`),
-        description: problem === null ? fileNameOf(saved.path) : i18next.t('shell:capture.notice.endedBecause', { reason: problemText(problem) }),
+        description: problem === null ? basenameOf(saved.path) : i18next.t('shell:capture.notice.endedBecause', { reason: problemText(problem) }),
         actions
     });
-}
-
-function fileNameOf(path: string): string {
-    return path.split(/[/\\]/).at(-1) ?? path;
 }

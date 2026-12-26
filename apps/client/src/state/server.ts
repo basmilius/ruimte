@@ -129,82 +129,11 @@ const UNKNOWN: ServerInfo = {
 interface ServersStore {
     byEndpoint: Record<string, ServerInfo>;
     setInfo(endpointId: string, info: Pick<ServerInfo, 'platform' | 'home' | 'version' | 'model'>): void;
-    setEndpoint(
-        endpointId: string,
-        info: Pick<
-            ServerInfo,
-            | 'label'
-            | 'nameSource'
-            | 'icon'
-            | 'agentsDeleteAnyView'
-            | 'reachOpenProjects'
-            | 'streamingAllowed'
-            | 'resumeAtReset'
-            | 'visualReplies'
-            | 'promptSuggestions'
-            | 'textModel'
-            | 'keepAwake'
-            | 'keepAwakeOnBattery'
-            | 'keepAwakeDisplay'
-            | 'keepAwakeAvailable'
-            | 'keepAwakeLidClosed'
-            | 'keepAwakeLidAvailable'
-            | 'keepAwakeLidRule'
-            | 'update'
-            | 'broker'
-            | 'brokerFixed'
-            | 'lanDoor'
-            | 'lanDoorFixed'
-            | 'agentIntegrations'
-            | 'reachability'
-            | 'publicKey'
-            | 'accountId'
-            | 'worktreeRoot'
-            | 'terminalShell'
-            | 'gitBashMissing'
-            | 'nodeSizes'
-            | 'usageStats'
-            | 'devicesOpenLocalServers'
-            | 'startFolder'
-            | 'viewReferences'
-        >
-    ): void;
+    setEndpoint(endpointId: string, info: Omit<ServerInfo, 'platform' | 'home' | 'version' | 'model'>): void;
     /* What a person allowed in the CLIs' settings, after this client changed it. */
     setAgentIntegrations(endpointId: string, summary: FromMachine<AgentIntegrationsSummary>): void;
     /* The account the machine is on now, after this client put it on one or took it off. */
     setAccount(endpointId: string, accountId: string | null): void;
-    /* What someone set on this machine, from `endpoint.changed` or from setting it here. A switch left out stays where it stands. */
-    setIdentity(
-        endpointId: string,
-        info: Pick<ServerInfo, 'label' | 'nameSource' | 'icon' | 'agentsDeleteAnyView'> &
-            Partial<
-                Pick<
-                    ServerInfo,
-                    | 'reachOpenProjects'
-                    | 'streamingAllowed'
-                    | 'resumeAtReset'
-                    | 'visualReplies'
-                    | 'promptSuggestions'
-                    | 'textModel'
-                    | 'keepAwake'
-                    | 'keepAwakeOnBattery'
-                    | 'keepAwakeDisplay'
-                    | 'keepAwakeLidClosed'
-                    | 'keepAwakeLidRule'
-                    | 'broker'
-                    | 'brokerFixed'
-                    | 'lanDoor'
-                    | 'lanDoorFixed'
-                    | 'agentIntegrations'
-                    | 'worktreeRoot'
-                    | 'terminalShell'
-                    | 'nodeSizes'
-                    | 'usageStats'
-                    | 'devicesOpenLocalServers'
-                    | 'startFolder'
-                >
-            >
-    ): void;
     /* The update of the desktop app on the machine moved on, from `endpoint.updateChanged`. */
     setUpdate(endpointId: string, update: FromMachine<MachineUpdate>): void;
     forget(endpointId: string): void;
@@ -226,7 +155,6 @@ export const useServers = create<ServersStore>((set, get) => {
         setAccount(endpointId, accountId) {
             merge(endpointId, { accountId });
         },
-        setIdentity: merge,
         setUpdate(endpointId, update) {
             merge(endpointId, { update });
         },

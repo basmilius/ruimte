@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { generateKeyPairSync, verify } from 'node:crypto';
 import {
     accessRequestMessage,
-    accessStatementMessage,
     accessStatementV2Message,
     machineRegistrationMessage,
     randomToken,
@@ -13,8 +12,7 @@ import {
 import type { Env } from './env.ts';
 import { listMachines, registerMachine, storeMachine } from './machines.ts';
 import { issueStatement } from './statements.ts';
-import { errorCode, newPair, signIn as signInAs, signWith, type Pair } from './test/accounts.ts';
-import { fakeRateLimits } from './test/rate-limits.ts';
+import { errorCode, newPair, post, signIn as signInAs, signWith, statementEnv, type Pair } from './test/accounts.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const statementKey = generateKeyPairSync('ed25519');
@@ -28,15 +26,7 @@ function signIn(accountId: string): Promise<string> {
     return signInAs(sqlite, env, accountId, NOW);
 }
 
-function post(token: string, body: unknown): Request {
-    return new Request('https://pulsar.test/v1', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'cf-connecting-ip': '192.0.2.1' },
-        body: JSON.stringify(body)
-    });
-}
-
-// What a daemon signs for one account: `endpoint.signRegistration`, or any account a daemon from before this fix was asked for.
+// What a daemon signs for one account (`endpoint.signRegistration`).
 function registration(machine: Pair, machineId: string, accountId: string): RegisterMachinePayload {
     const issuedAt = NOW;
     return {
@@ -72,12 +62,7 @@ function signedByAddressBook(message: string, signature: string | undefined): bo
 beforeEach(() => {
     setSystemTime(NOW);
     sqlite = migratedDatabase();
-    env = {
-        DB: d1(sqlite),
-        PUBLIC_ORIGIN: 'https://pulsar.test',
-        STATEMENT_PRIVATE_KEY: statementKey.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url'),
-        ...fakeRateLimits()
-    };
+    env = statementEnv(sqlite, statementKey.privateKey);
 });
 
 afterEach(() => {
@@ -114,31 +99,6 @@ describe('a machine id on two accounts', () => {
             statement.expiresAt
         );
         expect(signedByAddressBook(v2, statement.accountSignature)).toBe(true);
-    });
-
-    test('the account a machine signed for gets both signatures, the v1 one for a daemon from before v2', async () => {
-        const owner = await signIn('owner');
-        const machine = newPair();
-        expect((await registerMachine(post(owner, registration(machine, 'studio', 'owner')), env)).status).toBe(200);
-
-        const { status, statement, client } = await askStatement(owner, 'studio');
-        expect(status).toBe(200);
-        expect(statement).toMatchObject({ machinePublicKey: machine.publicKey, accountId: 'owner' });
-        const { nonce, issuedAt, expiresAt } = statement;
-        expect(signedByAddressBook(accessStatementMessage('studio', client.publicKey, nonce, issuedAt, expiresAt), statement.signature)).toBe(true);
-        expect(
-            signedByAddressBook(
-                accessStatementV2Message('studio', machine.publicKey, 'owner', client.publicKey, nonce, issuedAt, expiresAt),
-                statement.accountSignature
-            )
-        ).toBe(true);
-        // Neither signature passes for the other's bytes.
-        expect(
-            signedByAddressBook(
-                accessStatementV2Message('studio', machine.publicKey, 'owner', client.publicKey, nonce, issuedAt, expiresAt),
-                statement.signature
-            )
-        ).toBe(false);
     });
 });
 

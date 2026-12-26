@@ -54,6 +54,7 @@ import XCTest
         guard case .lines(let lines) = face.body else { return XCTFail("\(face.body)") }
         XCTAssertEqual(lines.first, CanvasNodeFace.Line(text: String(localized: "Working…"), tone: .running))
         XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines.last, CanvasNodeFace.Line(text: "reads ideas, works on preview", tone: .faint))
         XCTAssertEqual(face.mark, .working)
     }
 

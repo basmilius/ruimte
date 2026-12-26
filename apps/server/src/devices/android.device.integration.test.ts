@@ -1,19 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { join } from 'node:path';
 import type { LiveStreamFrame } from '@ruimte/contracts';
+import { waitFor } from '../sessions/test-helpers.ts';
 import { locateAndroidSdk } from './android-sdk.ts';
-import { AndroidBackend } from './android.ts';
+import { checkoutAndroidBackend } from './device-suite-test-helpers.ts';
 import { centerOf, flattenTree, type DeviceElement } from './device-tree.ts';
-import { ScrcpyServerFile, scrcpyServerDirectory } from './scrcpy-server.ts';
-import { adbScrcpyHost, ScrcpySource } from './scrcpy-source.ts';
 
 /*
  * Against an Android device that is already running on this machine, an emulator or a phone; booting
  * one takes longer than a test should wait. Without one the suite skips.
  */
 const sdk = locateAndroidSdk();
-const server = new ScrcpyServerFile(scrcpyServerDirectory(false, process.execPath, join(import.meta.dir, '..', '..')), true);
-const backend = new AndroidBackend({ createSource: (adb, serial) => new ScrcpySource(adbScrcpyHost(adb, serial), () => server.path()) });
+const backend = checkoutAndroidBackend();
 const booted = sdk === null ? undefined : (await backend.list().catch(() => [])).find((device) => device.state === 'booted');
 
 /* The adb serial of a device: a phone's id is its serial, an emulator answers its AVD name on its console. */
@@ -28,20 +25,13 @@ async function serialOf(deviceId: string): Promise<string> {
     throw new Error(`adb does not list ${deviceId}`);
 }
 
-async function waitFor(condition: () => boolean, ms: number): Promise<void> {
-    const deadline = Date.now() + ms;
-    while (!condition() && Date.now() < deadline) {
-        await Bun.sleep(50);
-    }
-}
-
 describe.skipIf(booted === undefined)('Android screen', () => {
     test('streams H.264 from a key frame, takes input and ends cleanly', async () => {
         const source = backend.createSource(booted!.deviceId);
         const frames: LiveStreamFrame[] = [];
         await source.start((frame) => frames.push(frame));
         try {
-            await waitFor(() => frames.length > 0, 10_000);
+            await waitFor(() => frames.length > 0, 'the first frame', 10_000);
             expect(frames[0]).toMatchObject({ format: 'h264', keyFrame: true });
             // A key frame starts with the SPS the reader put in front of it.
             expect(frames[0]!.data[4]! & 0x1f).toBe(7);
@@ -54,12 +44,12 @@ describe.skipIf(booted === undefined)('Android screen', () => {
             }
             source.input({ kind: 'pointer', phase: 'up', x: 0.5, y: 0.3 });
             source.input({ kind: 'button', button: 'home' });
-            await waitFor(() => frames.length > before, 5_000);
+            await waitFor(() => frames.length > before, 'a frame after the input', 5_000);
             expect(frames.length).toBeGreaterThan(before);
 
             const keyFrames = frames.filter((frame) => frame.keyFrame).length;
             source.requestKeyFrame?.();
-            await waitFor(() => frames.filter((frame) => frame.keyFrame).length > keyFrames, 5_000);
+            await waitFor(() => frames.filter((frame) => frame.keyFrame).length > keyFrames, 'the key frame asked for', 5_000);
             expect(frames.filter((frame) => frame.keyFrame).length).toBeGreaterThan(keyFrames);
         } finally {
             await source.stop();

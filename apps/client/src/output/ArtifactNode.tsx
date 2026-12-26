@@ -67,6 +67,9 @@ export function ArtifactOnCanvas(props: ArtifactOnCanvasProps) {
     if (state.status === 'gone') {
         return <Removed />;
     }
+    if (state.status === 'failed') {
+        return <NodePlate icon={CircleAlert}>{state.message}</NodePlate>;
+    }
     return <ArtifactVersionOnCanvas {...props} endpointId={endpointId} result={state.result} />;
 }
 

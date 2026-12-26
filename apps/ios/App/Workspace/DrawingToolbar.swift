@@ -39,7 +39,7 @@ enum DrawingSlot: CaseIterable, Identifiable {
     }
 
     func tool(remembered: [DrawingSlot: DrawingTool]) -> DrawingTool {
-        remembered[self].flatMap { tools.contains($0) ? $0 : nil } ?? tools[0]
+        remembered[self] ?? tools[0]
     }
 }
 
@@ -159,25 +159,35 @@ private struct DrawingToolOptions: View {
             }
             HStack {
                 Text("Width").foregroundStyle(MobileStyle.muted)
-                Picker("Width", selection: widthBinding) {
-                    Text("Thin").tag(1)
-                    Text("Medium").tag(2)
-                    Text("Bold").tag(4)
-                }
-                .pickerStyle(.segmented)
+                DrawingWidthPicker(model: model).pickerStyle(.segmented)
             }
             Toggle("Snap to grid", isOn: $model.snap)
         }
         .font(.subheadline)
         .padding(16)
     }
+}
 
-    private var widthBinding: Binding<Int> {
+struct DrawingWidthPicker: View {
+    let model: DrawingEditorModel
+
+    var body: some View {
+        Picker("Width", selection: model.binding(\.strokeWidth, "strokeWidth")) {
+            Text("Thin").tag(1)
+            Text("Medium").tag(2)
+            Text("Bold").tag(4)
+        }
+    }
+}
+
+extension DrawingEditorModel {
+    /// A field of the style, which a change also writes to the selection.
+    func binding<Value>(_ path: WritableKeyPath<DrawingStyle, Value>, _ key: String) -> Binding<Value> {
         Binding(
-            get: { model.style.strokeWidth },
-            set: { width in
-                model.style.strokeWidth = width
-                model.updateStyle(["strokeWidth"])
+            get: { self.style[keyPath: path] },
+            set: { value in
+                self.style[keyPath: path] = value
+                self.updateStyle([key])
             })
     }
 }

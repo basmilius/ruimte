@@ -2,12 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AuthTicketResultSchema, MACHINE_HEALTH_PATH } from '@ruimte/contracts';
+import { AuthTicketResultSchema } from '@ruimte/contracts';
 import { localKeyPath } from '@ruimte/service/home';
+import { assertMedianWithin } from '../../../../scripts/performance/budget';
 import { proveDaemon } from '../../../desktop/src/daemon-proof';
 import { LinkTransport } from '../../src/transport/link-transport';
 import { socketLink } from '../../src/transport/websocket-transport';
-import { median, reservedPort, spawnBenchDaemon, stopBenchDaemon } from './bench';
+import { reservedPort, spawnBenchDaemon, stopBenchDaemon, untilListening, untilOpen } from './bench';
 import { measureRestore } from './restore';
 
 const runs = Number(process.env.BENCH_RUNS ?? 5);
@@ -27,21 +28,9 @@ try {
         const stdout = new Response(child.stdout).text();
         const stderr = new Response(child.stderr).text();
         let transport: LinkTransport | null = null;
-        let connectedTimer: ReturnType<typeof setTimeout> | undefined;
         try {
             const base = `http://127.0.0.1:${port}`;
-            let listening = false;
-            while (performance.now() - started < 30_000 && child.exitCode === null) {
-                const response = await fetch(`${base}${MACHINE_HEALTH_PATH}`, { signal: AbortSignal.timeout(200) }).catch(() => null);
-                if (response?.ok) {
-                    listening = true;
-                    break;
-                }
-                await Bun.sleep(pollMs);
-            }
-            if (!listening) {
-                throw new Error(`Daemon did not listen; exit code ${child.exitCode}`);
-            }
+            await untilListening(child, base, pollMs);
             const listeningMs = performance.now() - started;
             const secret = (await readFile(localKeyPath(home), 'utf8')).trim();
             if (!(await proveDaemon({ port, readSecret: async () => secret, nonce: () => randomBytes(16).toString('hex'), fetch }))) {
@@ -54,17 +43,7 @@ try {
             transport = new LinkTransport(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(ticket)}`, socketLink, {
                 log: { info: () => undefined, warn: () => undefined }
             });
-            await new Promise<void>((resolve, reject) => {
-                connectedTimer = setTimeout(() => reject(new Error('Local protocol handshake timed out')), 10_000);
-                const ready = (): void => {
-                    if (transport!.status === 'open') {
-                        clearTimeout(connectedTimer);
-                        resolve();
-                    }
-                };
-                transport!.subscribeStatus(ready);
-                ready();
-            });
+            await untilOpen(transport, 10_000);
             const connectedMs = performance.now() - started;
             const result = await transport.request('project.list', {});
             if (result.projects.length !== (run < 0 ? 0 : projects)) {
@@ -83,7 +62,6 @@ try {
                 Object.assign(samples[run]!, { restore });
             }
         } finally {
-            clearTimeout(connectedTimer);
             transport?.dispose();
             await stopBenchDaemon(child);
             const output = await stdout;
@@ -112,9 +90,11 @@ try {
             2
         )
     );
-    if (median(samples.map((sample) => sample.projectsMs)) > Number(process.env.BENCH_MAX_STARTUP_MS ?? Infinity)) {
-        throw new Error('Local daemon startup exceeded its timing budget');
-    }
+    assertMedianWithin(
+        samples.map((sample) => sample.projectsMs),
+        'BENCH_MAX_STARTUP_MS',
+        'Local daemon startup exceeded its timing budget'
+    );
 } finally {
     await rm(root, { recursive: true, force: true });
 }

@@ -466,6 +466,8 @@ struct UiChartData: Equatable {
     /// The range the axis covers, from zero or below it, never empty.
     let min: Double
     let max: Double
+    /// That range with its ends rounded, as the axis draws it.
+    let domain: ClosedRange<Double>
     let truncated: Bool
     /// The rows of the data, drawn or not.
     let total: Int
@@ -489,7 +491,8 @@ struct UiChartData: Equatable {
             : drawn.series.flatMap { $0.values.compactMap { $0 } }
         let low = Swift.min(0, extents.min() ?? 0)
         let high = Swift.max(0, extents.max() ?? 0)
-        guard Self.range(low, high) != nil else { return nil }
+        guard let domain = Self.range(low, high) else { return nil }
+        self.domain = domain
         labels = drawn.labels
         series = drawn.series
         self.kind = kind
@@ -570,21 +573,16 @@ struct UiLiveStatus: Equatable {
     let reason: String?
 
     /// Nil for a block without queries. `order` names them as the block declares them. `lastReadAt` is when each
-    /// query last read successfully, which a failed reading leaves standing; without it only fresh readings count.
+    /// query last read successfully, which a failed reading leaves standing.
     static func of(
         block: JSONValue, order: [String], readings: [String: JSONValue], reading: Bool,
-        lastReadAt: [String: Double]? = nil
+        lastReadAt: [String: Double]
     ) -> Self? {
         let queries = block["queries"]?.objectValue ?? [:]
         guard !queries.isEmpty else { return nil }
         let names = order.filter { queries[$0] != nil }
         let failed = names.first { name in
             readings[name].map { $0["state"] != .string("fresh") } ?? false
-        }
-        let freshTimes = names.compactMap { name -> Double? in
-            if let lastReadAt { return lastReadAt[name] }
-            guard let value = readings[name], value["state"] == .string("fresh") else { return nil }
-            return value["readAt"]?.numberValue
         }
         let state: State =
             reading
@@ -593,7 +591,7 @@ struct UiLiveStatus: Equatable {
         return Self(
             state: state,
             sources: names.map { queries[$0]?["source"]?.stringValue ?? $0 },
-            readAt: freshTimes.min().map(UiFormat.moment(milliseconds:)),
+            readAt: names.compactMap { lastReadAt[$0] }.min().map(UiFormat.moment(milliseconds:)),
             source: failed.map { queries[$0]?["source"]?.stringValue ?? $0 },
             reason: failed.flatMap { UiReason.text(readings[$0]) })
     }

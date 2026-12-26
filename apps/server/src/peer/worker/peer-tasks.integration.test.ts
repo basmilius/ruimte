@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,7 @@ import { Checkpoints } from '../../git/checkpoints.ts';
 import { gitIn, initRepo, NO_WORKTREE_AGENTS } from '../../git/test-repo.ts';
 import { Worktrees } from '../../git/worktrees.ts';
 import type { OutboxWork } from '../../outbox/outbox.ts';
-import { PeerLinks, peerCanvasId } from '../../projects/peer-links.ts';
+import { PeerLinks } from '../../projects/peer-links.ts';
 import { ProviderRegistry } from '../../providers/registry.ts';
 import { PEER_MAX_BRANCH_LENGTH, PeerTasks } from './peer-tasks.ts';
 
@@ -31,7 +31,7 @@ let homeB: string;
 let content: ProjectContent;
 let peerTasks: PeerTasks;
 let tasks: TaskStore;
-let bundlesB: BundleStore;
+let bundlesForA: BundleStore;
 let enqueued: OutboxWork[];
 let untrustedAt: Array<{ cwd: string; existed: boolean }>;
 let links: PeerLinks;
@@ -55,8 +55,8 @@ beforeEach(async () => {
     const lineage = new AgentLineageStore(homeB);
     tasks = new TaskStore(homeB);
     await Promise.all([lineage.load(), tasks.load()]);
-    bundlesB = new BundleStore(homeB);
-    const stores = new Map<string, BundleStore>();
+    bundlesForA = new BundleStore(homeB, A);
+    const stores = new Map<string, BundleStore>([[A, bundlesForA]]);
     links = new PeerLinks(homeB);
     worktreesB = new Worktrees(homeB, NO_WORKTREE_AGENTS, Date.now, () => null, {
         branches: () => links.peerBranches(),
@@ -68,7 +68,6 @@ beforeEach(async () => {
         links: {
             linkOf: (machineId, projectId) => links.linkOf(machineId, projectId),
             touch: async () => undefined,
-            canvasIdsOf: () => new Set([peerCanvasId(A)]),
             placedOf: (machineId, projectId) => links.placedOf(machineId, projectId),
             setPlaced: (machineId, projectId, ids) => links.setPlaced(machineId, projectId, ids),
             taskRecord: (machineId, nodeId) => links.taskRecord(machineId, nodeId),
@@ -81,7 +80,6 @@ beforeEach(async () => {
             }
         },
         projects: {
-            read: async () => structuredClone(content),
             mutate: async (_id: string, apply: (current: ProjectContent) => unknown) => {
                 const mutation = (await apply(structuredClone(content))) as { content: ProjectContent | null; result: unknown };
                 content = mutation.content ?? content;
@@ -100,7 +98,7 @@ beforeEach(async () => {
         installed: async () => ['claude'],
         providers: new ProviderRegistry(),
         exists: () => false,
-        git: () => ({ bundles: bundlesB, checkpoints: new Checkpoints(homeB, new MachineHome(homeB)), worktrees: worktreesB }),
+        git: () => ({ checkpoints: new Checkpoints(homeB, new MachineHome(homeB)), worktrees: worktreesB }),
         peerBundles: (machineId) => {
             const held = stores.get(machineId) ?? new BundleStore(homeB, machineId);
             stores.set(machineId, held);
@@ -241,6 +239,35 @@ test('three results fetched together all arrive, and acknowledging leaves no bun
         expect(await peerTasks.result(A, 'client-1', { nodeId, ack: true })).toMatchObject({ status: 'done', bundle: null });
     }
     expect(await bundlesOnDisk()).toEqual([]);
+});
+
+test('a result whose work cannot be bundled is answered with its text, and says the work stayed', async () => {
+    const bundle = await sendFromA();
+    await startFromA(bundle);
+    await tasks.settle(tasks.all()[0]!.id, 'done', { text: 'All fixed', source: 'turn', at: 1 }, 2);
+    const take = spyOn(Checkpoints.prototype, 'take').mockResolvedValue(null);
+
+    try {
+        const reported = await peerTasks.result(A, 'client-1', { nodeId: 'chat-one' });
+        expect(reported).toMatchObject({ status: 'done', bundle: null });
+        expect(reported.result?.text).toStartWith('All fixed\n\nThe work stayed on the machine where it was done: ');
+    } finally {
+        take.mockRestore();
+    }
+
+    expect(await bundlesOnDisk()).toEqual([]);
+});
+
+test('a result past the bundles one channel may hold is refused, so the other machine asks again', async () => {
+    const unread = ['unread-one', 'unread-two', 'unread-three', 'unread-four'];
+    unread.forEach((id) => bundlesForA.admit('client-1', id));
+    const bundle = await sendFromA();
+    await startFromA(bundle);
+    await tasks.settle(tasks.all()[0]!.id, 'done', { text: 'Done', source: 'turn', at: 1 }, 2);
+    await expect(peerTasks.result(A, 'client-1', { nodeId: 'chat-one' })).rejects.toMatchObject({ code: 'bundle-limit' });
+
+    await bundlesForA.discard(unread[0]!);
+    expect((await peerTasks.result(A, 'client-1', { nodeId: 'chat-one' })).bundle).not.toBeNull();
 });
 
 test('an acknowledgment makes no bundle, and one that was offered and never read goes with it', async () => {

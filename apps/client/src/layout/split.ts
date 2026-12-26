@@ -37,7 +37,7 @@ function clampFocus(columns: readonly SplitColumn[], focus: CellAt): CellAt {
     return { column, cell: Math.min(Math.max(focus.cell, 0), cells - 1) };
 }
 
-/* Every operation ends here: shares add up again and the focus lands on a cell that still exists. */
+/* Where a layout read from disk ends, so its shares add up and its focus lands on a cell that exists. */
 function settled(columns: readonly SplitColumn[], focus: CellAt): SplitLayout {
     const settledColumns = normalize(columns).map((column) => ({ ...column, cells: normalize(column.cells) }));
     return { columns: settledColumns, focus: clampFocus(settledColumns, focus) };
@@ -301,8 +301,8 @@ export function canDropAsTab(layout: SplitLayout, at: CellAt, viewId: string): b
 
 /*
  * A view joins the cell at `at` as a tab, becomes its active one and the cell takes the focus. `index`
- * is the position among the resulting tabs; null puts it right of the active tab (a reorder in the
- * same host with null leaves the view where it is). A plain target becomes a host. A view that came
+ * is a gap among the tabs of the target as they stand, the view itself included; null puts it right of
+ * the active tab (a reorder in the same host with null leaves the view where it is). A plain target becomes a host. A view that came
  * from another cell leaves it: the cell goes when this was its only view, otherwise only the tab.
  */
 export function dropAsTab(layout: SplitLayout, viewId: string, at: CellAt, index: number | null): SplitLayout {
@@ -312,17 +312,7 @@ export function dropAsTab(layout: SplitLayout, viewId: string, at: CellAt, index
     const target = cellAt(layout, at)!;
     const source = locateView(layout, viewId);
     const sameCell = source !== null && isSameCell(source, at);
-    const others = cellViewIds(target).filter((id) => id !== viewId);
-    let position = others.length;
-    if (index !== null) {
-        position = Math.min(Math.max(index, 0), others.length);
-    } else if (sameCell) {
-        position = cellViewIds(target).indexOf(viewId);
-    } else if (others.includes(target.viewId)) {
-        position = others.indexOf(target.viewId) + 1;
-    }
-    // The tree counts a gap in the tabs as they stand, with the view still among them.
-    const gap = sameCell && position >= cellViewIds(target).indexOf(viewId) ? position + 1 : position;
+    const gap = index ?? cellViewIds(target).indexOf(sameCell ? viewId : target.viewId) + 1;
     return runSplitCommands(layout, [{ type: 'insert', paneId: paneIdOf(target), viewId, index: gap }]);
 }
 

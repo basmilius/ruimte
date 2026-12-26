@@ -4,11 +4,13 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, parse } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
+import { isNotFound } from '@adecore/utils/errors';
 import { fileExists, writeAtomic } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
 import { z } from 'zod';
 import { ClientSinks } from '../client-sinks.ts';
-import { realOrNull } from '../disk/real-path.ts';
+import { realOfNearest, realOrNull } from '../disk/real-path.ts';
+import { errorText } from '../error-text.ts';
 import type { SessionSink } from '../wire.ts';
 
 // Each folder is a checkout every agent of the project may reach, so a handful covers a person's setup.
@@ -22,7 +24,7 @@ interface Entry {
     folders: readonly string[];
 }
 
-/* The folders an added one may not be: what holds the machine's own state, and folders too wide to hand an agent. */
+/* The folders an added one may not hold or sit in, since each agent of the project would reach the machine's own state or every worktree on it. */
 export interface AddedFolderLimits {
     home: string;
     worktreeFolder(): string;
@@ -77,10 +79,15 @@ export class AddedFolders {
     async load(): Promise<void> {
         for (const name of (await readdir(this.dir).catch(() => [])).filter((candidate) => candidate.endsWith('.json'))) {
             const projectId = decodeURIComponent(name.slice(0, -'.json'.length));
-            const entry = await this.read(projectId);
 
-            if (entry !== null) {
-                this.known.set(projectId, entry);
+            try {
+                const entry = await this.read(projectId);
+
+                if (entry !== null) {
+                    this.known.set(projectId, entry);
+                }
+            } catch (e) {
+                console.warn(errorText(e));
             }
         }
     }
@@ -105,17 +112,21 @@ export class AddedFolders {
         return join(this.dir, `${encodeURIComponent(projectId)}.json`);
     }
 
+    /* Null when no folder was added; throws for a file that is there and cannot be read, so a change never writes a shorter list over it. */
     private async read(projectId: string): Promise<Entry | null> {
-        const raw = await readFile(this.fileOf(projectId), 'utf8').catch(() => null);
-        let parsed: ReturnType<typeof FileSchema.safeParse> | null = null;
+        const path = this.fileOf(projectId);
 
         try {
-            parsed = raw === null ? null : FileSchema.safeParse(JSON.parse(raw));
-        } catch {
-            return null;
-        }
+            const { folder, folders } = FileSchema.parse(JSON.parse(await readFile(path, 'utf8')));
 
-        return parsed?.success === true ? { folder: parsed.data.folder, folders: parsed.data.folders } : null;
+            return { folder, folders };
+        } catch (e) {
+            if (isNotFound(e)) {
+                return null;
+            }
+
+            throw new CodedError('folders-unreadable', `The list of added folders in ${path} could not be read.`);
+        }
     }
 
     /* Adds a checkout outside the project folder, refused for a folder too wide, too close to the machine's state or the project's own. */
@@ -156,19 +167,20 @@ export class AddedFolders {
             throw new CodedError('not-a-checkout', `${path} is not a git checkout; add the top folder of a repository.`);
         }
 
-        const [project, home, state, worktrees] = await Promise.all([
+        const [project, home, ...machine] = await Promise.all([
             realOrNull(projectFolder),
             realOrNull(homedir()),
-            realOrNull(this.limits.home),
-            realOrNull(this.limits.worktreeFolder())
+            realOfNearest(this.limits.home),
+            // The worktree folder is made with its first worktree, and a checkout around it is no less refused before that.
+            realOfNearest(this.limits.worktreeFolder())
         ]);
 
         if (parse(real).root === real || real === home) {
             throw new CodedError('folder-refused', `${path} is too wide a folder to hand an agent.`);
         }
 
-        if ((state !== null && isWithin(state, real)) || (worktrees !== null && isWithin(worktrees, real))) {
-            throw new CodedError('folder-refused', `${path} holds the machine's own state or its worktrees.`);
+        if (machine.some((folder) => isWithin(folder, real) || isWithin(real, folder))) {
+            throw new CodedError('folder-refused', `${path} overlaps the folders this machine keeps its own data or its worktrees in.`);
         }
 
         if (project !== null && isWithin(real, project)) {

@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { seedRefusalOf, seedStatementsOf } from '../apps/pulsar-worker/src/catalog-seed.ts';
+import { seedRefusalOf, seedStatementsOf, type SeedCatalog } from '../apps/pulsar-worker/src/catalog-seed.ts';
 
 const WORKER_ROOT = resolve(import.meta.dir, '../apps/pulsar-worker');
 const ADECORE_CATALOGS = resolve(import.meta.dir, '../../adecore/packages/agents/src/providers');
@@ -32,7 +32,7 @@ async function seed(kind: string, file: string | undefined, force: boolean): Pro
     }
 
     // A run that fails halfway says so, the Worker answers the bundled catalog meanwhile, and `--force` writes it again.
-    await wrangler(seedStatementsOf(kind, catalog as never).join(';\n'));
+    await wrangler(seedStatementsOf(kind, catalog as SeedCatalog).join(';\n'));
 
     return `Seeded the ${kind} catalog from ${path}.`;
 }

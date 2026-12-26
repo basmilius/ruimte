@@ -12,14 +12,14 @@ function tick(watch: LoopWatch, from: number, to: number): ReturnType<LoopWatch[
 
 describe('LoopWatch', () => {
     test('reports a block once, and its end once', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
+        const watch = new LoopWatch(0, 5000);
         expect(tick(watch, 1000, 9000)).toEqual([{ state: 'blocked', sinceMs: 5000 }]);
         expect(watch.beat(12_000)).toEqual({ state: 'recovered', blockedMs: 12_000 });
         expect(watch.beat(13_000)).toBeNull();
     });
 
     test('reports a second block after the loop answered again', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
+        const watch = new LoopWatch(0, 5000);
         tick(watch, 1000, 6000);
         watch.beat(7000);
         expect(tick(watch, 7000, 11_000)).toEqual([]);
@@ -27,7 +27,7 @@ describe('LoopWatch', () => {
     });
 
     test('a sleep that suspended the worker too is no block, and the count starts over after it', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
+        const watch = new LoopWatch(0, 5000);
         watch.check(1000);
         const woke = 1000 + 8 * 3_600_000;
         expect(watch.check(woke)).toBeNull();
@@ -36,7 +36,7 @@ describe('LoopWatch', () => {
     });
 
     test('a heartbeat after the sleep keeps the loop counted as answering', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
+        const watch = new LoopWatch(0, 5000);
         watch.check(1000);
         const woke = 1000 + 8 * 3_600_000;
         expect(watch.beat(woke)).toBeNull();
@@ -45,7 +45,7 @@ describe('LoopWatch', () => {
     });
 
     test('knows a sleep since a heartbeat, whether a heartbeat or a check saw it first', () => {
-        const byBeat = new LoopWatch(0, 5000, 1000);
+        const byBeat = new LoopWatch(0, 5000);
         byBeat.check(1000);
         byBeat.beat(1000);
 
@@ -56,7 +56,7 @@ describe('LoopWatch', () => {
         expect(byBeat.pausedSince(1000)).toBe(true);
         expect(byBeat.pausedSince(60_001)).toBe(false);
 
-        const byCheck = new LoopWatch(0, 5000, 1000);
+        const byCheck = new LoopWatch(0, 5000);
         byCheck.check(1000);
         byCheck.check(60_000);
 
@@ -64,7 +64,7 @@ describe('LoopWatch', () => {
     });
 
     test('says how long ago the last sleep ended, and nothing without one', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
+        const watch = new LoopWatch(0, 5000);
         watch.check(1000);
 
         expect(watch.sinceWake(1000)).toBeNull();

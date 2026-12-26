@@ -17,6 +17,12 @@ if (response.bytes === undefined) {
     };
 }
 
+// happy-dom has no font list. This one is empty, and every font a page asks for counts as there.
+Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: Object.assign(new Set<FontFace>(), { ready: Promise.resolve(), check: () => true, load: () => Promise.resolve([]) })
+});
+
 // Each idle turn follows the work that queued it. Without this, prefetch falls back to a
 // wall-clock timer and lazy components from one test can land in the middle of the next.
 let nextIdleId = 0;

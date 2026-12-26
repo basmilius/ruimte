@@ -2,7 +2,7 @@ import { SCRIPT_LANGUAGE_IDS } from '@adecore/lsp';
 import { boundLines, UNTRUSTED_CODE } from './editor-assist-text.ts';
 
 /* How many names the model is asked for; the editor shows the first few it can use. */
-export const NAMES_ASKED = 5;
+const NAMES_ASKED = 5;
 
 const NAMES_SAMPLE_LINES = 8;
 const NAMES_LINE_MAX = 160;

@@ -26,6 +26,8 @@ interface Recording {
     file: string;
     process: RecordingProcess;
     ended: boolean;
+    /* It ended with an error before anything interrupted it. */
+    failed: boolean;
     cancelLimit: () => void;
 }
 
@@ -45,7 +47,7 @@ export class DeviceRecordings {
     }
 
     /* Running, ended on its own but not stopped yet, or null for no recording at all. */
-    stateOf(deviceId: string): 'recording' | 'ended' | null {
+    private stateOf(deviceId: string): 'recording' | 'ended' | null {
         const recording = this.running.get(deviceId);
         if (recording === undefined) {
             return null;
@@ -69,12 +71,19 @@ export class DeviceRecordings {
             throw new DeviceError('device-recording', 'The last recording of this device ended and was not saved yet: stop it to get its video first');
         }
         const process = this.launch(command);
-        const recording: Recording = { file, process, ended: false, cancelLimit: () => undefined };
+        const recording: Recording = { file, process, ended: false, failed: false, cancelLimit: () => undefined };
+        let interrupted = false;
+
         if (limitMs !== null) {
-            recording.cancelLimit = this.timer(limitMs, () => process.interrupt());
+            recording.cancelLimit = this.timer(limitMs, () => {
+                interrupted = true;
+                process.interrupt();
+            });
         }
-        void process.exited.then(() => {
+
+        void process.exited.then((exitCode) => {
             recording.ended = true;
+            recording.failed = exitCode !== 0 && !interrupted;
             recording.cancelLimit();
         });
         this.running.set(deviceId, recording);
@@ -82,12 +91,13 @@ export class DeviceRecordings {
 
     /*
      * Ends the recording with `interrupt` unless it ended already, waits until its recorder exited,
-     * and answers its file after `collect` brought it to the machine.
+     * and answers its file after `collect` brought it to the machine. Without a `collect` the recorder
+     * writes the file here itself, so one that failed left nothing to hand over.
      */
     async stop(
         deviceId: string,
         interrupt: (process: RecordingProcess) => Promise<void> | void,
-        collect: (file: string) => Promise<void> = async () => undefined
+        collect: ((file: string) => Promise<void>) | null = null
     ): Promise<string> {
         const recording = this.running.get(deviceId);
         if (recording === undefined) {
@@ -95,6 +105,9 @@ export class DeviceRecordings {
         }
         this.running.delete(deviceId);
         recording.cancelLimit();
+        if (recording.failed && collect === null) {
+            throw new DeviceError('device-capture-failed', 'The recorder stopped with an error before it was asked to, so there is no video');
+        }
         if (!recording.ended) {
             await interrupt(recording.process);
             let gaveUp = false;
@@ -108,7 +121,7 @@ export class DeviceRecordings {
                 throw new DeviceError('device-capture-failed', 'The recording did not finish writing its video');
             }
         }
-        await collect(recording.file);
+        await collect?.(recording.file);
         return recording.file;
     }
 

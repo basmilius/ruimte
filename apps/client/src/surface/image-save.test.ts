@@ -104,6 +104,32 @@ test('a write refused because another file appeared refreshes the collision in t
     expect(completed).toEqual([]);
 });
 
+test('a refused write says nothing about a name typed while the dialog checks again', async () => {
+    const second = Promise.withResolvers<unknown>();
+    let checks = 0;
+    const session = new ImageSaveSession(
+        connection(async (type) => {
+            if (type === 'chat.saveImage') {
+                throw new Error('rabbit.png is locked');
+            }
+            return ++checks === 2 ? second.promise : ROOT;
+        }),
+        { chatId: 'chat', attachmentId: 'image' },
+        ROOT,
+        () => {}
+    );
+    await session.check();
+    const saved = session.save(false);
+    // Two turns bring the refused write to the check that follows it.
+    await Promise.resolve();
+    await Promise.resolve();
+    session.name('other.png');
+    second.resolve(ROOT);
+    await saved;
+    expect(checks).toBe(3);
+    expect(session.state.getState()).toMatchObject({ name: 'other.png', checkedPath: '/project/other.png', error: null });
+});
+
 test('the name input cannot select a parent or another directory', () => {
     for (const name of ['', ' ', '.', '..', '../image.png', 'assets/image.png', 'assets\\image.png', 'image\0.png']) {
         expect(validImageFileName(name)).toBe(false);

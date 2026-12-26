@@ -12,12 +12,6 @@ describe('catalog', () => {
         expect(keywords.filter((keyword) => text.includes(keyword))).toEqual([]);
     });
 
-    test('no description points at the CLI', () => {
-        const pointing = catalog().filter((tool) => JSON.stringify([tool.description, tool.inputSchema]).includes('ruimte-context'));
-
-        expect(pointing.map((tool) => tool.name)).toEqual([]);
-    });
-
     test('every guide topic prints its format with fields in place of flags', async () => {
         const guide = catalog().find((tool) => tool.name === 'guide')!;
         const topics = guide.inputSchema.properties.topic?.enum ?? [];

@@ -1,4 +1,5 @@
 import { TOLERANT_WIRE_FEATURE, type EndpointInfoPayload } from '@ruimte/contracts';
+import { systemOf } from '@/endpoint/client-label';
 import { IS_STATION } from '@/station';
 
 interface IdentityEnvironment {
@@ -17,19 +18,9 @@ interface IdentityEnvironment {
 
 const DESKTOP_SYSTEMS: Record<string, string> = { darwin: 'macos', win32: 'windows', linux: 'linux' };
 
-const BROWSER_SYSTEMS: [RegExp, string][] = [
-    [/iphone|ipod/i, 'ios'],
-    [/ipad/i, 'ipados'],
-    [/android/i, 'android'],
-    [/mac/i, 'macos'],
-    [/\bwin/i, 'windows'],
-    [/cros|chrome ?os/i, 'chromeos'],
-    [/linux|x11/i, 'linux']
-];
-
 function browserSystem(env: IdentityEnvironment): string | undefined {
     for (const text of [env.uaPlatform ?? '', env.userAgent]) {
-        const found = BROWSER_SYSTEMS.find(([pattern]) => pattern.test(text))?.[1];
+        const found = systemOf(text)?.id;
 
         if (found === 'macos' && env.maxTouchPoints > 1) {
             return 'ipados';
@@ -59,8 +50,20 @@ function browserDevice(os: string | undefined, env: IdentityEnvironment): string
     return env.uaMobile === true ? 'phone' : 'desktop';
 }
 
-/* Only the phones and tablets write a true system version; the desktop browsers freeze theirs. */
+/* Chromium says Android 10 on a device named K whatever it runs on, and Safari 26 and later say iOS 18. */
+function isFrozenVersion(userAgent: string): boolean {
+    const safari = Number(/\bVersion\/(\d+)/.exec(userAgent)?.[1]);
+    const ios = Number(/\bOS (\d+)_/.exec(userAgent)?.[1]);
+
+    return /\bAndroid 10; K\b/.test(userAgent) || (safari >= 26 && ios < 26);
+}
+
+/* Only phones and tablets write a system version, and not every browser on them writes the true one; the desktop browsers freeze theirs. */
 function browserSystemVersion(os: string | undefined, userAgent: string): string | undefined {
+    if (isFrozenVersion(userAgent)) {
+        return undefined;
+    }
+
     const match =
         os === 'ios' || os === 'ipados' ? /\bOS (\d+)[_.](\d+)/.exec(userAgent) : os === 'android' ? /\bAndroid (\d+(?:\.\d+)?)/.exec(userAgent) : null;
 
@@ -71,14 +74,15 @@ function browserSystemVersion(os: string | undefined, userAgent: string): string
     return match[2] === undefined ? match[1] : `${match[1]}.${match[2]}`;
 }
 
-/*
- * What this app tells a machine of itself in `endpoint.info`: `client` is the kind its anonymous usage
- * counts (`browser` counts nothing), the rest is for its list of connected clients. A best guess from the
- * user agent outside the desktop app, and only ever shown; what is unknown is left out.
- */
 // Every build reads replies and events with `readFromMachine` (`link-transport.ts`).
 const CLIENT_FEATURES = [TOLERANT_WIRE_FEATURE];
 
+/*
+ * What this app tells a machine of itself in `endpoint.info`: `client` is the kind its anonymous usage
+ * counts (`browser` counts nothing) and `clientFeatures` decides which newer wire values it gets. The
+ * version, system and device are only ever shown in its list of connected clients: a best guess from the
+ * user agent outside the desktop app, and what is unknown is left out.
+ */
 export function clientIdentityFrom(env: IdentityEnvironment): EndpointInfoPayload {
     const version = env.version === '' ? {} : { clientVersion: env.version };
 

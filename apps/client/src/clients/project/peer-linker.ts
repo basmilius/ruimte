@@ -27,16 +27,14 @@ export function linkToPeer(machineId: string, self: Requester): Promise<void> {
  * The same for a link that is made along the way: a refusal is no error for the caller, it only marks
  * the machine so its nodes offer the way back.
  */
-export async function linkToPeerOrMark(machineId: string, self: Requester): Promise<boolean> {
+export async function linkToPeerOrMark(machineId: string, self: Requester): Promise<void> {
     try {
         await linkToPeer(machineId, self);
         markPeerLapsed(machineId, false);
         failed.delete(machineId);
-        return true;
     } catch {
         markPeerLapsed(machineId, true);
         failed.add(machineId);
-        return false;
     }
 }
 

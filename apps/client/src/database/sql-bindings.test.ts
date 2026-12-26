@@ -1,11 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LanguageSqlChangedEvent, LanguageSqlState } from '@ruimte/contracts';
+import { turnOver } from '../../testing/settle';
 import { createSqlBindings } from './sql-bindings.ts';
-
-/* Lets every pending promise run, without a timer. */
-function drained(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
 
 describe('the SQL choices of the project on screen', () => {
     function machine(state: LanguageSqlState) {
@@ -32,8 +28,8 @@ describe('the SQL choices of the project on screen', () => {
         const fake = machine({ sql: { default: { connectionId: 'shop' } }, snapshots: [] });
         const notes: string[] = [];
         const model = createSqlBindings({ notify: (title) => notes.push(title) });
-        model.attach({ endpointId: 'local', projectId: 'p', folder: '/repo', transport: fake.transport });
-        await drained();
+        model.attach({ endpointId: 'local', projectId: 'p', transport: fake.transport });
+        await turnOver();
         expect(model.store.getState().sql).toEqual({ default: { connectionId: 'shop' } });
         fake.emit({ projectId: 'other', sql: {}, snapshots: [] });
         expect(model.store.getState().sql).toEqual({ default: { connectionId: 'shop' } });
@@ -47,5 +43,18 @@ describe('the SQL choices of the project on screen', () => {
         expect(notes).toEqual([]);
         model.attach(null);
         expect(model.store.getState()).toEqual({ key: null, sql: {}, snapshots: [] });
+    });
+
+    test('takes the first answer when a second surface attaches the same project before it came', async () => {
+        const fake = machine({ sql: { default: { connectionId: 'shop' } }, snapshots: [] });
+        const model = createSqlBindings({ notify: () => undefined });
+        const attach = (): void => model.attach({ endpointId: 'local', projectId: 'p', transport: fake.transport });
+
+        attach();
+        attach();
+        await turnOver();
+
+        expect(model.store.getState().sql).toEqual({ default: { connectionId: 'shop' } });
+        expect(fake.asked).toHaveLength(1);
     });
 });

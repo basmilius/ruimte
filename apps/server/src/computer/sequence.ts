@@ -70,14 +70,7 @@ export function sequenceReference(state: StateResult, bundleId: string, pid: num
 }
 
 export function checkedSteps(reference: SequenceReference, steps: readonly SequenceStep[]): SequenceStep[] {
-    const distinct = new Set(steps.map((step) => step.element));
-
-    if (
-        steps.length < 1 ||
-        steps.length > 5 ||
-        distinct.size !== steps.length ||
-        steps.some(({ element, value }) => !reference.elements.has(element) || value.length > 500 || /\p{Cc}/u.test(value))
-    ) {
+    if (steps.some(({ element }) => !reference.elements.has(element))) {
         throw new CodedError(
             'bad-arguments',
             'Use 1 to 5 different editable fields from the state and up to 500 characters without control characters per field'

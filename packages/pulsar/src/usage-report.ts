@@ -1,27 +1,18 @@
 import { z } from 'zod';
 import { prefixed } from './prefixed.ts';
-import {
-    USAGE_DAY_DESCRIPTION,
-    USAGE_MAX_COUNT,
-    USAGE_MAX_DAYS_PER_BATCH,
-    USAGE_MAX_STARTUP_MS,
-    USAGE_VERB_COUNTERS,
-    USAGE_VIEW_COUNTERS,
-    usageCohortProblem,
-    type UsageCounter
-} from './usage.ts';
+import { USAGE_DAY_DESCRIPTION, USAGE_MAX_COUNT, USAGE_MAX_DAYS_PER_BATCH, USAGE_MAX_STARTUP_MS, usageCohortProblem } from './usage.ts';
 
 /*
- * The usage report a daemon sends Observatory from 0.22 on: the same description of a day as the address book's
- * batch, with flat counters named from the allow-list below and one median per timing. A name with a dot is one value
- * of a dimension (`chats.claude`), which Observatory groups by the part before the last dot. Every name is fixed here,
- * with `other` where a set can grow, so nothing a person typed or chose ever becomes a name.
+ * The usage report a daemon sends Observatory: a description of each day, with flat counters named from the
+ * allow-list below and one median per timing. A name with a dot is one value of a dimension (`chats.claude`),
+ * which Observatory groups by the part before the last dot. Every name is fixed here, with `other` where a set
+ * can grow, so nothing a person typed or chose ever becomes a name.
  */
 
 // Under Observatory's limit with room; a daemon sends fewer days when a batch would be larger.
 export const USAGE_REPORT_MAX_BYTES = 32 * 1024;
 
-export const USAGE_PROVIDERS = ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'nanogpt', 'other'] as const;
+const USAGE_PROVIDERS = ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'nanogpt', 'other'] as const;
 export type UsageProvider = (typeof USAGE_PROVIDERS)[number];
 
 const USAGE_MODEL_FAMILIES = [
@@ -102,13 +93,54 @@ const PLAIN_COUNTERS = [
     'peers.tasks'
 ] as const;
 
-const VIEW_KINDS = Object.keys(USAGE_VIEW_COUNTERS) as (keyof typeof USAGE_VIEW_COUNTERS)[];
-const VERBS = Object.keys(USAGE_VERB_COUNTERS) as (keyof typeof USAGE_VERB_COUNTERS)[];
+/*
+ * The project view kinds a machine counts openings of. A kind added to the contracts goes here first;
+ * `packages/contracts` holds the two lists against each other.
+ */
+export const USAGE_VIEW_KINDS = ['canvas', 'chat', 'terminal', 'browser', 'device', 'drawing', 'diagram', 'design', 'file', 'database'] as const;
+
+// The verbs a tool call counts under; `packages/contracts` holds them against `CONTEXT_VERBS`.
+export const USAGE_VERBS = [
+    'help',
+    'list',
+    'read',
+    'provider',
+    'done',
+    'task',
+    'plan',
+    'answer',
+    'notify',
+    'alert',
+    'flag',
+    'chat',
+    'agent',
+    'team',
+    'fork',
+    'node',
+    'link',
+    'view',
+    'ui',
+    'project',
+    'visual',
+    'artifact',
+    'browser',
+    'device',
+    'database',
+    'computer',
+    'worktree',
+    'launches',
+    'operation',
+    'tool',
+    'routine',
+    'secret',
+    'language',
+    'template'
+] as const;
 
 export const USAGE_REPORT_COUNTERS = [
     ...PLAIN_COUNTERS,
-    ...prefixed('views', VIEW_KINDS),
-    ...prefixed('verbs', VERBS),
+    ...prefixed('views', USAGE_VIEW_KINDS),
+    ...prefixed('verbs', USAGE_VERBS),
     ...prefixed('chats', USAGE_PROVIDERS),
     ...prefixed('turns', USAGE_PROVIDERS),
     ...prefixed('limits', USAGE_PROVIDERS),
@@ -127,11 +159,11 @@ export const USAGE_CLIENT_COUNTERS = [
 ] as const satisfies readonly UsageReportCounter[];
 export const USAGE_CLIENT_TIMINGS = ['remoteConnectMs'] as const;
 
-// `startupMs` stays the day's own field, as in the address book's batch.
+// `startupMs` is a field of the day itself.
 export const USAGE_REPORT_TIMINGS = [...prefixed('firstTokenMs', USAGE_PROVIDERS), 'terminalAttachMs', 'remoteConnectMs'] as const;
 export type UsageReportTiming = (typeof USAGE_REPORT_TIMINGS)[number];
 
-const CountSchema = z.number().int().min(1).max(USAGE_MAX_COUNT);
+export const UsageCountSchema = z.number().int().min(1).max(USAGE_MAX_COUNT);
 const TimingSchema = z.number().int().min(1).max(USAGE_MAX_STARTUP_MS);
 
 export const UsageReportDaySchema = z
@@ -140,7 +172,7 @@ export const UsageReportDaySchema = z
         // The median of the day's desktop starts until the first connection, in milliseconds; absent when the desktop did not start.
         startupMs: TimingSchema.optional(),
         // Zeros are left out.
-        counts: z.partialRecord(z.enum(USAGE_REPORT_COUNTERS), CountSchema),
+        counts: z.partialRecord(z.enum(USAGE_REPORT_COUNTERS), UsageCountSchema),
         // One median per name over the day's samples on this machine, in whole milliseconds; Observatory takes the percentiles across machines.
         timings: z.partialRecord(z.enum(USAGE_REPORT_TIMINGS), TimingSchema).optional()
     })
@@ -181,6 +213,20 @@ export function usageProviderOf(kind: string): UsageProvider {
     return (USAGE_PROVIDERS as readonly string[]).includes(kind) ? (kind as UsageProvider) : 'other';
 }
 
+/* The counter names a daemon before 0.22 kept in `stats.json`, frozen since a machine that updates still reads them there. */
+export type UsageCounterV1 =
+    | 'projectsOpened'
+    | 'terminalsStarted'
+    | 'agentsDelegated'
+    | 'teamsDelegated'
+    | 'launchesRun'
+    | 'worktreeMerges'
+    | `clients${'Desktop' | 'Ios' | 'Station' | 'Peer'}`
+    | `${'browser' | 'device' | 'database' | 'computer'}Actions`
+    | `views${'Canvas' | 'Chat' | 'Terminal' | 'Browser' | 'Device' | 'Drawing' | 'Diagram' | 'File' | 'Database'}`
+    | `${'chats' | 'turns'}${'Claude' | 'Codex' | 'Gemini' | 'Copilot' | 'Apple'}`
+    | `verbs${'Read' | 'Task' | 'Message' | 'Agent' | 'Canvas' | 'Browser' | 'Device' | 'Database' | 'Computer' | 'Worktree' | 'Launches' | 'Secret' | 'Language'}`;
+
 // Gemini and Apple Intelligence left the product; an older daemon's count of them lands in `other`.
 const PROVIDER_OF_V1: Readonly<Record<string, UsageProvider>> = {
     Claude: 'claude',
@@ -190,7 +236,7 @@ const PROVIDER_OF_V1: Readonly<Record<string, UsageProvider>> = {
     Apple: 'other'
 };
 
-const V1_PLAIN: Partial<Record<UsageCounter, UsageReportCounter>> = {
+const V1_PLAIN: Partial<Record<UsageCounterV1, UsageReportCounter>> = {
     projectsOpened: 'projects.opened',
     terminalsStarted: 'terminals.started',
     agentsDelegated: 'agents.delegated',
@@ -207,8 +253,8 @@ const V1_PLAIN: Partial<Record<UsageCounter, UsageReportCounter>> = {
     computerActions: 'actions.computer'
 };
 
-/* The report name of a counter of the address book's batch; null for a verb group, which named no single verb. */
-export function usageReportCounterOfV1(counter: UsageCounter): UsageReportCounter | null {
+/* The report name of a counter an older daemon kept; null for a verb group, which named no single verb. */
+export function usageReportCounterOfV1(counter: UsageCounterV1): UsageReportCounter | null {
     const plain = V1_PLAIN[counter];
     if (plain !== undefined) {
         return plain;

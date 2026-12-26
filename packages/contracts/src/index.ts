@@ -91,7 +91,6 @@ export {
     assetPathOf,
     DESIGN_ASSET_MAX_BYTES,
     DESIGN_ASSET_METHOD,
-    DESIGN_PAGE_BOOTSTRAP_ALLOWANCE,
     DESIGN_PAGE_MAX_BYTES,
     DESIGN_PAGE_SENT_MAX_BYTES,
     designAssetType,
@@ -112,16 +111,16 @@ export { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 export * from '@adecore/agent-contracts/ids';
 export * from './language.ts';
 export * from './editor-assist.ts';
-export { cheapestEditorModel, type EditorModelPrice } from './editor-assist-model.ts';
-export { explainPrompt, type ExplainInput } from './editor-assist-explain.ts';
-export { cleanGhost, ghostPrompt, type GhostInput } from './editor-assist-ghost.ts';
-export { NAMES_ASKED, namesPrompt, parseNames, type NamesInput } from './editor-assist-names.ts';
+export { cheapestEditorModel } from './editor-assist-model.ts';
+export { explainPrompt } from './editor-assist-explain.ts';
+export { cleanGhost, ghostPrompt } from './editor-assist-ghost.ts';
+export { namesPrompt, parseNames } from './editor-assist-names.ts';
 export { EDITOR_ASSIST_INSTRUCTIONS } from './editor-assist-purposes.ts';
 export * from './timeouts.ts';
 // Its stamps run on import, so every schema here reads tolerantly wherever the contracts are loaded.
-export { KNOWN_AGENT_KINDS, readFromMachine, type FromMachine, type MachineOpenWords } from './tolerance.ts';
+export { readFromMachine, type FromMachine } from './tolerance.ts';
 export type { WireDegradation } from '@adecore/agent-contracts/tolerance';
-export { TextModelChoiceSchema, type TextModelChoice } from './text-model.ts';
+export type { TextModelChoice } from './text-model.ts';
 export * from './launches.ts';
 export * from './launch-rules.ts';
 export * from './secrets.ts';
@@ -173,7 +172,6 @@ export * from './slug.ts';
 export * from './skill.ts';
 export * from './snooze.ts';
 export * from './activity.ts';
-export * from './activity.ts';
 export * from './language-patterns.ts';
 export * from './stored-path.ts';
 export * from './sql-binding.ts';
@@ -195,16 +193,8 @@ export * from './voice.ts';
 export * from './voice-languages.ts';
 export * from './wait-ask.ts';
 export { FileLocationSchema, type FileLocation } from './file-location.ts';
-export {
-    TerminalCwdSnapshotSchema,
-    TERMINAL_CWD_OSC,
-    trackTerminalCwd,
-    terminalCwdScreenSize,
-    windowsPathOfMsys,
-    type CwdTerminal,
-    type TerminalCwd
-} from './terminal-cwd.ts';
-export { keepTerminalRows, type GridTerminal } from './terminal-grid.ts';
+export { trackTerminalCwd, terminalCwdScreenSize, windowsPathOfMsys, type TerminalCwd } from './terminal-cwd.ts';
+export { keepTerminalRows } from './terminal-grid.ts';
 
 // Every request the wire knows, with the schema of what goes in and what comes back.
 // Both apps derive their types from this table, so a shape can only change here.

@@ -1,4 +1,3 @@
-import type { ToastAction } from '@adecore/ui';
 import { messageOf } from '@adecore/ui';
 import { ActionRefusal, type ActionOutput } from '@ruimte/actions';
 import type { GitActionKind, GitActionPayload, GitActionResult } from '@ruimte/contracts';
@@ -102,11 +101,6 @@ export interface ManyJob {
     extra?: Partial<Omit<GitActionPayload, 'cwd' | 'kind' | 'actionId'>>;
 }
 
-interface RunOptions {
-    /* A button on the toast that says it went well: what the action leads to next. */
-    done?(result: GitActionResult): ToastAction | undefined;
-}
-
 /* How a run over several repositories ended. A branch that moved on both sides is a question and not a failure. */
 interface ManyOutcome {
     done: number;
@@ -124,7 +118,7 @@ export interface GitActions {
      * One toast per run, following the phases the daemon streams back and ending as the summary or the
      * failure. The caller gets the outcome, since some have a second question (an unmerged branch).
      */
-    run(payload: Omit<GitActionPayload, 'actionId'>, options?: RunOptions): Promise<ActionOutcome>;
+    run(payload: Omit<GitActionPayload, 'actionId'>): Promise<ActionOutcome>;
     /* Every job in order under one toast, which is what pushing a folder of repositories is. */
     runMany(jobs: readonly ManyJob[], options?: ManyOptions): Promise<ManyOutcome>;
 }
@@ -227,7 +221,7 @@ export function useGitActions(): GitActions {
         });
     }, [transport]);
 
-    const run = useCallback(async (payload: Omit<GitActionPayload, 'actionId'>, options: RunOptions = {}): Promise<ActionOutcome> => {
+    const run = useCallback(async (payload: Omit<GitActionPayload, 'actionId'>): Promise<ActionOutcome> => {
         const actionId = nextActionId();
         const toasts = useToasts.getState();
         const toastId = toasts.show({
@@ -241,13 +235,7 @@ export function useGitActions(): GitActions {
         toastByAction.current.set(actionId, { toastId, title: null });
         try {
             const result = await runGitKind({ ...payload, actionId });
-            const action = options.done?.(result);
-            useToasts.getState().show({
-                id: toastId,
-                title: result.summary,
-                kind: 'success',
-                ...(action ? { action } : {})
-            });
+            useToasts.getState().show({ id: toastId, title: result.summary, kind: 'success' });
             return { ok: true, result };
         } catch (error: unknown) {
             const message = messageOf(error, i18next.t('panels:error.generic'));

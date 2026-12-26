@@ -10,7 +10,6 @@ import { extensionUsesKey, refusalOf, resetRefusalOf } from '@/settings/shortcut
 import { filterShortcuts, shortcutGroupOf, shortcutRowId, type ShortcutGroup, type ShortcutRow } from '@/settings/shortcuts';
 import { useContributions } from '@/state/extension-registry';
 import { useUi } from '@/state/ui';
-import type { DefaultKeyId } from '@/surface/default-keys';
 import {
     defaultKeyOf,
     isRebound,
@@ -56,7 +55,7 @@ function RowControl({ row, groups, apple }: { row: ShortcutRow } & Rebinding) {
     };
 
     const reset = (): void => {
-        const found = resetRefusalOf(defaultKeyOf(id as DefaultKeyId), id, groups, apple);
+        const found = resetRefusalOf(defaultKeyOf(id), id, groups, apple);
 
         if (found !== null) {
             setResetRefused({ snapshot, text: t('keyboard.resetTaken', { name: found.label }) });

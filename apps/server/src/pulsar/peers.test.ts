@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
 import type { RTCPeerConnection } from 'werift';
+import { turnOver } from '../testing/settle.ts';
 import { DirectPeers } from './peers.ts';
 
 /* Just enough of werift's peer connection for an offer to be tried and to fail before any network is touched. */
@@ -25,13 +26,10 @@ class FakePeer {
     }
 }
 
-function settle(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 describe('DirectPeers', () => {
     test('asks for the ICE servers on every offer, so an attempt gets the credentials that are current then', async () => {
         const peersMade: FakePeer[] = [];
+        const lines: string[] = [];
         let servers: IceServer[] = [{ urls: 'stun:stun.example.com:3478' }];
         const peers = new DirectPeers({
             iceServers: () => servers,
@@ -40,7 +38,7 @@ describe('DirectPeers', () => {
             ipv6Routes: async () => null,
             authenticate: async () => null,
             open: () => undefined,
-            log: { log: () => undefined, warn: () => undefined },
+            log: { log: (line: string) => lines.push(line), warn: () => undefined },
             createPeer: (configuration) => {
                 const peer = new FakePeer(configuration);
                 peersMade.push(peer);
@@ -49,10 +47,10 @@ describe('DirectPeers', () => {
         });
         const replies: SignalEnvelope[] = [];
         peers.receive({ connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
-        await settle();
+        await turnOver();
         servers = [{ urls: 'stun:stun.example.com:3478' }, { urls: 'turn:turn.example.com:3478?transport=udp', username: '2:m-x', credential: 'fresh' }];
         peers.receive({ connectionId: 'attempt-2', signal: { kind: 'offer', sdp: 'v=0' } }, (reply) => replies.push(reply));
-        await settle();
+        await turnOver();
 
         expect(peersMade.map((peer) => (peer.configuration as { iceServers: IceServer[] }).iceServers)).toEqual([
             [{ urls: 'stun:stun.example.com:3478' }],
@@ -65,7 +63,7 @@ describe('DirectPeers', () => {
             { connectionId: 'attempt-1', signal: { kind: 'close', reason: 'failed' } },
             { connectionId: 'attempt-2', signal: { kind: 'close', reason: 'failed' } }
         ]);
-        expect(peers.size).toBe(0);
+        expect(lines.at(-1)).toEndWith('ended: answering failed (0 alive)');
         expect(peersMade.every((peer) => peer.closed)).toBe(true);
     });
 
@@ -86,9 +84,9 @@ describe('DirectPeers', () => {
             }
         });
         peers.receive({ connectionId: 'attempt-4', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
-        await settle();
+        await turnOver();
         peers.receive({ connectionId: 'attempt-5', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
-        await settle();
+        await turnOver();
 
         expect(configurations).toMatchObject([
             { iceUseIpv6: false, iceAdditionalHostAddresses: ['203.0.113.9', '2001:db8:1:1::7'] },
@@ -111,9 +109,8 @@ describe('DirectPeers', () => {
             createPeer: (configuration) => new FakePeer(configuration) as unknown as RTCPeerConnection
         });
         peers.receive({ connectionId: 'attempt-3', signal: { kind: 'offer', sdp: 'v=0' } }, () => undefined);
-        await settle();
+        await turnOver();
 
         expect(warnings).toEqual(['Answering a direct connection failed: the broker switch broke']);
-        expect(peers.size).toBe(0);
     });
 });

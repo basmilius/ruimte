@@ -27,9 +27,9 @@ private let twoClaudes = """
             "old": { "kind": "claude", "label": "Old", "enabled": false }
         },
         "statuses": [
-            { "id": "claude", "kind": "claude", "state": "ready", "transcripts": "/home/.claude/projects" },
-            { "id": "old", "kind": "claude", "state": "ready", "transcripts": "/home/.claude/projects" },
-            { "id": "work", "kind": "claude", "state": "signed-out", "transcripts": "/ruimte/accounts/work/projects" },
+            { "id": "claude", "kind": "claude", "state": "ready" },
+            { "id": "old", "kind": "claude", "state": "ready" },
+            { "id": "work", "kind": "claude", "state": "signed-out" },
             { "id": "codex", "kind": "codex", "state": "ready" }
         ]
     }
@@ -41,7 +41,7 @@ private let twoClaudes = """
     #expect(RuimteColors.nodeAccent(nil) == nil)
 }
 
-@Test func limitsGetASectionPerAccountAndNameItOnlyWhenACLIHasSeveral() throws {
+@Test func limitsGetASectionPerAccountUnderItsName() throws {
     let limits = try JSONValue.decode(
         Data(
             """
@@ -58,7 +58,7 @@ private let twoClaudes = """
     ).decoded(as: UsageLimits.self)
     let sections = UsageLimitSection.sections(limits: limits, accounts: try list(twoClaudes))
     #expect(sections.map(\.id) == ["claude", "work", "codex"])
-    #expect(sections.map(\.title) == ["Claude limits · Claude", "Claude limits · Work", "Codex limits"])
+    #expect(sections.map(\.name) == ["Claude", "Work", "Codex"])
     #expect(sections.map(\.quiet) == [nil, .signedOut, .notRead(message: nil)])
     #expect(sections[1].color == "pink")
     #expect(sections[1].entry == nil)
@@ -71,7 +71,7 @@ private let twoClaudes = """
             unavailable: nil)
     ])
     let sections = UsageLimitSection.sections(limits: limits, accounts: nil)
-    #expect(sections.map(\.title) == ["Claude limits"])
+    #expect(sections.map(\.name) == ["Claude"])
     #expect(sections.first?.quiet == nil)
 }
 

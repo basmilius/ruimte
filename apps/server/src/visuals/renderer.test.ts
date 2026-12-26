@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AttachmentStore, VisualStore } from '@adecore/agents/chat';
 import { VISUAL_MEASURE_WIDTHS } from '@ruimte/contracts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
+import { settle as flush } from '../testing/settle.ts';
 import type { RenderAnswer } from './render-protocol.ts';
 import { previewVisual, renderCommand, VisualRenderer, type RenderJob, type RenderProcess } from './renderer.ts';
+
+const newHome = tempHomes('ruimte-preview-');
 
 class ManualTimers {
     time = 0;
@@ -41,14 +44,8 @@ interface FakeChild extends RenderProcess {
 function fakeLauncher(): { launch: (job: RenderJob, budgetMs: number) => FakeChild; children: FakeChild[] } {
     const children: FakeChild[] = [];
     const launch = (job: RenderJob, budgetMs: number): FakeChild => {
-        let reply!: (answer: RenderAnswer | null) => void;
-        let exit!: () => void;
-        const answer = new Promise<RenderAnswer | null>((resolve) => {
-            reply = resolve;
-        });
-        const gone = new Promise<void>((resolve) => {
-            exit = resolve;
-        });
+        const { promise: answer, resolve: reply } = Promise.withResolvers<RenderAnswer | null>();
+        const { promise: gone, resolve: exit } = Promise.withResolvers<void>();
         const child: FakeChild = {
             job,
             budgetMs,
@@ -85,13 +82,6 @@ function setup(): { renderer: VisualRenderer; timers: ManualTimers; children: Fa
         warn: (line) => warnings.push(line)
     });
     return { renderer, timers, children, warnings };
-}
-
-/* Lets the promise chains of the renderer move on. */
-async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
 }
 
 async function failure(promise: Promise<unknown>): Promise<{ code?: string; message: string }> {
@@ -153,24 +143,20 @@ describe('VisualRenderer.preview', () => {
     });
 
     test("writes the png into the caller's visual workspace by a name of its own", async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-preview-'));
-        try {
-            const { renderer, children } = setup();
-            const store = new VisualStore(home, new AttachmentStore(home));
-            const save = (png: Uint8Array) => store.writePreview('chat-one', png);
-            const first = previewVisual(renderer, save, { html: '<p>x</p>', width: 600, appearance: 'dark' });
-            const second = previewVisual(renderer, save, { html: '<p>x</p>', width: 600, appearance: 'dark' });
-            await flush();
-            children[0]!.reply(rendered(600, 340));
-            children[1]!.reply(rendered(600, 340));
-            const [one, two] = await Promise.all([first, second]);
-            expect(one.path.startsWith(join(home, 'chats', 'chat-one.visuals', 'preview-'))).toBe(true);
-            expect(one.path).not.toBe(two.path);
-            expect(await readFile(one.path)).toEqual(PNG);
-            expect(one).toMatchObject({ width: 600, height: 340, shotHeight: 340, console: [{ level: 'log', text: 'drawn' }], omitted: 2 });
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        const home = await newHome();
+        const { renderer, children } = setup();
+        const store = new VisualStore(home, new AttachmentStore(home));
+        const save = (png: Uint8Array) => store.writePreview('chat-one', png);
+        const first = previewVisual(renderer, save, { html: '<p>x</p>', width: 600, appearance: 'dark' });
+        const second = previewVisual(renderer, save, { html: '<p>x</p>', width: 600, appearance: 'dark' });
+        await flush();
+        children[0]!.reply(rendered(600, 340));
+        children[1]!.reply(rendered(600, 340));
+        const [one, two] = await Promise.all([first, second]);
+        expect(one.path.startsWith(join(home, 'chats', 'chat-one.visuals', 'preview-'))).toBe(true);
+        expect(one.path).not.toBe(two.path);
+        expect(await readFile(one.path)).toEqual(PNG);
+        expect(one).toMatchObject({ width: 600, height: 340, shotHeight: 340, console: [{ level: 'log', text: 'drawn' }], omitted: 2 });
     });
 });
 

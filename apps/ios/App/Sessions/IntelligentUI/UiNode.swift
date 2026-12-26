@@ -98,12 +98,11 @@ enum UiTone: String {
 enum UiCatalog {
     static let version = UiCatalogData.version
     static let components = UiCatalogData.components
-    static let links = UiCatalogData.links
     /// Parents whose text is read as written: code, a short tag and the labels of controls, whose accessible name
     /// and sent text are that same string.
     static let literalParents: Set<String> = [
         "CodeBlock", "Tag", "Choice", "Item", "Switch", "Slider", "Segmented", "Option", "Column", "Button",
-        "TextField", "Select", "Leaf",
+        "TextField", "NumberField", "Select", "Leaf",
     ]
     /// The links that stand as a chip, in a sentence or with their description beside them.
     static let chips: Set<String> = ["File", "Diff", "Commit", "Node"]

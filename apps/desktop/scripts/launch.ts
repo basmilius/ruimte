@@ -28,7 +28,8 @@ if (process.env.RUIMTE_DEV_WAIT_FOR_DAEMON === '1') {
 
 // The fourth descriptor is a pipe Electron watches: it quits the moment this script is gone, however it went.
 const child = spawn(executable, ['.', ...process.argv.slice(2)], { stdio: ['inherit', 'inherit', 'inherit', 'pipe'], env });
-child.on('exit', (code) => process.exit(code ?? 0));
+// The code is null when a signal ended Electron, which is a crash or a kill.
+child.on('exit', (code) => process.exit(code ?? 1));
 
 // Stopping `bun dev` closes the pipe rather than ending this script, so Electron's exit still ends it with Electron's code.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {

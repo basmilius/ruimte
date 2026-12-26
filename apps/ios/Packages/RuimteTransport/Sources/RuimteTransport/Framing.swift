@@ -9,7 +9,8 @@ public enum FramePiece: Equatable {
 }
 
 public enum DirectFraming {
-    // Deployed daemons send complete chat histories, which can exceed the WebSocket default of 16 Mi characters.
+    // A machine puts no ceiling on a reply, and a chat that catches up with `since` gets every event it missed, which
+    // can exceed the WebSocket default of 16 Mi characters.
     public static let authenticatedFrameChars = 64 * 1_024 * 1_024
     public static let handshakeFrameChars = 4_096
 
@@ -169,16 +170,9 @@ public struct ChannelLiveness {
     private var lastReceived: Double?
     private var pingSentAt: Double?
     private var nextID = 1
-    private let idleMs: Double
-    private let timeoutMs: Double
 
-    public init(
-        now: Double, idleMs: Double = WireConstants.directPingIdleMs,
-        timeoutMs: Double = WireConstants.directPingTimeoutMs
-    ) {
+    public init(now: Double) {
         lastHeard = now
-        self.idleMs = idleMs
-        self.timeoutMs = timeoutMs
     }
 
     public mutating func heard(now: Double) {
@@ -196,9 +190,9 @@ public struct ChannelLiveness {
             }
         }
         if let pingSentAt {
-            return now - pingSentAt >= timeoutMs ? .dead : .none
+            return now - pingSentAt >= WireConstants.directPingTimeoutMs ? .dead : .none
         }
-        if now - lastHeard >= idleMs {
+        if now - lastHeard >= WireConstants.directPingIdleMs {
             pingSentAt = now
             let id = "alive-\(nextID)"
             nextID += 1

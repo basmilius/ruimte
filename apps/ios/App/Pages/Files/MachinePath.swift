@@ -24,6 +24,13 @@ struct MachinePath: Equatable, Sendable {
         style = drive || path.hasPrefix("\\\\") ? .windows : .posix
     }
 
+    /// A path a project keeps, for the machine: relative to the project folder, or absolute on either kind of machine,
+    /// as `isAbsolutePath` in `packages/contracts` reads it. The machine expands `~` itself.
+    static func resolve(_ stored: String, in folder: String) -> String {
+        guard !stored.isEmpty else { return folder }
+        return stored.prefixMatch(of: #/[~\\/]|[a-zA-Z]:[\\/]/#) != nil ? stored : folder + "/" + stored
+    }
+
     var separator: String { style == .windows ? "\\" : "/" }
 
     var example: String { style == .windows ? "C:\\Projects" : "~/projects" }
@@ -40,12 +47,25 @@ struct MachinePath: Equatable, Sendable {
         return parts.root + parts.names.dropLast().joined(separator: separator)
     }
 
+    func child(_ name: String, in folder: String) -> String {
+        let parts = parts(folder)
+        return parts.root + (parts.names + [name]).joined(separator: separator)
+    }
+
     /// Whether `path` is `root` or inside it. A Windows machine does not tell `C:\Work` from `c:\work`.
     func isBelow(_ path: String, root: String) -> Bool {
         let inner = parts(path)
         let outer = parts(root)
         guard fold(inner.root) == fold(outer.root), inner.names.count >= outer.names.count else { return false }
         return zip(inner.names, outer.names).allSatisfy { fold($0) == fold($1) }
+    }
+
+    /// Where `path` is under `root`, written with `/` as git and a project file write it; nil for the root itself and
+    /// anything outside it.
+    func relative(_ path: String, to root: String) -> String? {
+        guard isBelow(path, root: root) else { return nil }
+        let names = parts(path).names.dropFirst(parts(root).names.count)
+        return names.isEmpty ? nil : names.joined(separator: "/")
     }
 
     /// The lowercased extension of the last segment; none for a dotfile.

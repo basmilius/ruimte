@@ -4,6 +4,7 @@ import { planToMarkdown, renderPlanText } from '@adecore/plan';
 import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, Plan, ProjectCanvasView } from '@ruimte/contracts';
 import type { PageReading } from '../browser/drive.ts';
 import type { ContextReading } from '../context/agent-host.ts';
+import { errorText } from '../error-text.ts';
 import type { Reference } from '../projects/references.ts';
 import { chatDocumentItems } from './chat-document.ts';
 import { chatReadUsage, chatUsageLine, type ChatUsageInfo } from './chat-usage.ts';
@@ -25,7 +26,7 @@ export interface ChatDocument {
 // A screen is read live; this keeps a long scrollback from flooding an agent's context.
 export const MAX_SCREEN_LINES = 2000;
 
-function lastLines(text: string, count: number | null): string {
+export function lastLines(text: string, count: number | null): string {
     if (count === null) {
         return text;
     }
@@ -46,42 +47,43 @@ export class SubagentUnreadable extends ContextRefusal {
     }
 }
 
+/* Every reader is required, since a store made without one would read what it covers as empty. */
 interface ContextReaders {
-    /* What an extension's own node says. Required, so no store is made that reads every extension node as empty. */
+    /* What an extension's own node says. */
     extensionNode(extension: string, type: string, data: unknown): Promise<string | null>;
     /* What the agent under this id may read, derived from the project documents the daemon knows. */
     sources(targetId: string): ContextSource[];
     /* The views, nodes and chats a person pointed at in a message of this chat. Readable like a line, but
        never listed or announced as one: the message that pointed at them already said where they are. */
-    referenced?(targetId: string): Reference[];
+    referenced(targetId: string): Reference[];
     /* The agent under `sourceId` when `targetId` opened it itself. Readable like a line and never listed,
        since the tool that opened it already named it. */
-    opened?(targetId: string, sourceId: string): ContextSource | null;
+    opened(targetId: string, sourceId: string): ContextSource | null;
     drawingElements(viewId: string): Promise<DrawingElement[] | null>;
     /* The diagram of a view in the project of the agent asking, or in `projectId` when given, whether or not anyone has that project open. */
     diagramDocument(targetId: string, viewId: string, projectId?: string): Promise<DiagramDocument | null>;
     /* The version an artifact node shows, as text when its first file is text, checked against the project of the one reading, or `projectId`; null when it is not there. */
-    artifactReport?(targetId: string, artifact: NonNullable<ContextSource['artifact']>, projectId?: string): Promise<string | null>;
+    artifactReport(targetId: string, artifact: NonNullable<ContextSource['artifact']>, projectId?: string): Promise<string | null>;
     /* A routine node's routine and its newest runs, checked against the project of the one reading, or `projectId`; null when it is not there. */
-    routineReport?(targetId: string, routineId: string, projectId?: string): Promise<string | null>;
+    routineReport(targetId: string, routineId: string, projectId?: string): Promise<string | null>;
     terminalText(sessionId: string): Promise<string | null>;
     /* A chat's thread with the model and usage a read of it starts with, from one read of its record. */
     chat(chatId: string): ChatReading | null | Promise<ChatReading | null>;
     /* The page under a browser node wherever it is open, here or in a client holding it; null when nobody has it open. */
-    browserPage?(browserId: string): Promise<PageReading | null>;
+    browserPage(browserId: string): Promise<PageReading | null>;
     /* The devices this machine has right now, for looking up what a device node points at. */
-    devices?(): Promise<DeviceInfo[]>;
+    devices(): Promise<DeviceInfo[]>;
     /* The plans a chat keeps, oldest first. */
-    chatPlans?(chatId: string): Promise<Plan[]>;
+    chatPlans(chatId: string): Promise<Plan[]>;
     /* The whole conversation of one subagent of a chat; throws when the CLI kept none for it. */
-    subagentItems?(chatId: string, toolUseId: string): Promise<ChatItem[]>;
+    subagentItems(chatId: string, toolUseId: string): Promise<ChatItem[]>;
     /* The canvas this agent is a node on, for saying why a read of a neighbor is refused; null when
        it is a view of its own, or when no known project places it. */
-    canvasOf?(targetId: string): ProjectCanvasView | null;
-    now?(): number;
+    canvasOf(targetId: string): ProjectCanvasView | null;
+    now(): number;
 }
 
-export interface ChatReading {
+interface ChatReading {
     items: ChatItem[];
     info?: ChatUsageInfo | null;
 }
@@ -99,10 +101,6 @@ export class ContextStore {
         this.readers = readers;
     }
 
-    has(targetId: string): boolean {
-        return this.readers.sources(targetId).length > 0;
-    }
-
     /*
      * What changed since this agent was last told, for a terminal agent's hooks: it has no moment
      * between turns the way a chat has. Null the first time, since the first answer carries the whole list.
@@ -118,15 +116,7 @@ export class ContextStore {
         return this.readers.sources(targetId).map(({ text: _text, nodeId: _nodeId, device: _device, ...source }) => source);
     }
 
-    /*
-     * One source as text. `tail` is counted here rather than in the CLI, since only this side knows
-     * what a line of each kind is, and the wire then carries fifteen lines instead of two thousand.
-     */
-    async read(targetId: string, sourceId: string, tail: number | null = null, subagent: string | null = null): Promise<string | null> {
-        const source = this.sourceFor(targetId, sourceId);
-        return source ? ((await this.reading(targetId, source, tail, subagent))?.text ?? null) : null;
-    }
-
+    /* One source as text. `tail` is counted per kind, since only this side knows what a line of each kind is. */
     private async reading(
         targetId: string,
         source: ContextSource,
@@ -149,7 +139,7 @@ export class ContextStore {
                 return this.readChat(source.id, tail);
             // The address the project file knows stands in when nobody has the page open.
             case 'browser': {
-                const page = (await this.readers.browserPage?.(source.id).catch(() => null)) ?? null;
+                const page = await this.readers.browserPage(source.id).catch(() => null);
                 if (page === null) {
                     return asReading(renderPage(source.text ?? '', null, tail));
                 }
@@ -160,7 +150,13 @@ export class ContextStore {
                 if (!source.device) {
                     return null;
                 }
-                return asReading(renderDevice(source.device, (await this.readers.devices?.().catch(() => [])) ?? []));
+                const devices = await this.readers.devices().catch((e: unknown) => {
+                    console.error('The devices of this machine could not be read for a device node:', errorText(e));
+
+                    return { unreadable: errorText(e) };
+                });
+
+                return asReading(renderDevice(source.device, devices));
             }
             case 'drawing': {
                 const elements = await this.readers.drawingElements(source.id);
@@ -177,7 +173,7 @@ export class ContextStore {
             case 'file':
                 return asReading(source.text ? `This is a file on disk. Read it with your own tools.\n\n${source.text}` : null);
             case 'artifact': {
-                const text = source.artifact ? ((await this.readers.artifactReport?.(targetId, source.artifact, projectId).catch(() => null)) ?? null) : null;
+                const text = source.artifact ? await this.readers.artifactReport(targetId, source.artifact, projectId) : null;
                 return asReading(text === null ? null : lastLines(text, tail));
             }
             case 'extension': {
@@ -187,21 +183,19 @@ export class ContextStore {
                 return asReading(lastLines((await this.readers.extensionNode(source.extension.id, source.extension.type, source.extension.data)) ?? '', tail));
             }
             case 'routine': {
-                const text = source.routine ? ((await this.readers.routineReport?.(targetId, source.routine, projectId).catch(() => null)) ?? null) : null;
+                const text = source.routine ? await this.readers.routineReport(targetId, source.routine, projectId) : null;
                 return asReading(text === null ? null : lastLines(text, tail));
             }
         }
     }
 
     referenced(targetId: string): Reference[] {
-        return this.readers.referenced?.(targetId) ?? [];
+        return this.readers.referenced(targetId);
     }
 
     // Only what is linked into the asker matches, so a node id opens nothing an edge, a person's reference or the asker's own lineage did not.
     sourceFor(targetId: string, sourceId: string): ContextSource | null {
-        return (
-            this.reachable(targetId).find((entry) => entry.id === sourceId || entry.nodeId === sourceId) ?? this.readers.opened?.(targetId, sourceId) ?? null
-        );
+        return this.reachable(targetId).find((entry) => entry.id === sourceId || entry.nodeId === sourceId) ?? this.readers.opened(targetId, sourceId);
     }
 
     private reachable(targetId: string): ContextSource[] {
@@ -215,15 +209,26 @@ export class ContextStore {
         }
         const thread = lastLines(renderTranscript(chat.items), tail);
         // Above the thread, where a tail never cuts it off: how far a child got is what its parent reads for first.
-        const plans = (await this.readers.chatPlans?.(chatId).catch(() => [])) ?? [];
-        const text = plans.length === 0 ? thread : `${plans.map((plan) => renderPlanText(plan)).join('\n\n')}\n\n${thread}`;
+        const plans = await this.plansText(chatId);
+        const text = plans === '' ? thread : `${plans}\n\n${thread}`;
         const info = chat.info ?? null;
         if (info === null) {
             return { text };
         }
         // Kept under a tail too: whether a child is near its window or about to lose its cache is a parent's cheap question.
-        const usage = chatReadUsage(info, this.readers.now?.() ?? Date.now());
+        const usage = chatReadUsage(info, this.readers.now());
         return { text: `${chatUsageLine(usage)}\n\n${text}`, usage };
+    }
+
+    /* The thread reads without its plans, so a failure is said in their place rather than thrown. */
+    private async plansText(chatId: string): Promise<string> {
+        try {
+            return (await this.readers.chatPlans(chatId)).map((plan) => renderPlanText(plan)).join('\n\n');
+        } catch (e) {
+            console.error(`The plans of chat ${chatId} could not be read:`, errorText(e));
+
+            return `The plans of this chat could not be read: ${errorText(e)}`;
+        }
     }
 
     /*
@@ -241,7 +246,7 @@ export class ContextStore {
             return { plans: [], items: items.slice(-tail) };
         }
         // A plan that cannot be read fails the export, which would otherwise leave it out without a word.
-        const plans = (await this.readers.chatPlans?.(chatId)) ?? [];
+        const plans = await this.readers.chatPlans(chatId);
         return { plans: plans.map((plan) => planToMarkdown(plan)), items };
     }
 
@@ -249,9 +254,6 @@ export class ContextStore {
     private async readSubagent(source: ContextSource, toolUseId: string, tail: number | null): Promise<string> {
         if (source.kind !== 'chat') {
             throw new SubagentUnreadable(`${source.id} is a ${source.kind}, and only a chat has subagents`);
-        }
-        if (!this.readers.subagentItems) {
-            throw new SubagentUnreadable('This machine cannot read the conversation of a subagent');
         }
         let items: ChatItem[];
         try {
@@ -270,7 +272,7 @@ export class ContextStore {
         const source = this.sourceFor(targetId, sourceId);
         const reading = source ? await this.reading(targetId, source, tail, subagent) : null;
         if (reading === null) {
-            const { code, message, lines } = readRefusal(targetId, sourceId, this.reachable(targetId), this.readers.canvasOf?.(targetId) ?? null);
+            const { code, message, lines } = readRefusal(targetId, sourceId, this.reachable(targetId), this.readers.canvasOf(targetId));
             throw new ContextRefusal(code, message, lines);
         }
         return reading;

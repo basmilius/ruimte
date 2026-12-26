@@ -29,6 +29,16 @@ final class WorkspaceNavigation: Hashable, Identifiable {
 
     init(workspace: MobileWorkspace) { self.workspace = workspace }
 
+    /// The pending view once the project holds it, handed to one caller. It stays pending until then, so a view a
+    /// person picks meanwhile takes its place; nil when that happened or the view never came.
+    func takePendingView() async -> String? {
+        guard workspace.ready, let id = pendingViewID else { return nil }
+        let arrived = await workspace.arrival(of: id)
+        guard !Task.isCancelled, pendingViewID == id else { return nil }
+        pendingViewID = nil
+        return arrived ? id : nil
+    }
+
     func show(_ sheet: ProjectSheet) {
         switch sheet {
         case .newChat: newChat = true

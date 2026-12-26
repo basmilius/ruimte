@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import type { WorktreeMergePayload } from '@ruimte/contracts';
+import type { WorktreeMergePayload, WorktreeSet } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentMerge, RepoWorktree } from '../git/worktree-host.ts';
-import type { WorktreeSet } from '../git/worktree-sets.ts';
 import { agentHostFixture, type CanvasFixture } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;

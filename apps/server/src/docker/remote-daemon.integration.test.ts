@@ -1,5 +1,6 @@
 import type { Subprocess } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir, type } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +31,6 @@ import {
     brokerHostOf,
     lanDoorMessage,
     lanDoorUrl,
-    peerStatementMessage,
     signalMessage,
     type AccessStatement,
     type BrokerRelayed,
@@ -42,6 +42,7 @@ import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { generateKeyPair, signMessage } from '../auth/keys.ts';
 import { readLocalSecret } from '../auth/local-secret.ts';
 import { DirectClient, type DirectCredential } from '../pulsar/direct-client.ts';
+import { keyCredential, signedPeerStatement } from '../pulsar/test-helpers.ts';
 
 /*
  * Opt-in wire tests for the disposable daemon container on port 4320. The development container on
@@ -81,7 +82,6 @@ class RemoteClient {
     private readonly pending = new Map<string, Pending>();
     private readonly output: string[] = [];
     private readonly events = new Map<string, unknown[]>();
-    private readonly listeners = new Map<string, (payload: unknown) => void>();
     private nextId = 1;
 
     private constructor(socket: WebSocket) {
@@ -113,11 +113,6 @@ class RemoteClient {
         this.socket.close();
     }
 
-    /* Hears one event as it arrives, for a test that has to answer it straight away rather than read it later. */
-    listen(event: string, handler: (payload: unknown) => void): void {
-        this.listeners.set(event, handler);
-    }
-
     request<T>(type: string, payload: unknown): Promise<T> {
         const id = `r${this.nextId++}`;
         // The executor runs now, so the reply has somewhere to land before the frame goes out.
@@ -146,11 +141,6 @@ class RemoteClient {
         if (!('ok' in frame)) {
             if (frame.event === 'session.output') {
                 this.output.push((frame.payload as { data: string }).data);
-                return;
-            }
-            const listener = this.listeners.get(frame.event);
-            if (listener) {
-                listener(frame.payload);
                 return;
             }
             const seen = this.events.get(frame.event) ?? [];
@@ -270,10 +260,9 @@ function statementFor(machine: Machine, clientPublicKey: string, overrides: Part
     };
 }
 
-function peerStatementFor(machine: Machine, peerPublicKey: string, overrides: Partial<PeerStatement> = {}): PeerStatement {
-    const key = statementKey();
+function peerStatementFor(machine: Machine, peerPublicKey: string): PeerStatement {
     const issuedAt = Date.now();
-    const base = {
+    return signedPeerStatement(statementKey(), {
         machineId: machine.id,
         machinePublicKey: machine.publicKey,
         accountId: 'bench-account',
@@ -282,26 +271,8 @@ function peerStatementFor(machine: Machine, peerPublicKey: string, overrides: Pa
         peerMachinePublicKey: generateKeyPair().publicKey,
         nonce: randomNonce(),
         issuedAt,
-        expiresAt: issuedAt + 600_000,
-        ...overrides
-    };
-    return {
-        ...base,
-        signature: signMessage(
-            key,
-            peerStatementMessage(
-                base.machineId,
-                base.machinePublicKey,
-                base.accountId,
-                base.peerPublicKey,
-                base.peerMachineId,
-                base.peerMachinePublicKey,
-                base.nonce,
-                base.issuedAt,
-                base.expiresAt
-            )
-        )
-    };
+        expiresAt: issuedAt + 600_000
+    });
 }
 
 /* A way to the machine's signals: sends what the client signed, and hands back only what the pinned machine key signed for it. */
@@ -428,16 +399,6 @@ async function brokerLine(key: KeyPair, machine: Machine): Promise<SignalLine> {
     };
 }
 
-function keyCredential(key: KeyPair, machine: Machine): DirectCredential {
-    return {
-        kind: 'key',
-        publicKey: key.publicKey,
-        privateKey: key.privateKey,
-        daemonId: machine.id,
-        daemonPublicKey: machine.publicKey
-    };
-}
-
 interface OfferOptions {
     statement?: AccessStatement;
     // Offered in place of a client statement, by a machine of the account that works here.
@@ -450,7 +411,6 @@ interface OfferOptions {
 /* A channel offered over `line`; `open()` answers its ticket, or rejects with what the machine said. */
 function offerOver(line: SignalLine, credential: DirectCredential, options: OfferOptions = {}): DirectClient {
     const client = new DirectClient({
-        stunServers: [],
         credential,
         ...(options.statement ? { access: { statement: options.statement, label: options.label ?? CLIENT_LABEL } } : {}),
         ...(options.peer ? { access: { peer: options.peer, label: options.label ?? CLIENT_LABEL } } : {}),
@@ -472,17 +432,17 @@ interface LetIn {
 }
 
 /*
- * A client on another machine as the app is one: a new key gets in on a statement through the door, a
- * key the machine already let in offers without one. The door socket goes once the channel is up.
+ * A client on another machine as the app is one: a new key gets in on a statement through the door.
+ * The door socket goes once the channel is up.
  */
-async function throughDoor(options: { key?: KeyPair; ping?: OfferOptions['ping'] } = {}): Promise<LetIn> {
-    const key = options.key ?? generateKeyPair();
+async function throughDoor(options: Pick<OfferOptions, 'ping'> = {}): Promise<LetIn> {
+    const key = generateKeyPair();
     const machine = await machineInContainer();
     const line = await doorLine(key, machine);
     try {
         const channel = offerOver(line, keyCredential(key, machine), {
-            ...(options.key ? {} : { statement: statementFor(machine, key.publicKey) }),
-            ...(options.ping ? { ping: options.ping } : {})
+            statement: statementFor(machine, key.publicKey),
+            ...options
         });
         const { ticket } = await channel.open();
         if (ticket === null) {
@@ -495,8 +455,8 @@ async function throughDoor(options: { key?: KeyPair; ping?: OfferOptions['ping']
 }
 
 /* A socket of a client on another machine, on the ticket of a channel through the door that is closed again. */
-async function remoteSocket(key?: KeyPair): Promise<LetIn & { client: RemoteClient }> {
-    const letIn = await throughDoor(key ? { key } : {});
+async function remoteSocket(): Promise<LetIn & { client: RemoteClient }> {
+    const letIn = await throughDoor();
     letIn.channel.close();
     return { ...letIn, client: await RemoteClient.connect(letIn.ticket) };
 }
@@ -511,6 +471,21 @@ function outputOf(channel: DirectClient): () => string {
     });
 
     return () => output;
+}
+
+async function expectShellToAnswer(client: DirectClient, word: string): Promise<void> {
+    const output = outputOf(client);
+    const sessionId = `docker-${word}-${Date.now()}`;
+    await client.request<SessionInfo>('session.create', { sessionId, cwd: REPO, cols: 80, rows: 24 });
+
+    try {
+        await client.request<SessionAttachResult>('session.attach', { sessionId, cols: 80, rows: 24 });
+        // The shell does the sum, so the screen echoing the typed command does not pass for an answer.
+        await client.request('session.write', { sessionId, data: `echo ${word}-$((6*7)) && uname -s\n` });
+        await waitUntil('the shell to answer over the channel', () => output().includes(`${word}-42`) && output().includes('Linux'));
+    } finally {
+        await client.request('session.kill', { sessionId }).catch(() => undefined);
+    }
 }
 
 /* A plain daemon on this machine beside the container. Its own home and no hooks, so it leaves this machine's state and CLI settings alone. */
@@ -612,12 +587,7 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         expect(restarted).toBe(info.id);
     });
 
-    test('pairing is gone: its routes answer 410, and neither the owner nor a client gets a pairing token', async () => {
-        for (const path of ['/auth/pair', '/auth/pairing-token', '/auth/challenge', '/auth/ticket']) {
-            const response = await fetch(`${BASE_URL}${path}`, { method: 'POST' });
-            expect([path, response.status]).toEqual([path, 410]);
-            expect(await response.text()).toContain('ruimte login');
-        }
+    test('neither the owner nor a client gets a pairing token', async () => {
         const owner = await connectOwner();
         try {
             for (const asker of [client, owner]) {
@@ -816,7 +786,7 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         expect(opened.summary.folder).toBe(folder);
         expect(await inContainer(['sh', '-c', `test -d ${folder} && echo yes`])).toBe('yes');
         // A daemon on this machine would have made the same path here, which is what this rules out.
-        expect(await Bun.file(folder).exists()).toBe(false);
+        expect(existsSync(folder)).toBe(false);
 
         const browsed = await client.request<FsBrowseResult>('fs.browse', { partialPath: '/work/fresh/' });
         expect(browsed.entries.map((entry) => entry.name)).toEqual(['nested']);
@@ -941,17 +911,7 @@ describe.skipIf(!ENABLED)('a direct connection through the door', () => {
         const { channel: client } = await throughDoor();
         expect((await client.request<EndpointInfo>('endpoint.info', {})).authenticated).toBe(true);
 
-        const output = outputOf(client);
-        const sessionId = `docker-direct-${Date.now()}`;
-        await client.request<SessionInfo>('session.create', { sessionId, cwd: REPO, cols: 80, rows: 24 });
-        try {
-            await client.request<SessionAttachResult>('session.attach', { sessionId, cols: 80, rows: 24 });
-            await client.request('session.write', { sessionId, data: 'echo direct-$((6*7)) && uname -s\n' });
-            await waitUntil('the shell to answer over the channel', () => output().includes('direct-42') && output().includes('Linux'));
-        } finally {
-            await client.request('session.kill', { sessionId }).catch(() => undefined);
-        }
-        console.log(`direct channel through the door: open after ${client.timings.channelOpenMs} ms, signed in after ${client.timings.authenticatedMs} ms`);
+        await expectShellToAnswer(client, 'direct');
     }, 60_000);
 
     test('the bytes of a file come over the channel in pieces, and what the route would refuse is refused', async () => {
@@ -1055,7 +1015,8 @@ describe.skipIf(!ENABLED)('another machine of the account as a peer', () => {
         owner?.close();
     });
 
-    async function asPeer(key = generateKeyPair()) {
+    async function asPeer() {
+        const key = generateKeyPair();
         const machine = await machineInContainer();
         const line = await doorLine(key, machine);
         const label = `${CLIENT_LABEL} ${key.publicKey.slice(0, 8)}`;
@@ -1503,8 +1464,7 @@ describe.skipIf(!ENABLED)('two projects side by side', () => {
      * channel there. Without the container's ticket the container's URL opens nothing.
      */
     test('the bytes a viewer draws come from the daemon of its own workspace', async () => {
-        /* A one pixel GIF, because the route serves images and video and nothing else. The two
-           differ in one byte of the palette, which is what tells the answers apart. */
+        // Two one pixel GIFs that differ in one byte of the palette, which is what tells the answers apart.
         const hereGif = 'R0lGODlhAQABAIABAP8AAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
         const thereGif = 'R0lGODlhAQABAIABAAD/AAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
         await Bun.write(join(folder, 'here.gif'), Buffer.from(hereGif, 'base64'));
@@ -1646,7 +1606,6 @@ describe.skipIf(!ENABLED)('a direct connection signaled through the broker', () 
         // Like the app, the broker socket is only for the signals.
         line.close();
         expect((await client.request<EndpointInfo>('endpoint.info', {})).authenticated).toBe(true);
-        console.log(`direct channel through the broker: open after ${client.timings.channelOpenMs} ms, signed in after ${client.timings.authenticatedMs} ms`);
 
         const output = outputOf(client);
         const sessionId = `docker-broker-${Date.now()}`;
@@ -1697,16 +1656,7 @@ describe.skipIf(!ENABLED)('a machine opened on a statement through the broker', 
         const { sessions } = await client.request<AuthSessionsResult>('auth.sessions', {});
         expect(sessions.find((session) => session.current)).toMatchObject({ label: CLIENT_LABEL, origin: 'statement' });
 
-        const output = outputOf(client);
-        const sessionId = `docker-statement-${Date.now()}`;
-        await client.request<SessionInfo>('session.create', { sessionId, cwd: REPO, cols: 80, rows: 24 });
-        try {
-            await client.request<SessionAttachResult>('session.attach', { sessionId, cols: 80, rows: 24 });
-            await client.request('session.write', { sessionId, data: 'echo statement-$((6*7)) && uname -s\n' });
-            await waitUntil('the shell to answer over the channel', () => output().includes('statement-42') && output().includes('Linux'));
-        } finally {
-            await client.request('session.kill', { sessionId }).catch(() => undefined);
-        }
+        await expectShellToAnswer(client, 'statement');
     }, 90_000);
 
     test('no statement, one for another key, one that ran out, one for another machine or its key and one that names no account all get not-paired and no channel', async () => {

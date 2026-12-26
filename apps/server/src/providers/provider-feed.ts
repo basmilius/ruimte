@@ -27,11 +27,6 @@ export class ProviderFeed {
         return this.sinks.subscribe(clientId, sink);
     }
 
-    /* Resolves once every change so far went out; for a test. */
-    settled(): Promise<void> {
-        return this.sending ?? Promise.resolve();
-    }
-
     private announce(): void {
         if (this.sending !== null) {
             this.again = true;

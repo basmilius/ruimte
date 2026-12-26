@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
-import { groupMemberIds } from '@ruimte/contracts/node-defaults';
+import { heldIds, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
 import { box, agentHostFixture, type CanvasFixture, madeId } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -24,28 +23,7 @@ const loose = box('loose', 1200, 400);
 
 /* Every id a group holds, through the groups inside it, as both the daemon and the client read it. */
 function heldBy(canvas: ProjectCanvasView, id: string): string[] {
-    const items = [...canvas.nodes, ...canvas.texts];
-    const byId = new Map(canvas.nodes.map((node) => [node.id, node]));
-    const held = new Set<string>();
-
-    const visit = (groupId: string): void => {
-        const group = byId.get(groupId);
-
-        if (group?.kind !== 'group') {
-            return;
-        }
-
-        for (const member of groupMemberIds(group, items)) {
-            if (member !== id && !held.has(member)) {
-                held.add(member);
-                visit(member);
-            }
-        }
-    };
-
-    visit(id);
-
-    return [...held].sort();
+    return [...heldIds(canvas.nodes, [...canvas.nodes, ...canvas.texts], [id])].sort();
 }
 
 async function seedFromOlderRuimte(...extra: ProjectNode[]): Promise<ProjectCanvasView> {

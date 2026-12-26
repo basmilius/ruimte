@@ -62,8 +62,6 @@ enum ProjectKinds {
         ProjectKind("routine", icon: "calendar-clock", name: "Routine"),
     ]
 
-    static let newView = ["terminal", "canvas", "browser", "file", "drawing", "diagram"]
-    static let addView = ["chat", "terminal", "canvas", "browser", "file", "drawing", "diagram", "separator", "subheader"]
     /// What a canvas adds, in the order its add sheet lays out the tiles.
     static let addNode = ["chat", "terminal", "note", "file", "browser", "group"]
 

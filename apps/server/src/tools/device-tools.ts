@@ -1,12 +1,11 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionOutput } from '@ruimte/actions';
+import { DeviceAppearanceSchema, DevicePermissionSchema, DeviceStatusBarSchema, DeviceTextSizeSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 import { machineDeviceLine } from '../actions/device-actions.ts';
 import { field, orNote, requiredField, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineTool, defineToolkit } from './tool.ts';
-
-const PERMISSIONS = ['camera', 'microphone', 'photos', 'contacts', 'calendar', 'reminders', 'location', 'motion', 'media-library', 'faceid'] as const;
+import { defineTool, defineToolkit, refuseStray, wholeInput } from './tool.ts';
 
 const INPUTS = ['tap', 'swipe', 'button', 'type'] as const;
 
@@ -247,23 +246,12 @@ const deviceInputTool = defineTool('device', {
             .describe('For tap, a number from the last device_state'),
         from: pixelPair('from').optional().describe('For swipe, the x,y it presses on'),
         to: pixelPair('to').optional().describe('For swipe, the x,y it lets go on'),
-        ms: z
-            .number({ error: 'ms takes a whole number of milliseconds' })
-            .int('ms takes a whole number of milliseconds')
-            .min(50, 'ms is between 50 and 5000')
-            .max(5000, 'ms is between 50 and 5000')
-            .optional()
-            .describe('For swipe'),
+        ms: wholeInput('ms', 50, 5000, 'milliseconds').optional().describe('For swipe'),
         name: z.string().min(1, 'name needs a button, as device_state lists them').optional().describe('For button, one device_state lists'),
         text: z.string().min(1, 'text needs the text to type').optional().describe('For type')
     }),
     async run(input, call) {
-        const own = INPUT_FIELDS[input.action];
-        const given = [...new Set(Object.values(INPUT_FIELDS).flat())].filter((key) => !own.includes(key) && input[key as keyof typeof input] !== undefined);
-
-        if (given.length > 0) {
-            throw new ToolRefusal('bad-arguments', `device_input ${input.action} takes no ${given.join(', ')}`, [`fields\taction\tdevice\t${own.join('\t')}`]);
-        }
+        refuseStray('device_input', input.action, INPUT_FIELDS, ['action', 'device'], input);
 
         const nodeId = input.device;
 
@@ -333,15 +321,10 @@ const deviceSet = defineActionTool('device', {
     description: "Sets a device's appearance, text size, status bar, battery or location.",
     input: z.object({
         device: deviceInput('device_set'),
-        appearance: z.enum(['light', 'dark'], { error: 'appearance is light or dark' }).optional(),
-        text_size: z.enum(['small', 'default', 'large', 'extra-large'], { error: 'text_size is small, default, large or extra-large' }).optional(),
-        status_bar: z.enum(['clean', 'default'], { error: 'status_bar is clean or default' }).optional().describe('clean shows 9:41 and full bars'),
-        battery: z
-            .number({ error: 'battery takes a whole number of percent' })
-            .int('battery takes a whole number of percent')
-            .min(0, 'battery is between 0 and 100')
-            .max(100, 'battery is between 0 and 100')
-            .optional(),
+        appearance: z.enum(DeviceAppearanceSchema.options, { error: 'appearance is light or dark' }).optional(),
+        text_size: z.enum(DeviceTextSizeSchema.options, { error: 'text_size is small, default, large or extra-large' }).optional(),
+        status_bar: z.enum(DeviceStatusBarSchema.options, { error: 'status_bar is clean or default' }).optional().describe('clean shows 9:41 and full bars'),
+        battery: wholeInput('battery', 0, 100, 'percent').optional(),
         location: LOCATION_INPUT.optional().describe('lat,lon'),
         charging: z.boolean().optional(),
         clear_location: z.boolean().optional()
@@ -380,7 +363,7 @@ const devicePermission = defineActionTool('device', {
     input: z.object({
         device: deviceInput('device_permission'),
         app: APP_INPUT,
-        name: z.enum(PERMISSIONS, { error: `name is one of ${PERMISSIONS.join(', ')}` }).optional(),
+        name: z.enum(DevicePermissionSchema.options, { error: `name is one of ${DevicePermissionSchema.options.join(', ')}` }).optional(),
         grant: z.boolean().optional(),
         revoke: z.boolean().optional(),
         reset: z.boolean().optional(),
@@ -489,7 +472,6 @@ const deviceMedia = defineActionTool('device', {
     }
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
 export const deviceToolkit = defineToolkit('device', [
     deviceList,
     deviceStart,

@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectNode, RemoteStatusEvent, Task } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectNode, RemoteStatusEvent } from '@ruimte/contracts';
 import { act } from 'react';
 import { startRemoteStatusWatch } from '@/controllers/remote-status';
 import { useAttention } from '@/state/attention';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useTasks } from '@/state/tasks';
 import { startTaskWatch } from '@/tasks/watch';
+import { menuItem, openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { taskOf } from '../../testing/task';
 
 const WORKSPACE = 'fake-machine';
 const REMOTE = 'machine-b';
@@ -16,19 +19,7 @@ const PARENT: ProjectNode = { id: 'parent', kind: 'terminal', title: 'Parent', x
 const CHILD: ProjectNode = { id: 'child', kind: 'terminal', title: 'Child', x: 700, y: 0, w: 560, h: 360, machine: REMOTE };
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [PARENT, CHILD], texts: [], edges: [], layouts: [] };
 
-const TASK: Task = {
-    id: 'task-1',
-    projectId: 'project-atlas',
-    parentId: PARENT.id,
-    childId: CHILD.id,
-    title: 'Run the tests',
-    prompt: 'Run the tests',
-    status: 'open',
-    result: null,
-    createdAt: 1,
-    settledAt: null,
-    wake: 'pending'
-};
+const TASK = taskOf('task-1', { projectId: 'project-atlas', parentId: PARENT.id, childId: CHILD.id, title: 'Run the tests' });
 
 let here: FakeMachine;
 let there: FakeMachine;
@@ -61,15 +52,7 @@ beforeEach(async () => {
     here = new FakeMachine();
     here.answer('task.list', () => ({ tasks: [TASK] }));
     there = new FakeMachine();
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     stopWatching = startRemoteStatusWatch();
@@ -133,13 +116,8 @@ describe('a task that waits for another machine', () => {
         await act(async () => here.emit('remote.status', status('waiting')));
         await until(() => pillOf(PARENT.id).includes('Waiting for MacBook Pro'));
         const frame = page.host.querySelector(`[data-node-id="${CHILD.id}"]`)!;
-        await act(async () => {
-            frame.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 800, clientY: 100, button: 2 }));
-        });
-        await until(() => document.querySelector('[role="menu"]') !== null);
-        const item = ([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((entry) => entry.textContent?.includes('Stop waiting'));
-        expect(item).toBeDefined();
-        await clickOn(item ?? null);
+        await openContextMenu(frame, { x: 800, y: 100 });
+        await clickOn(menuItem('Stop waiting'));
 
         // Stopping asks first: nothing is sent until the person agrees.
         await until(() => document.querySelector('[role="dialog"]') !== null);
@@ -168,10 +146,7 @@ describe('a task that waits for another machine', () => {
     test('offers no Stop waiting while the link is open', async () => {
         await act(async () => here.emit('remote.status', status('open')));
         const frame = page.host.querySelector(`[data-node-id="${CHILD.id}"]`)!;
-        await act(async () => {
-            frame.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 800, clientY: 100, button: 2 }));
-        });
-        await until(() => document.querySelector('[role="menu"]') !== null);
+        await openContextMenu(frame, { x: 800, y: 100 });
         expect(document.querySelector('[role="menu"]')?.textContent).not.toContain('Stop waiting');
     });
 });

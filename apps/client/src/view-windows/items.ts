@@ -64,16 +64,15 @@ export function idOf(item: WindowItem): string {
 /* Another window has the views now, so they leave this grid without the questions a close asks. */
 export function letGo(ids: readonly string[]): void {
     for (const id of ids) {
-        if (useDocument.getState().views.some((view) => view.id === id)) {
-            useDocument.getState().closeViewTab(id);
-        } else {
+        if (!useDocument.getState().views.some((view) => view.id === id)) {
             useFiles.getState().release(id);
-            useDocument.getState().closeLoose(id);
         }
+
+        useDocument.getState().closeViewTab(id);
     }
 }
 
-function stands(id: string): boolean {
+export function stands(id: string): boolean {
     const { layout } = useDocument.getState();
 
     return layout !== null && locateView(layout, id) !== null;

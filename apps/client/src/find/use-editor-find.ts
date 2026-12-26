@@ -65,10 +65,6 @@ export function editorSeed(editor: Editor | null): FindSeed | undefined {
     return editor === null ? undefined : (options, query) => seedFromSelection(editor, options.replace, query);
 }
 
-function queryOf(query: FindQuery) {
-    return { text: query.text, caseSensitive: query.caseSensitive, wholeWord: query.wholeWord, regex: query.regex, inSelection: query.inSelection === true };
-}
-
 /*
  * The find bar over a file's editor. The editor matches and marks with its own find; the query is only
  * compiled here to say whether a pattern is invalid, in the same words as every other surface. Closing
@@ -93,7 +89,7 @@ export function useEditorFind(find: FindState, editor: Editor | null): EditorFin
         }
         if (find.open) {
             wasOpen.current = true;
-            editor.find(compiled.kind === 'pattern' ? queryOf(find.query) : null);
+            editor.find(compiled.kind === 'pattern' ? find.query : null);
         } else if (wasOpen.current) {
             wasOpen.current = false;
             editor.endFind();
@@ -121,7 +117,7 @@ export function useEditorFind(find: FindState, editor: Editor | null): EditorFin
             } else if (remembered.text === '') {
                 openFocusedFind();
             } else {
-                editor.findFromCursor(queryOf(remembered), direction);
+                editor.findFromCursor(remembered, direction);
             }
         };
         steppers.set(editor, step);

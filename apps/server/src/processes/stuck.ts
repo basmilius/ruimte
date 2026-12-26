@@ -7,7 +7,7 @@ import type { AgentStatus, ProcessAlert, ProcessAlertKind } from '@ruimte/contra
  * button; nothing here kills anything, and a measurement that failed never raises a warning.
  */
 
-/* Starting values from the report, not yet calibrated on real sessions; they live here and nowhere else. */
+/* Starting values, not yet calibrated on real sessions with `scripts/calibrate-processes.ts`; they live here and nowhere else. */
 export const STUCK_THRESHOLDS = {
     /* Running by the hooks, no hook event for this long. */
     silentAfterMs: 10 * 60_000,
@@ -26,9 +26,10 @@ export const STUCK_THRESHOLDS = {
     memoryGrowthWindowMs: 60_000,
     /* A hook that was sent a moment before the reading may name an agent the reading could not see yet. */
     agentGoneGraceMs: 5000,
-    /* Twice the timeout of what the daemon starts: git's network steps, the limit probes and the commit message. */
-    hungGitMs: 2 * 120_000,
-    hungAgentMs: 2 * 60_000,
+    /* Twice the longest timeout of what the daemon starts: a git read, a one-shot run of an agent CLI, and the update of one. */
+    hungGitMs: 2 * 5 * 60_000,
+    hungAgentMs: 2 * 3 * 60_000,
+    hungUpdateMs: 2 * 10 * 60_000,
     /* How far a series may fall short of a window and still cover it, since readings never land on the millisecond. */
     coverageSlackMs: 2000
 } as const;
@@ -53,6 +54,8 @@ export interface ObservedProcess {
     ppid: number;
     name: string;
     ownFamily: string | null;
+    /* The command it runs, null when that could not be read. */
+    args: readonly string[] | null;
     readable: boolean;
     /* Percent of one core over the interval, null when it could not be measured. */
     cpu: number | null;
@@ -76,7 +79,7 @@ export interface Observation {
     awakeMs: number;
     groups: ObservedGroup[];
     daemonPid: number;
-    /* The daemon and what it started that is not a node. */
+    /* The daemon and what it started that is not a node, a parent before its children. */
     daemon: ObservedProcess[];
     /* The parent of every process alive now, by identity. */
     alive: Map<string, number>;
@@ -119,6 +122,17 @@ function covering<T extends { at: number; durationMs: number }>(points: readonly
 function weighted(points: readonly { durationMs: number; value: number }[]): number {
     const total = points.reduce((sum, point) => sum + point.durationMs, 0);
     return total === 0 ? 0 : points.reduce((sum, point) => sum + point.value * point.durationMs, 0) / total;
+}
+
+/* The command of a git call, past the options git takes before it; `-c` and `-C` bring a value of their own. */
+function gitCommandOf(args: readonly string[]): string | undefined {
+    let at = 1;
+
+    while (args[at]?.startsWith('-')) {
+        at += args[at] === '-c' || args[at] === '-C' ? 2 : 1;
+    }
+
+    return args[at];
 }
 
 function alertId(kind: ProcessAlertKind, nodeId: string | null, identity: string | null): string {
@@ -171,10 +185,11 @@ export class StuckJudge {
             this.judgeGroup(observation, group, raise);
         }
         this.trackBirths(observation);
+        const allowed = new Map<number, number>();
         for (const process of observation.daemon) {
             this.recordProcess(observation, process);
             this.judgeMemory(observation, process, null, raise);
-            this.judgeHung(observation, process, raise);
+            this.judgeHung(observation, process, allowed, raise);
         }
         this.judgeOrphans(observation, raise);
         this.prune(observation);
@@ -376,16 +391,31 @@ export class StuckJudge {
         }
     }
 
-    private judgeHung(observation: Observation, process: ObservedProcess, raise: Raise): void {
+    /* How long a process the daemon starts may run before it hangs; null for one the daemon has no such limit for. */
+    private hungLimitOf(process: ObservedProcess): number | null {
+        const limits = this.thresholds;
+        if (process.name === 'git') {
+            // A clone takes as long as the repository is large, and the person who started it follows it and can cancel it.
+            return gitCommandOf(process.args ?? []) === 'clone' ? Number.POSITIVE_INFINITY : limits.hungGitMs;
+        }
+        if (process.ownFamily === null || !AGENT_KINDS.has(process.ownFamily)) {
+            return null;
+        }
+        return process.args?.includes('update') === true ? limits.hungUpdateMs : limits.hungAgentMs;
+    }
+
+    /* `allowed` holds the time each process judged before this one may take, which what it started may take as well. */
+    private judgeHung(observation: Observation, process: ObservedProcess, allowed: Map<number, number>, raise: Raise): void {
         if (process.pid === observation.daemonPid || process.startTime === 0) {
             return;
         }
-        const limits = this.thresholds;
-        const limit = process.name === 'git' ? limits.hungGitMs : process.ownFamily !== null && AGENT_KINDS.has(process.ownFamily) ? limits.hungAgentMs : null;
+        const own = this.hungLimitOf(process);
+        const limit = Math.max(own ?? 0, allowed.get(process.ppid) ?? 0);
+        allowed.set(process.pid, limit);
         // A process that slept along with the machine did not hang, so only the time it was awake counts.
         const awakeMs = observation.awakeMs - (this.bornAfter.get(process.identity) ?? Number.NEGATIVE_INFINITY);
         const age = Math.min(observation.at - process.startTime / 1000, awakeMs);
-        if (limit !== null && age > limit) {
+        if (own !== null && age > limit) {
             raise(
                 {
                     kind: 'probe-hung',

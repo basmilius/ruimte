@@ -1,34 +1,25 @@
-import Foundation
+import CoreGraphics
 
 /// A key combination with Command as a menu shows it, so a combo can be matched to the menu item it stands for.
 /// Keys posted to an app behind the person's work reach its views but never its menu's key equivalents, so such a
 /// combo is pressed as its menu item instead.
 public enum MenuShortcut {
     /// `ctrl+option+shift+cmd+<key>` in that order with a lowercase key, as `Menus` lists a shortcut; nil for a
-    /// combo without Command or without one printable key.
+    /// combo without Command or whose key prints nothing.
     public static func canonical(_ combo: String) -> String? {
-        let parts = combo.trimmingCharacters(in: .whitespaces).lowercased().split(separator: "+", omittingEmptySubsequences: false).map(String.init)
-        guard let key = parts.last, key.count == 1, let scalar = key.unicodeScalars.first, scalar.properties.isAlphabetic || scalar.properties.generalCategory != .control else {
+        let parts = KeyCombo.split(combo)
+        guard let key = KeyCombo.character(of: parts.key) else {
             return nil
         }
-        var modifiers = Set<String>()
-        for part in parts.dropLast() {
-            switch part {
-            case "cmd", "command":
-                modifiers.insert("cmd")
-            case "shift":
-                modifiers.insert("shift")
-            case "alt", "option", "opt":
-                modifiers.insert("option")
-            case "ctrl", "control":
-                modifiers.insert("ctrl")
-            default:
-                return nil
-            }
-        }
-        guard modifiers.contains("cmd") else {
+        // The written modifiers, not the flags of the parsed combo: `plus` adds Shift there, which a menu does not list.
+        guard let flags = try? KeyCombo.flags(of: parts.modifiers, in: combo), flags.contains(.maskCommand),
+            !flags.contains(.maskSecondaryFn)
+        else {
             return nil
         }
-        return (["ctrl", "option", "shift", "cmd"].filter(modifiers.contains) + [key]).joined(separator: "+")
+        let names: [(CGEventFlags, String)] = [
+            (.maskControl, "ctrl"), (.maskAlternate, "option"), (.maskShift, "shift"), (.maskCommand, "cmd"),
+        ]
+        return (names.filter { flags.contains($0.0) }.map(\.1) + [key]).joined(separator: "+")
     }
 }

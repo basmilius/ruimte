@@ -1,23 +1,16 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectSummary, type ProjectView } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useSettings } from '@/state/settings';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { menuItem, openContextMenu } from '../../testing/canvas-page';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 import { useSidebarProjects } from '../project/sidebar-projects';
 
-const background: ProjectSummary = {
-    projectId: 'background',
-    name: 'Background',
-    color: 'blue',
-    folder: '/work/background',
-    lastOpenedAt: 1,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+// Opened later than the project on screen, so its heading comes first.
+const background = { ...projectSummary('background', 'Background', '/work/background'), lastOpenedAt: 1 };
 const views: ProjectView[] = [
     { kind: 'file', id: 'first-file', name: 'First file', path: 'first.txt' },
     { kind: 'file', id: 'second-file', name: 'Second file', path: 'second.txt' }
@@ -75,6 +68,14 @@ test('focus and arrows share one tab stop across active and background project r
     await pressKey(active, 'ArrowDown');
     expect(document.activeElement).toBe(row('view:second-file'));
     expect(page.host.querySelectorAll('[data-sidebar-row][tabindex="0"]')).toHaveLength(1);
+});
+
+test('a view of the project on screen offers a new tab beside the other projects too', async () => {
+    await openContextMenu(row('view:first-file'));
+    expect(menuItem('Open in new tab')).not.toBeNull();
+    await clickOn(menuItem('Open in new tab'));
+    await openContextMenu(row('view:background-first-file'));
+    expect(menuItem('Open in new tab')).toBeNull();
 });
 
 test('a project heading keeps its fold keys and arrows skip its hidden rows', async () => {

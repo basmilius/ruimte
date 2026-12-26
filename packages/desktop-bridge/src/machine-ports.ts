@@ -25,7 +25,6 @@ export type MachinePortsToPage =
     | { kind: 'open'; id: string; stream: number; port: number; host: MachinePortHost }
     | { kind: 'write'; id: string; stream: number; data: Uint8Array }
     | { kind: 'consumed'; id: string; stream: number; bytes: number }
-    | { kind: 'closeWrite'; id: string; stream: number }
     | { kind: 'close'; id: string; stream: number };
 
 /* Page to shell: what the machine connection answered. `flushed` counts the bytes the machine wrote to the service in all. */
@@ -40,6 +39,3 @@ export const MACHINE_PORTS_MESSAGE_BYTES = 64 * 1024;
 
 /* The bytes toward the machine that may be unanswered, per stream. */
 export const MACHINE_PORTS_WINDOW_BYTES = 256 * 1024;
-
-/* As many as the machine opens for one client (`PORT_CLIENT_STREAMS`), so a stream the shell starts is one the machine takes. */
-export const MACHINE_PORTS_MAX_STREAMS = 16;

@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { helperFileName, helperPath } from '@adecore/database/host';
@@ -57,7 +57,6 @@ export async function placeDatabaseHelper(root: string, nativeDir: string, platf
     const scratch = installed === null ? await mkdtemp(join(tmpdir(), 'ruimte-database-helper-')) : null;
     try {
         const packageDir = installed === null ? await fetchPinned(name, pinned, scratch!) : dirname(dirname(installed));
-        await mkdir(nativeDir, { recursive: true });
         const helper = join(nativeDir, file);
         await copyFile(join(packageDir, 'bin', file), helper);
         await chmod(helper, 0o755);

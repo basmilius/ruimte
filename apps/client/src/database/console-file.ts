@@ -55,7 +55,7 @@ export function consoleBaseName(connectionName: string): string {
     return cleaned === '' ? 'console' : cleaned.slice(0, BASE_NAME_LENGTH).trim();
 }
 
-export function consoleFileName(base: string, number: number): string {
+function consoleFileName(base: string, number: number): string {
     return `${base} ${number}.sql`;
 }
 

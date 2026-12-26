@@ -43,7 +43,10 @@ export interface CommandBehavior {
     afterClose?: true;
     /* "canvas" for a key that only acts with the keyboard on the canvas: it is tried after the keys that work from anywhere. */
     keyTier?: 'canvas';
-    /* The key of the table's row; true when the key is spoken for, whether or not it did anything. Absent runs the command. */
+    /*
+     * The key of the table's row; true when the key is spoken for, whether or not it did anything. Absent runs
+     * the command for a row the window binds. A row the workspace binds needs one, or its key does nothing.
+     */
     key?(press: KeyPress): boolean;
     /* The same in the capture phase, before any other listener hears the key; true stops it. */
     captureKey?(press: KeyPress): boolean;

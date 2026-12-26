@@ -50,10 +50,6 @@ export function lineEndingOf(text: string): 'LF' | 'CRLF' | 'CR' {
     return match?.[0] === '\r\n' ? 'CRLF' : match?.[0] === '\r' ? 'CR' : 'LF';
 }
 
-export function encodingLabelOf(encoding: string): string {
-    return encoding.toUpperCase();
-}
-
 export function symbolBadgeOf(kind: string | undefined): string {
     switch (kind) {
         case 'function':

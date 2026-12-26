@@ -1,5 +1,5 @@
 import { isInFloatingLayer } from '@adecore/ui';
-import { isDiagramView, isDrawingView } from '@ruimte/contracts';
+import { canOpenAsView, isDiagramView, isDrawingView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import {
     arrangeGroupAction,
@@ -11,7 +11,7 @@ import {
     deleteLayoutAction,
     setLocksAction
 } from '@/action-port/person-actions';
-import { toWorld } from '@/canvas-model/math';
+import { centerWorld } from '@/canvas-model/math';
 import { layoutDialog } from '@/canvas/dialogs';
 import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
 import { askMoveToNewCanvas, moveToCanvas, stepHistory } from '@/canvas/move-to';
@@ -22,7 +22,7 @@ import { keyboardOnCanvas, keyFree, onNonCanvasView } from '@/commands/key-conte
 import type { CommandMoment } from '@/commands/moment';
 import type { SplitDirection } from '@/layout/split';
 import { undoLatestDeletion } from '@/project/view-trash';
-import { askOpenAsView, canOpenAsView } from '@/project/views';
+import { askOpenAsView } from '@/project/views';
 import { groupArrangeable } from '@/state/arrange-group';
 import { focusedCanvas, maximizedNodeOf, maximizeTargetOf, zoomNodeTargetOf } from '@/state/canvas';
 import { cameraHistoryStep } from '@/state/canvas-camera-history';
@@ -40,12 +40,6 @@ function zoomTarget() {
     }
 
     return view && isDiagramView(view) ? focusedDiagram().getState() : focusedCanvas().getState();
-}
-
-function centerWorld() {
-    const canvas = focusedCanvas().getState();
-
-    return toWorld(canvas.camera, { x: canvas.viewport.w / 2, y: canvas.viewport.h / 2 });
 }
 
 /*
@@ -225,7 +219,7 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
     'add-group': addingNode('group'),
     'add-text': { run: () => createTextAction(), offered: (moment) => moment.onCanvas },
     'add-file': {
-        run: () => useUi.getState().openFilePicker({ kind: 'node', at: centerWorld() }),
+        run: () => useUi.getState().openFilePicker({ kind: 'node', at: centerWorld(focusedCanvas().getState()) }),
         offered: (moment) => moment.onCanvas && moment.folder !== null && { hint: i18next.t('shell:palette.hints.readOnly') }
     },
     'group-selection': {

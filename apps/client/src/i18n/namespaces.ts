@@ -1,6 +1,6 @@
 /*
- * One file per surface, per language, so two people never write in the same file. A namespace is the
- * folder a component lives in, with `shell` split up because it holds nearly half the interface on its own.
+ * One file per surface, per language, so two people never write in the same file. The features of the
+ * side panels (files, git, language) share `panels`.
  */
 export const NAMESPACES = [
     'common',

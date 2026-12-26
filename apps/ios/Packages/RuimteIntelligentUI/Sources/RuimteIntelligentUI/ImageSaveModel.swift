@@ -11,7 +11,9 @@ public struct ImageSaveFolder: Identifiable, Equatable, Sendable {
 public enum ImageSaveFailure: Error, LocalizedError {
     case invalidTarget
 
-    public var errorDescription: String? { "The machine returned an invalid image destination." }
+    public var errorDescription: String? {
+        String(localized: "The machine returned an invalid image destination.", bundle: .module)
+    }
 }
 
 @MainActor @Observable
@@ -23,9 +25,8 @@ public final class ImageSaveModel {
     public private(set) var name: String
     public private(set) var checking = false
     public private(set) var pending = false
-    public private(set) var closed = false
+    private(set) var closed = false
     public private(set) var error: String?
-    public private(set) var savedPath: String?
     public private(set) var folders: [String: [ImageSaveFolder]] = [:]
     public private(set) var loadingFolders: Set<String> = []
     public private(set) var folderErrors: [String: String] = [:]
@@ -111,7 +112,6 @@ public final class ImageSaveModel {
             guard let savedPath = result["path"]?.stringValue, !savedPath.isEmpty else {
                 throw ImageSaveFailure.invalidTarget
             }
-            self.savedPath = savedPath
             pending = false
             closed = true
             checkID += 1

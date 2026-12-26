@@ -33,7 +33,7 @@ struct HomePage: View {
                 case .list: WaitingList()
                 case .request(let id): RequestPage(id: id)
                 case .confirm(let id): ConfirmPage(id: id)
-                case .reply(let target): ReplyPage(target: target)
+                case .reply(let agent): ReplyPage(agent: agent)
                 case .compose(let target, let text): ComposePage(target: target, text: text)
                 #if DEBUG
                     case .timings: WatchTimingList()
@@ -204,9 +204,8 @@ private struct AgentsPage: View {
             VStack(spacing: 4) {
                 if model.stale { StaleBanner() }
                 ForEach(agents) { agent in
-                    if let chatID = agent.chatID {
-                        NavigationLink(value: WatchRoute.reply(WatchTarget(agent, chatID: chatID))) { row(agent) }
-                            .buttonStyle(.plain)
+                    if agent.chatID != nil {
+                        NavigationLink(value: WatchRoute.reply(agent)) { row(agent) }.buttonStyle(.plain)
                     } else {
                         row(agent)
                     }
@@ -259,8 +258,8 @@ struct WatchRow<End: View>: View {
         }
         .padding(.horizontal, WatchStyle.margin).padding(.vertical, 7)
         .frame(minHeight: 54)
-        .background(WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .background(WatchStyle.row, in: WatchStyle.rowShape)
+        .contentShape(WatchStyle.rowShape)
         .accessibilityElement(children: .combine)
     }
 }

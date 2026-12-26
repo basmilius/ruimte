@@ -5,33 +5,17 @@ import { type FakeEditor, FakeEditorEngine } from '@adecore/editor/fake';
 import type { ProvenanceReadResult, ProvenanceReviewState, ProvenanceRun } from '@ruimte/contracts';
 import { agentReviewOf } from '@/language/agent-review-registry';
 import { useReviewFocus } from '@/state/review-focus';
+import { useToasts } from '@/state/toasts';
+import { runOf } from '../../testing/provenance-run';
+import { settleAll } from '../../testing/settle';
 import { AgentChanges } from './agent-changes';
-import { AgentReview, commentRowId, revertNote } from './agent-review';
+import { AgentReview, commentRowId } from './agent-review';
 
 const DISK = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'].join('\n') + '\n';
 
+/* A run that replaced one line, which is what gives it a row of removed lines. */
 function run(id: string, start: number, end: number, extra: Partial<ProvenanceRun> = {}): ProvenanceRun {
-    return {
-        id,
-        chatId: 'chat-a',
-        turnId: 'turn-1',
-        turn: 4,
-        provider: 'claude',
-        at: 1_000,
-        promptExcerpt: '',
-        start,
-        end,
-        before: ['old'],
-        review: 'pending',
-        via: 'tool',
-        ...extra
-    };
-}
-
-async function flush(): Promise<void> {
-    for (let turn = 0; turn < 30; turn++) {
-        await Promise.resolve();
-    }
+    return runOf(id, start, end, { before: ['old'], ...extra });
 }
 
 interface Setup {
@@ -74,9 +58,10 @@ function setup(
     const changes = new AgentChanges(
         editor,
         {
-            read: async (): Promise<ProvenanceReadResult> => ({ mtime: 10, lines: disk.split('\n').length - 1, runs: daemon.runs }),
+            read: async (): Promise<ProvenanceReadResult> => ({ mtime: 10, lines: disk.trimEnd().split('\n').length, runs: daemon.runs }),
             disk: () => ({ text: disk, mtime: 10 }),
-            nameOf: () => 'Claude Code'
+            nameOf: () => 'Claude Code',
+            activeTurn: () => undefined
         },
         timers
     );
@@ -99,7 +84,7 @@ function setup(
             label: () => 'src/score.ts',
             language: () => 'typescript'
         },
-        shared?.group
+        shared?.group ?? new ReviewGroup()
     );
     changes.configure({ mode, attribution: true });
     return { editor, changes, review, timers, marked, offered, focused, daemon, failMark, holdMark };
@@ -116,7 +101,7 @@ function actionLines(editor: FakeEditor): Array<[string, number]> {
 describe('the rows of a review', () => {
     test('a settled turn gets a row per run, with its lines tinted as added', async () => {
         const { editor } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         expect(rowIds(editor)).toEqual(['r1', 'r2']);
         expect((editor.widgetsByOwner.get('review') ?? []).map((row) => [row.line, row.placement])).toEqual([
             [1, 'above'],
@@ -131,17 +116,17 @@ describe('the rows of a review', () => {
     test('a turn that still writes has none until it is done', async () => {
         const { editor, changes } = setup([run('r1', 2, 3)]);
         changes.changed({ projectId: 'p1', path: '/work/score.ts', chatId: 'chat-a', turnId: 'turn-1', live: true });
-        await flush();
+        await settleAll();
         expect(rowIds(editor)).toEqual([]);
 
         changes.changed({ projectId: 'p1', path: '/work/score.ts', chatId: 'chat-a', turnId: 'turn-1', live: false });
-        await flush();
+        await settleAll();
         expect(rowIds(editor)).toEqual(['r1']);
     });
 
     test('gutter mode draws the bars and no rows', async () => {
         const gutter = setup([run('r1', 2, 3)], 'gutter');
-        await flush();
+        await settleAll();
         expect(rowIds(gutter.editor)).toEqual([]);
         expect(gutter.editor.attributionMarks).toHaveLength(1);
         expect(gutter.review.store.getState().items).toEqual([]);
@@ -149,14 +134,14 @@ describe('the rows of a review', () => {
 
     test('a run already kept has no row and keeps its bar', async () => {
         const { editor } = setup([run('r1', 2, 3, { review: 'kept' })]);
-        await flush();
+        await settleAll();
         expect(rowIds(editor)).toEqual([]);
         expect(editor.attributionMarks).toHaveLength(1);
     });
 
     test('lines removed with nothing added stand in front of the line behind them', async () => {
         const { editor, review } = setup([run('r1', 4, 3, { before: ['gone one', 'gone two'] })]);
-        await flush();
+        await settleAll();
         expect((editor.widgetsByOwner.get('review') ?? []).map((row) => [row.id, row.line, row.placement])).toEqual([['r1', 3, 'above']]);
         // Its buttons stand in that row, and after no line.
         expect(actionLines(editor)).toEqual([]);
@@ -168,7 +153,7 @@ describe('the rows of a review', () => {
 describe('where the buttons stand', () => {
     test('the buttons of a run stand after its first added line, and its removed lines get a row of their own above it', async () => {
         const { editor } = setup([run('r1', 2, 3), run('r2', 6, 6, { before: undefined })]);
-        await flush();
+        await settleAll();
         expect(actionLines(editor)).toEqual([
             ['r1', 1],
             ['r2', 5]
@@ -179,7 +164,7 @@ describe('where the buttons stand', () => {
 
     test('the removed lines carry the words the added lines replaced', async () => {
         const { review } = setup([run('r1', 2, 2, { before: ['two old'] })]);
-        await flush();
+        await settleAll();
         expect(review.store.getState().items[0]!.replaced).toEqual([[[4, 7]]]);
     });
 });
@@ -187,31 +172,32 @@ describe('where the buttons stand', () => {
 describe('Keep', () => {
     test('marks the run kept, takes its row and buttons away and leaves the bar', async () => {
         const { editor, review, marked } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         review.keep('r1');
         expect(rowIds(editor)).toEqual(['r2']);
         expect(actionLines(editor)).toEqual([['r2', 5]]);
-        await flush();
+        await settleAll();
         expect(marked).toEqual([{ ids: ['r1'], state: 'kept' }]);
         expect(rowIds(editor)).toEqual(['r2']);
         expect(editor.attributionMarks).toHaveLength(2);
         expect(editor.getText()).toBe(DISK);
     });
 
-    test('a refusal of the machine brings the row back', async () => {
+    test('a refusal of the machine brings the row back and says why', async () => {
         const { editor, review, failMark } = setup([run('r1', 2, 3)]);
-        await flush();
+        await settleAll();
         failMark.value = true;
         review.keep('r1');
-        await flush();
+        await settleAll();
         expect(rowIds(editor)).toEqual(['r1']);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Could not save your review of src/score.ts', description: 'refused' }]);
     });
 
     test('Keep all marks every run at once', async () => {
         const { editor, review, marked } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         review.keepAll();
-        await flush();
+        await settleAll();
         expect(marked).toEqual([{ ids: ['r1', 'r2'], state: 'kept' }]);
         expect(rowIds(editor)).toEqual([]);
     });
@@ -220,12 +206,12 @@ describe('Keep', () => {
 describe('Undo', () => {
     test('puts the lines the run replaced back as one edit, marks it undone and tells the chat in its draft', async () => {
         const { editor, review, marked, offered, focused } = setup([run('r1', 2, 3, { before: ['was two'] })]);
-        await flush();
+        await settleAll();
         const sources: string[] = [];
         editor.onTextChange((change) => sources.push(change.source));
 
         review.undo('r1');
-        await flush();
+        await settleAll();
 
         expect(editor.getText()).toBe(DISK.replace('two\nthree', 'was two'));
         expect(sources).toEqual(['command']);
@@ -236,18 +222,18 @@ describe('Undo', () => {
 
     test('puts back lines the agent removed', async () => {
         const { editor, review } = setup([run('r1', 4, 3, { before: ['gone one', 'gone two'] })]);
-        await flush();
+        await settleAll();
         review.undo('r1');
-        await flush();
+        await settleAll();
         expect(editor.getText()).toBe(DISK.replace('four', 'gone one\ngone two\nfour'));
     });
 
     test('a run without the lines it replaced offers Comment only', async () => {
         const { editor, review, offered, marked } = setup([run('r1', 2, 3, { before: undefined })]);
-        await flush();
+        await settleAll();
         expect(review.store.getState().items[0]!.undoable).toBe(false);
         review.undo('r1');
-        await flush();
+        await settleAll();
         expect(editor.getText()).toBe(DISK);
         expect(marked).toEqual([]);
         expect(offered).toEqual([]);
@@ -255,17 +241,38 @@ describe('Undo', () => {
 
     test('a run an edit cut through cannot be put back', async () => {
         const { editor, review, timers } = setup([run('r1', 2, 5)]);
-        await flush();
+        await settleAll();
         editor.type(DISK.replace('three\n', 'three\nTYPED\n'));
         timers.advance(200);
         expect(review.store.getState().items[0]).toMatchObject({ undoable: false, run: { id: 'r1' } });
     });
 
+    test('right after typing, puts the lines back where the text has them now', async () => {
+        const { editor, review, offered } = setup([run('r1', 3, 4, { before: ['was three'] }), run('r2', 7, 6, { before: ['gone'] })]);
+        await settleAll();
+        editor.type(`top\n${DISK}`);
+        review.undoAll();
+        await settleAll();
+        expect(editor.getText()).toBe('top\none\ntwo\nwas three\nfive\nsix\ngone\nseven\neight\n');
+        expect(offered[0]?.text).toContain('src/score.ts:4-5');
+    });
+
+    test('leaves a change alone that was typed in since it was drawn', async () => {
+        const { editor, review, marked } = setup([run('r1', 2, 3)]);
+        await settleAll();
+        const typed = DISK.replace('three', 'three!');
+        editor.type(typed);
+        review.undo('r1');
+        await settleAll();
+        expect(editor.getText()).toBe(typed);
+        expect(marked).toEqual([]);
+    });
+
     test('a chat that is gone gets no line', async () => {
         const { review, offered, marked } = setup([run('r1', 2, 3)], 'review', []);
-        await flush();
+        await settleAll();
         review.undo('r1');
-        await flush();
+        await settleAll();
         expect(marked).toHaveLength(1);
         expect(offered).toEqual([]);
     });
@@ -281,12 +288,12 @@ describe('Undo', () => {
             'review',
             ['chat-a', 'chat-b']
         );
-        await flush();
+        await settleAll();
         const sources: string[] = [];
         editor.onTextChange((change) => sources.push(change.source));
 
         review.undoAll();
-        await flush();
+        await settleAll();
 
         expect(editor.getText()).toBe('one\nwas two\nwas four\nfive\nwas six\nseven\neight\n');
         expect(sources).toEqual(['command']);
@@ -295,14 +302,13 @@ describe('Undo', () => {
             { chatId: 'chat-a', text: 'I reverted your changes in src/score.ts:2-3, src/score.ts:4.\n\n' },
             { chatId: 'chat-b', text: 'I reverted your change in src/score.ts:6.\n\n' }
         ]);
-        expect(revertNote(['a.ts:1'])).toBe('I reverted your change in a.ts:1.');
     });
 });
 
 describe('Comment', () => {
     test('goes to the chat draft with the file, the lines and the code, and brings the chat into view', async () => {
         const { review, offered, focused } = setup([run('r1', 2, 3)]);
-        await flush();
+        await settleAll();
         review.openComment('r1');
         review.setComment('  use a smaller number ');
         review.submitComment();
@@ -314,7 +320,7 @@ describe('Comment', () => {
 
     test('the card is a row of its own under the last line of the change, and gone with the comment', async () => {
         const { editor, review } = setup([run('r1', 2, 3)]);
-        await flush();
+        await settleAll();
         review.openComment('r1');
         expect((editor.widgetsByOwner.get('review') ?? []).map((row) => [row.id, row.line, row.placement])).toEqual([
             ['r1', 1, 'above'],
@@ -326,7 +332,7 @@ describe('Comment', () => {
 
     test('an empty comment goes nowhere', async () => {
         const { review, offered } = setup([run('r1', 2, 3)]);
-        await flush();
+        await settleAll();
         review.openComment('r1');
         review.submitComment();
         expect(offered).toEqual([]);
@@ -337,20 +343,39 @@ describe('Comment', () => {
 describe('stepping through the changes', () => {
     test('goes to the next change after the caret and wraps, and back to the one before it', async () => {
         const { editor, review } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         review.step(1);
         expect(editor.revealedLine).toBe(2);
-        editor.setCaret({ line: 1, character: 0 });
         review.step(1);
         expect(editor.revealedLine).toBe(6);
-        editor.setCaret({ line: 5, character: 0 });
         review.step(1);
         expect(editor.revealedLine).toBe(2);
-        // Revealing a line puts the caret there, which the fake leaves to the test.
-        editor.setCaret({ line: 1, character: 0 });
         review.step(-1);
         expect(editor.revealedLine).toBe(6);
         expect(review.store.getState().current).toBe(1);
+    });
+
+    test('visits both changes that start on one line', async () => {
+        const { review } = setup([run('r1', 2, 2), run('r2', 5, 4), run('r3', 5, 5), run('r4', 7, 7)]);
+        await settleAll();
+        const visited: Array<number | null> = [];
+        for (let i = 0; i < 5; i++) {
+            review.step(1);
+            visited.push(review.store.getState().current);
+        }
+        expect(visited).toEqual([0, 1, 2, 3, 0]);
+    });
+
+    test('wraps from a removal at the end of a file that has no last newline', async () => {
+        const { editor, review } = setup([run('r1', 2, 2), run('r2', 9, 8)], 'review', ['chat-a'], undefined, DISK.trimEnd());
+        await settleAll();
+        expect(review.store.getState().items).toHaveLength(2);
+        editor.setCaret({ line: 4, character: 0 });
+        review.step(1);
+        expect(review.store.getState().current).toBe(1);
+        editor.setCaret({ line: 7, character: 0 });
+        review.step(1);
+        expect(review.store.getState().current).toBe(0);
     });
 
     test('the editor knows its review for the commands', async () => {
@@ -369,7 +394,7 @@ describe('two editors on one file', () => {
 
     test('Keep in one takes the row out of the other at once, before the machine has answered', async () => {
         const { first, second, shared } = pair([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         let answer: () => void = () => undefined;
         shared.holdMark.gate = new Promise<void>((resolve) => (answer = resolve));
 
@@ -380,16 +405,16 @@ describe('two editors on one file', () => {
         expect(shared.marked).toEqual([]);
 
         answer();
-        await flush();
+        await settleAll();
         expect(shared.marked).toEqual([{ ids: ['r1'], state: 'kept' }]);
         expect(second.review.store.getState().items.map((item) => item.run.id)).toEqual(['r2']);
     });
 
     test('Undo in one puts the lines back there and takes the change out of the other', async () => {
         const { first, second, shared } = pair([run('r1', 2, 3, { before: ['was two'] })]);
-        await flush();
+        await settleAll();
         first.review.undo('r1');
-        await flush();
+        await settleAll();
         expect(first.editor.getText()).toBe(DISK.replace('two\nthree', 'was two'));
         expect(second.review.store.getState().items).toEqual([]);
         expect(shared.marked).toEqual([{ ids: ['r1'], state: 'undone' }]);
@@ -397,17 +422,17 @@ describe('two editors on one file', () => {
 
     test('a refusal brings the row back in both', async () => {
         const { first, second } = pair([run('r1', 2, 3)]);
-        await flush();
+        await settleAll();
         first.failMark.value = true;
         first.review.keep('r1');
-        await flush();
+        await settleAll();
         expect(rowIds(first.editor)).toEqual(['r1']);
         expect(rowIds(second.editor)).toEqual(['r1']);
     });
 
     test('an editor that is gone no longer hears the others', async () => {
         const { first, second, shared } = pair([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
+        await settleAll();
         expect(rowIds(first.editor)).toEqual(['r1', 'r2']);
         expect(rowIds(second.editor)).toEqual(['r1', 'r2']);
         expect(actionLines(second.editor)).toEqual([
@@ -430,7 +455,7 @@ describe('two editors on one file', () => {
             expect(actionLines(second.editor)).toEqual([]);
         } finally {
             answer();
-            await flush();
+            await settleAll();
             first.review.dispose();
             first.changes.dispose();
         }
@@ -451,7 +476,7 @@ describe('hiding the lines no change is near', () => {
     test('folds everything but the changes and three lines around them while it is on, and puts back the folds from before when it goes off', async () => {
         const { editor, review, changes } = setup([run('r1', 18, 19)], 'review', ['chat-a'], undefined, LONG);
         editor.setFolds(AFTER_REVIEW);
-        await flush();
+        await settleAll();
         expect(editor.getFolds()).toEqual(AFTER_REVIEW);
 
         useReviewFocus.getState().setOnlyChanges(true);
@@ -469,11 +494,11 @@ describe('hiding the lines no change is near', () => {
     test('hides them as soon as the changes are drawn when the choice was made before, and shows every line again when the last change is answered', async () => {
         useReviewFocus.getState().setOnlyChanges(true);
         const { editor, review, changes } = setup([run('r1', 18, 19)], 'review', ['chat-a'], undefined, LONG);
-        await flush();
+        await settleAll();
         expect(editor.getFolds().custom).toHaveLength(2);
 
         review.keep('r1');
-        await flush();
+        await settleAll();
         expect(editor.getFolds().custom).toEqual([]);
         review.dispose();
         changes.dispose();
@@ -482,7 +507,7 @@ describe('hiding the lines no change is near', () => {
     test('leaves the folds of a person alone while the choice is off, and gives them back when the review goes', async () => {
         const { editor, review, changes } = setup([run('r1', 18, 19)], 'review', ['chat-a'], undefined, LONG);
         editor.setFolds(AFTER_REVIEW);
-        await flush();
+        await settleAll();
         expect(editor.getFolds()).toEqual(AFTER_REVIEW);
 
         useReviewFocus.getState().setOnlyChanges(true);

@@ -1,24 +1,12 @@
+import type { Camera, Rect } from '@/canvas-model/math';
 import { GROUP_HEADER_PX } from '@/state/canvas-model';
 
 // The browser toolbar sits under the frame's header, both above the page.
 export const TOOLBAR_PX = 37;
 const NODE_BORDER_PX = 1;
 
-interface NodeBox {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-interface Camera {
-    x: number;
-    y: number;
-    zoom: number;
-}
-
 /* Where the parking layer puts a page of a node on a canvas, against the cell it stands in. */
-export interface PagePlace {
+interface PagePlace {
     /* The page's corner in the node, in canvas units, which the holes for nodes on top are measured from. */
     pageLeft: number;
 
@@ -39,7 +27,7 @@ export interface PagePlace {
  * The page leaves the node's border and the bars above it uncovered, and only the host is scaled by the
  * camera, so the page's own size never depends on the zoom.
  */
-export function canvasPagePlace(node: NodeBox, camera: Camera): PagePlace {
+export function canvasPagePlace(node: Rect, camera: Camera): PagePlace {
     const pageLeft = node.x + NODE_BORDER_PX;
     const pageTop = node.y + NODE_BORDER_PX + GROUP_HEADER_PX + TOOLBAR_PX;
 

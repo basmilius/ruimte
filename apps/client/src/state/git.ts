@@ -55,7 +55,7 @@ interface GitStore {
 
 /*
  * The git panel's own state. It is machine state like the tabs beside it: it travels with the
- * project's local file (`project/panels-port.ts`) and never with the canvas.
+ * project's local file (`clients/project/panels-port.ts`) and never with the canvas.
  */
 export const useGit = create<GitStore>((set, get) => ({
     scope: DEFAULT_SCOPE,

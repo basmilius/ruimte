@@ -1,11 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectSummary } from '@ruimte/contracts';
 import type { DesktopBridge } from '@/desktop/bridge';
-import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
-import type { Workspace } from '@/workspace/connections';
-import { useWindow } from '@/workspace/window';
 import { machineBridge } from '../../testing/machine-bridge';
+import { showProject } from '../../testing/show-project';
 import {
     dragsWindow,
     keptTabs,
@@ -162,20 +159,6 @@ describe('moving and keeping tabs', () => {
     });
 });
 
-function summary(projectId: string, scratch = false): ProjectSummary {
-    return { projectId, name: projectId, ...(scratch ? { scratch: true } : {}) } as ProjectSummary;
-}
-
-function show(projectId: string | null, scratch = false): void {
-    if (projectId === null) {
-        useWindow.setState({ content: { kind: 'start' } });
-        useProject.setState({ current: null, currentEndpointId: null });
-        return;
-    }
-    useWindow.setState({ content: { kind: 'workspace', workspace: {} as Workspace } });
-    useProject.setState({ current: summary(projectId, scratch), currentEndpointId: 'local' });
-}
-
 function fakeShell(refuse: string[] = []): TabsShell & { held: string[][]; show(key: string): void; take(key: string): void; release(key: string): void } {
     const held: string[][] = [];
     let onShow: ((key: string) => void) | null = null;
@@ -226,7 +209,7 @@ describe('following the window', () => {
         delete scope.window;
         stop?.();
         stop = null;
-        show(null);
+        showProject(null);
         useSettings.setState({ projectNavigation: previousNavigation });
     });
 
@@ -267,22 +250,22 @@ describe('following the window', () => {
             switches: { busy: () => true, subscribe: () => () => undefined }
         });
 
-        show('a');
+        showProject('a');
         shell.take('local:c');
         shell.release('local:c');
-        show('a');
-        show('c');
+        showProject('a');
+        showProject('c');
 
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:a']);
     });
 
     test('adds every project the window opens and keeps them through the Chats project', async () => {
         await start();
-        show('a');
-        show('b');
-        show('chats', true);
+        showProject('a');
+        showProject('b');
+        showProject('chats', true);
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a', 'local:b'], null));
-        show('a');
+        showProject('a');
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a', 'local:b'], 'local:a'));
     });
 
@@ -290,10 +273,10 @@ describe('following the window', () => {
         const place = memoryPlace('["local:a","local:b"]');
         await start(place);
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a', 'local:b'], null));
-        show('b');
+        showProject('b');
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a', 'local:b'], 'local:b'));
         expect(place.written).toEqual([]);
-        show('c');
+        showProject('c');
         expect(place.written).toEqual(['["local:a","local:b","local:c"]']);
     });
 
@@ -324,7 +307,7 @@ describe('following the window', () => {
             open: () => undefined,
             switches: { busy: () => false, subscribe: () => () => undefined }
         });
-        show('a');
+        showProject('a');
         expect(useWindowTabs.getState().tabs).toEqual(NO_TABS);
         useSettings.setState({ projectNavigation: 'tabs' });
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a'], 'local:a'));
@@ -335,7 +318,7 @@ describe('following the window', () => {
     test('tells the shell the tabs it keeps and lets go of one another window keeps', async () => {
         const shell = fakeShell(['local:b']);
         await start(memoryPlace('["local:a","local:b"]'), shell);
-        show('a');
+        showProject('a');
         await Promise.resolve();
         await Promise.resolve();
         expect(shell.held[0]).toEqual(['local:a', 'local:b']);
@@ -344,7 +327,7 @@ describe('following the window', () => {
 
     test('shows a tab the shell asks for, and takes in one dropped from another window', async () => {
         const { shell, opened } = await start();
-        show('a');
+        showProject('a');
         shell.show('local:a');
         shell.take('local:c');
         expect(opened).toEqual(['local:a', 'local:c']);
@@ -353,34 +336,34 @@ describe('following the window', () => {
 
     test('a tab that left while the window still shows it stays gone until the window moves on', async () => {
         const { setSwitching } = await start();
-        show('a');
-        show('b');
+        showProject('a');
+        showProject('b');
         setSwitching(true);
         dropWindowTab('local:b');
-        show('b');
+        showProject('b');
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a'], null));
-        show('a');
+        showProject('a');
         setSwitching(false);
-        show('b');
+        showProject('b');
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:a', 'local:b']);
     });
 
     test('a tab dragged in and straight out again stays gone while the window is still on its way to it', async () => {
         const { shell, setSwitching } = await start();
-        show('a');
+        showProject('a');
         setSwitching(true);
         shell.take('local:c');
         shell.release('local:c');
-        show('c');
+        showProject('c');
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:a']);
-        show('a');
+        showProject('a');
         setSwitching(false);
         expect(useWindowTabs.getState().tabs).toEqual(tabs(['local:a'], 'local:a'));
     });
 
     test('a tab dragged in and out again goes, and what was in front comes back', async () => {
         const { shell, opened } = await start();
-        show('a');
+        showProject('a');
         shell.take('local:c');
         shell.release('local:c');
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:a']);

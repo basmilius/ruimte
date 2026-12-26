@@ -12,7 +12,6 @@ public enum PhantomSnapshot {
         public var scale: CGFloat = 2
         /// Seconds since the state began; nil takes a moment that shows the state well.
         public var time: Double?
-        public var working = WorkingStyle.dots
         public var scrollDirection = ScrollDirection.down
         public var reduceMotion = false
 
@@ -23,7 +22,7 @@ public enum PhantomSnapshot {
 
     static func defaultTime(_ state: PhantomState) -> Double {
         switch state {
-        case .click, .tap:
+        case .click:
             return 0.22
         case .type:
             return 1
@@ -92,7 +91,7 @@ public enum PhantomSnapshot {
         PhantomState.allCases.first { PhantomLook.of($0).form == form } ?? .idle
     }
 
-    /// Room on every side for the ring of a tap and for the signs beside the arrow.
+    /// Room on every side for the ring of a click and for the signs beside the arrow.
     static func hotspot(in size: CGSize) -> CGPoint {
         CGPoint(x: size.width / 2 - 14, y: size.height / 2 - 12)
     }
@@ -100,7 +99,6 @@ public enum PhantomSnapshot {
     static func cursor(_ state: PhantomState, at hotspot: CGPoint, options: Options, effects: Bool = true) -> CALayer {
         let cursor = PhantomCursor()
         var scene = PhantomScene()
-        scene.working = options.working
         scene.scrollDirection = options.scrollDirection
         scene.effects = effects
         cursor.show(state, scene: scene, motion: FrozenMotion(time: options.time ?? defaultTime(state), reduceMotion: options.reduceMotion), animated: false)

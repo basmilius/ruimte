@@ -155,7 +155,7 @@ final class Overlay {
         takeover.reset()
         config = OverlayConfig.load(from: configPath)
         let anchor = globalPoint ?? cursorGlobalPoint ?? SyntheticInput.currentPointer()
-        guard let target = Geometry.screen(containingGlobal: anchor) ?? NSScreen.main else {
+        guard let target = Geometry.screen(containingGlobal: anchor) else {
             return
         }
         if window == nil {
@@ -189,9 +189,7 @@ final class Overlay {
     func operating(in frame: CGRect?, pid: pid_t) {
         operatedFrame = frame
         operatedPid = pid
-        let target = frame.flatMap {
-            WindowStack.cursorTarget(pid: pid, frame: $0, in: WindowCapture.stack(includingOtherSpaces: true))
-        }
+        let target = frame.flatMap { WindowCapture.window(pid: pid, frame: $0) }
         cursorWindowID = target?.id
         placeCursor(above: target)
     }
@@ -596,6 +594,9 @@ final class Overlay {
         background = nil
         operatedPid = nil
         activationGrace = 0
+        personsApp = nil
+        keepFrontUntil = nil
+        activationNote = nil
         operatedFrame = nil
         cursorWindowID = nil
         menu.hide()

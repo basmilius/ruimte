@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { supportsRecursive, type DirectoryWatcher } from '@adecore/agents';
 import type { FsChangedEvent } from '@ruimte/contracts';
 import { SharedWatch } from '../disk/shared-watch.ts';
+import { waitFor } from '../sessions/test-helpers.ts';
 import { FolderWatcher } from './watch.ts';
 
 // FSEvents on a loaded runner can take seconds, and a pass still ends the moment the change lands.
@@ -43,13 +44,7 @@ test(
         const watched = supportsRecursive(process.platform) ? root : join(root, 'src');
         await watcher.watch('client-1', watched);
         await writeFile(join(root, 'src', 'a.ts'), 'one');
-        const deadline = Date.now() + DEADLINE_MS;
-        while (!changes.some((change) => change.paths.includes(join(root, 'src')))) {
-            if (Date.now() > deadline) {
-                throw new Error('No fs.changed naming src arrived');
-            }
-            await Bun.sleep(25);
-        }
+        await waitFor(() => changes.some((change) => change.paths.includes(join(root, 'src'))), 'an fs.changed naming src', DEADLINE_MS);
         expect(changes.every((change) => change.root === watched)).toBe(true);
     },
     DEADLINE_MS + 5_000
@@ -68,13 +63,7 @@ test(
             // Where a tree is one watcher this rides on the outer one, so it has no stream of its own to wait for.
             inner = shared.watch(join(root, 'src'), { recursive: supportsRecursive(process.platform) }, (_event, filename) => names.push(filename));
             await writeFile(join(root, 'src', 'b.ts'), 'two');
-            const deadline = Date.now() + DEADLINE_MS;
-            while (!names.includes('b.ts')) {
-                if (Date.now() > deadline) {
-                    throw new Error('No change naming b.ts arrived');
-                }
-                await Bun.sleep(25);
-            }
+            await waitFor(() => names.includes('b.ts'), 'a change naming b.ts', DEADLINE_MS);
         } finally {
             inner?.close();
             outer.detachAll('client-2');

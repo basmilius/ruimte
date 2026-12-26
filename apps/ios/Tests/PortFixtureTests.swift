@@ -9,27 +9,20 @@ import XCTest
 /// writes by calling the TypeScript rule on every case. A rule that moves there fails `check:swift` until the fixture is
 /// written again, and fails here until this copy reads the new answer.
 final class PortFixtureTests: XCTestCase {
-    private func fixture() throws -> JSONValue {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ports", withExtension: "json"))
-        return try JSONValue.decode(Data(contentsOf: url))
-    }
-
     private func cases(_ name: String) throws -> [JSONValue] {
-        try XCTUnwrap(try fixture()[name]?.arrayValue, name)
+        try XCTUnwrap(try jsonFixture("ports")[name]?.arrayValue, name)
     }
 
     private func string(_ value: JSONValue, _ key: String) throws -> String {
         try XCTUnwrap(value[key]?.stringValue, key)
     }
 
-    private func optionalString(_ value: JSONValue, _ key: String) -> String? { value[key]?.stringValue }
-
     func testNodeTitleCutsAPromptAsTheDesktopDoes() throws {
         let all = try cases("nodeTitle")
         XCTAssertGreaterThan(all.count, 30)
         for entry in all {
             let prompt = try string(entry, "prompt")
-            XCTAssertEqual(NodeTitle.derive(prompt), optionalString(entry, "title"), prompt)
+            XCTAssertEqual(NodeTitle.derive(prompt), entry["title"]?.stringValue, prompt)
         }
     }
 
@@ -78,7 +71,7 @@ final class PortFixtureTests: XCTestCase {
             let kind = try XCTUnwrap(LaunchConfigKind(rawValue: try string(launch, "kind")))
             let members = launch["launches"]?.arrayValue?.compactMap(\.stringValue)
             let gap = LaunchEditing.gap(kind: kind, command: launch["command"]?.stringValue, members: members)
-            XCTAssertEqual(gap.map { "\($0)" }, optionalString(entry, "gap"), "\(launch)")
+            XCTAssertEqual(gap.map { "\($0)" }, entry["gap"]?.stringValue, "\(launch)")
         }
     }
 
@@ -141,7 +134,7 @@ final class PortFixtureTests: XCTestCase {
     }
 
     func testTheSidebarListsAndNamesViewsAsTheDesktopDoes() throws {
-        let sidebar = try XCTUnwrap(fixture()["sidebar"])
+        let sidebar = try XCTUnwrap(jsonFixture("ports")["sidebar"])
         let shared = Set(try XCTUnwrap(sidebar["shared"]?.arrayValue).compactMap(\.stringValue))
         var sources = ProjectMarkSources()
         sources.shared = shared

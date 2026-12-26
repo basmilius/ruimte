@@ -9,8 +9,9 @@ import { PLAN_LIMITS, PlanSchema, type Plan, type PlanActor, type PlanMeta, type
 import { homeFolder } from '@ruimte/service/home';
 import { z } from 'zod';
 import { ClientSinks } from '../client-sinks.ts';
+import { errorText } from '../error-text.ts';
 import { countUsage } from '../stats/usage-stats.ts';
-import type { SessionEvent, SessionSink } from '../wire.ts';
+import type { SessionSink } from '../wire.ts';
 
 const SUFFIX = '.plans.json';
 
@@ -26,8 +27,6 @@ function isPlanFileName(name: string): boolean {
 
 interface PlanStoreOptions {
     now?: () => number;
-    /* Mints the ids of plans and of items that come without one. */
-    mintId?: () => string;
 }
 
 interface PlanCreateInput {
@@ -45,7 +44,6 @@ interface PlanCreateInput {
 export class PlanStore implements ChatSidecar {
     readonly dir: string;
     private readonly now: () => number;
-    private readonly mintId: () => string;
     // A person's click and an agent's tool run after each other per chat; two chats never wait on each other.
     private readonly writes = new KeyedSerializer();
     private readonly sinks = new ClientSinks();
@@ -53,7 +51,6 @@ export class PlanStore implements ChatSidecar {
     constructor(home: string, options: PlanStoreOptions = {}) {
         this.dir = homeFolder(home, 'chats');
         this.now = options.now ?? Date.now;
-        this.mintId = options.mintId ?? randomItemId;
     }
 
     owns(name: string): boolean {
@@ -67,7 +64,7 @@ export class PlanStore implements ChatSidecar {
 
     /* The plans of one chat, oldest first, after any write that is still on its way. */
     read(chatId: string): Promise<Plan[]> {
-        return this.inChain(chatId, () => this.readFile(chatId));
+        return this.writes.run(chatId, () => this.readFile(chatId));
     }
 
     /* Plans per chat, read from disk so a chat nobody loaded since the start is there too; without ids every chat that has one. */
@@ -76,7 +73,7 @@ export class PlanStore implements ChatSidecar {
         const result: PlanOfChat[] = [];
         for (const chatId of ids) {
             const plans = await this.read(chatId).catch((e: unknown) => {
-                console.error(`The plans of chat ${chatId} could not be read:`, e instanceof Error ? e.message : e);
+                console.error(`The plans of chat ${chatId} could not be read: ${errorText(e)}`);
                 return [];
             });
             result.push(...plans.map((plan) => ({ chatId, plan })));
@@ -86,38 +83,38 @@ export class PlanStore implements ChatSidecar {
 
     /* A new plan from an agent's draft, last in the chat's list and so the one a tool without `plan` works on. */
     create(chatId: string, input: PlanCreateInput): Promise<PlanApplied | PlanRefusal> {
-        return this.inChain(chatId, async () => {
+        return this.writes.run(chatId, async () => {
             const plans = await this.readFile(chatId);
             if (plans.length >= PLAN_LIMITS.plansPerChat) {
                 return refuse('too-many-plans', `This chat already keeps ${PLAN_LIMITS.plansPerChat} plans, which is all a chat may keep; delete one first`);
             }
             const taken = new Set(plans.map((plan) => plan.id));
-            let id = `plan-${this.mintId().slice(0, 4)}`;
+            let id = `plan-${randomItemId().slice(0, 4)}`;
             while (taken.has(id)) {
-                id = `plan-${this.mintId().slice(0, 6)}`;
+                id = `plan-${randomItemId().slice(0, 6)}`;
             }
-            const created = createPlan(input.draft, { id, now: this.isoNow(), mintId: this.mintId, ...(input.meta ? { meta: input.meta } : {}) });
+            const created = createPlan(input.draft, { id, now: this.isoNow(), mintId: randomItemId, ...(input.meta ? { meta: input.meta } : {}) });
             if (!created.ok || input.dryRun === true) {
                 return created;
             }
             await this.writeFile(chatId, [...plans, created.plan]);
             countUsage('plans.created');
             // The plan first, so a client that moves its panel to the new plan already holds it.
-            this.broadcast({ event: 'plan.changed', payload: { chatId, plan: created.plan } });
-            this.broadcast({ event: 'plan.created', payload: { chatId, planId: created.plan.id } });
+            this.sinks.emit({ event: 'plan.changed', payload: { chatId, plan: created.plan } });
+            this.sinks.emit({ event: 'plan.created', payload: { chatId, planId: created.plan.id } });
             return created;
         });
     }
 
     /* Operations of one actor on one plan, all or nothing on its latest rev; without a plan id the newest plan. */
     apply(chatId: string, planId: string | undefined, ops: readonly PlanOp[], actor: PlanActor): Promise<PlanApplied | PlanRefusal> {
-        return this.inChain(chatId, async () => {
+        return this.writes.run(chatId, async () => {
             const plans = await this.readFile(chatId);
             const plan = planId === undefined ? plans.at(-1) : plans.find((candidate) => candidate.id === planId);
             if (!plan) {
                 return missing(planId);
             }
-            const applied = applyPlanOps(plan, ops, { actor, now: this.isoNow(), mintId: this.mintId });
+            const applied = applyPlanOps(plan, ops, { actor, now: this.isoNow(), mintId: randomItemId });
             if (!applied.ok) {
                 return applied;
             }
@@ -125,13 +122,13 @@ export class PlanStore implements ChatSidecar {
                 chatId,
                 plans.map((candidate) => (candidate.id === plan.id ? applied.plan : candidate))
             );
-            this.broadcast({ event: 'plan.changed', payload: { chatId, plan: applied.plan } });
+            this.sinks.emit({ event: 'plan.changed', payload: { chatId, plan: applied.plan } });
             return applied;
         });
     }
 
     delete(chatId: string, planId: string, actor: PlanActor): Promise<{ ok: true; plan: Plan } | PlanRefusal> {
-        return this.inChain(chatId, async () => {
+        return this.writes.run(chatId, async () => {
             const plans = await this.readFile(chatId);
             const plan = plans.find((candidate) => candidate.id === planId);
             if (!plan) {
@@ -145,18 +142,18 @@ export class PlanStore implements ChatSidecar {
                 chatId,
                 plans.filter((candidate) => candidate !== plan)
             );
-            this.broadcast({ event: 'plan.removed', payload: { chatId, planId } });
+            this.sinks.emit({ event: 'plan.removed', payload: { chatId, planId } });
             return { ok: true as const, plan };
         });
     }
 
     /* The plans go with the chat. A file that no longer parses goes too, since nothing could ever show it again. */
     removeChat(chatId: string): Promise<void> {
-        return this.inChain(chatId, async () => {
+        return this.writes.run(chatId, async () => {
             const plans = await this.readFile(chatId).catch(() => []);
             await rm(join(this.dir, planFileName(chatId)), { force: true });
             for (const plan of plans) {
-                this.broadcast({ event: 'plan.removed', payload: { chatId, planId: plan.id } });
+                this.sinks.emit({ event: 'plan.removed', payload: { chatId, planId: plan.id } });
             }
         });
     }
@@ -167,10 +164,10 @@ export class PlanStore implements ChatSidecar {
         if (plans.length === 0) {
             return;
         }
-        await this.inChain(toChatId, async () => {
+        await this.writes.run(toChatId, async () => {
             await this.writeFile(toChatId, plans);
             for (const plan of plans) {
-                this.broadcast({ event: 'plan.changed', payload: { chatId: toChatId, plan } });
+                this.sinks.emit({ event: 'plan.changed', payload: { chatId: toChatId, plan } });
             }
         });
     }
@@ -225,16 +222,8 @@ export class PlanStore implements ChatSidecar {
         await writeAtomic(path, JSON.stringify({ version: 1, plans }));
     }
 
-    private inChain<T>(chatId: string, work: () => Promise<T>): Promise<T> {
-        return this.writes.run(chatId, work);
-    }
-
     private isoNow(): string {
         return new Date(this.now()).toISOString();
-    }
-
-    private broadcast(event: SessionEvent): void {
-        this.sinks.emit(event);
     }
 }
 

@@ -8,6 +8,7 @@ import { focusedCanvas } from '@/state/canvas';
 import { derivedCardId } from '@/surface/canvas/node-body';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../../testing/dom';
+import { buttonNamed } from '../../../testing/dom-helpers';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { claudeProvider } from '../../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
@@ -81,11 +82,7 @@ function card(label: string): HTMLElement | undefined {
 }
 
 function button(label: string, within: ParentNode = page.host): HTMLButtonElement | null {
-    return (
-        [...within.querySelectorAll<HTMLButtonElement>('button')].find(
-            (candidate) => candidate.getAttribute('aria-label') === label || candidate.textContent?.trim() === label
-        ) ?? null
-    );
+    return buttonNamed(label, within);
 }
 
 async function emit(item: ChatItem, seq: number): Promise<void> {

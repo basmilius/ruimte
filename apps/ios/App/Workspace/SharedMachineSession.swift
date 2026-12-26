@@ -12,12 +12,11 @@ final class SharedMachineSession {
     private(set) var failedAttempts = 0
     private(set) var problem: String?
     private(set) var route: LinkRoute?
-    /// When the link this phone had last went down; nil while it never had one this launch.
-    private(set) var lastConnectedAt: Date?
     private var lease: MachineLease?
     /// The pick of account each new link tells the machine, and again whenever the pick changes.
     @ObservationIgnored private lazy var preferences = LiveResource(
-        client: rpc, read: { [weak self] in
+        client: rpc,
+        read: { [weak self] in
             guard let self else { return }
             ChatPreferences.shared.send(to: rpc, machineID: machine.id)
         })
@@ -92,7 +91,6 @@ final class SharedMachineSession {
                 guard let self else { return }
                 linkEpoch += 1
                 if error != nil || !connected { failedAttempts += 1 }
-                if connected { lastConnectedAt = .now }
                 connected = false
                 route = nil
                 problem = error?.localizedDescription
@@ -207,13 +205,11 @@ final class SharedMachineSession {
         return model.connected && !model.loading && model.info != nil && model.error == nil
     }
 
-    func forgetChat(_ id: String) { removeChat(id) }
-
     private func discardIdleChats(except retainedID: String? = nil) {
         for (id, entry) in chats where entry.viewers == 0 && id != retainedID { removeChat(id) }
     }
 
-    private func removeChat(_ id: String) {
+    func removeChat(_ id: String) {
         guard let entry = chats.removeValue(forKey: id) else { return }
         entry.expiry?.cancel()
         entry.model.stop()

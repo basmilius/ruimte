@@ -36,7 +36,7 @@ interface ServerApiOptions {
     clock: ServerClock;
     send(message: ServerMessage): void;
     storage: KeyValues;
-    secrets: KeyValues;
+    secrets: Pick<KeyValues, 'get' | 'set'>;
     log: { info(message: string): void; error(message: string, error?: unknown): void };
 }
 
@@ -69,6 +69,11 @@ export function parseKeyValues(text: string): Record<string, unknown> | null {
     } catch {
         return null;
     }
+}
+
+/* Not `asError` of ADE CORE: the bundled runtimes name each module by its versioned path, so every bump would make them stale. */
+export function errorMessage(e: unknown): string {
+    return e instanceof Error ? e.message : String(e);
 }
 
 /* Only a key that was written: `constructor` or `__proto__` would otherwise answer with what every object has. */

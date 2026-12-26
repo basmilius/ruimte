@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { layoutOf } from '@adecore/diagram';
 import type { DiagramContent } from '@ruimte/contracts';
-import { paintDiagramSvg } from './export';
+import { useDocument } from '@/state/document';
+import { useProject } from '@/state/project';
+import { diagramJsonPath, paintDiagramSvg } from './export';
 
 describe('a picture of a diagram named in full', () => {
     const scope = globalThis as Record<string, unknown>;
@@ -38,5 +40,23 @@ describe('a picture of a diagram named in full', () => {
         expect(svg).not.toContain('window:');
         expect(svg).toContain('Answer');
         expect(paintDiagramSvg({ content, layout: layoutOf(content) })).toContain('window:var(--canvas-bg)');
+    });
+});
+
+describe('the file a diagram is kept in', () => {
+    beforeEach(() => {
+        useProject.setState({ current: { projectId: 'p1', folder: '/work/atlas' } as never });
+    });
+
+    afterEach(() => {
+        useProject.setState({ current: null });
+        useDocument.setState({ shared: [] });
+    });
+
+    test('is in the private folder until a person shares the diagram', () => {
+        useDocument.setState({ shared: ['d2'] });
+
+        expect(diagramJsonPath('d1')).toBe('/work/atlas/.ruimte/private/diagrams/d1.json');
+        expect(diagramJsonPath('d2')).toBe('/work/atlas/.ruimte/diagrams/d2.json');
     });
 });

@@ -1,7 +1,7 @@
 import { GIT_STATUS_MAX_FILES, type GitFile, type GitStatus } from '@ruimte/contracts';
 import { operationOf } from './conflict.ts';
 import { parseNumstat, type Numstat } from './diff.ts';
-import { LEAVE_NOTHING_OUT, leavingOut, readGit, repositoryRoot, verifyRev, type LeftOut } from './run.ts';
+import { gitDirsOf, LEAVE_NOTHING_OUT, leavingOut, readGit, verifyRev, type LeftOut } from './run.ts';
 import { untrackedNumstat } from './untracked-lines.ts';
 
 // A cold text count reads the whole file, so only the first untracked files get real counts.
@@ -150,25 +150,14 @@ export function baseSearchRefs(base: string | null): string[] {
     return ['refs/remotes/origin/HEAD', ...(base === null ? BASE_CANDIDATES.map((candidate) => candidate.ref) : [])];
 }
 
-const linkedCache = new Map<string, boolean>();
-
 /*
  * Whether the checkout is a linked worktree rather than the repository's main one: its own git folder
- * differs from the shared one. A submodule's do not, where a `.git` file alone would say yes. A root
- * stays what it is, so the answer is kept.
+ * differs from the shared one. A submodule's do not, where a `.git` file alone would say yes.
  */
 async function isLinkedWorktree(root: string): Promise<boolean> {
-    const cached = linkedCache.get(root);
-    if (cached !== undefined) {
-        return cached;
-    }
-    const printed = await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root);
-    const [own, common] = (printed ?? '').trim().split('\n');
-    const linked = own !== undefined && common !== undefined && own !== '' && own !== common;
-    if (printed !== null) {
-        linkedCache.set(root, linked);
-    }
-    return linked;
+    const dirs = await gitDirsOf(root);
+
+    return dirs !== null && dirs.own !== dirs.common;
 }
 
 /* The branch this repository's work is measured against, remembered per repository for a while. */
@@ -196,11 +185,6 @@ async function mergeBaseAgainst(cwd: string, base: string | null): Promise<strin
     return base === null ? null : (await readGit(['merge-base', base, 'HEAD'], cwd))?.trim() || null;
 }
 
-/* Where this branch left the base branch, which is what the base scope of a diff starts from. */
-export async function mergeBaseOf(cwd: string): Promise<string | null> {
-    return await mergeBaseAgainst(cwd, await resolveBase(cwd));
-}
-
 /*
  * The merge base the base scope starts from when a ref is named, such as the branch a worktree was
  * made from; a ref that no longer resolves falls back to the repository's base branch.
@@ -212,7 +196,7 @@ export async function mergeBaseWith(cwd: string, ref: string | undefined): Promi
             return named;
         }
     }
-    return await mergeBaseOf(cwd);
+    return await mergeBaseAgainst(cwd, await resolveBase(cwd));
 }
 
 /* Only for the tests, which make a repository per case and would otherwise read the one before it. */
@@ -232,24 +216,17 @@ function fileOf(entry: PorcelainEntry, state: GitFile['state'], status: string, 
     };
 }
 
-/*
- * What the git panel draws: the branch and how far it is from its upstream and from the base
- * branch, and every changed file in the group it belongs to. A file that is staged and changed
- * again since is in two groups, with the counts of that side in each, which is what makes staging
- * one half of a file's changes readable. Renames keep the path they came from.
- */
-export async function readStatus(cwd: string, now: number = Date.now()): Promise<GitStatus> {
-    const root = await repositoryRoot(cwd);
-    return root === null ? noRepository() : await readStatusAt(root, LEAVE_NOTHING_OUT, now);
-}
-
-export { repositoryRoot };
-
 /* What a folder outside any repository reads as. */
 export function noRepository(): GitStatus {
     return { ...EMPTY, files: [] };
 }
 
+/*
+ * What the git panel draws of the checkout at `root`: the branch and how far it is from its upstream and
+ * from the base branch, and every changed file in the group it belongs to. A file that is staged and changed
+ * again since is in two groups, with the counts of that side in each, which is what makes staging
+ * one half of a file's changes readable. Renames keep the path they came from.
+ */
 export async function readStatusAt(root: string, leftOut: LeftOut = LEAVE_NOTHING_OUT, now: number = Date.now()): Promise<GitStatus> {
     const porcelain = await readGit(['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all', ...leavingOut(await leftOut(root))], root);
     if (porcelain === null) {
@@ -319,7 +296,13 @@ export async function trackedFiles(root: string, now: number = Date.now()): Prom
         return cached.tracked;
     }
     const listed = await readGit(['ls-files', '-z'], root);
-    const tracked = listed === null ? 0 : listed.split('\0').filter((path) => path !== '').length;
+
+    // An index git could not read counts as small, so the checkout keeps its live status, and is asked about again.
+    if (listed === null) {
+        return 0;
+    }
+
+    const tracked = listed.split('\0').filter((path) => path !== '').length;
     trackedCache.set(root, { tracked, at: now });
     return tracked;
 }

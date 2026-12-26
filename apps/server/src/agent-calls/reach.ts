@@ -5,7 +5,7 @@ import { isWithin } from '@adecore/utils/path';
 import { realOrNull, realOrSelf } from '../disk/real-path.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import type { AgentHost } from './host.ts';
+import { locatedPlace, type AgentHost } from './host.ts';
 
 /* A project another project's agents may reach: in use on this machine, outside Recent. */
 export interface ReachableProject {
@@ -105,7 +105,7 @@ export async function reachedProject(
     projectId: string,
     name: string,
     withRecent: boolean
-): Promise<{ ownProjectId: string; target: ReachableProject; recent: boolean }> {
+): Promise<{ reach: ReachHost; ownProjectId: string; target: ReachableProject; recent: boolean }> {
     const { reach, own } = reachingFrom(host, caller, name);
     const others = (await reach.open()).filter((project) => project.projectId !== own.projectId);
     const recent = withRecent ? await reach.recent() : [];
@@ -116,11 +116,11 @@ export async function reachedProject(
     }
     const open = others.find((project) => project.projectId === projectId);
     if (open !== undefined) {
-        return { ownProjectId: own.projectId, target: open, recent: false };
+        return { reach, ownProjectId: own.projectId, target: open, recent: false };
     }
     const closed = recent.find((project) => project.projectId === projectId);
     if (closed !== undefined) {
-        return { ownProjectId: own.projectId, target: closed, recent: true };
+        return { reach, ownProjectId: own.projectId, target: closed, recent: true };
     }
 
     throw new ToolRefusal(
@@ -140,13 +140,7 @@ function reachingFrom(host: Pick<AgentHost, 'reach' | 'projects'>, caller: strin
         ]);
     }
 
-    const own = host.projects.locate(caller);
-
-    if (own === null) {
-        throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
-    }
-
-    return { reach: host.reach, own };
+    return { reach: host.reach, own: locatedPlace(host.projects, caller) };
 }
 
 /* A folder that `project_open` may open, as it really is on disk, and whether a project file is already in it. */

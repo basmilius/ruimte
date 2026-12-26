@@ -2,6 +2,7 @@ import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
 import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner, TextMenu } from '@adecore/ui';
 import {
+    RUIMTE_BUNDLE_IDS,
     secretLifetimesOf,
     secretPageUrl,
     type LaunchApproval,
@@ -15,7 +16,6 @@ import type { TFunction } from 'i18next';
 import { ExternalLink, Eye, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isRuimteApp } from '@/computer/ruimte-app';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { moveChatDialog } from '@/project/dialogs';
 import {
@@ -27,6 +27,7 @@ import {
     SECRET_DECLINE,
     SECRET_LIFETIME_ANSWER,
     tunnelProposalHeading,
+    waitingHeading,
     type RuimtePrompt
 } from '@/prompts/ruimte-prompts';
 import { startsGroup } from '@/state/launch-approvals';
@@ -42,7 +43,7 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
         return (
             <PromptCard
                 kind="waiting"
-                heading={data.request ? t(`waiting.${data.request.kind}`, { tool: data.request.toolName }) : t('waiting.heading')}
+                heading={waitingHeading(data.request)}
                 top={top}
                 busy={false}
                 notice={null}
@@ -106,7 +107,7 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
             <p className="text-sm text-text">{request.projectName === null ? t('computer.bodyNoProject', words) : t('computer.body', words)}</p>
             <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{request.app.bundleId}</TextMenu>
             <p className="text-xs text-text-muted">{t('computer.scope', { app: request.app.name })}</p>
-            {isRuimteApp(request.app.bundleId) && <p className="text-xs text-text-muted">{t('computer.ruimte')}</p>}
+            {RUIMTE_BUNDLE_IDS.has(request.app.bundleId) && <p className="text-xs text-text-muted">{t('computer.ruimte')}</p>}
         </PromptCard>
     );
 }
@@ -129,8 +130,8 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
     const page = request.url === undefined ? null : secretPageUrl(request.url);
     const words = { launch: request.launchName ?? '', variable: request.variable ?? '' };
 
-    const save = (event?: FormEvent): void => {
-        event?.preventDefault();
+    const save = (event: FormEvent): void => {
+        event.preventDefault();
 
         if (locked || !complete) {
             return;

@@ -17,22 +17,25 @@ export function formatRate(value: number | null): string {
     return value === null ? UNREADABLE : `${formatBytes(value)}/s`;
 }
 
-export { formatDuration };
-
 /* Read and written together, which is what the disk column and its sort mean. */
 export function diskOf(row: { diskRead: number | null; diskWrite: number | null }): number | null {
     return row.diskRead === null && row.diskWrite === null ? null : (row.diskRead ?? 0) + (row.diskWrite ?? 0);
 }
 
-/*
- * The fine series once it has a line to draw, the coarse day until then. The window is what the x axis
- * spans, so a fine series that has only just started fills from the right instead of stretching.
- */
-export function chartSeries(fine: readonly ProcessPoint[], coarse: readonly ProcessPoint[], fineIntervalMs = 2000, coarseIntervalMs = 300_000) {
-    return fine.length >= 2 ? { points: fine, windowMs: 300 * fineIntervalMs, fine: true } : { points: coarse, windowMs: 288 * coarseIntervalMs, fine: false };
+/* The fine series once it has two points, the coarse day until then. */
+export function chartSeries(fine: readonly ProcessPoint[], coarse: readonly ProcessPoint[]): readonly ProcessPoint[] {
+    return fine.length >= 2 ? fine : coarse;
 }
 
-const AGENT_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', copilot: 'Copilot', grok: 'Grok' };
+const AGENT_NAMES: Record<string, string> = {
+    claude: 'Claude Code',
+    'anthropic-claude-api': 'Claude API',
+    codex: 'Codex',
+    antigravity: 'Antigravity',
+    copilot: 'Copilot',
+    grok: 'Grok',
+    nanogpt: 'NanoGPT'
+};
 
 export function agentName(kind: string): string {
     return AGENT_NAMES[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
@@ -84,13 +87,13 @@ export function actionLabel(action: AlertAction): string {
     return i18next.t(`processes:action.${action}`);
 }
 
-export function groupTitle(group: ProcessGroup, titles: ReadonlyMap<string, string>): { title: string; known: boolean } {
+export function groupTitle(group: ProcessGroup, titles: ReadonlyMap<string, string>): string {
     // A session no node stands for, such as a launch, is named by the daemon.
     if (group.label !== undefined) {
-        return { title: group.label, known: true };
+        return group.label;
     }
     const title = group.nodeId === null ? undefined : titles.get(group.nodeId);
-    return title === undefined ? { title: i18next.t(`processes:group.${group.kind}`), known: group.nodeId === null } : { title, known: true };
+    return title ?? i18next.t(`processes:group.${group.kind}`);
 }
 
 export function alertPlacement(alert: ProcessAlert, groups: readonly ProcessGroup[]): string | null {

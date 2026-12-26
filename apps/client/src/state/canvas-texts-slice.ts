@@ -13,15 +13,15 @@ export function createCanvasTextsSlice(set: CanvasSet): Pick<CanvasState, 'addTe
             const text: TextElement = { id, x: snapToGrid(at.x), y: snapToGrid(at.y), text: '', size: 18 };
             set((s) => {
                 const texts = { ...s.texts, [id]: text };
-                return { texts, nodes: droppedIntoGroups({ ...s, texts }, [id]), selection: [id], editingTextId: id, ...remember(s) };
+                return { texts, nodes: droppedIntoGroups({ ...s, texts }, [id]), selection: [id], navigationId: null, editingTextId: id, ...remember(s) };
             });
             return id;
         },
         updateText(id, text) {
             patchText(id, { text }, false);
         },
-        styleText(id, patch, undoable = true) {
-            patchText(id, patch, undoable);
+        styleText(id, patch) {
+            patchText(id, patch, true);
         },
         resizeText(id, x, maxWidth, undoable = true) {
             patchText(id, { x, maxWidth }, undoable);

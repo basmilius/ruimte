@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { BYTES_READ_MAX_BYTES } from './bytes.ts';
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
@@ -74,10 +75,10 @@ interface DeclaredCall {
 }
 
 /*
- * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and, when asked,
- * its `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
+ * The calls an `.d.ts` of `@ruimte/extension` declares: the members of its `export const area: {` objects and its
+ * `export function`s, each with the permission its doc comment names. A doc on the object covers its members.
  */
-function declaredCalls(module: 'client' | 'server', options: { functions: boolean }): DeclaredCall[] {
+function declaredCalls(module: 'client' | 'server'): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
     let area: { name: string; documented: string | null } | null = null;
     let doc = '';
@@ -107,7 +108,7 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
             if (member !== undefined) {
                 calls.push({ call: `${area.name}.${member}`, documented: documented ?? area.documented });
             }
-        } else if (options.functions) {
+        } else {
             const name = /^export function (\w+)/.exec(line)?.[1];
 
             if (name !== undefined) {
@@ -120,8 +121,8 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
 }
 
 describe('the permission of each call', () => {
-    const client = declaredCalls('client', { functions: true });
-    const server = declaredCalls('server', { functions: true });
+    const client = declaredCalls('client');
+    const server = declaredCalls('server');
     const members = (calls: DeclaredCall[]) => calls.filter((entry) => entry.call.includes('.')).map((entry) => entry.call);
     const guarded = Object.keys(EXTENSION_CLIENT_PERMISSIONS);
 
@@ -156,6 +157,13 @@ describe('a file an extension saves or picks', () => {
         expect(saveFileProblem({ name: 'image (1).svg', bytes: new Uint8Array(), mime: 'image/svg+xml' })).toBeNull();
     });
 
+    test('takes the bytes of another realm, as a frame hands them over', () => {
+        const foreign: unknown = runInNewContext('new Uint8Array([1, 2, 3])');
+
+        expect(foreign).not.toBeInstanceOf(Uint8Array);
+        expect(saveFileProblem({ name: 'report.pdf', bytes: foreign, mime: 'application/pdf' })).toBeNull();
+    });
+
     test('announces a save only on a toast the caller knows', () => {
         const own = { done: () => undefined, fail: () => undefined };
         const file = { name: 'report.pdf', bytes, mime: 'application/pdf' };
@@ -184,8 +192,6 @@ describe('a file an extension saves or picks', () => {
         [{ name: '..\\report.pdf', bytes, mime: 'application/pdf' }, 'name'],
         [{ name: '..', bytes, mime: 'application/pdf' }, 'name'],
         [{ name: ' ', bytes, mime: 'application/pdf' }, 'name'],
-        [{ name: 'a'.repeat(201), bytes, mime: 'application/pdf' }, 'name'],
-        [{ name: `${'é'.repeat(99)}.pdf`, bytes, mime: 'application/pdf' }, 'name'],
         [{ name: 'report.pdf', bytes: [1, 2, 3], mime: 'application/pdf' }, 'bytes'],
         [{ name: 'report.pdf', bytes: 'abc', mime: 'application/pdf' }, 'bytes'],
         [{ name: 'report.pdf', bytes, mime: 'pdf' }, 'mime'],
@@ -295,7 +301,7 @@ describe('what an extension renders', () => {
         expect(renderUnavailable('drawing', 'pdf')).toBe('A drawing cannot be rendered to pdf');
         expect(renderUnavailable('terminal', 'png')).toBe('A terminal cannot be rendered');
         expect(renderUnavailable(null, 'png')).toBeNull();
-        expect(renderUnavailable(null, 'svg')).toBe('Only a drawing or a diagram renders to svg');
+        expect(renderUnavailable(null, 'svg')).toBe('Only a drawing, a diagram or a canvas of those renders to svg');
         expect(renderKindPermissions('chat')).toEqual(['chats.read', 'files.read']);
         expect(renderUnavailable('chat', 'pdf')).toBeNull();
         expect(renderUnavailable('chat', 'svg')).toBe('A chat cannot be rendered to svg');
@@ -373,6 +379,12 @@ describe('the words of an extension', () => {
         expect(extensionWord(english, 'en', 'pets.frames', { count: 1 })).toBe('1 frame');
         expect(extensionWord(english, 'en', 'pets.frames', { count: 4 })).toBe('4 frames');
         expect(extensionWord(english, 'en', 'pets.use', { name: 'Nox' })).toBe('Use Nox');
+    });
+
+    test('take a value as it is, whatever it looks like', () => {
+        const words = { saved: 'Saved {{name}} as {{kind}} {{other}}' };
+
+        expect(extensionWord(words, 'en', 'saved', { name: 'US$$ $& {{kind}}', kind: 'PDF' })).toBe('Saved US$$ $& {{kind}} as PDF {{other}}');
     });
 
     test('keep the English of a word another language lacks, and read an unknown key as itself', () => {

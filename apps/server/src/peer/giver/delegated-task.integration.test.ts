@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaul
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock, claudeStoppingOnResume, type FakeCli } from '@adecore/agents/testing';
-import type { ChatTurnItem } from '@ruimte/contracts';
+import { leadIdle } from '../../chat/lead-chat-test-helpers.ts';
 import { MachineHome } from '../../disk/machine-home.ts';
 import { BundleStore } from '../../git/bundles.ts';
 import { Checkpoints } from '../../git/checkpoints.ts';
@@ -11,7 +11,7 @@ import { Worktrees } from '../../git/worktrees.ts';
 import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, wakeTurns, type TestDaemon } from '../../testing/test-daemon.ts';
 import type { PeerLink, PeerPiece } from './peer-connection.ts';
 import { leadContent } from './test-helpers.ts';
 
@@ -230,21 +230,6 @@ function openLink(): InProcessLink {
     return opened;
 }
 
-function turnsOf(daemon: TestDaemon, chatId: string): ChatTurnItem[] {
-    return (daemon.chats.get(chatId)?.thread.list() ?? []).filter((item): item is ChatTurnItem => item.kind === 'turn');
-}
-
-function wakeTurns(daemon: TestDaemon): ChatTurnItem[] {
-    return turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined);
-}
-
-/* The lead with a finished turn behind it, idle, so a wake finds it. */
-async function leadIdle(daemon: TestDaemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: a.repo });
-    await daemon.chats.send('chat-lead', 'plan the work');
-    await daemon.until(() => turnsOf(daemon, 'chat-lead').some((turn) => turn.state === 'done'));
-}
-
 async function give(prompt = 'Say hi', title = 'Build it'): Promise<{ nodeId: string; taskId: string }> {
     await writeFile(join(a.repo, 'a.txt'), 'one, changed on A\n');
     const [line] = await invokeTool(daemonA, 'chat-lead', 'agent_start', { cli: 'claude', machine: 'Studio', task: title, prompt, worktree: true });
@@ -257,7 +242,7 @@ describe('a task given to another machine', () => {
     test('runs there on the checkout that was sent, comes back as a branch, and wakes the lead exactly once', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         openLink();
 
         const task = await give();
@@ -293,7 +278,7 @@ describe('a task given to another machine', () => {
     test('is failed with the last result and the wake goes out once when B comes back from a restart that its CLI does not survive', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         openLink();
 
         // `slow` keeps the first turn open on B, so the restart catches it in the middle.
@@ -322,7 +307,7 @@ describe('a task given to another machine', () => {
     test('stopping the lead stops the agent on B, which settles nothing and wakes nobody', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         const opened = openLink();
 
         const task = await give('slow');
@@ -341,7 +326,7 @@ describe('a task given to another machine', () => {
     test('a start whose answer was lost and that is stopped before it ran again still stops the agent on B once the link is back', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         const first = openLink();
         first.breakOn = { type: 'peer.taskStart', after: true };
 
@@ -367,7 +352,7 @@ describe('a task given to another machine', () => {
     test('leaving the account fails a task that waited to start and one that ran, wakes the lead once for each and leaves nothing owed to B', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         openLink();
         const running = await give('slow', 'Runs there');
         await daemonB.until(() => daemonB.chats.get(running.nodeId)?.info.activeTurnId != null);
@@ -401,7 +386,7 @@ describe('a task given to another machine', () => {
     test('a start B took while A still read its own checkout owes B nothing once A left its account', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         openLink();
         const reading = Promise.withResolvers<void>();
         const read = Promise.withResolvers<void>();
@@ -428,7 +413,7 @@ describe('a task given to another machine', () => {
     test('a link that goes while the work comes back leaves the task open, and the work is taken in before B hears it was', async () => {
         await bootB();
         await bootA();
-        await leadIdle(daemonA);
+        await leadIdle(daemonA, a.repo);
         const first = openLink();
         first.breakOn = { type: 'peer.bundleRead', after: false };
 

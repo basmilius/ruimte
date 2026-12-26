@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { fileExists } from '@adecore/utils/fs';
 import { PROJECT_DIR, type FsBrowseResult } from '@ruimte/contracts';
@@ -52,14 +52,14 @@ export function resolveBrowsePath(partialPath: string, cwd: string | undefined, 
     return isAbsolute(trimmed) ? resolve(trimmed) : resolve(cwd ?? home, trimmed);
 }
 
-export function browseTarget(partialPath: string, cwd: string | undefined, options: BrowseOptions = {}): { parentPath: string; prefix: string } {
+export function browseTarget(partialPath: string, cwd: string | undefined, options: BrowseOptions = {}): { parentPath: string; typedName: string } {
     const trimmed = partialPath.trim();
     const target = resolveBrowsePath(trimmed, cwd, options);
     const wholeDirectory = endsWithSeparator(trimmed) || trimmed === '~' || trimmed === '.' || trimmed === '..';
 
     return {
         parentPath: wholeDirectory ? target : dirname(target),
-        prefix: wholeDirectory ? '' : basename(target).toLowerCase()
+        typedName: wholeDirectory ? '' : basename(target)
     };
 }
 
@@ -68,19 +68,26 @@ export function browseTarget(partialPath: string, cwd: string | undefined, optio
  * otherwise the last segment filters its parent by prefix. Dot-folders and build output stay hidden
  * unless the prefix starts with a dot or the caller asks for them. Names alone decide, since this
  * answers a keystroke and has no time to ask git. A directory that cannot be read lists as empty,
- * and `exists` tells it apart from one that is not there.
+ * and `exists` tells it apart from one that is not there. A folder typed in full is listed when it is
+ * hidden or a link too, since a client offers to create a name that is not in the list.
  */
 export async function browseDirectories(partialPath: string, cwd: string | undefined, options: BrowseOptions = {}): Promise<FsBrowseResult> {
-    const { parentPath, prefix } = browseTarget(partialPath, cwd, options);
+    const { parentPath, typedName } = browseTarget(partialPath, cwd, options);
     let names: Array<{ name: string; isDirectory: boolean }>;
     try {
         names = (await readdir(parentPath, { withFileTypes: true })).map((entry) => ({ name: entry.name, isDirectory: entry.isDirectory() }));
     } catch {
         return { parentPath: trimTrailing(parentPath), entries: [], exists: await isDirectory(parentPath) };
     }
+    const prefix = typedName.toLowerCase();
     const showHidden = options.hidden === true || prefix.startsWith('.');
+    const typedInFull = names.some((entry) => entry.name === typedName) && (await isDirectory(join(parentPath, typedName)));
     const matches = names
-        .filter((entry) => entry.isDirectory && entry.name.toLowerCase().startsWith(prefix) && visible(entry.name, showHidden))
+        .filter((entry) =>
+            typedInFull && entry.name === typedName
+                ? visible(entry.name, true)
+                : entry.isDirectory && entry.name.toLowerCase().startsWith(prefix) && visible(entry.name, showHidden)
+        )
         .sort((a, b) => a.name.localeCompare(b.name));
     const entries = await Promise.all(
         matches.map(async (entry) => {
@@ -91,7 +98,7 @@ export async function browseDirectories(partialPath: string, cwd: string | undef
     return { parentPath: trimTrailing(parentPath), entries, exists: true };
 }
 
-/* A separator on the end says "list this", which the answer no longer means; the root keeps its. */
+/* A separator on the end says "list this", which the answer no longer means; a root keeps its, since `C:` alone is no full path. */
 function trimTrailing(path: string): string {
-    return path.endsWith(sep) && path.length > 1 ? path.slice(0, -1) : path;
+    return path.endsWith(sep) && path !== parse(path).root ? path.slice(0, -1) : path;
 }

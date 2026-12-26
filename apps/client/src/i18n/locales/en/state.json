@@ -25,6 +25,9 @@
         "downloading": "Downloading",
         "ready": "Ready to install"
     },
+    "releaseNotes": {
+        "missing": "Notes for version {{version}} are not available yet"
+    },
     "taskEdge": {
         "open": "task",
         "done": "done",

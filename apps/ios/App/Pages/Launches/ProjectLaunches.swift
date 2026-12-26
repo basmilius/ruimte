@@ -32,7 +32,17 @@ enum LaunchesText {
     private(set) var connected = false
     /// The launch cards of every project this phone has open; nil until the machine told them.
     private(set) var approvals: [LaunchApproval]?
-    var problem: String?
+    /// Why the launches could not be read, until a read works again.
+    private var readProblem: String?
+    private var actionProblem: String?
+    /// Why the last action failed, else why the launches could not be read.
+    var problem: String? {
+        get { actionProblem ?? readProblem }
+        set {
+            actionProblem = newValue
+            readProblem = nil
+        }
+    }
     var ask: LaunchAsk?
     // What changed while the link was down was pushed to nobody, so every link reads again.
     @ObservationIgnored private lazy var live = LiveResource(
@@ -50,6 +60,9 @@ enum LaunchesText {
         ],
         connection: { [weak self] available in self?.connected = available },
         read: { [weak self] in await self?.load() })
+    // A push from the list to a launch's output leaves one page before the next appears.
+    @ObservationIgnored private lazy var viewers = LiveHolds(
+        graceMilliseconds: 2_000, ended: { [weak self] in self?.stop() })
 
     init(client: any MachineRequesting, projectID: String, folder: String) {
         self.client = client
@@ -73,9 +86,17 @@ enum LaunchesText {
         (approvals ?? []).filter { $0.projectId == projectID && $0.chatId == nil }
     }
 
-    private var hasCards: Bool { (client as? MachineFeatures)?.answers(.launchApprove) == true }
+    private var hasCards: Bool { client.machineAnswers(.launchApprove) }
 
     func name(_ launchID: String) -> String { document?.launch(launchID)?.name ?? launchID }
+
+    /// A page of the launches came on screen. The machine is followed until the last one went.
+    func appear() {
+        viewers.retain()
+        start()
+    }
+
+    func disappear() { viewers.release() }
 
     func start() { live.start() }
 
@@ -84,17 +105,24 @@ enum LaunchesText {
     func load() async {
         do {
             document = try await readDocument()
+            readProblem = nil
         } catch is CancellationError {
             return
         } catch {
-            problem = error.localizedDescription
+            readProblem = error.localizedDescription
             return
         }
-        if let list = try? await client.request(.launchList).decoded(as: LaunchListResult.self) {
+        do {
+            let list = try await client.request(.launchList).decoded(as: LaunchListResult.self)
             let own = list.launches.filter { $0.projectId == projectID }
             statuses = Dictionary(own.map { ($0.launchId, $0) }, uniquingKeysWith: { _, last in last })
+        } catch is CancellationError {
+            return
+        } catch {
+            // Without the statuses every launch reads as not running.
+            readProblem = error.localizedDescription
         }
-        if hasCards { await loadApprovals() }
+        if hasCards { try? await loadApprovals() }
         // Without the repositories the launches list without headings.
         if let answer = try? await client.request(.gitRepos, payload: .object(["folder": .string(folder)]))
             .decoded(as: GitReposResult.self)
@@ -108,10 +136,8 @@ enum LaunchesText {
             .decoded(as: LaunchBook.self)
     }
 
-    private func loadApprovals() async {
-        if let list = try? await client.request(.launchApprovals).decoded(as: LaunchApprovals.self) {
-            approvals = list.cards
-        }
+    private func loadApprovals() async throws {
+        approvals = try await client.request(.launchApprovals).decoded(as: LaunchApprovals.self).cards
     }
 
     /// Starts a launch, or starts it again; what it has to ask a person first comes back as `ask`. `approve` is only
@@ -139,7 +165,14 @@ enum LaunchesText {
             ask = .held(launchID: launchID, restart: restart, held: result.held ?? [], replace: replace)
         case .held:
             // The machine tells the card before it answers the start, unless this phone does not follow the cards.
-            if approvals?.contains(where: { $0.requestId == result.requestId }) != true { await loadApprovals() }
+            if result.requestId != nil, approvals?.contains(where: { $0.requestId == result.requestId }) != true {
+                do { try await loadApprovals() } catch {
+                    ask = nil
+                    problem = String(
+                        localized: "Could not launch \(name(launchID)): \(error.localizedDescription)")
+                    return
+                }
+            }
             if let card = approvals?.first(where: { $0.requestId == result.requestId }) {
                 ask = .card(card)
             } else {

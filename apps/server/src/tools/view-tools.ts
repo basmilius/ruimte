@@ -1,10 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { DEFAULT_EDGE_TONE, DEFAULT_GROUP_TONE, DEFAULT_NODE_TONE } from '@adecore/diagram';
 import { DRAWING_EDIT_LIMITS, DrawingElementPatchSchema, NewDrawingElementSchema } from '@adecore/drawing';
-import { DIAGRAM_LIMITS, DRAWING_COLORS, DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema } from '@ruimte/contracts';
+import { DIAGRAM_LIMITS, DRAWING_COLORS, DiagramEdgeSchema, DiagramGroupSchema, DiagramMetaSchema, DiagramNodeSchema, ICON_MAX_BYTES } from '@ruimte/contracts';
 import { z } from 'zod';
-import { field, titleField } from '../agent-calls/host.ts';
-import { ICON_MAX_BYTES } from '../projects/project-identity.ts';
+import { field, requiredField, titleField } from '../agent-calls/host.ts';
 import { VIEW_KINDS } from '../views/views.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { oneWrite } from './batch.ts';
@@ -18,9 +17,7 @@ const DELETED_NODE_LINES = 20;
 const NO_ICON = 'null';
 
 function viewIdInput(tool: string) {
-    const needs = `${tool} needs view_id, the id of a view; view_list lists them`;
-
-    return z.string({ error: needs }).min(1, needs);
+    return requiredField(`${tool} needs view_id, the id of a view; view_list lists them`);
 }
 
 const viewList = defineActionTool('view', {
@@ -136,8 +133,6 @@ const viewEdit = defineTool('view', {
     }
 });
 
-const NEEDS_IMAGE = `view_image needs image, the path of an image file of your own, or ${NO_ICON} to take the image away`;
-
 /*
  * A tool of its own rather than a field of `view_edit`, since it reads a file on this machine by its path and
  * `view_edit` is in a tier a client elsewhere reaches (`mcp/external-tiers.ts`), which names no path here.
@@ -148,7 +143,9 @@ const viewImage = defineActionTool('view', {
     description: 'Gives a view an image file as its logo, or takes it away.',
     input: z.object({
         view_id: viewIdInput('view_image'),
-        image: z.string({ error: NEEDS_IMAGE }).min(1, NEEDS_IMAGE).describe(`A path, or ${NO_ICON}`)
+        image: requiredField(`view_image needs image, the path of an image file of your own, or ${NO_ICON} to take the image away`).describe(
+            `A path, or ${NO_ICON}`
+        )
     }),
     async run(input, call) {
         let image: { mime: string; base64: string } | null = null;
@@ -158,7 +155,7 @@ const viewImage = defineActionTool('view', {
             const length = await (await call.files()).read(input.image, buffer);
 
             if (length > ICON_MAX_BYTES) {
-                throw new ToolRefusal('image-too-large', `${input.image} is more than the 256 KB a view image may be`);
+                throw new ToolRefusal('image-too-large', `${input.image} is more than the ${ICON_MAX_BYTES / 1024} KB a view image may be`);
             }
 
             // The machine reads what the bytes are; the type named here is never what decides.
@@ -289,7 +286,7 @@ const EDGE_FIELDS: Record<keyof typeof DiagramEdgeSchema.shape, string> = {
 };
 
 /* A document that passes, so an agent has one shape to start from; a test holds it to the schema. */
-export const DIAGRAM_EXAMPLE = JSON.stringify({
+const DIAGRAM_EXAMPLE = JSON.stringify({
     meta: { title: 'Checkout', direction: 'right' },
     nodes: [
         { id: 'web', label: 'Web shop', sub: 'React' },

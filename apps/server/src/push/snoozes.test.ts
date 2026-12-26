@@ -6,8 +6,9 @@ import { ManualClock } from '@adecore/agents/testing';
 import type { ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { snoozeArea } from '../handlers/snooze.ts';
+import { askOnce } from '../handlers/test-helpers.ts';
 import { MAX_WAIT_MS } from '../timers.ts';
-import type { SessionEvent, ClientConnection } from '../wire.ts';
+import type { SessionEvent } from '../wire.ts';
 import { SnoozeStore, type SnoozeChange } from './snoozes.ts';
 
 let home: string;
@@ -126,22 +127,16 @@ describe('a snooze that ends early', () => {
 });
 
 describe('the snooze requests', () => {
-    const request = (type: string, payload: unknown = {}): string => JSON.stringify({ id: type, type, payload });
-
     test('set one against the project its node is in, list them and clear one', async () => {
         const dispatcher = new Dispatcher();
         snoozeArea({ snoozes: store, locate: (nodeId) => (nodeId === 'node-1' ? { projectId: 'project-1' } : null) }).handlers?.(dispatcher);
-        const frames: ServerFrame[] = [];
-        const client: ClientConnection = { id: 'client-1', send: (frame) => frames.push(frame) };
+        const ask = (type: string, payload: unknown = {}): Promise<ServerFrame> => askOnce(dispatcher, { id: 'client-1' }, type, payload);
         const until = clock.now() + 60_000;
 
-        await dispatcher.handle(client, request('snooze.set', { nodeId: 'node-1', until }));
-        expect(frames.at(-1)).toMatchObject({ ok: true });
-        await dispatcher.handle(client, request('snooze.list'));
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { snoozes: [{ projectId: 'project-1', nodeId: 'node-1', until }] } });
-        await dispatcher.handle(client, request('snooze.set', { nodeId: 'node-9', until }));
-        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'node-not-found' } });
-        await dispatcher.handle(client, request('snooze.clear', { nodeId: 'node-1' }));
+        expect(await ask('snooze.set', { nodeId: 'node-1', until })).toMatchObject({ ok: true });
+        expect(await ask('snooze.list')).toMatchObject({ ok: true, result: { snoozes: [{ projectId: 'project-1', nodeId: 'node-1', until }] } });
+        expect(await ask('snooze.set', { nodeId: 'node-9', until })).toMatchObject({ ok: false, error: { code: 'node-not-found' } });
+        expect(await ask('snooze.clear', { nodeId: 'node-1' })).toMatchObject({ ok: true });
         expect(store.list()).toEqual([]);
     });
 });

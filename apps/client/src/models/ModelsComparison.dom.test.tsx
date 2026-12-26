@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ModelBenchmarksResult } from '@ruimte/pulsar';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { typeInto } from '../../testing/dom-helpers';
+import { tabNamed, typeInto } from '../../testing/dom-helpers';
 import { ModelsComparison } from './ModelsComparison';
 
 const RESULT: ModelBenchmarksResult = {
@@ -52,10 +52,6 @@ async function open(result = RESULT): Promise<void> {
     await page.render(<ModelsComparison result={result} />);
 }
 
-function tab(label: string): Element | null {
-    return [...document.querySelectorAll('[role="tab"]')].find((element) => element.textContent === label) ?? null;
-}
-
 function point(name: string): Element | null {
     return [...document.querySelectorAll('svg [role="button"]')].find((element) => element.getAttribute('aria-label')?.startsWith(name + ',')) ?? null;
 }
@@ -93,7 +89,7 @@ function status(): string {
 describe('benchmark comparison', () => {
     test('a ranked list lays its bars out as rows with the name of each beside it, and Down walks them', async () => {
         await open();
-        await clickOn(tab('Intelligence'));
+        await clickOn(tabNamed('Intelligence'));
         await clickOn([...document.querySelectorAll('[role="radio"], button')].find((element) => element.textContent === 'Ranked') ?? null);
         const labels = [...document.querySelectorAll('[role="tabpanel"] text')].map((element) => element.textContent ?? '');
         expect(labels).toEqual(expect.arrayContaining(['Claude Opus 5.5 · High', 'Claude Opus 5 · High']));
@@ -105,7 +101,7 @@ describe('benchmark comparison', () => {
 
     test('distinguishes a missing Engineering score from a model turned off by the user', async () => {
         await open();
-        await clickOn(tab('Engineering'));
+        await clickOn(tabNamed('Engineering'));
         const model = document.querySelector('button[aria-label="Claude Opus 5.5"]')!;
         expect(model.getAttribute('aria-pressed')).toBe('true');
         expect(model.textContent).toContain('No Engineering score available');
@@ -121,7 +117,7 @@ describe('benchmark comparison', () => {
 
     test('switches latency metrics and compares token prices without inventing missing cache prices', async () => {
         await open();
-        await clickOn(tab('Speed'));
+        await clickOn(tabNamed('Speed'));
         await clickOn(document.querySelector('button[aria-label="Speed metric"]'));
         await until(() => document.querySelectorAll('[role="option"]').length > 0);
         await clickOn([...document.querySelectorAll('[role="option"]')].find((element) => element.textContent?.includes('Time to first answer')) ?? null);
@@ -139,7 +135,7 @@ describe('benchmark comparison', () => {
         expect(released.querySelectorAll('td')[0]?.textContent).toContain('2026');
         expect(released.querySelectorAll('td')[1]?.textContent).toBe('n/a');
         await clickOn(document.querySelector('button[aria-label="Clear comparison"]'));
-        await clickOn(tab('Evaluation cost'));
+        await clickOn(tabNamed('Evaluation cost'));
         expect(page!.host.textContent).toContain('Cost of the full Artificial Analysis Intelligence Index evaluation.');
     });
 
@@ -154,7 +150,7 @@ describe('benchmark comparison', () => {
 
     test('compares a pinned column with the one the keyboard is on, and one Escape clears both', async () => {
         await open();
-        await clickOn(tab('Intelligence'));
+        await clickOn(tabNamed('Intelligence'));
         await pick('Claude Opus 5.5', 'ArrowRight');
         expect(pressed()).toEqual(['Claude Opus 5.5, High, Intelligence Index 55']);
         await moveTo('Claude Opus 5', 'ArrowRight');

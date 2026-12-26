@@ -15,10 +15,10 @@ export const DRAWINGS_DIR = 'drawings';
 export const DIAGRAMS_DIR = 'diagrams';
 
 /* A person's database consoles, plain `.sql` files under `private`, so git never sees them. */
-export const CONSOLES_DIR = 'consoles';
+const CONSOLES_DIR = 'consoles';
 
 /* A folder per design, under `private` until its view is shared. */
-export const DESIGNS_DIR = 'designs';
+const DESIGNS_DIR = 'designs';
 
 /* The two places design folders live, relative to the project folder: one person's, and the team's. */
 export const DESIGN_FOLDERS = [`${PROJECT_DIR}/${PRIVATE_DIR}/${DESIGNS_DIR}`, `${PROJECT_DIR}/${DESIGNS_DIR}`] as const;

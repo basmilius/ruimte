@@ -8,10 +8,8 @@ struct ChatUserMessage: View {
     let item: ChatUserItem
     let client: any MachineRequesting
     let chatID: String
-    var presentation: ChatPresentation?
+    let presentation: ChatPresentation
     @Environment(\.chatReferenceLookup) private var lookup
-    @State private var expanded = false
-    private var long: Bool { item.text.count > 600 || item.text.split(separator: "\n").count > 8 }
 
     private var referenced: [String] {
         var seen = Set<String>()
@@ -36,7 +34,7 @@ struct ChatUserMessage: View {
     }
 
     private func choiceReveal(_ origin: ChatUserItemUiChoice) -> (() -> Void)? {
-        guard let presentation, UiChoiceJump(origin) != nil else { return nil }
+        guard UiChoiceJump(origin) != nil else { return nil }
         return { presentation.uiChoiceRequest = UiChoiceJump(origin) }
     }
 
@@ -71,35 +69,9 @@ struct ChatUserMessage: View {
                 UiChoiceLine(origin: origin, reveal: choiceReveal(origin))
             }
             if !item.text.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    text
-                        .frame(maxHeight: long && !expanded ? 180 : nil, alignment: .top)
-                        .clipped()
-                        .mask {
-                            if long && !expanded {
-                                LinearGradient(
-                                    stops: [
-                                        .init(color: .black, location: 0), .init(color: .black, location: 0.75),
-                                        .init(color: .clear, location: 1),
-                                    ], startPoint: .top, endPoint: .bottom)
-                            } else {
-                                Rectangle()
-                            }
-                        }
-                    if long {
-                        ChatExpansionButton(expanding: !expanded) {
-                            expanded.toggle()
-                        } label: {
-                            Label(
-                                expanded ? String(localized: "Show less") : String(localized: "Show all"),
-                                lucideIcon: expanded ? "chevron-up" : "chevron-down", iconSize: 12
-                            )
-                            .font(.caption).foregroundStyle(MobileStyle.muted).frame(minHeight: 44)
-                        }.buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(MobileStyle.active, in: RoundedRectangle(cornerRadius: 18))
+                ChatFoldingBody(text: item.text) { text }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(MobileStyle.active, in: RoundedRectangle(cornerRadius: 18))
             }
         }
         .frame(maxWidth: 620, alignment: .trailing)
@@ -109,7 +81,7 @@ struct ChatUserMessage: View {
 
     /// A quote only leads somewhere while the message still opens with the blockquote it was sent with.
     @ViewBuilder private var text: some View {
-        if let source = item.quoteSource?.itemId, let presentation, let quoted = ChatQuote.split(spelled) {
+        if let source = item.quoteSource?.itemId, let quoted = ChatQuote.split(spelled) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     presentation.requestQuote(messageID: item.id, sourceID: source)
@@ -312,53 +284,62 @@ struct ChatRuimteSaid: View {
     }
 }
 
-/// A message the person did not write: a bubble like theirs, quieter and on the leading side, under a chip of who said
-/// it. A long one folds.
+/// The body of a message bubble, folded behind "Show all" when `text` is long.
+private struct ChatFoldingBody<Content: View>: View {
+    let text: String
+    @ViewBuilder let content: Content
+    @State private var expanded = false
+    private var long: Bool { text.count > 600 || text.split(separator: "\n").count > 8 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            content
+                .frame(maxHeight: long && !expanded ? 180 : nil, alignment: .top)
+                .clipped()
+                .mask {
+                    if long && !expanded {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0), .init(color: .black, location: 0.75),
+                                .init(color: .clear, location: 1),
+                            ], startPoint: .top, endPoint: .bottom)
+                    } else {
+                        Rectangle()
+                    }
+                }
+            if long {
+                ChatExpansionButton(expanding: !expanded) {
+                    expanded.toggle()
+                } label: {
+                    Label(
+                        expanded ? String(localized: "Show less") : String(localized: "Show all"),
+                        lucideIcon: expanded ? "chevron-up" : "chevron-down", iconSize: 12
+                    )
+                    .font(.caption).foregroundStyle(MobileStyle.muted).frame(minHeight: 44)
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// A message the person did not write: a bubble like theirs, quieter and leading, under a chip of who said it.
 private struct ChatSaidMessage<Chip: View>: View {
     let text: String
     let label: String
     var outlined = false
     var dimmed = false
     @ViewBuilder let chip: Chip
-    @State private var expanded = false
-    private var long: Bool { text.count > 600 || text.split(separator: "\n").count > 8 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             chip
-            VStack(alignment: .leading, spacing: 4) {
-                MarkdownMessage(text: text)
-                    .frame(maxHeight: long && !expanded ? 180 : nil, alignment: .top)
-                    .clipped()
-                    .mask {
-                        if long && !expanded {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .black, location: 0), .init(color: .black, location: 0.75),
-                                    .init(color: .clear, location: 1),
-                                ], startPoint: .top, endPoint: .bottom)
-                        } else {
-                            Rectangle()
-                        }
-                    }
-                if long {
-                    ChatExpansionButton(expanding: !expanded) {
-                        expanded.toggle()
-                    } label: {
-                        Label(
-                            expanded ? String(localized: "Show less") : String(localized: "Show all"),
-                            lucideIcon: expanded ? "chevron-up" : "chevron-down", iconSize: 12
-                        )
-                        .font(.caption).foregroundStyle(MobileStyle.muted).frame(minHeight: 44)
-                    }.buttonStyle(.plain)
+            ChatFoldingBody(text: text) { MarkdownMessage(text: text) }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(outlined ? Color.clear : MobileStyle.hover, in: RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    if outlined { RoundedRectangle(cornerRadius: 18).strokeBorder(MobileStyle.text.opacity(0.16)) }
                 }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .background(outlined ? Color.clear : MobileStyle.hover, in: RoundedRectangle(cornerRadius: 18))
-            .overlay {
-                if outlined { RoundedRectangle(cornerRadius: 18).strokeBorder(MobileStyle.text.opacity(0.16)) }
-            }
-            .opacity(dimmed ? 0.6 : 1)
+                .opacity(dimmed ? 0.6 : 1)
         }
         .frame(maxWidth: 620, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -409,8 +390,8 @@ struct ChatReferenceChip: View {
     /// Without the project around it a thread cannot tell a reference that left it from one it does not know.
     /// `lastName` is what the message knows the reference was called, shown when it is not in the project now.
     static func look(_ id: String, chat: Bool, lookup: ChatReferenceLookup, lastName: String = "") -> Look {
-        // The person's external MCP client sent it, as the daemon's `isExternalActor` reads the id: no node, and never gone.
-        if id.hasPrefix("external-") {
+        // An external MCP client is no node, and never gone.
+        if isExternalActor(id) {
             return Look(
                 id: id, icon: "plug", title: lastName.isEmpty ? String(localized: "External MCP client") : lastName,
                 opens: false, gone: false)
@@ -457,8 +438,7 @@ struct ChatMessageMenu: ViewModifier {
         content.contextMenu {
             if !text.isEmpty {
                 Button(String(localized: "Copy message"), lucideIcon: "copy") {
-                    UIPasteboard.general.string =
-                        (try? AttributedString(markdown: text)).map { String($0.characters) } ?? text
+                    UIPasteboard.general.string = ChatThought.stripMarkdown(text)
                 }
                 Button(String(localized: "Copy as Markdown"), lucideIcon: "file-code") {
                     UIPasteboard.general.string = text
@@ -591,7 +571,7 @@ struct ChatSelectionSwitchRule: View {
                 line
                 HStack(spacing: 6) {
                     if let provider {
-                        ChatProviderMark(provider: provider, size: 12).accessibilityHidden(true)
+                        ProviderMark(provider: provider, size: 12).accessibilityHidden(true)
                     }
                     Text(verbatim: "\(text.from) → \(text.to)").font(.caption).lineLimit(1)
                 }
@@ -621,18 +601,18 @@ private struct ChatHorizontalLine: Shape {
 /// folds the rest open as Markdown; one that came from a fork still in the project leads to it.
 struct ChatNoteRow: View {
     let item: ChatNoteItem
-    let presentation: ChatPresentation?
+    let presentation: ChatPresentation
     @State private var expanded = false
 
     var body: some View {
         let level = item.level
         let parts = ChatForking.noteParts(item.text)
         let from = item.from
-        let placeTitle = from.flatMap { presentation?.places?.title($0) }
+        let placeTitle = from.flatMap { presentation.places?.title($0) }
         // A child no view holds is answered from this chat's composer rather than opened.
         let waitingTitle =
             placeTitle == nil && ChatForking.waitingNote(item)
-            ? from.flatMap { presentation?.places?.waitingChild($0) } : nil
+            ? from.flatMap { presentation.places?.waitingChild($0) } : nil
         let forkTitle = placeTitle ?? waitingTitle
         VStack(alignment: .leading, spacing: 6) {
             Label(
@@ -664,9 +644,9 @@ struct ChatNoteRow: View {
                     if let from, forkTitle != nil {
                         Button {
                             if waitingTitle != nil {
-                                presentation?.promptRequest = from
+                                presentation.promptRequest = from
                             } else {
-                                presentation?.openRequest = from
+                                presentation.openRequest = from
                             }
                         } label: {
                             Group {

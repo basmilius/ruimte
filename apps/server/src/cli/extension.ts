@@ -4,10 +4,12 @@ import { existsSync, mkdtempSync, watch } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { isNotFound } from '@adecore/utils/errors';
 import * as prompts from '@clack/prompts';
-import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH } from '@ruimte/contracts';
+import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, ExtensionIdSchema, slugOf } from '@ruimte/contracts';
 import { Command } from 'commander';
 import { bestEffort } from '../best-effort.ts';
+import { describeError } from '../error-text.ts';
 // Bun hands over the file's text, so a compiled daemon carries it.
 import testRuntime from '../extensions/generated/test-runtime.js' with { type: 'text' };
 import { logTail } from '../extensions/log-tail.ts';
@@ -23,13 +25,13 @@ const WATCH_DEBOUNCE_MS = 150;
 const LOG_POLL_MS = 250;
 
 async function askDaemon(options: LocalDaemonOptions, path: string, body: object): Promise<Record<string, unknown>> {
-    const secret = await homeSecret(options);
+    const key = await homeSecret(options, `No Ruimte has started with ${options.home} as its home. ${startFirst(options.port)}`);
 
-    if (secret === null) {
-        throw new Error(`No Ruimte has started with ${options.home} as its home. ${startFirst(options.port)}`);
+    if ('problem' in key) {
+        throw new Error(key.problem);
     }
 
-    const response = await askLocalDaemon(options, secret, path, { method: 'POST', body });
+    const response = await askLocalDaemon(options, key.secret, path, { method: 'POST', body });
     if (response === null) {
         throw new Error(`No Ruimte answers on port ${options.port}. Open the desktop app, or start it with \`ruimte\`.`);
     }
@@ -51,35 +53,48 @@ function unwrap<Value>(value: Value): Exclude<Value, symbol> {
     return value as Exclude<Value, symbol>;
 }
 
-async function askAnswers(): Promise<ScaffoldAnswers> {
+interface CreateFlags {
+    name?: string;
+    id?: string;
+    description?: string;
+    parts?: ScaffoldAnswers['parts'];
+    surface?: ScaffoldAnswers['surface'];
+    yes?: boolean;
+    git?: boolean;
+}
+
+/* Asks what the flags did not say. */
+async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
     prompts.intro('New Ruimte extension');
 
-    const name = unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
-    const slug = name
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-    const id = unwrap(
-        await prompts.text({
-            message: 'Id',
-            initialValue: `acme.${slug}`,
-            validate: (value) => (/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/.test(value ?? '') ? undefined : 'publisher.name, in lowercase')
-        })
-    );
-    const description = unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
-    const parts = unwrap(
-        await prompts.select({
-            message: 'Parts',
-            options: [
-                { value: 'both', label: 'Client and server' },
-                { value: 'client', label: 'Client' },
-                { value: 'server', label: 'Server' }
-            ]
-        })
-    ) as ScaffoldAnswers['parts'];
+    const name =
+        given.name ??
+        unwrap(await prompts.text({ message: 'Name', placeholder: 'Builds', validate: (value) => (value?.trim() ? undefined : 'A name, please') }));
+    const id =
+        given.id ??
+        unwrap(
+            await prompts.text({
+                message: 'Id',
+                initialValue: `acme.${slugOf(name, 'extension')}`,
+                validate: (value) => (ExtensionIdSchema.safeParse(value).success ? undefined : 'publisher.name, in lowercase')
+            })
+        );
+    const description = given.description ?? unwrap(await prompts.text({ message: 'Description', placeholder: 'What it does, in one line', defaultValue: '' }));
+    const parts =
+        given.parts ??
+        (unwrap(
+            await prompts.select({
+                message: 'Parts',
+                options: [
+                    { value: 'both', label: 'Client and server' },
+                    { value: 'client', label: 'Client' },
+                    { value: 'server', label: 'Server' }
+                ]
+            })
+        ) as ScaffoldAnswers['parts']);
     const surface =
-        parts === 'server'
+        given.surface ??
+        (parts === 'server'
             ? 'none'
             : (unwrap(
                   await prompts.select({
@@ -91,21 +106,14 @@ async function askAnswers(): Promise<ScaffoldAnswers> {
                           { value: 'card', label: 'Sidebar card' }
                       ]
                   })
-              ) as ScaffoldAnswers['surface']);
-    const git = unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
+              ) as ScaffoldAnswers['surface']));
+    // Commander hands over true when the flag is absent, so only false is an answer.
+    const git = given.git === false ? false : unwrap(await prompts.confirm({ message: 'Git repository', initialValue: true }));
 
     return { name: name.trim(), id, description, parts, surface, git };
 }
 
-async function create(values: {
-    name?: string;
-    id?: string;
-    description?: string;
-    parts?: ScaffoldAnswers['parts'];
-    surface?: ScaffoldAnswers['surface'];
-    yes?: boolean;
-    git?: boolean;
-}): Promise<void> {
+async function create(values: CreateFlags): Promise<void> {
     const answers: ScaffoldAnswers = values.yes
         ? {
               name: values.name ?? 'My extension',
@@ -115,7 +123,7 @@ async function create(values: {
               surface: values.surface ?? 'panel',
               git: values.git !== false
           }
-        : await askAnswers();
+        : await askAnswers(values);
     const problem = scaffoldProblem(answers);
 
     if (problem !== null) {
@@ -134,7 +142,11 @@ async function create(values: {
     }
 
     if (answers.git) {
-        spawnSync('git', ['init', '-q'], { cwd: folder });
+        const init = spawnSync('git', ['init', '-q'], { cwd: folder, encoding: 'utf8' });
+
+        if (init.status !== 0) {
+            console.warn(`The folder is no git repository, since \`git init\` failed: ${init.error?.message ?? init.stderr.trim()}`);
+        }
     }
 
     const failed = installFailure(folder);
@@ -148,13 +160,13 @@ async function create(values: {
 
 export function installFailure(folder: string, run: typeof spawnSync = spawnSync): string | null {
     const runtime = bunRuntime();
-    const result = run(runtime.command, [...runtime.args, 'install'], { cwd: folder, env: { ...process.env, ...runtime.env }, encoding: 'utf8' });
+    const result = run(runtime.command, ['install'], { cwd: folder, env: { ...process.env, ...runtime.env }, encoding: 'utf8' });
 
     if (result.error !== undefined) {
         return result.error.message;
     }
 
-    return result.status === 0 ? null : `${String(result.stderr ?? '')}${String(result.stdout ?? '')}`.trim() || `It exited with ${result.status}`;
+    return result.status === 0 ? null : `${result.stderr}${result.stdout}`.trim() || `It exited with ${result.status}`;
 }
 
 /*
@@ -225,16 +237,35 @@ async function dev(options: LocalDaemonOptions): Promise<void> {
     const manifest = readManifest(folder);
     const owner = randomUUID();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let ending = false;
+
+    // Also when its terminal closes or something ends it, or the link outlives the run and hides what is installed.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+        process.on(signal, () => {
+            ending = true;
+            // With this run's own token, so a later `extension dev` of the same extension keeps its link.
+            void bestEffort('askDaemon', askDaemon(options, EXTENSION_UNLINK_PATH, { id: manifest.id, owner })).finally(() => process.exit(0));
+        });
+    }
+
+    // What `server/` wrote and what the client said, together, from before the first build starts it.
+    const readLog = logTail(join(options.home, 'extensions', manifest.id, 'server.log'));
+
+    setInterval(() => process.stdout.write(readLog()), LOG_POLL_MS);
 
     // A build is linked only once it finished, and the next one starts only after that.
     const rebuild = oneAtATime(async () => {
         try {
             const { outdir } = await buildExtension(folder);
 
+            if (ending) {
+                return;
+            }
+
             await askDaemon(options, EXTENSION_LINK_PATH, { folder: outdir, owner });
             console.log(`${new Date().toLocaleTimeString()} ${manifest.name} is loaded`);
         } catch (e) {
-            console.error(e instanceof Error ? e.message : e);
+            console.error(describeError(e, false));
         }
     });
 
@@ -250,17 +281,6 @@ async function dev(options: LocalDaemonOptions): Promise<void> {
             timer = setTimeout(run, WATCH_DEBOUNCE_MS);
         }
     });
-    // Also when its terminal closes or something ends it, or the link outlives the run and hides what is installed.
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
-        process.on(signal, () => {
-            // With this run's own token, so a later `extension dev` of the same extension keeps its link.
-            void bestEffort('askDaemon', askDaemon(options, EXTENSION_UNLINK_PATH, { id: manifest.id, owner })).finally(() => process.exit(0));
-        });
-    }
-    // What `server/` wrote and what the client said, together.
-    const readLog = logTail(join(options.home, 'extensions', manifest.id, 'server.log'));
-
-    setInterval(() => process.stdout.write(readLog()), LOG_POLL_MS);
     console.log('Watching for changes. Ctrl-C takes it out of Ruimte again.');
     await new Promise(() => undefined);
 }
@@ -302,7 +322,7 @@ async function test(args: string[]): Promise<number> {
     }
 
     const runtime = bunRuntime();
-    const child = spawn(runtime.command, [...runtime.args, 'test', ...preloads, ...args], {
+    const child = spawn(runtime.command, ['test', ...preloads, ...args], {
         stdio: 'inherit',
         env: { ...process.env, ...runtime.env }
     });
@@ -320,52 +340,60 @@ async function publish(): Promise<void> {
     const fork = spawnSync('gh', ['repo', 'fork', STORE_REPOSITORY, '--clone=false', '--default-branch-only'], { encoding: 'utf8' });
 
     if (fork.status !== 0 && !/already exists/.test(`${fork.stdout}${fork.stderr}`)) {
-        throw new Error(`The GitHub CLI could not fork ${STORE_REPOSITORY}: ${fork.stderr.trim()}. Is \`gh\` installed and signed in?`);
+        throw new Error(`The GitHub CLI could not fork ${STORE_REPOSITORY}: ${fork.error?.message ?? fork.stderr.trim()}. Is \`gh\` installed and signed in?`);
     }
 
-    const login = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' }).stdout.trim();
+    const user = spawnSync('gh', ['api', 'user', '--jq', '.login'], { encoding: 'utf8' });
+
+    if (user.status !== 0) {
+        throw new Error(`The GitHub CLI could not say who is signed in: ${user.error?.message ?? user.stderr.trim()}`);
+    }
+
+    const login = user.stdout.trim();
     const checkout = mkdtempSync(join(tmpdir(), 'ruimte-extension-publish-'));
     const branch = `${manifest.id}-${manifest.version}`;
     const git = (...args: string[]): void => {
         const result = spawnSync('git', args, { cwd: checkout, encoding: 'utf8' });
 
         if (result.status !== 0) {
-            throw new Error(`git ${args[0]}: ${result.stderr.trim()}`);
+            throw new Error(`git ${args[0]}: ${result.error?.message ?? result.stderr.trim()}`);
         }
     };
 
-    git('clone', '--depth=1', `https://github.com/${login}/extensions.git`, '.');
-    git('checkout', '-b', branch);
-    await mkdir(join(checkout, 'extensions', manifest.id), { recursive: true });
-    await cp(packed.path, join(checkout, 'extensions', manifest.id, `${manifest.version}.rex`));
-    git('add', '.');
-    git('commit', '-m', `${manifest.id} ${manifest.version}`);
-    git('push', 'origin', branch);
+    try {
+        git('clone', '--depth=1', `https://github.com/${login}/extensions.git`, '.');
+        git('checkout', '-b', branch);
+        await mkdir(join(checkout, 'extensions', manifest.id), { recursive: true });
+        await cp(packed.path, join(checkout, 'extensions', manifest.id, `${manifest.version}.rex`));
+        git('add', '.');
+        git('commit', '-m', `${manifest.id} ${manifest.version}`);
+        git('push', 'origin', branch);
 
-    const pr = spawnSync(
-        'gh',
-        [
-            'pr',
-            'create',
-            '--repo',
-            STORE_REPOSITORY,
-            '--head',
-            `${login}:${branch}`,
-            '--title',
-            `${manifest.name} ${manifest.version}`,
-            '--body',
-            `sha256 ${packed.sha256}`
-        ],
-        { cwd: checkout, encoding: 'utf8' }
-    );
+        const pr = spawnSync(
+            'gh',
+            [
+                'pr',
+                'create',
+                '--repo',
+                STORE_REPOSITORY,
+                '--head',
+                `${login}:${branch}`,
+                '--title',
+                `${manifest.name} ${manifest.version}`,
+                '--body',
+                `sha256 ${packed.sha256}`
+            ],
+            { cwd: checkout, encoding: 'utf8' }
+        );
 
-    await rm(checkout, { recursive: true, force: true });
+        if (pr.status !== 0) {
+            throw new Error(`The pull request failed: ${pr.stderr.trim()}`);
+        }
 
-    if (pr.status !== 0) {
-        throw new Error(`The pull request failed: ${pr.stderr.trim()}`);
+        console.log(`Opened ${pr.stdout.trim()}`);
+    } finally {
+        await rm(checkout, { recursive: true, force: true });
     }
-
-    console.log(`Opened ${pr.stdout.trim()}`);
 }
 
 /* `ruimte extension`: everything an author needs comes with the binary, and only `dev` needs a Ruimte running. */
@@ -411,7 +439,15 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         .action(async () => {
             const { id } = readManifest('.');
 
-            console.log(await readFile(join(options.home, 'extensions', id, 'server.log'), 'utf8').catch(() => 'Nothing yet.'));
+            const written = await readFile(join(options.home, 'extensions', id, 'server.log'), 'utf8').catch((e: unknown) => {
+                if (isNotFound(e)) {
+                    return 'Nothing yet.';
+                }
+
+                throw e;
+            });
+
+            console.log(written);
         });
 
     try {
@@ -426,7 +462,7 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
         }
 
         if (code === undefined || !code.startsWith('commander.')) {
-            console.error(e instanceof Error ? e.message : e);
+            console.error(describeError(e, false));
         }
 
         return 1;

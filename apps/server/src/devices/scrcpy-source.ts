@@ -1,5 +1,6 @@
 import type { DeviceInput, LiveStreamFrame } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import { errorText } from '../error-text.ts';
 import { runCommand, type CommandResult } from './command.ts';
 import { DeviceError } from './device-error.ts';
 import { type DeviceSource } from './manager.ts';
@@ -67,6 +68,8 @@ interface Session {
     clipboardReads: Array<(text: string | null) => void>;
     /* The modifier keys a person holds, which Android reads from every key event rather than from the modifier's own. */
     modifiers: Set<number>;
+    /* What the device sent that could not be read, which ended the session. */
+    failure: unknown;
     ended: boolean;
 }
 
@@ -106,10 +109,11 @@ export class ScrcpySource implements DeviceSource {
             acks: new Map(),
             clipboardReads: [],
             modifiers: new Set(),
+            failure: null,
             ended: false
         };
         this.session = session;
-        const reader = new ScrcpyVideoReader({ dummyByte: true });
+        const reader = new ScrcpyVideoReader();
         const onVideo = (bytes: Uint8Array): void => {
             if (session.ended) {
                 return;
@@ -118,8 +122,8 @@ export class ScrcpySource implements DeviceSource {
             let frames;
             try {
                 frames = reader.push(bytes);
-            } catch {
-                void this.end(session);
+            } catch (error) {
+                this.fail(session, error);
                 return;
             }
             for (const frame of frames) {
@@ -137,8 +141,8 @@ export class ScrcpySource implements DeviceSource {
                 let received;
                 try {
                     received = messages.push(bytes);
-                } catch {
-                    void this.end(session);
+                } catch (error) {
+                    this.fail(session, error);
                     return;
                 }
                 for (const message of received) {
@@ -155,7 +159,7 @@ export class ScrcpySource implements DeviceSource {
             await this.end(session);
             await this.removeServer(remote);
 
-            throw error;
+            throw session.failure ?? error;
         }
     }
 
@@ -379,6 +383,21 @@ export class ScrcpySource implements DeviceSource {
         }
         const detail = session.serverProcess.output().trim();
         throw new DeviceError('scrcpy-failed', detail || 'The Android screen server did not start');
+    }
+
+    /* Ends the session on something it cannot read. `start` throws it while opening; once the stream runs, only the log can tell it. */
+    private fail(session: Session, error: unknown): void {
+        if (session.ended) {
+            return;
+        }
+
+        session.failure = error;
+
+        if (session.control !== null) {
+            console.warn('The Android screen stopped on something the device sent:', errorText(error));
+        }
+
+        void this.end(session);
     }
 
     private async end(session: Session): Promise<void> {

@@ -11,7 +11,7 @@ final class OlderMachineTests: XCTestCase {
     @MainActor private func openSession(
         _ answer: String
     ) async -> (session: SharedMachineSession, cleanup: () -> Void) {
-        let connections = MachineConnections(scheduler: GateScheduler(), monitorPaths: false)
+        let connections = MachineConnections(scheduler: ManualScheduler(), monitorPaths: false)
         connections.setScene("scene", foreground: true)
         let runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
         var link: GatedLink?
@@ -22,11 +22,7 @@ final class OlderMachineTests: XCTestCase {
                 link = opened
                 return opened
             }, events: LinkEvents(opened: {}, message: { _ in }, closed: { _ in }))
-        let session = SharedMachineSession(
-            machine: Machine(
-                id: "machine", name: "Machine", icon: nil, publicKey: String(repeating: "A", count: 43),
-                brokerUrl: "wss://broker.test", lastSeenAt: nil),
-            runtime: runtime)
+        let session = SharedMachineSession.test(runtime: runtime)
         session.retain()
         link?.gate.start()
         link?.gate.receive(answer)
@@ -36,7 +32,7 @@ final class OlderMachineTests: XCTestCase {
             {
                 session.release()
                 holder.release()
-                connections.shutdown()
+                connections.disconnectAll()
             }
         )
     }
@@ -56,10 +52,6 @@ final class OlderMachineTests: XCTestCase {
         XCTAssertTrue(session.rpc.answers(.gitStatus))
         XCTAssertFalse(session.rpc.answers(.gitLog))
     }
-}
-
-@MainActor private final class GateScheduler: TransportScheduling {
-    func after(milliseconds: Double, _ action: @escaping @MainActor () -> Void) -> () -> Void { {} }
 }
 
 /// Opens the way the direct link does: through the gate, which hands over the features before `opened`.

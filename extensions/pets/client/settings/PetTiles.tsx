@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { usePrefersStill } from '../figure-support';
 import type { PetLook } from '../paint';
 import { usePetSettings } from '../pet-settings';
 import { PetFigure } from '../PetFigure';
+import { SPRITE_COLUMNS } from '../pixel';
 import { usePetLook } from '../use-pet-look';
+import { useTurn } from './use-turn';
 
 /* How long one turn of a tile takes: the thing it shows happens, holds a moment, and goes again. */
 const TURN_MS = 2600;
@@ -17,9 +19,9 @@ const GROUND = 12;
 const FIGURE_CELL = 1;
 const KID_CELL = 0.5;
 
-/* How wide a figure and a kid are in a tile: the 26 columns a built-in figure fills. */
-const FIGURE_WIDTH = 26 * FIGURE_CELL;
-const KID_WIDTH = 26 * KID_CELL;
+/* How wide a figure and a kid are in a tile. */
+const FIGURE_WIDTH = SPRITE_COLUMNS * FIGURE_CELL;
+const KID_WIDTH = SPRITE_COLUMNS * KID_CELL;
 
 function centered(widths: readonly number[], gap: number): number[] {
     const total = widths.reduce((sum, width) => sum + width, 0) + gap * (widths.length - 1);
@@ -31,23 +33,6 @@ function centered(widths: readonly number[], gap: number): number[] {
 
         return at;
     });
-}
-
-/* The turn a tile is in, on a clock of its own while it shows; with reduced motion it holds the first. */
-function useTurn(still: boolean, every = TURN_MS): number {
-    const [turn, setTurn] = useState(0);
-
-    useEffect(() => {
-        if (still) {
-            return;
-        }
-
-        const timer = setInterval(() => setTurn((current) => current + 1), every);
-
-        return () => clearInterval(timer);
-    }, [still, every]);
-
-    return still ? 0 : turn;
 }
 
 /* A small square picture beside a setting, which shows what it does and takes nothing: no press, no focus, no reading. */
@@ -101,7 +86,7 @@ const VISITED = { width: 12, height: 16 } as const;
 /* A node, and every other turn a pet that drops by beside it while Visitor is on. */
 export function VisitorTile() {
     const still = usePrefersStill();
-    const turn = useTurn(still);
+    const turn = useTurn(still, TURN_MS);
     const look = usePetLook(undefined, 'settings-tile');
     const visitor = usePetSettings((s) => s.petsVisitor);
     // The pair stands in the middle, the visitor's place kept while it is away, so the node never moves.
@@ -132,7 +117,7 @@ export function FigureTile({ looks }: { looks: readonly PetLook[] }) {
     return (
         <Tile>
             {looks.map((look, index) => (
-                <Standing key={index} left={lefts[index]!}>
+                <Standing key={index} left={lefts[index]}>
                     <PetFigure look={look} mood="visiting" crowded={false} cell={FIGURE_CELL} />
                 </Standing>
             ))}

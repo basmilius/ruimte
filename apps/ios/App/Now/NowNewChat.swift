@@ -43,11 +43,16 @@ final class NowNewChatModel {
             projectID = nil
             catalog = nil
             projectWorkspace = nil
+            problem = nil
         }
     }
     /// The project the chat starts in; nil is the machine's Chats.
     var projectID: String? {
-        didSet { if projectID != oldValue { projectWorkspace = nil } }
+        didSet {
+            guard projectID != oldValue else { return }
+            projectWorkspace = nil
+            problem = nil
+        }
     }
     private var projectWorkspace: MobileWorkspace?
     var projectDocument: JSONValue? { projectWorkspace?.ready == true ? projectWorkspace?.document : nil }
@@ -88,7 +93,9 @@ final class NowNewChatModel {
         let machineID = session.machine.id
         guard let projectID else {
             guard let place = await catalog.start(provider: provider) else {
+                // The sheet shows the catalog's problem too, and that one would outlive a change of project.
                 problem = catalog.problem
+                catalog.problem = nil
                 return nil
             }
             guard self.machineID == machineID, self.catalog === catalog else { return nil }

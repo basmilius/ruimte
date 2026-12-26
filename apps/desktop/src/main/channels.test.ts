@@ -76,7 +76,7 @@ describe('what the preload bundles', () => {
             imports(PRELOAD)
                 .filter((entry) => !entry.type)
                 .map((entry) => entry.from)
-        ).toEqual(['@adecore/shell/bridge', './machine-argument']);
+        ).toEqual(['@adecore/shell/bridge', 'electron', './machine-argument']);
     });
 });
 
@@ -91,7 +91,7 @@ describe('the floating controls of a recording', () => {
 
         const tables = [...Object.keys(IPC_INVOKE), ...Object.keys(IPC_SEND), ...Object.keys(IPC_EVENT)];
 
-        expect(runtime).toEqual(['./capture-controls-page']);
+        expect(runtime).toEqual(['electron', './capture-controls-page']);
         expect(tables.filter((channel) => CONTROLS_PRELOAD.includes(`'${channel}'`))).toEqual([]);
         expect(CONTROLS_PRELOAD).not.toContain('contextBridge');
     });

@@ -6,35 +6,26 @@ import UIKit
 enum CanvasEdgeRoute {
     /// The sides two nodes face each other with: above or below each other when they do not overlap that way, else
     /// beside each other. A side a person drew the line from stays.
-    static func facingSides(_ a: CGRect, _ b: CGRect, from: String?, to: String?) -> (from: String, to: String) {
+    static func facingSides(_ a: CGRect, _ b: CGRect, from: String?, to: String?)
+        -> (from: CanvasSide, to: CanvasSide)
+    {
         let stacked = b.minY >= a.maxY || a.minY >= b.maxY
-        let natural: (String, String) =
+        let natural: (CanvasSide, CanvasSide) =
             stacked
-            ? (b.midY > a.midY ? ("bottom", "top") : ("top", "bottom"))
-            : (b.midX > a.midX ? ("right", "left") : ("left", "right"))
-        let known = ["top", "right", "bottom", "left"]
+            ? (b.midY > a.midY ? (.bottom, .top) : (.top, .bottom))
+            : (b.midX > a.midX ? (.right, .left) : (.left, .right))
         return (
-            from.flatMap { known.contains($0) ? $0 : nil } ?? natural.0,
-            to.flatMap { known.contains($0) ? $0 : nil } ?? natural.1
+            from.flatMap(CanvasSide.init(rawValue:)) ?? natural.0, to.flatMap(CanvasSide.init(rawValue:)) ?? natural.1
         )
     }
 
-    static func sidePoint(_ rect: CGRect, _ side: String) -> CGPoint {
-        switch side {
-        case "top": CGPoint(x: rect.midX, y: rect.minY)
-        case "bottom": CGPoint(x: rect.midX, y: rect.maxY)
-        case "left": CGPoint(x: rect.minX, y: rect.midY)
-        default: CGPoint(x: rect.maxX, y: rect.midY)
-        }
-    }
-
-    static func push(_ point: CGPoint, _ side: String, _ distance: CGFloat) -> CGPoint {
+    static func push(_ point: CGPoint, _ side: CanvasSide, _ distance: CGFloat) -> CGPoint {
         let direction = normal(side)
         return CGPoint(x: point.x + direction.x * distance, y: point.y + direction.y * distance)
     }
 
     /// The corners of a line that leaves along one side's normal and arrives against the other's.
-    static func legs(from start: CGPoint, fromSide: String, to end: CGPoint, toSide: String) -> [CGPoint] {
+    static func legs(from start: CGPoint, fromSide: CanvasSide, to end: CGPoint, toSide: CanvasSide) -> [CGPoint] {
         switch (isVertical(fromSide), isVertical(toSide)) {
         case (true, true):
             let middle = (start.y + end.y) / 2
@@ -79,7 +70,7 @@ enum CanvasEdgeRoute {
     }
 
     /// A chevron at a line's end, pointing into the node across `side`, added to the heads stroked together.
-    static func addHead(at point: CGPoint, side: String, to path: UIBezierPath) {
+    static func addHead(at point: CGPoint, side: CanvasSide, to path: UIBezierPath) {
         let outward = normal(side)
         let back = CGPoint(x: point.x + outward.x * 7, y: point.y + outward.y * 7)
         let across = CGPoint(x: -outward.y * 5, y: outward.x * 5)
@@ -140,16 +131,16 @@ enum CanvasEdgeRoute {
         return points.first ?? .zero
     }
 
-    private static func normal(_ side: String) -> CGPoint {
+    private static func normal(_ side: CanvasSide) -> CGPoint {
         switch side {
-        case "top": CGPoint(x: 0, y: -1)
-        case "bottom": CGPoint(x: 0, y: 1)
-        case "left": CGPoint(x: -1, y: 0)
-        default: CGPoint(x: 1, y: 0)
+        case .top: CGPoint(x: 0, y: -1)
+        case .right: CGPoint(x: 1, y: 0)
+        case .bottom: CGPoint(x: 0, y: 1)
+        case .left: CGPoint(x: -1, y: 0)
         }
     }
 
-    private static func isVertical(_ side: String) -> Bool { side == "top" || side == "bottom" }
+    private static func isVertical(_ side: CanvasSide) -> Bool { side == .top || side == .bottom }
 }
 
 /// One line on a canvas, by the index of its edge, and of the edge running back that gives it a second head.

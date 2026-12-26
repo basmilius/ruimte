@@ -138,7 +138,7 @@ export class ConflictResolution {
         this.revealFirst();
     }
 
-    revealFirst(): void {
+    private revealFirst(): void {
         const first = this.open[0];
         const span = first === undefined ? null : this.spanOf(first);
         if (span !== null) {
@@ -177,7 +177,7 @@ export class ConflictResolution {
         this.stopDraft();
         this.stopText();
         this.close();
-        useConflictInfo.getState().forget(this.key);
+        useConflictInfo.getState().set(this.key, null);
     }
 
     private weigh(): void {

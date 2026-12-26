@@ -1,17 +1,19 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { unrefTimeout } from '@adecore/utils/async';
 import { writeAtomicSync } from '@adecore/utils/fs';
 import type { MachineMode } from '@ruimte/desktop-bridge';
 import {
     isoWeekOf,
     isUsageDesktopCounter,
-    USAGE_DESKTOP_COUNTERS,
     USAGE_MAX_COUNT,
     USAGE_MAX_DAYS_PER_BATCH,
-    USAGE_REPORT_MAX_BYTES,
-    UsageDesktopBatchSchema,
+    usageArchOf,
+    usageBatchesOf,
     UsageDesktopDaySchema,
     usageDateOf,
+    usagePlatformOf,
+    UsageSendError,
     type UsageDesktopBatch,
     type UsageDesktopCounter,
     type UsageDesktopDay
@@ -22,7 +24,6 @@ const DAY_MS = 86_400_000;
 // Today and every finished day a batch may still carry.
 const KEPT_DAYS = USAGE_MAX_DAYS_PER_BATCH + 1;
 const PERSIST_MS = 60_000;
-const SEND_TIMEOUT_MS = 10_000;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -107,12 +108,6 @@ interface DesktopUsageOptions {
     schedule?: (run: () => void, ms: number) => () => void;
 }
 
-function unrefSchedule(run: () => void, ms: number): () => void {
-    const timer = setTimeout(run, ms);
-    timer.unref?.();
-    return () => clearTimeout(timer);
-}
-
 const EMPTY_STATE: UsageState = { version: 1, firstDate: null, lastWeek: null, lastMonth: null, appVersion: null, days: [] };
 
 /*
@@ -130,7 +125,7 @@ export class DesktopUsage {
     constructor(options: DesktopUsageOptions) {
         this.options = options;
         this.now = options.now ?? Date.now;
-        this.schedule = options.schedule ?? unrefSchedule;
+        this.schedule = options.schedule ?? ((run, ms) => unrefTimeout(ms, run));
     }
 
     /* A file that will not read starts the counts over. */
@@ -272,26 +267,16 @@ export function countFromPage(usage: DesktopUsage, name: unknown): void {
     }
 }
 
-const COUNTERS: ReadonlySet<string> = new Set(USAGE_DESKTOP_COUNTERS);
-
-function platformOf(platform: string): UsageDesktopDay['platform'] {
-    return platform === 'darwin' || platform === 'linux' || platform === 'win32' ? platform : 'other';
-}
-
-function archOf(arch: string): UsageDesktopDay['arch'] {
-    return arch === 'arm64' || arch === 'x64' ? arch : 'other';
-}
-
 /* The day as the ingest takes it, or null when it never would. A name a newer version wrote and this one does not know is left out. */
 export function desktopUsageDayOf(record: DesktopUsageDay, cohortWeek: string, platform: string, arch: string): UsageDesktopDay | null {
     const counts = Object.fromEntries(
-        Object.entries(record.counts).flatMap(([name, value]) => (COUNTERS.has(name) && value > 0 ? [[name, Math.min(value, USAGE_MAX_COUNT)]] : []))
+        Object.entries(record.counts).flatMap(([name, value]) => (isUsageDesktopCounter(name) && value > 0 ? [[name, Math.min(value, USAGE_MAX_COUNT)]] : []))
     );
     const parsed = UsageDesktopDaySchema.safeParse({
         date: record.date,
         version: record.version,
-        platform: platformOf(platform),
-        arch: archOf(arch),
+        platform: usagePlatformOf(platform),
+        arch: usageArchOf(arch),
         launcher: 'desktop',
         signedIn: record.signedIn,
         firstThisWeek: record.firstThisWeek,
@@ -300,46 +285,6 @@ export function desktopUsageDayOf(record: DesktopUsageDay, cohortWeek: string, p
         counts
     });
     return parsed.success ? parsed.data : null;
-}
-
-/* Newest first, as many days as fit in the ingest's size and at most a week per batch. */
-function desktopUsageBatchesOf(days: readonly UsageDesktopDay[]): UsageDesktopBatch[] {
-    const batches: UsageDesktopDay[][] = [];
-    for (const day of days) {
-        const last = batches.at(-1);
-        if (last !== undefined && last.length < USAGE_MAX_DAYS_PER_BATCH && batchBytes([...last, day]) <= USAGE_REPORT_MAX_BYTES) {
-            last.push(day);
-        } else {
-            batches.push([day]);
-        }
-    }
-    return batches.map((batch) => ({ days: batch }));
-}
-
-function batchBytes(days: readonly UsageDesktopDay[]): number {
-    return new TextEncoder().encode(JSON.stringify({ days })).byteLength;
-}
-
-export class UsageSendError extends Error {
-    readonly status: number;
-
-    constructor(status: number) {
-        super(`The usage ingest answered ${status}`);
-        this.status = status;
-    }
-}
-
-/* Straight to Observatory, with no token or key of the app, so nothing ties a day to an install. */
-export async function sendDesktopUsage(url: string, batch: UsageDesktopBatch, send: typeof fetch): Promise<void> {
-    const response = await send(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(batch),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-        throw new UsageSendError(response.status);
-    }
 }
 
 interface FlushOptions {
@@ -369,14 +314,10 @@ export async function flushDesktopUsage(usage: DesktopUsage, options: FlushOptio
     if (unsendable.length > 0) {
         usage.forget(unsendable);
     }
-    for (const candidate of desktopUsageBatchesOf(days)) {
-        const batch = UsageDesktopBatchSchema.safeParse(candidate);
-        if (!batch.success) {
-            continue;
-        }
-        const dates = batch.data.days.map((day) => day.date);
+    for (const batch of usageBatchesOf(days)) {
+        const dates = batch.days.map((day) => day.date);
         try {
-            await options.send(batch.data);
+            await options.send(batch);
             usage.forget(dates);
         } catch (e) {
             if (e instanceof UsageSendError && e.status === 400) {

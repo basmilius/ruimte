@@ -34,26 +34,9 @@ public struct PushAPI: Sendable {
         _ = try await call(
             "PUT", path: "/v1/push/devices/\(handle)/activities", body: payload, accessToken: accessToken)
     }
-    public func reserveActivity(handle: String, machineID: String, collapseID: String, accessToken: String) async throws
-        -> Bool
-    {
-        let payload = try WireSchema.validate(
-            "PushActivityRegistrationSchema",
-            .object([
-                "machineId": .string(machineID), "collapseId": .string(collapseID), "token": .null,
-                "reserve": .bool(true),
-            ]))
-        let data = try await call(
-            "PUT", path: "/v1/push/devices/\(handle)/activities", body: payload, accessToken: accessToken)
-        return try JSONValue.decode(data)["reserved"] == .bool(true)
-    }
-    public func startActivity(
-        handle: String, token: String?, machineID: String? = nil, collapseID: String? = nil, scope: String? = nil,
-        accessToken: String
-    ) async throws {
+    public func startActivity(handle: String, token: String?, scope: String? = nil, accessToken: String) async throws {
         var fields: [String: JSONValue] = [
-            "token": token.map(JSONValue.string) ?? .null, "machineId": machineID.map(JSONValue.string) ?? .null,
-            "collapseId": collapseID.map(JSONValue.string) ?? .null,
+            "token": token.map(JSONValue.string) ?? .null, "machineId": .null, "collapseId": .null,
         ]
         if let scope { fields["scope"] = .string(scope) }
         let payload = try WireSchema.validate(
@@ -81,7 +64,8 @@ public struct PushAPI: Sendable {
             let json = try? JSONValue.decode(data)
             throw AddressBookRequestError(
                 code: json?["error"]?["code"]?.stringValue ?? "push", status: response.statusCode,
-                message: json?["error"]?["message"]?.stringValue ?? String(localized: "Could not turn on notifications.", bundle: .module))
+                message: json?["error"]?["message"]?.stringValue
+                    ?? String(localized: "Could not turn on notifications.", bundle: .module))
         }
         return data
     }

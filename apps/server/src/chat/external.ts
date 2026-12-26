@@ -10,6 +10,7 @@ import {
     type ChatExternalSession,
     type ProjectView
 } from '@ruimte/contracts';
+import { errorText } from '../error-text.ts';
 import { ChatSearchError, chatsOfViews } from './project-search.ts';
 
 export interface ExternalChatSessionsDeps {
@@ -80,7 +81,7 @@ export class ExternalChatSessions {
                         ? await listClaudeSessions({ projectsDir: root.path, folder, fs: this.deps.fs })
                         : await listCodexSessions({ sessionsDir: root.path, folder, fs: this.deps.fs });
                 // A default account is the one a chat starts with when it names none.
-                const account = root.accounts?.find((id) => id !== root.provider) ?? undefined;
+                const account = root.accounts?.find((id) => id !== root.provider);
                 for (const session of found) {
                     if (
                         !own.has(session.sessionId) &&
@@ -90,7 +91,7 @@ export class ExternalChatSessions {
                     }
                 }
             } catch (e) {
-                failed.push({ provider: root.provider, reason: e instanceof Error ? e.message : String(e) });
+                failed.push({ provider: root.provider, reason: errorText(e) });
             }
         }
         return { sessions: sessions.sort((left, right) => right.updatedAt - left.updatedAt), failed };

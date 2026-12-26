@@ -7,7 +7,6 @@ import { useEndpoints } from '@/state/endpoints';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { machineTransport, pool } from '@/transport';
-import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { useWindow, workspaceOf } from '@/workspace/window';
 
@@ -23,7 +22,8 @@ function localVoicePreferences(): Required<VoicePreferences> {
 }
 
 /* What a start of desktop Voice speaks: the machine of the window's, else this app's own. */
-export async function voicePreferencesForStart(endpointId: string = currentEndpointId()): Promise<VoicePreferences> {
+export async function voicePreferencesForStart(): Promise<VoicePreferences> {
+    const endpointId = currentEndpointId();
     const local = localVoicePreferences();
     if (!machineAnswers(pool.statusOf(endpointId), 'voice.preferences')) {
         return local;
@@ -46,6 +46,11 @@ export function useWindowEndpointId(): string {
 interface MachineVoicePreferences {
     /* False for a machine that keeps none of its own; this app's settings then stand in. */
     kept: boolean;
+    /* Whether the machine said what it stores, which may be nothing. */
+    read: boolean;
+    /* Why it could not say, until `readAgain`. */
+    readError: string | null;
+    readAgain(): void;
     /* What the machine stores, or null while it stores none or has not answered yet. */
     preferences: VoicePreferences | null;
     set(next: VoicePreferences): void;
@@ -55,6 +60,8 @@ interface MachineVoicePreferences {
 export function useMachineVoicePreferences(endpointId: string): MachineVoicePreferences {
     const kept = useMachineAnswers(endpointId, 'voice.preferences');
     const [stored, setStored] = useState<{ endpointId: string; preferences: VoicePreferences | null } | null>(null);
+    const [failure, setFailure] = useState<{ endpointId: string; message: string } | null>(null);
+    const [attempt, setAttempt] = useState(0);
 
     useEffect(() => {
         if (!kept) {
@@ -63,21 +70,32 @@ export function useMachineVoicePreferences(endpointId: string): MachineVoicePref
         let current = true;
         const link = machineTransport(endpointId);
         const off = link.on('voice.preferences', ({ preferences }) => setStored({ endpointId, preferences }));
-        void fireAndForget(
-            'voice.preferences',
-            link.request('voice.preferences', {}).then(({ preferences }) => {
+        link.request('voice.preferences', {})
+            .then(({ preferences }) => {
                 if (current) {
                     setStored({ endpointId, preferences });
                 }
             })
-        );
+            .catch((error: unknown) => {
+                if (current) {
+                    setFailure({ endpointId, message: messageOf(error, i18next.t('settings:voice.key.readFailure')) });
+                }
+            });
+
         return () => {
             current = false;
             off();
         };
-    }, [kept, endpointId]);
+    }, [kept, endpointId, attempt]);
 
-    const preferences = kept && stored?.endpointId === endpointId ? stored.preferences : null;
+    const read = kept && stored?.endpointId === endpointId;
+    const preferences = read ? stored.preferences : null;
+    const readError = !read && failure?.endpointId === endpointId ? failure.message : null;
+
+    const readAgain = (): void => {
+        setFailure(null);
+        setAttempt((count) => count + 1);
+    };
 
     const set = (next: VoicePreferences): void => {
         const before = preferences;
@@ -102,5 +120,5 @@ export function useMachineVoicePreferences(endpointId: string): MachineVoicePref
             });
     };
 
-    return { kept, preferences, set };
+    return { kept, read, readError, readAgain, preferences, set };
 }

@@ -48,12 +48,12 @@ struct GitBranchSheet: View {
                 if repositories.busy {
                     GitBusyRow(text: repositories.progress ?? String(localized: "Working"))
                 }
-                if let problem = repositories.problem {
+                if let problem = repositories.problem ?? actions.refs.problem {
                     PageNote(text: problem)
                 }
                 PageGroup(String(localized: "Project")) {
                     checkoutRow(
-                        title: (folder as NSString).lastPathComponent, subtitle: root == nil ? projectLine : nil,
+                        title: MachinePath(inferring: folder).name(folder), subtitle: root == nil ? projectLine : nil,
                         icon: "folder", picked: root == nil
                     ) { switchRoot(nil) }
                 }
@@ -62,7 +62,7 @@ struct GitBranchSheet: View {
                     PageGroup(String(localized: "Worktrees")) {
                         ForEach(shown) { worktree in
                             checkoutRow(
-                                title: (worktree.path as NSString).lastPathComponent,
+                                title: MachinePath(inferring: worktree.path).name(worktree.path),
                                 subtitle: worktreeLine(worktree), icon: "git-fork", picked: root == worktree.path,
                                 muted: worktree.isMissing
                             ) { switchRoot(worktree.path) }
@@ -301,16 +301,17 @@ struct GitStashMenu: View {
     }
 }
 
-/// The questions of the branch actions, while there are branch actions to ask them for.
+/// The questions of the branch actions, while there are branch actions to ask them for. They hang behind the content,
+/// since a content that moves between two branches of an `if` starts all of its tasks again.
 struct GitOptionalBranchDialogs: ViewModifier {
     let client: any MachineRequesting
     let actions: GitBranchActions?
 
     func body(content: Content) -> some View {
-        if let actions {
-            content.modifier(GitBranchDialogs(client: client, actions: actions))
-        } else {
-            content
+        content.background {
+            if let actions {
+                Color.clear.modifier(GitBranchDialogs(client: client, actions: actions))
+            }
         }
     }
 }

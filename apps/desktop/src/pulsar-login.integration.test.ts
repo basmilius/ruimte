@@ -28,7 +28,6 @@ describe('listenForLogin', () => {
         const login = await listenForLogin();
         expect(SIGN_IN_PORTS).toContain(Number(new URL(login.redirectUri).port));
         login.cancel();
-        await login.callback.catch(() => undefined);
 
         const [taken, free] = await Promise.all([openServer(), openServer()]);
         const freePort = (free.address() as AddressInfo).port;
@@ -36,7 +35,6 @@ describe('listenForLogin', () => {
         const next = await listenForLogin({ ports: [(taken.address() as AddressInfo).port, freePort] });
         expect(new URL(next.redirectUri).port).toBe(String(freePort));
         next.cancel();
-        await next.callback.catch(() => undefined);
 
         await expect(listenForLogin({ ports: [(taken.address() as AddressInfo).port] })).rejects.toThrow('Every port Ruimte signs in on is taken');
         await new Promise((resolve) => taken.close(resolve));
@@ -56,13 +54,11 @@ describe('listenForLogin', () => {
     test('a login that waits too long, or is canceled, rejects and closes the port', async () => {
         const slow = await listenForLogin({ timeoutMs: 20 });
         await expect(slow.callback).rejects.toThrow('took too long');
-        await slow.callback.catch(() => undefined);
         expect(await fetch(slow.redirectUri).catch(() => null)).toBeNull();
 
         const cancelled = await listenForLogin();
         cancelled.cancel();
         await expect(cancelled.callback).rejects.toThrow('canceled');
-        await cancelled.callback.catch(() => undefined);
         expect(await fetch(cancelled.redirectUri).catch(() => null)).toBeNull();
     });
 });

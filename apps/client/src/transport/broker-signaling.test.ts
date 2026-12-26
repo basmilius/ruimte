@@ -231,40 +231,26 @@ describe('brokerSignaling', () => {
         expect(socket.sent.filter((frame) => frame.type === 'ice')).toHaveLength(1);
     });
 
-    test('a broker that cannot hand out servers, or does not know the question, still lets the attempt signal', async () => {
-        const failing = setup();
-        const one = failing.attempt('attempt-0001');
+    test('a broker that cannot hand out servers still lets the attempt signal, on a socket no later attempt gets', async () => {
+        const { sockets, attempt } = setup();
+        const { signaling, log } = attempt('attempt-0001');
         await settle();
-        const socket = failing.sockets.at(-1)!;
+        const socket = sockets.at(-1)!;
         socket.onopen?.();
         socket.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: NONCE });
         await settle();
         socket.deliver({ type: 'ready' });
         await settle();
-        expect(one.log.ready).toBe(0);
+        expect(log.ready).toBe(0);
         const ice = socket.sent.at(-1) as Extract<BrokerPeerFrame, { type: 'ice' }>;
         socket.deliver({ type: 'error', code: 'internal', message: 'The broker could not hand out ICE servers', id: ice.id });
         await settle();
-        expect(one.log.iceServers).toEqual([[]]);
-        expect(one.log.failures).toEqual([]);
-
-        const old = setup();
-        const two = old.attempt('attempt-0001');
-        await settle();
-        const oldSocket = old.sockets.at(-1)!;
-        oldSocket.onopen?.();
-        oldSocket.deliver({ type: 'challenge', broker: 'broker.example.com', nonce: NONCE });
-        await settle();
-        oldSocket.deliver({ type: 'ready' });
-        await settle();
-        oldSocket.deliver({ type: 'error', code: 'bad-frame', message: 'That is not a broker frame' });
-        await settle();
-        expect(two.log.iceServers).toEqual([[]]);
-        expect(two.log.failures).toEqual([]);
-        expect(oldSocket.closed).toBe(false);
+        expect(log.iceServers).toEqual([[]]);
+        expect(log.failures).toEqual([]);
+        expect(socket.closed).toBe(false);
         // The next attempt asks for servers again, on a socket of its own.
-        two.signaling.close();
-        expect(oldSocket.closed).toBe(true);
+        signaling.close();
+        expect(socket.closed).toBe(true);
     });
 
     test('two attempts share one broker socket, which closes once it sat idle after the last one left', async () => {

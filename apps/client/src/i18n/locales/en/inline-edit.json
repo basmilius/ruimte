@@ -45,6 +45,7 @@
         "noAnswer": "This edit has no answer yet.",
         "failed": "The agent could not answer.",
         "open": "Could not open the chat.",
+        "apply": "Could not apply the edit.",
         "stop": "Could not stop the turn."
     },
     "marker": {

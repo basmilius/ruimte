@@ -11,7 +11,7 @@ import type {
     HostRepoStatus
 } from '@ruimte/contracts';
 
-export type HostErrorCode =
+type HostErrorCode =
     | 'gh-missing'
     | 'gh-unauthenticated'
     | 'gh-failed'

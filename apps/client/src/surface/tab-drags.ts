@@ -9,8 +9,8 @@ export interface TabDragKind {
     readonly id: string;
     /* `getData` is empty during dragover, so the types decide. */
     carries(transfer: Pick<DataTransfer, 'types'>): boolean;
-    /* Opens the dragged thing as a tab of the cell, or beside it for a side zone, at the position `indexFor` gives for the key the tab will have; false when the payload cannot be read. */
-    drop(transfer: DataTransfer, at: CellAt, zone: SplitZone, indexFor: (movingKey: string) => number | null): boolean;
+    /* Opens the dragged thing as a tab of the cell, or beside it for a side zone, at the gap `index` among the tabs of the cell; false when the payload cannot be read. */
+    drop(transfer: DataTransfer, at: CellAt, zone: SplitZone, index: number | null): boolean;
 }
 
 export const tabDragRegistry = createRegistry<TabDragKind>('tab drag');
@@ -19,6 +19,6 @@ export function carriesTabDrag(transfer: Pick<DataTransfer, 'types'>): boolean {
     return tabDragRegistry.all().some((kind) => kind.carries(transfer));
 }
 
-export function takeTabDrop(transfer: DataTransfer, at: CellAt, zone: SplitZone, indexFor: (movingKey: string) => number | null = () => null): boolean {
-    return tabDragRegistry.all().some((kind) => kind.carries(transfer) && kind.drop(transfer, at, zone, indexFor));
+export function takeTabDrop(transfer: DataTransfer, at: CellAt, zone: SplitZone, index: number | null = null): boolean {
+    return tabDragRegistry.all().some((kind) => kind.carries(transfer) && kind.drop(transfer, at, zone, index));
 }

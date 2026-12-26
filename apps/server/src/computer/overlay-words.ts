@@ -45,8 +45,7 @@ const ENGLISH: OverlayWords = {
         error: 'Something went wrong',
         done: 'Done',
         takeover: 'You have control',
-        paused: 'Paused',
-        tap: 'Tapping {target}'
+        paused: 'Paused'
     }
 };
 
@@ -73,8 +72,7 @@ const DUTCH: OverlayWords = {
         error: 'Er ging iets mis',
         done: 'Klaar',
         takeover: 'Jij hebt de controle',
-        paused: 'Gepauzeerd',
-        tap: 'Tikt op {target}'
+        paused: 'Gepauzeerd'
     }
 };
 

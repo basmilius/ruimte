@@ -1,12 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
-import { isCanvasView, slugOf, type GitRepo } from '@ruimte/contracts';
+import { slugOf, type GitRepo } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { WorktreeWant } from '../git/worktree-host.ts';
 import { makesSet } from '../git/worktree-sets.ts';
 import { field, type AgentCall } from './host.ts';
+import { storedCwd } from './project-paths.ts';
 
 export function branchSlug(title: string): string {
     return slugOf(title, 'agent');
@@ -90,11 +91,10 @@ export function refuseSetFields(source: WorktreeSource, fields: { machine: boole
  * of its repository (Bas, December 15, 2026). The members of the caller's worktree set, else the checkout its folder is
  * in. A repository the caller does not work in starts at HEAD of its own checkout.
  */
-export async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
+async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
     const { host } = call;
     const content = await host.projects.read(place.projectId).catch(() => null);
-    const node = content?.views.flatMap((view) => (isCanvasView(view) ? view.nodes : [])).find((candidate) => candidate.id === call.caller);
-    const stored = node?.cwd ?? host.hiddenAgents?.get(call.caller)?.node.cwd;
+    const stored = storedCwd(content, call.caller, host.hiddenAgents);
     const cwd = stored === undefined ? place.folder : resolve(place.folder, stored);
     const set = await host.checkouts.setOf(cwd);
 

@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { SecretLifetime, SecretRequest } from '@ruimte/contracts';
-import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { NodeLifecycle } from '../node-lifecycle.ts';
+import { cardFakes, type CardFakes } from '../testing/card-fakes.ts';
+import { settle as flush } from '../testing/settle.ts';
 import type { SessionEvent } from '../wire.ts';
 import { SECRET_CARD_MS, SECRET_WAIT_MS, type SecretAsk } from './secret-requests.ts';
 import { SecretService } from './secret-service.ts';
 import type { SecretSlot } from './secret-store.ts';
 
 const VALUE = 'sk-live-0123456789abcdef';
+// A value the fake file folder has no room for.
+const UNWRITABLE = 'too large';
 
 class MemoryStore {
     readonly values = new Map<string, string>();
@@ -50,11 +53,11 @@ function withTarget(changes: Partial<{ launchId: string; launchName: string; var
     return { ...ask, target: { delivery: 'launch', launchId: 'api', launchName: 'API', variable: 'API_KEY', ...changes } };
 }
 
-let timers: ManualTimers;
+let timers: CardFakes['timers'];
 let store: MemoryStore;
 let bound: string[];
 let bindFails: boolean;
-let holds: Map<string, Set<string>>;
+let heldKeys: CardFakes['heldKeys'];
 let published: SecretRequest[][];
 let events: SessionEvent[];
 let service: SecretService;
@@ -64,22 +67,13 @@ let kept: SecretLifetime[];
 let wakes: { nodeId: string; text: string }[];
 let records: { nodeId: string; label: string; outcome: string; fields?: string[] }[];
 
-function heldKeys(nodeId: string): string[] {
-    return [...(holds.get(nodeId) ?? [])];
-}
-
-async function flush(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
-
 beforeEach(() => {
-    timers = new ManualTimers();
+    const fakes = cardFakes();
+
+    ({ timers, heldKeys } = fakes);
     store = new MemoryStore();
     bound = [];
     bindFails = false;
-    holds = new Map();
     published = [];
     events = [];
     files = new Map();
@@ -92,10 +86,17 @@ beforeEach(() => {
             write: async (value, lifetime) => {
                 const path = `/home/secrets/files/${files.size}`;
 
+                if (value === UNWRITABLE) {
+                    throw new Error('disk full');
+                }
+
                 files.set(path, value);
                 kept.push(lifetime);
 
                 return path;
+            },
+            remove: async (path) => {
+                files.delete(path);
             }
         },
         launches: {
@@ -107,8 +108,7 @@ beforeEach(() => {
             }
         },
         chats: {
-            hold: (nodeId, key) => holds.set(nodeId, new Set([...(holds.get(nodeId) ?? []), key])),
-            release: (nodeId, key) => holds.get(nodeId)?.delete(key),
+            ...fakes.ports.chats,
             answered: (nodeId, wake) => wakes.push({ nodeId, text: wake.text }),
             record: (nodeId, record) => records.push({ nodeId, ...record })
         },
@@ -212,6 +212,85 @@ describe('a secret card', () => {
         expect(records).toEqual([]);
     });
 
+    test('a chat that goes before its card is up gets none', async () => {
+        const held = Promise.withResolvers<boolean>();
+        spyOn(store, 'has').mockReturnValue(held.promise);
+        const waiting = service.ask(ask, 30_000);
+        await lifecycle.emit('closed', 'chat-1');
+        held.resolve(false);
+
+        expect((await waiting).outcome).toBe('cancelled');
+        expect(service.list()).toEqual([]);
+        expect(heldKeys('chat-1')).toEqual([]);
+    });
+
+    test('a card does not time out while its save is written, and does once that save failed', async () => {
+        const waiting = service.ask(ask, 2 * SECRET_CARD_MS);
+        await flush();
+        const { requestId } = service.list()[0]!;
+        const first = Promise.withResolvers<void>();
+        const write = spyOn(store, 'write').mockReturnValueOnce(first.promise);
+        const failed = service.save(requestId, { value: VALUE });
+        await flush();
+        timers.advance(SECRET_CARD_MS - 1);
+        first.reject(new Error('disk full'));
+        await expect(failed).rejects.toThrow('disk full');
+        expect(service.list()).toHaveLength(1);
+
+        const second = Promise.withResolvers<void>();
+        write.mockReturnValueOnce(second.promise);
+        const saved = service.save(requestId, { value: VALUE });
+        await flush();
+        timers.advance(1);
+        expect(service.list()).toHaveLength(1);
+        second.resolve();
+        expect(await saved).toBe(true);
+        expect((await waiting).outcome).toBe('saved');
+
+        const next = service.ask(ask, 2 * SECRET_CARD_MS);
+        await flush();
+        write.mockRejectedValueOnce(new Error('disk full'));
+        await expect(service.save(service.list()[0]!.requestId, { value: VALUE })).rejects.toThrow('disk full');
+        timers.advance(SECRET_CARD_MS);
+        expect((await next).outcome).toBe('timed-out');
+    });
+
+    test('a card asked for again or saved twice does not time out while a save is written', async () => {
+        const waiting = service.ask(ask, 3 * SECRET_CARD_MS);
+        await flush();
+        const { requestId } = service.list()[0]!;
+        const slow = Promise.withResolvers<void>();
+        const write = spyOn(store, 'write').mockReturnValueOnce(slow.promise);
+        const saved = service.save(requestId, { value: VALUE });
+        await flush();
+
+        const again = service.ask(ask, 3 * SECRET_CARD_MS);
+        write.mockRejectedValueOnce(new Error('disk full'));
+        await expect(service.save(requestId, { value: VALUE })).rejects.toThrow('disk full');
+        timers.advance(2 * SECRET_CARD_MS);
+        slow.resolve();
+
+        expect(await saved).toBe(true);
+        expect([(await waiting).outcome, (await again).outcome]).toEqual(['saved', 'saved']);
+    });
+
+    test('a chat that goes in the step after the store answered gets no card', async () => {
+        for (let steps = 0; steps < 6; steps++) {
+            const held = Promise.withResolvers<boolean>();
+            spyOn(store, 'has').mockReturnValueOnce(held.promise);
+            const waiting = service.ask(ask, 30_000);
+            held.resolve(false);
+
+            for (let i = 0; i < steps; i++) {
+                await Promise.resolve();
+            }
+
+            await lifecycle.emit('closed', 'chat-1');
+            expect((await waiting).outcome).toBe('cancelled');
+            expect(service.list()).toEqual([]);
+        }
+    });
+
     test('a failed save keeps the card and leaves no value behind', async () => {
         const waiting = service.ask(ask, 30_000);
         await flush();
@@ -236,7 +315,13 @@ describe('a secret card', () => {
             await service.save(requestId, { value: VALUE }).catch((e: unknown) => touched.push(String(e)));
             bindFails = false;
             await service.save(requestId, { value: VALUE });
-            touched.push(JSON.stringify(await waiting), JSON.stringify(events), JSON.stringify([...holds]), JSON.stringify(records), JSON.stringify(wakes));
+            touched.push(
+                JSON.stringify(await waiting),
+                JSON.stringify(events),
+                JSON.stringify(heldKeys('chat-1')),
+                JSON.stringify(records),
+                JSON.stringify(wakes)
+            );
             for (const spy of spies) {
                 touched.push(JSON.stringify(spy.mock.calls));
             }
@@ -321,6 +406,8 @@ describe('a secret card for files', () => {
 
         await expect(service.save(requestId, { value: VALUE })).rejects.toThrow('other values');
         await expect(service.save(requestId, { values: { EMAIL: 'me@example.com' } })).rejects.toThrow('other values');
+        await expect(service.save(requestId, { values: { EMAIL: 'me@example.com', PASSWORD: UNWRITABLE } }, 'forever')).rejects.toThrow('disk full');
+        expect(files.size).toBe(0);
         expect(service.list()).toHaveLength(1);
 
         expect(await service.save(requestId, { values: { EMAIL: 'me@example.com', PASSWORD: VALUE } })).toBe(true);

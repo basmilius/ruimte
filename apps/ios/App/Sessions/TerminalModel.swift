@@ -143,7 +143,13 @@ final class TerminalModel {
             if let info = result.sessions.first(where: { $0.sessionId == sessionID }) {
                 exited = info.exited
             }
-        } catch { self.error = error.localizedDescription }
+        } catch { report(error) }
+    }
+
+    /// A dropped link fails every request in flight, which the page already says by reconnecting.
+    private func report(_ error: any Error) {
+        guard !Task.isCancelled, connected else { return }
+        self.error = error.localizedDescription
     }
 
     func follow(_ size: SessionSizeEvent) {
@@ -177,7 +183,7 @@ final class TerminalModel {
                 let text = queuedInput.joined()
                 queuedInput.removeAll()
                 do { _ = try await client.request(.sessionWrite, payload: target(["data": .string(text)])) } catch {
-                    self.error = error.localizedDescription
+                    report(error)
                     queuedInput.removeAll()
                     return
                 }
@@ -204,8 +210,6 @@ final class TerminalModel {
     }
 
     func clear() async {
-        do { _ = try await client.request(.sessionClear, payload: target()) } catch {
-            self.error = error.localizedDescription
-        }
+        do { _ = try await client.request(.sessionClear, payload: target()) } catch { report(error) }
     }
 }

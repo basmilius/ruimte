@@ -4,8 +4,8 @@ import { copyDrawing, exportDrawing } from '@/drawing/drawing-actions';
 import { useDocument } from '@/state/document';
 import { focusedDrawing } from '@/state/drawing';
 
-function onDrawing(moment: { inWorkspace: boolean; drawing: boolean; activeView: unknown }): boolean {
-    return moment.inWorkspace && moment.drawing && moment.activeView !== null;
+function onDrawing(moment: { inWorkspace: boolean; drawing: boolean }): boolean {
+    return moment.inWorkspace && moment.drawing;
 }
 
 function acting(run: () => void): CommandBehavior {

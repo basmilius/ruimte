@@ -1,11 +1,8 @@
+import RuimteShared
 import UIKit
 import XCTest
 
-#if canImport(Ruimte)
-    @testable import Ruimte
-#else
-    @testable import ComposerChecks
-#endif
+@testable import Ruimte
 
 final class ChatDraftTests: XCTestCase {
     private let suite = "ChatDraftTests.\(UUID().uuidString)"
@@ -17,8 +14,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testRestoresCompleteDraftAndScopesItToMachine() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "first", chatID: "chat", root: root, defaults: defaults)
         draft.text = "Read @src/App.swift with $review 🌍"
         draft.mentions = ["src/App.swift"]
@@ -38,13 +34,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testMigratesLegacyTextOnlyAfterSuccessfulSave() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer {
-            try? FileManager.default.removeItem(at: root)
-            defaults.removePersistentDomain(forName: suite)
-        }
+        let root = temporaryPath()
         defaults.set("Unsent message", forKey: "ruimte.chat.draft.legacy")
         let draft = ChatComposition(machineID: "machine", chatID: "legacy", root: root, defaults: defaults)
         XCTAssertEqual(draft.text, "Unsent message")
@@ -64,8 +54,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testLateImportAfterRemovalCannotReappear() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         let id = try XCTUnwrap(draft.reserve("photo.png"))
         draft.imports.removeAll()
@@ -75,8 +64,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testAPhotoIsAttachedInAFormatTheAgentCanSee() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -95,11 +83,10 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testASecondPictureThatNoLongerFitsShrinksWhenBothArriveAtOnce() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         let png = try noise(width: 1900, height: 1000)
-        XCTAssertGreaterThan(png.count * 2, ChatDraftLimits.bytes)
+        XCTAssertGreaterThan(png.count * 2, MessageLimits.bytes)
         let first = try XCTUnwrap(draft.reserve("First.png"))
         let second = try XCTUnwrap(draft.reserve("Second.png"))
         async let one: Void = draft.finishPhoto(first, data: png, name: "First.png", mime: "image/png")
@@ -127,8 +114,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testReadingADraftThatWasBeingSentWritesNothing() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         draft.text = "First"
         _ = draft.takeOut()
@@ -144,8 +130,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testAMessageAnEndedAppWasSendingCountsAsADraft() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         XCTAssertFalse(draft.record.holdsMessage)
         draft.text = "First"
@@ -159,8 +144,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testAttachmentLimitsIncludePendingImportsAndActualBytes() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         for index in 0..<8 { XCTAssertNotNil(draft.reserve("File \(index)")) }
         XCTAssertNil(draft.reserve("Ninth"))
@@ -178,8 +162,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testTakingBackMergesInsteadOfOverwritingNewWork() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         draft.text = "New thought"
         draft.mentions = ["new.swift"]
@@ -193,8 +176,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     func testOlderSaveCannotOverwriteNewerDraft() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let files = ChatDraftFiles(machineID: "machine", chatID: "chat", root: root)
         try await files.save(ChatDraftRecord(text: "New"), revision: 2)
         try await files.save(ChatDraftRecord(text: "Old"), revision: 1)
@@ -202,8 +184,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testUnreadableDraftIsPreservedBeforeSavingNewWork() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let files = ChatDraftFiles(machineID: "machine", chatID: "chat", root: root)
         try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
         let broken = Data("Unreadable draft".utf8)
@@ -274,8 +255,7 @@ final class ChatDraftTests: XCTestCase {
     }
 
     @MainActor func testPromptLengthMatchesUTF16WireClientRule() async {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         draft.text = String(repeating: "🌍", count: 60_000)
         XCTAssertNil(draft.validation)
@@ -289,15 +269,15 @@ final class ChatDraftTests: XCTestCase {
         XCTAssertEqual(
             ChatDraftSyntax.namedTokens(in: text),
             [
-                ChatDraftToken(range: NSRange(location: 4, length: 33), value: "claude/claude-opus-5-5[1m]", kind: "model"),
+                ChatDraftToken(
+                    range: NSRange(location: 4, length: 33), value: "claude/claude-opus-5-5[1m]", kind: "model"),
                 ChatDraftToken(range: NSRange(location: 42, length: 25), value: "codex/codex_work", kind: "account"),
             ])
         XCTAssertTrue(ChatDraftSyntax.namedTokens(in: "mail@model:claude/x").isEmpty)
     }
 
     @MainActor func testModelTokensStayOutOfTheMentionLimit() async {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let draft = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
         draft.text = (0..<70).map { "@model:claude/model-\($0)" }.joined(separator: " ")
         XCTAssertNil(draft.validation)

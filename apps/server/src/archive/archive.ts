@@ -1,14 +1,15 @@
+import { isUtf8 } from 'node:buffer';
 import { basename } from 'node:path';
 import { ARCHIVE_LIST_MAX_ENTRIES, BYTES_READ_MAX_BYTES, type ArchiveEntry, type ArchiveFormat, type ArchiveListResult } from '@ruimte/contracts';
+import { ARCHIVE_SCAN_MAX_BYTES, ARCHIVE_SCAN_MAX_ENTRIES, ArchiveError, InflateMeter } from '../disk/archive-limits.ts';
+import { ChunkReader, collect, withFile, type RandomAccess } from '../disk/archive-streams.ts';
+import { gunzipChunks, parseGzipHeader, plainChunks } from '../disk/gzip.ts';
 import { languageOf } from '../disk/language-of.ts';
 import { looksLikeSvg, sniffMime } from '../disk/sniff.ts';
+import { isTarHeader, TAR_BLOCK, tarEntries, type TarKind } from '../disk/tar.ts';
+import { readZipDirectory, zipEntryChunks, zipReadable } from '../disk/zip.ts';
 import { inspect, looksBinary, SERVED_TEXT_MIME, SNIFF_BYTES } from '../fs/read.ts';
 import { namesTop, safeEntryPath } from './entry-path.ts';
-import { gunzipChunks, parseGzipHeader, plainChunks } from './gzip.ts';
-import { ARCHIVE_SCAN_MAX_BYTES, ARCHIVE_SCAN_MAX_ENTRIES, ArchiveError, InflateMeter } from './limits.ts';
-import { ChunkReader, collect, withFile, type RandomAccess } from './streams.ts';
-import { isTarHeader, tarEntries, type TarKind } from './tar.ts';
-import { readZipDirectory, zipEntryChunks, zipReadable } from './zip.ts';
 
 export interface ArchiveFile {
     path: string;
@@ -16,8 +17,6 @@ export interface ArchiveFile {
     size: number;
     mtime: number;
 }
-
-const TAR_BLOCK = 512;
 
 /* Whether a gzip holds a tar: its first block, unpacked, is a tar header. A gzip too short for one holds a file. */
 async function holdsTar(path: string): Promise<boolean> {
@@ -246,17 +245,6 @@ interface ArchiveEntryBytes {
     language?: string;
     /* The archive's mtime and size, which pin every piece to one version of it. */
     version: string;
-}
-
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true });
-
-function isUtf8(bytes: Uint8Array): boolean {
-    try {
-        STRICT_UTF8.decode(bytes);
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 /* What an entry's own bytes claim, the way `inspect` reads a file: a known format, text, or a binary nothing draws. */

@@ -16,7 +16,7 @@ export const RenderRequestSchema = z.object({
     // CSS pixels; one browser view per width, all at once.
     widths: z.array(z.number().int().min(1).max(4096)).min(1).max(16),
     appearance: z.enum(['dark', 'light']),
-    // A preview: the console and a png of the first width as well as its height.
+    // A preview: each page also carries the console and a png.
     capture: z.boolean(),
     // The throwaway profile folder; the daemon made it and removes it.
     profile: z.string().min(1),

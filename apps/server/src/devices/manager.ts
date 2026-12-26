@@ -25,6 +25,9 @@ import { DeviceError, isDeviceErrorCode } from './device-error.ts';
 import { actionPaths } from './device-paths.ts';
 import type { DeviceTree } from './device-tree.ts';
 
+/* How long `device_start` waits for a device to finish starting, well within the MCP request's own limit. */
+export const DEVICE_READY_WAIT_MS = 120_000;
+
 export interface DeviceSource extends LiveFrameSource {
     input(input: DeviceInput): void | Promise<void>;
     /* A chord of USB HID keyboard usages, pressed in order and let go in reverse; absent on a source without a keyboard. */
@@ -83,8 +86,6 @@ export interface DeviceBackend {
     createSource?(deviceId: string): DeviceSource;
     /* A png of the screen as it is now, at the device's own resolution. */
     screenshot?(deviceId: string): Promise<Uint8Array>;
-    /* A png for a person to keep; absent takes `screenshot`. */
-    capture?(deviceId: string): Promise<Uint8Array>;
     /* Records the screen into `file`, one recording per device at a time. */
     startRecording?(deviceId: string, file: string): Promise<void>;
     /* Ends the recording, or takes the one that ended on its own, once its file is whole; answers that file. */
@@ -148,7 +149,7 @@ export class DeviceManager {
         const results = await Promise.allSettled(backends.map((backend) => backend.list()));
         const devices = results.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
         const failure = results.find((result) => result.status === 'rejected');
-        if (devices.length === 0 && results.length > 0 && results.every((result) => result.status === 'rejected') && failure?.status === 'rejected') {
+        if (failure?.status === 'rejected' && results.every((result) => result.status === 'rejected')) {
             throw failure.reason;
         }
         const unavailable = results.flatMap((result, index): DeviceUnavailable[] => {
@@ -236,16 +237,20 @@ export class DeviceManager {
         formats: readonly DeviceVideoFormat[] = FORMATS_BEFORE_H264,
         binary = false
     ): Promise<DeviceOpenResult> {
+        const key = sessionKey(backendId, deviceId);
         const session = await this.sessionFor(backendId, platform, deviceId, formats);
         session.clients.add(clientId);
         try {
             if (stream === 'events') {
                 await this.startFrameEvents(session, clientId, binary);
             } else {
-                this.frames.stop(sessionKey(backendId, deviceId), clientId);
+                this.frames.stop(key, clientId);
             }
         } catch (error) {
-            session.clients.delete(clientId);
+            // The client may have left and opened the device again since, and that newer session is not this failure's to end.
+            if (this.sessions.get(key) === session) {
+                this.leave(key, clientId);
+            }
             throw error;
         }
         return { ...session.info, streamId: session.streamId };
@@ -321,15 +326,6 @@ export class DeviceManager {
         return this.guarded(() => take(deviceId));
     }
 
-    async capture(backendId: string, platform: DevicePlatform, deviceId: string): Promise<Uint8Array> {
-        const backend = this.backend(backendId, platform);
-        const take = backend.capture?.bind(backend) ?? backend.screenshot?.bind(backend);
-        if (!take) {
-            throw new DeviceError('device-capture-unavailable', 'This device cannot be photographed by Ruimte');
-        }
-        return this.guarded(() => take(deviceId));
-    }
-
     async startRecording(backendId: string, platform: DevicePlatform, deviceId: string, file: string): Promise<void> {
         const backend = this.backend(backendId, platform);
         const start = backend.startRecording?.bind(backend);
@@ -372,9 +368,7 @@ export class DeviceManager {
     }
 
     detach(backendId: string, deviceId: string, clientId: string): void {
-        const key = sessionKey(backendId, deviceId);
-        this.sessions.get(key)?.clients.delete(clientId);
-        this.frames.stop(key, clientId);
+        this.leave(sessionKey(backendId, deviceId), clientId);
     }
 
     detachAll(clientId: string): void {

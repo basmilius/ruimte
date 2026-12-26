@@ -162,12 +162,15 @@ export const CANVAS_KEY_HANDLERS: readonly KeyHandler[] = [
 
             return true;
         }
+        // With the command key a browser would zoom its whole page as well.
         if (event.key === '=' || event.key === '+') {
+            event.preventDefault();
             canvas.zoomTo(Math.round(canvas.camera.zoom * 100 + 10) / 100);
 
             return true;
         }
         if (event.key === '-') {
+            event.preventDefault();
             canvas.zoomTo(Math.round(canvas.camera.zoom * 100 - 10) / 100);
 
             return true;

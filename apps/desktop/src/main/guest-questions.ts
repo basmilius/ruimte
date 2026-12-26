@@ -1,16 +1,11 @@
 import { electron } from '../electron';
 import { GuestQuestions, leaveQuestion, openAppQuestion } from '../guest-questions';
-import { isBrowserGuest } from './guests';
+import { guestOf, type GuestDialogOptions } from './guests';
 import type { DesktopIpc } from './ipc';
 
-const { app, dialog, webContents } = electron;
+const { app, dialog } = electron;
 
-interface GuestQuestionsOptions {
-    language(): string | undefined;
-    windowOf(contents: Electron.WebContents): Electron.BrowserWindow | null;
-}
-
-export function installGuestQuestions(ipc: DesktopIpc, options: GuestQuestionsOptions): GuestQuestions<Electron.WebContents> {
+export function installGuestQuestions(ipc: DesktopIpc, options: GuestDialogOptions): GuestQuestions<Electron.WebContents> {
     const questions = new GuestQuestions<Electron.WebContents>({
         askLeave: (guest) => {
             const window = options.windowOf(guest);
@@ -33,9 +28,9 @@ export function installGuestQuestions(ipc: DesktopIpc, options: GuestQuestionsOp
     });
 
     ipc.on('browser:driven', (event, id: unknown) => {
-        const guest = typeof id === 'number' ? webContents.fromId(id) : undefined;
+        const guest = guestOf(event, id);
 
-        if (guest && isBrowserGuest(guest) && event.senderFrame === event.sender.mainFrame && guest.hostWebContents === event.sender) {
+        if (guest !== null) {
             questions.driven(guest);
         }
     });

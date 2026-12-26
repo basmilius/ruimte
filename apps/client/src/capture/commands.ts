@@ -19,7 +19,7 @@ function record(): void {
 /* A window that cannot capture leaves the key to whatever has the focus. */
 function captureKey(kind: CaptureKind, run: () => void): (press: KeyPress) => boolean {
     return (press) => {
-        if (!canCapture(kind) && !(kind === 'video' && isRecording())) {
+        if (!canCapture(kind)) {
             return false;
         }
 

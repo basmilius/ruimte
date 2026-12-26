@@ -1,24 +1,8 @@
 import type { RequestHandler, ServerCapabilities } from '@adecore/lsp';
 import { createMemoryTransportPair, FakeLanguageServer } from '@adecore/lsp/testing';
+import type { Timers } from '../timers.ts';
 import { KIND_PROFILES } from './profiles.ts';
 import type { LanguageChild, LanguageExit, LanguageProcessSpec, SpawnLanguageProcess } from './runtime.ts';
-import type { LanguageClock } from './server.ts';
-
-/*
- * No two kinds of the catalog are alternatives today, so a test of the choice between them makes `css`
- * and `yaml` two that are, both serving CSS. The answer puts them back.
- */
-export function makeAlternatives(): () => void {
-    const { css, yaml } = KIND_PROFILES;
-
-    KIND_PROFILES.css = { ...css, choice: 'css' };
-    KIND_PROFILES.yaml = { ...yaml, choice: 'css', components: yaml.components.map((component) => ({ ...component, languages: ['css'] })) };
-
-    return () => {
-        KIND_PROFILES.css = css;
-        KIND_PROFILES.yaml = yaml;
-    };
-}
 
 export const FULL_CAPABILITIES: ServerCapabilities = {
     textDocumentSync: 2,
@@ -85,10 +69,7 @@ export function fakeSpawner(
             handlers: handlers[name]
         });
         const stderrListeners: ((text: string) => void)[] = [];
-        let resolveExit: (exit: LanguageExit) => void = () => undefined;
-        const exited = new Promise<LanguageExit>((resolve) => {
-            resolveExit = resolve;
-        });
+        const { promise: exited, resolve: resolveExit } = Promise.withResolvers<LanguageExit>();
         const kills: string[] = [];
         const child: LanguageChild = {
             transport: clientSide,
@@ -123,7 +104,7 @@ export function fakeSpawner(
 }
 
 /* A clock that fires only when a test says so. */
-export class ManualClock implements LanguageClock {
+export class ManualClock implements Timers {
     private readonly timers = new Set<() => void>();
 
     set(run: () => void): () => void {
@@ -143,9 +124,4 @@ export class ManualClock implements LanguageClock {
     }
 }
 
-/* Lets what is queued on promises and microtasks run, which is all the fakes need. */
-export async function settle(): Promise<void> {
-    for (let i = 0; i < 100; i++) {
-        await Promise.resolve();
-    }
-}
+export { settle } from '../testing/settle.ts';

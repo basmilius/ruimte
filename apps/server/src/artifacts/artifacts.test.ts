@@ -2,9 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { ArtifactProvenance } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { pinKey } from './artifact-cleanup.ts';
-import { ArtifactStore } from './artifact-store.ts';
 import { Artifacts, MAX_OPEN_UPLOADS } from './artifacts.ts';
-import { MemoryArtifactFs } from './memory-artifact-fs.ts';
+import { memoryArtifactStore, MemoryArtifactFs } from './memory-artifact-fs.ts';
 
 function bytes(value: string): Uint8Array {
     return new TextEncoder().encode(value);
@@ -12,9 +11,7 @@ function bytes(value: string): Uint8Array {
 
 async function setup(pinned = new Set<string>()) {
     const fs = new MemoryArtifactFs();
-    let next = 0;
-    const store = new ArtifactStore({ root: '/home/artifacts', fs, now: () => 5_000, newId: () => `id${String(++next).padStart(8, '0')}` });
-    await store.load();
+    const store = await memoryArtifactStore({ fs, now: 5_000 });
     const provenance: ArtifactProvenance = { maker: 'agent', machineId: 'machine-1', chatId: 'chat-1', nodeId: 'chat-1', turnId: 'turn-1', taskId: 'task-1' };
     const artifacts = new Artifacts({
         store,

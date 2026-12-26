@@ -9,9 +9,9 @@ import { followDevLinks, syncExtensions, useInstalledExtensions } from '@/extens
 import { startExtensions } from '@/extensions/watch';
 import { useContributions } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
-import { mount, until } from '../../testing/dom';
+import { mount, until, untilUnderFakeClock } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
-import { serveExtensionLoads, writeExtension as writeFolderExtension } from '../../testing/extension-loads';
+import { serveExtensionLoads, writeExtension, writeHelloExtension } from '../../testing/extension-loads';
 
 // By a path the types do not follow: the client's project never reaches into the daemon's, only this test does.
 const PACK = '../../../server/src/extensions/pack.ts';
@@ -19,10 +19,6 @@ let folder: string;
 let installed: InstalledClientExtension[] = [];
 
 serveExtensionLoads();
-
-function writeExtension(id: string, module: string): InstalledClientExtension {
-    return writeFolderExtension(folder, id, module);
-}
 
 function turn(id: string, enabled: boolean): void {
     installed = installed.map((entry) => (entry.manifest.id === id ? { ...entry, enabled } : entry));
@@ -34,6 +30,7 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
+    installDesktop({ extensions: { list: async () => installed } as never });
     installed = installed.map((entry) => ({ ...entry, enabled: false }));
     await syncExtensions();
     installed = [];
@@ -43,13 +40,6 @@ afterAll(() => {
     removeDesktop();
     rmSync(folder, { recursive: true, force: true });
 });
-
-async function untilUnderFakeClock(condition: () => boolean): Promise<void> {
-    for (let turn = 0; turn < 200 && !condition(); turn++) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-    expect(condition()).toBe(true);
-}
 
 function hasCommand(id: string, command = 'hello'): boolean {
     return useContributions.getState().commands.some((each) => each.id === `extension:${id}/${command}`);
@@ -110,6 +100,7 @@ describe('loading extensions', () => {
     test('adds nothing an extension registers after it was turned off', async () => {
         installed = [
             writeExtension(
+                folder,
                 'acme.later',
                 [
                     "const { client } = globalThis.__ruimteExtension.for('acme.later');",
@@ -183,12 +174,7 @@ describe('loading extensions', () => {
     test('takes down what another window turned off in the shell, without a machine to say so', async () => {
         let changed = (): void => undefined;
 
-        installed = [
-            writeExtension(
-                'acme.shared',
-                "globalThis.__ruimteExtension.for('acme.shared').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeHelloExtension(folder, 'acme.shared')];
         installDesktop({
             extensions: {
                 list: async () => installed,
@@ -209,40 +195,29 @@ describe('loading extensions', () => {
             await until(() => !hasCommand('acme.shared'));
         } finally {
             stop();
-            installDesktop({ extensions: { list: async () => installed } as never });
         }
     });
 
     test('applies no list that came in after a newer one, so a slow answer does not load what was turned off', async () => {
         const answers: ((entries: InstalledClientExtension[]) => void)[] = [];
-        const entry = writeExtension(
-            'acme.stale',
-            "globalThis.__ruimteExtension.for('acme.stale').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-        );
+        const entry = writeHelloExtension(folder, 'acme.stale');
 
         installDesktop({ extensions: { list: () => new Promise((resolve) => answers.push(resolve)) } as never });
 
-        try {
-            const older = syncExtensions();
-            const newer = syncExtensions();
+        const older = syncExtensions();
+        const newer = syncExtensions();
 
-            answers[1]?.([{ ...entry, enabled: false }]);
-            await newer;
-            answers[0]?.([entry]);
-            await older;
+        answers[1]?.([{ ...entry, enabled: false }]);
+        await newer;
+        answers[0]?.([entry]);
+        await older;
 
-            expect(hasCommand('acme.stale')).toBe(false);
-            expect(useInstalledExtensions.getState().installed).toEqual([{ ...entry, enabled: false }]);
-        } finally {
-            installDesktop({ extensions: { list: async () => installed } as never });
-        }
+        expect(hasCommand('acme.stale')).toBe(false);
+        expect(useInstalledExtensions.getState().installed).toEqual([{ ...entry, enabled: false }]);
     });
 
     test('links a dev folder the machine keeps off as off, so another window never sees it on', async () => {
-        const entry = writeExtension(
-            'acme.devoff',
-            "globalThis.__ruimteExtension.for('acme.devoff').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-        );
+        const entry = writeHelloExtension(folder, 'acme.devoff');
         let links: InstalledClientExtension[] = [];
         // What another window lists once the shell tells it of each change, in the order the calls reach the shell.
         const otherWindow: boolean[][] = [];
@@ -263,28 +238,21 @@ describe('loading extensions', () => {
             } as never
         });
 
-        try {
-            await followDevLinks([{ manifest: entry.manifest, enabled: false, hash: 'dev-1', devFolder: folder, revision: 1 } as ExtensionInfo]);
+        await followDevLinks([{ manifest: entry.manifest, enabled: false, hash: 'dev-1', devFolder: folder, revision: 1 } as ExtensionInfo]);
 
-            expect(otherWindow).toEqual([[false]]);
-            expect(hasCommand('acme.devoff')).toBe(false);
-        } finally {
-            installDesktop({ extensions: { list: async () => installed } as never });
-        }
+        expect(otherWindow).toEqual([[false]]);
+        expect(hasCommand('acme.devoff')).toBe(false);
     });
 
     test('loads a dev link after one the shell refuses', async () => {
-        const entry = writeExtension(
-            'acme.devnext',
-            "globalThis.__ruimteExtension.for('acme.devnext').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-        );
+        const entry = writeHelloExtension(folder, 'acme.devnext');
 
         installDesktop({
             extensions: {
                 list: async () => installed,
                 link: async (devFolder: string) => {
                     if (devFolder === 'refused') {
-                        throw new Error('unknown permission');
+                        throw new Error("Error invoking remote method 'extensions:link': Error: unknown permission");
                     }
 
                     installed = [{ ...entry, dev: true }];
@@ -292,39 +260,43 @@ describe('loading extensions', () => {
             } as never
         });
 
-        try {
-            await followDevLinks([
-                { manifest: { ...entry.manifest, id: 'acme.refused' }, enabled: true, hash: 'dev-1', devFolder: 'refused', revision: 1 } as ExtensionInfo,
-                { manifest: entry.manifest, enabled: true, hash: 'dev-1', devFolder: folder, revision: 1 } as ExtensionInfo
-            ]);
+        const refused = { manifest: { ...entry.manifest, id: 'acme.refused' }, enabled: false, hash: 'dev-1', devFolder: 'refused', revision: 1 };
+        const next = { manifest: entry.manifest, enabled: true, hash: 'dev-1', devFolder: folder, revision: 1 };
 
-            expect(hasCommand('acme.devnext')).toBe(true);
-            expect(useInstalledExtensions.getState().failures['acme.refused']).toBe('unknown permission');
-        } finally {
-            installDesktop({ extensions: { list: async () => installed } as never });
-        }
+        await followDevLinks([refused, next] as ExtensionInfo[]);
+
+        expect(hasCommand('acme.devnext')).toBe(true);
+        expect(useInstalledExtensions.getState().failures['acme.refused']).toBe('unknown permission');
+
+        await followDevLinks([{ ...refused, devFolder: 'repaired', revision: 2 }, next] as ExtensionInfo[]);
+
+        expect(useInstalledExtensions.getState().failures['acme.refused']).toBeUndefined();
     });
 
     test('loads the others while one waits on a top-level await that never ends', async () => {
-        installed = [
-            writeExtension('acme.stuck', 'await new Promise(() => undefined);\n'),
-            writeExtension(
-                'acme.free',
-                "globalThis.__ruimteExtension.for('acme.free').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeExtension(folder, 'acme.stuck', 'await new Promise(() => undefined);\n'), writeHelloExtension(folder, 'acme.free')];
 
         void syncExtensions();
         await until(() => hasCommand('acme.free'));
     });
 
+    test('loads a new build in place of one whose top-level await never ends', async () => {
+        const stuck = writeExtension(folder, 'acme.repaired', 'globalThis.__repairedBegan = true;\nawait new Promise(() => undefined);\n');
+        const fixed = writeHelloExtension(join(folder, 'next'), 'acme.repaired');
+        const scope = globalThis as { __repairedBegan?: boolean };
+
+        installed = [stuck];
+        void syncExtensions();
+        await until(() => scope.__repairedBegan === true);
+        delete scope.__repairedBegan;
+        installed = [fixed];
+        await syncExtensions();
+
+        expect(hasCommand('acme.repaired')).toBe(true);
+    });
+
     test('runs the code only once its stylesheet loaded', async () => {
-        installed = [
-            writeExtension(
-                'acme.styled',
-                "globalThis.__ruimteExtension.for('acme.styled').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeHelloExtension(folder, 'acme.styled')];
 
         // The page keeps the sheet loading until the test says it loaded.
         let sheet: Node | null = null;
@@ -354,9 +326,7 @@ describe('loading extensions', () => {
     for (const hung of ['its HEAD request', 'its load event'] as const) {
         test(`runs the code unstyled once the stylesheet deadline passed when ${hung} never comes`, async () => {
             const id = hung === 'its HEAD request' ? 'acme.headless' : 'acme.sheetless';
-            installed = [
-                writeExtension(id, `globalThis.__ruimteExtension.for('${id}').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n`)
-            ];
+            installed = [writeHelloExtension(folder, id)];
 
             let sheet: Node | null = null;
             const fetched = spyOn(globalThis, 'fetch').mockImplementationOnce((async () =>
@@ -394,12 +364,7 @@ describe('loading extensions', () => {
     }
 
     test('shows no failure and adds nothing for a load that was taken down while its files came in', async () => {
-        installed = [
-            writeExtension(
-                'acme.slow',
-                "globalThis.__ruimteExtension.for('acme.slow').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
+        installed = [writeHelloExtension(folder, 'acme.slow')];
 
         let arrive = (): void => undefined;
         const fetched = spyOn(globalThis, 'fetch').mockImplementationOnce(

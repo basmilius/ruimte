@@ -1,10 +1,18 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { ARRANGE_LAYOUTS, type ActionHandlers, type ActionInput, type ActionName } from '@ruimte/actions';
-import { gridPoint, type ProjectCanvasView, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
+import {
+    arrangeRects,
+    gridColumns,
+    gridPoint,
+    spreadRects,
+    withHeldIds,
+    type ProjectCanvasView,
+    type ProjectContent,
+    type ProjectNode
+} from '@ruimte/contracts';
 import { canvasNamed } from '../canvas/canvases.ts';
-import { anchorOf, carriedBy, movedTo, overlapsOf, refuseUnknownNode, resized, settled, sideSpot, type Settling } from '../canvas/layout.ts';
+import { anchorOf, movedTo, overlapsOf, refuseUnknownNode, resized, settled, sideSpot, type Settling } from '../canvas/layout.ts';
 import { nodesNamed } from '../canvas/nodes.ts';
-import { arrangeRects, gridColumns, spreadRects } from '../canvas/placement.ts';
 import type { ServerActionContext } from './context.ts';
 import { withCanvas } from './node-actions.ts';
 
@@ -71,7 +79,7 @@ function placed(content: ProjectContent, canvas: ProjectCanvasView, row: LayoutR
     }
 
     const anchor = anchorOf(content, resizedCanvas, caller, row.beside);
-    const leaving = carriedBy(resizedCanvas, [sized.id]);
+    const leaving = withHeldIds(resizedCanvas, [sized.id]);
 
     if (leaving.has(anchor.id)) {
         throw new ToolRefusal('bad-arguments', `${anchor.id} moves with this node, so the node cannot stand beside it; name another node with beside`);
@@ -170,8 +178,8 @@ export const layoutActions: ActionHandlers<ServerActionContext> = {
         return host.projects.mutate(place.projectId, (content) => {
             const before = canvasNamed(content, viewId);
             const moving = nodesNamed(content, before, ids, { cannot: 'there is nothing there to move' });
-            const carried = carriedBy(before, ids);
-            const holder = moving.find((node) => node.kind === 'group' && ids.some((id) => id !== node.id && carriedBy(before, [node.id]).has(id)));
+            const carried = withHeldIds(before, ids);
+            const holder = moving.find((node) => node.kind === 'group' && ids.some((id) => id !== node.id && withHeldIds(before, [node.id]).has(id)));
 
             if (holder) {
                 throw new ToolRefusal(

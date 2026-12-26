@@ -22,6 +22,10 @@ export class RemoteStatus {
         return this.standing.get(machineId) ?? null;
     }
 
+    machineIds(): string[] {
+        return [...this.standing.keys()];
+    }
+
     /* Tells the clients only when something changed. */
     set(status: RemoteStatusEvent): void {
         const held = this.standing.get(status.machineId);

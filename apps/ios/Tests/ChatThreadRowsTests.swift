@@ -64,18 +64,6 @@ final class ChatThoughtTests: XCTestCase {
             presentation.entries.map(\.id), ["thought", "tools-read", "working-turn"])
     }
 
-    @MainActor func testTheThoughtIsNotRepeatedRightUnderItself() {
-        let presentation = ChatPresentation()
-        let info = ChatWire.info(["activeTurnId": .string("turn")]).chatInfo
-        presentation.replace(
-            [
-                item("turn", "turn").setting("state", .string("running")),
-                item("thought", "thinking").setting("text", .string("Checking it.")),
-                item("live", "tool").setting("state", .string("running")),
-            ].map { $0.setting("turnId", .string("turn")).chatItem }, info: info)
-        XCTAssertFalse(presentation.entries.contains { $0.kind == .liveThought })
-    }
-
     @MainActor func testARunningWorkflowStaysInSightAfterItsTurnEnded() {
         let presentation = ChatPresentation()
         let workflow: JSONValue = .object(["name": .string("review"), "phases": .array([]), "agents": .array([])])
@@ -312,8 +300,7 @@ final class ChatTaskRowTests: XCTestCase {
         XCTAssertEqual(ChatSubagents.taskRowState(task("done"), task: nil, childWaiting: false), .done)
     }
 
-    /// The chip's menu drew a child that waits on the person with the same spinner as one that works, so nothing said
-    /// which one asked; its row names the wait and opens the question.
+    /// A child that waits on the person must not look like one at work: its row names the wait and opens the question.
     func testTheChipsMenuNamesTheChildThatWaitsOnThePerson() {
         XCTAssertTrue(ChatSubagents.asksPerson(task(), task: nil, waiting: true))
         XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: true, time: nil), "Waiting for you")

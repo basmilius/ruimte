@@ -1,4 +1,4 @@
-import { isCanvasView, type ProjectView } from '@ruimte/contracts';
+import { isShownCanvasView, type ProjectView } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import type { CanvasState } from '@/state/canvas';
 import { nameOf } from '@/views/active-view';
@@ -39,5 +39,5 @@ export function pickOf(store: StoreApi<CanvasState>, clickedId?: string): MovePi
 
 /* The canvases of the project in the sidebar's order, without the one moved from and without hidden ones. */
 export function moveTargetsOf(views: readonly ProjectView[], sourceViewId: string | null): MoveTarget[] {
-    return views.filter((view) => isCanvasView(view) && view.id !== sourceViewId && view.hidden !== true).map((view) => ({ id: view.id, name: nameOf(view) }));
+    return views.filter((view) => isShownCanvasView(view) && view.id !== sourceViewId).map((view) => ({ id: view.id, name: nameOf(view) }));
 }

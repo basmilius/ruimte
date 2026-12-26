@@ -12,7 +12,7 @@ interface CloudflaredAsset {
     readonly archive: 'tgz' | null;
 }
 
-const ASSETS: Readonly<Record<string, CloudflaredAsset>> = {
+export const CLOUDFLARED_ASSETS: Readonly<Record<string, CloudflaredAsset>> = {
     'darwin-arm64': {
         name: 'cloudflared-darwin-arm64.tgz',
         sha256: '3586ccf397e98e5f437e60e7c307ca6ac463e110580503af8bb8e6f9ebf831bd',
@@ -41,9 +41,9 @@ const ASSETS: Readonly<Record<string, CloudflaredAsset>> = {
 };
 
 export function cloudflaredAsset(platform: string, arch: string): CloudflaredAsset | null {
-    return ASSETS[`${platform}-${arch}`] ?? null;
+    return CLOUDFLARED_ASSETS[`${platform}-${arch}`] ?? null;
 }
 
-export function cloudflaredUrl(asset: CloudflaredAsset): string {
-    return `https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/${asset.name}`;
+export function cloudflaredUrl(asset: CloudflaredAsset, version = CLOUDFLARED_VERSION): string {
+    return `https://github.com/cloudflare/cloudflared/releases/download/${version}/${asset.name}`;
 }

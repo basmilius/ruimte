@@ -1,4 +1,4 @@
-/* What the server tells a model once, in place of the root of `help`: the rules that hold for every tool. */
+/* What the server tells a model once: the rules that hold for every tool. */
 export const MCP_INSTRUCTIONS = [
     'Ruimte tools work in the project this session belongs to: its views, canvas nodes and lines, agents, tasks and launches, and what this machine runs for it.',
     'context_list names what a person linked to you and context_read reads it; you reach other nodes only over a line or a # reference.',

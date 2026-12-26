@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { DrawingDocument, DrawingElement } from '@ruimte/contracts';
-import { boundsOf, createDrawingStore, focusedDrawing, withStyle } from './drawing';
+import { createDrawingStore, focusedDrawing, withStyle } from './drawing';
 
 /* Every test here is about one editor, and with no workspace open that is the module's own. */
 function drawing() {
@@ -58,10 +58,16 @@ describe('bounds', () => {
         ]
     });
 
-    test('an arrow drawn to the left is bounded where it is drawn, the way the export reads it', () => {
-        expect(boundsOf([line('l', -200, -100)])).toEqual({ x: 100, y: 100, w: 200, h: 100 });
-        expect(boundsOf([rect('a'), line('l', -200, -100)])).toEqual({ x: 0, y: 0, w: 300, h: 200 });
-        expect(boundsOf([])).toBeNull();
+    test('the camera fits an arrow drawn to the left where it is drawn, alone and beside another element', () => {
+        drawing().replaceElements([rect('a'), line('l', -200, -100)]);
+
+        drawing().select(['l']);
+        drawing().zoomToSelection();
+        // Its box runs from (100, 100) to (300, 200).
+        expect(drawing().camera).toEqual({ x: 100, y: 75, zoom: 1.5 });
+
+        drawing().fitAll();
+        expect(drawing().camera).toEqual({ x: 250, y: 200, zoom: 1 });
     });
 });
 
@@ -181,6 +187,23 @@ describe('text', () => {
     test('an empty text takes itself off the drawing', () => {
         drawing().addElement(text('t1'));
         drawing().updateText('t1', '');
+        expect(ids()).toEqual(['a', 'b']);
+    });
+
+    test('a text left as empty as it was placed goes too, and leaves no step to undo', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', '');
+        expect(ids()).toEqual(['a', 'b']);
+        expect(drawing().past).toEqual([]);
+    });
+
+    test('placing a text and writing it is one step, and writing it again is another', () => {
+        drawing().addElement(text('t1', ''));
+        drawing().updateText('t1', 'hello');
+        drawing().updateText('t1', 'goodbye');
+        drawing().undo();
+        expect(drawing().elements.at(-1)).toMatchObject({ id: 't1', text: 'hello' });
+        drawing().undo();
         expect(ids()).toEqual(['a', 'b']);
     });
 

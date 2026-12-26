@@ -1,6 +1,6 @@
 'use client';
 
-import { BrowserBody, TerminalBody } from '../../app/bodies.tsx';
+import { BrowserBody, NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
 import { AssistantText, ToolRow, UserBubble } from '../../app/chat.tsx';
 import { Dock } from '../../app/chrome.tsx';
@@ -37,7 +37,7 @@ function CanvasScene() {
             <CanvasEdge from={CHAT} to={BROWSER} look="target" shown={step >= 3} />
             <CanvasNode rect={GROUP} kind="group" title="Context" />
             <CanvasNode rect={NOTE} kind="note" title="Brief">
-                <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">An expired cart must not break checkout.</div>
+                <NoteText>An expired cart must not break checkout.</NoteText>
             </CanvasNode>
             <CanvasNode rect={TERMINAL} kind="terminal" title="tests">
                 <TerminalBody>

@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { settled, type DirectoryWatcher, type Settled, type WatchSeams } from '@adecore/agents';
 import type { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
@@ -39,6 +39,7 @@ import {
     mapDesignChats
 } from '@ruimte/contracts';
 import { retryingRename } from '../disk/busy-retry.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { errorText } from '../error-text.ts';
 
 export const PROJECT_FILE = 'project.json';
@@ -67,8 +68,20 @@ export type JsonDocumentRead<T> =
     | { kind: 'too-new'; version: number };
 
 export interface JsonDocumentReadOptions {
-    /* False for a read that follows someone else's write: a file caught halfway is whole on the next event. */
-    setAside?: boolean;
+    /*
+     * False for a read that follows someone else's write: a file caught halfway is whole on the next event.
+     * `unless-conflicted` also leaves a file a merge left broken, which git and the person still work on.
+     */
+    setAside?: boolean | 'unless-conflicted';
+}
+
+/* Whether a merge left its markers in the text, each at the start of a line and as long as the others. Git writes seven characters, unless `conflict-marker-size` says otherwise. */
+function holdsConflict(text: string): boolean {
+    return [...text.matchAll(/^(<+)(?: |\r?$)/gm)].some(([, opening]) => {
+        const size = opening!.length;
+
+        return new RegExp(`^={${size}}\\r?$`, 'm').test(text) && new RegExp(`^>{${size}}(?: |\\r?$)`, 'm').test(text);
+    });
 }
 
 /*
@@ -98,12 +111,18 @@ export async function readJsonDocument<T>(
     if (parsed.kind === 'invalid' || parsed.kind === 'too-new') {
         return parsed;
     }
-    if (options.setAside === false) {
+    if (options.setAside === false || (options.setAside === 'unless-conflicted' && holdsConflict(text))) {
         return { kind: 'unreadable' };
     }
     const setAside = `${path}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`;
     await retryingRename(rename)(path, setAside);
     return { kind: 'corrupt', setAside };
+}
+
+/* The views of a document and which of them are shared, which decides the side a view's files and folders sit on. */
+export interface ViewSides {
+    views: readonly ProjectView[];
+    shared: readonly string[];
 }
 
 /* The text that landed is the answer: a caller keeps it to tell its own write from someone else's. */
@@ -147,14 +166,13 @@ export const GITIGNORE_TEXT = [
     ''
 ].join('\n');
 
-export async function writeGitignoreIfMissing(documentPath: string): Promise<boolean> {
+export async function writeGitignoreIfMissing(documentPath: string): Promise<void> {
     const path = gitignorePathOf(documentPath);
     if (await fileExists(path)) {
-        return false;
+        return;
     }
     await mkdir(dirname(path), { recursive: true });
     await writeAtomic(path, GITIGNORE_TEXT, 0o644);
-    return true;
 }
 
 /* JSON that is not from a newer version, or the parse result that says why there is none. */
@@ -193,6 +211,54 @@ export function restOf(file: Record<string, unknown>, known: readonly string[]):
     return Object.fromEntries(Object.entries(file).filter(([key]) => !known.includes(key)));
 }
 
+/* The entries of a file this release could not read, which a write puts back as they were. */
+export function rawOf(entries: readonly object[]): unknown[] {
+    return entries.flatMap((entry) => ('raw' in entry ? [entry.raw] : []));
+}
+
+/* A file with a side a team commits and a side of one person, such as `launches.json` and `routines.json`. */
+export interface TwoSidedFile<Shared, Private> {
+    file: string;
+    /* What a message calls either side. */
+    noun: string;
+    version: number;
+    parseShared(text: string): JsonDocumentParse<Shared>;
+    parsePrivate(text: string): JsonDocumentParse<Private>;
+    refusal(message: string): Error;
+}
+
+export function sidePathsIn(folder: string, file: string): { shared: string; own: string } {
+    return { shared: join(folder, PROJECT_DIR, file), own: join(folder, PROJECT_DIR, PRIVATE_DIR, file) };
+}
+
+/* Reads both sides. One from a newer Ruimte is refused, never set aside: a later release reads it. */
+export function readSides<Shared, Private>(
+    folder: string,
+    sided: TwoSidedFile<Shared, Private>,
+    options?: JsonDocumentReadOptions
+): Promise<[JsonDocumentRead<Shared>, JsonDocumentRead<Private>]> {
+    const readSide = async <T>(path: string, parse: (text: string) => JsonDocumentParse<T>): Promise<JsonDocumentRead<T>> => {
+        const read = await readJsonDocument(path, parse, options);
+
+        if (read.kind === 'too-new') {
+            throw sided.refusal(tooNewMessage(sided.noun, read.version, sided.version));
+        }
+
+        if (read.kind === 'corrupt') {
+            console.warn(`Set aside a ${sided.noun} that would not parse: ${read.setAside}`);
+        }
+
+        if (read.kind === 'unreadable' && options?.setAside === 'unless-conflicted') {
+            console.warn(`Left a ${sided.noun} with merge conflicts where it is: ${path}`);
+        }
+
+        return read;
+    };
+    const paths = sidePathsIn(folder, sided.file);
+
+    return Promise.all([readSide(paths.shared, sided.parseShared), readSide(paths.own, sided.parsePrivate)]);
+}
+
 /* The text a read found, empty for a missing file and null for one that did not read. */
 export function readTextOf<T>(read: JsonDocumentRead<T>): string | null {
     return read.kind === 'ok' ? read.text : read.kind === 'missing' ? '' : null;
@@ -225,8 +291,8 @@ export interface FolderChain {
  * name), the watch starts again from that next folder down. `heard` gets the depth of the folder that heard.
  *
  * With `moved`, the nearest folder above the first one that is there is watched too: it hears the first folder go,
- * which lets go of the watcher that died with it and calls `moved(false)`, and come back, which arms the chain again
- * and calls `moved(true)`. When that folder goes itself, as a disk that is ejected, the one above it takes over.
+ * which lets go of the watcher that died with it and calls `moved(false)`, and come back or be replaced, which arms the
+ * chain again and calls `moved(true)`. When that folder goes itself, as a disk that is ejected, the one above it takes over.
  */
 export function watchFolderChain(
     seams: WatchSeams,
@@ -347,7 +413,14 @@ export function watchFolderChain(
             anchorAt();
         }
 
+        const had = watchers[0] !== null;
+
         rearm();
+
+        // Another folder may stand in its place already, by a rename the first one's watcher never reports.
+        if (had && watchers[0] !== null) {
+            moved?.(true);
+        }
     };
 
     arm(0);
@@ -582,10 +655,6 @@ export function writePrivateFile(path: string, file: ProjectPrivateFile): Promis
     return writeJsonDocument(path, file, serializePrivateFile);
 }
 
-function toPosix(path: string): string {
-    return path.split(sep).join('/');
-}
-
 /* Maps the folder of a node or a standalone view; undefined takes the folder away. A node on another machine keeps the folder as that machine knows it. */
 function mapCwd<T extends { cwd?: string; machine?: string }>(carrier: T, map: (cwd: string) => string | undefined): T {
     if (!carrier.cwd || carrier.machine !== undefined) {
@@ -625,10 +694,7 @@ function mapViews(views: ProjectView[], map: (cwd: string) => string | undefined
  * Paths inside the project folder are stored relative to it, so a clone on another machine
  * resolves them against its own checkout. Anything outside the folder stays absolute.
  */
-export function toPortable(content: ProjectContent, folder: string | null): ProjectContent {
-    if (!folder) {
-        return content;
-    }
+export function toPortable(content: ProjectContent, folder: string): ProjectContent {
     return {
         ...content,
         views: mapViews(content.views, (cwd) => {
@@ -645,10 +711,7 @@ export function toPortable(content: ProjectContent, folder: string | null): Proj
 }
 
 /* A relative folder that climbs out of the project is one `toPortable` never writes, so it is somebody else's and goes. */
-export function fromPortable<T extends ProjectContent>(content: T, folder: string | null): T {
-    if (!folder) {
-        return content;
-    }
+export function fromPortable<T extends ProjectContent>(content: T, folder: string): T {
     return {
         ...content,
         views: mapViews(content.views, (cwd) => {
@@ -791,21 +854,24 @@ export const ICON_EXTENSION_BY_MIME: Record<string, string> = {
 
 const ICON_EXTENSIONS = Object.values(ICON_EXTENSION_BY_MIME).concat('jpeg');
 
-function iconPathInFolder(folder: string, extension: string): string {
-    return join(folder, PROJECT_DIR, `icon.${extension}`);
+function iconPathInFolder(folder: string, extension: string, name: 'icon' | 'icon_dark' = 'icon'): string {
+    return join(folder, PROJECT_DIR, `${name}.${extension}`);
 }
 
-/* Only one `.ruimte/icon.*` may exist, or the derivation order would decide which one wins. */
+/*
+ * Only one `.ruimte/icon.*` may exist, or the derivation order would decide which one wins. A dark variant goes
+ * with it, since it would pair with the next icon of its extension.
+ */
 export async function removeIconFiles(folder: string): Promise<void> {
     for (const extension of ICON_EXTENSIONS) {
         await rm(iconPathInFolder(folder, extension), { force: true });
+        await rm(iconPathInFolder(folder, extension, 'icon_dark'), { force: true });
     }
 }
 
-export async function writeIconFile(folder: string, extension: string, bytes: Uint8Array): Promise<string> {
+export async function writeIconFile(folder: string, extension: string, bytes: Uint8Array): Promise<void> {
     const path = iconPathInFolder(folder, extension);
     await mkdir(dirname(path), { recursive: true });
     await removeIconFiles(folder);
     await writeAtomic(path, bytes, 0o644);
-    return path;
 }

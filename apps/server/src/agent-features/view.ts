@@ -9,8 +9,8 @@ import { defineAgentFeature } from './feature.ts';
 
 declare module '../agent-calls/host.ts' {
     interface AgentHost {
-        /* Replaces the diagram of a view, whether or not anyone has its project open, and answers the new rev. */
-        diagrams: Pick<DiagramStore, 'write'> & Partial<Pick<DiagramStore, 'read'>>;
+        /* Reads and replaces the diagram of a view, whether or not anyone has its project open; a write answers the new rev. */
+        diagrams: Pick<DiagramStore, 'read' | 'write'>;
         /* Reads and edits the drawing of a view, whether or not anyone has its project open; absent on a host that keeps none. */
         drawings?: Pick<DrawingStore, 'read' | 'edit'>;
         /* Gives a view an image against the revision, its file on disk before the document names it; absent on a host that keeps none. */

@@ -5,6 +5,8 @@ import { BrokerSwitch } from './broker-switch.ts';
 
 class RecordingRelay implements Relay {
     readonly url: string;
+    // Also once stopped, so a switch that keeps hold of a relay it left still says ready.
+    readonly isReady = true;
     published = false;
     stopped = false;
 
@@ -21,7 +23,6 @@ class RecordingRelay implements Relay {
     }
 }
 
-const LOCAL = { host: '127.0.0.1', port: 4210 };
 const quiet = { log: () => undefined };
 
 function setup(override: BrokerOverride, advertise: string | null = null) {
@@ -51,7 +52,7 @@ describe('BrokerSwitch', () => {
     test('starts on the default broker, and a changed setting stops the old relay and starts one on the new URL, or none', async () => {
         const { broker, relays, set } = setup(null);
         expect(broker.describe()).toEqual({ brokerUrl: DEFAULT_BROKER_URL, brokerFixed: false });
-        await broker.publish(LOCAL);
+        await broker.publish();
         expect(relays.map((relay) => [relay.url, relay.published])).toEqual([[DEFAULT_BROKER_URL, true]]);
 
         set({ mode: 'custom', url: 'wss://mine.example.com' });
@@ -68,20 +69,20 @@ describe('BrokerSwitch', () => {
         set({ mode: 'off' });
         await broker.apply();
         expect(relays[1]!.stopped).toBe(true);
-        expect(broker.current).toBeNull();
+        expect(broker.isReady).toBe(false);
         expect(broker.describe()).toEqual({ brokerUrl: null, brokerFixed: false });
 
         set({ mode: 'default' });
         await broker.apply();
         expect(relays.map((relay) => relay.url)).toEqual([DEFAULT_BROKER_URL, 'wss://mine.example.com', DEFAULT_BROKER_URL]);
-        expect(broker.current).toBe(relays[2]!);
+        expect(broker.isReady).toBe(true);
         await broker.stop();
         expect(relays[2]!.stopped).toBe(true);
     });
 
     test('two quick changes leave one relay running, on the last URL', async () => {
         const { broker, relays, set } = setup(null);
-        await broker.publish(LOCAL);
+        await broker.publish();
         set({ mode: 'custom', url: 'wss://one.example.com' });
         const first = broker.apply();
         set({ mode: 'custom', url: 'wss://two.example.com' });
@@ -92,7 +93,7 @@ describe('BrokerSwitch', () => {
 
     test('a flag or the environment wins over the setting, and the setting is kept for later', async () => {
         const { broker, relays, set } = setup({ mode: 'custom', url: 'ws://host.docker.internal:4420' }, 'ws://127.0.0.1:4420');
-        await broker.publish(LOCAL);
+        await broker.publish();
         set({ mode: 'off' });
         await broker.apply();
         expect(relays.map((relay) => [relay.url, relay.stopped])).toEqual([['ws://host.docker.internal:4420', false]]);
@@ -101,7 +102,7 @@ describe('BrokerSwitch', () => {
 
         const off = setup({ mode: 'off' });
         off.set({ mode: 'custom', url: 'wss://mine.example.com' });
-        await off.broker.publish(LOCAL);
+        await off.broker.publish();
         expect(off.relays).toHaveLength(0);
         expect(off.broker.describe()).toEqual({ brokerUrl: null, brokerFixed: true });
     });

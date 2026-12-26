@@ -1,14 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
 import { field } from '../agent-calls/host.ts';
-import { accepted, externalOf, scopedProjects } from './external-reach.ts';
+import { accepted, externalOf, outOfScope, reachOf, scopedProjects } from './external-reach.ts';
+import { projectIdInput } from './project-tools.ts';
 import { defineTool } from './tool.ts';
-
-function projectId(tool: string): z.ZodString {
-    const needs = `${tool} needs project_id, the id of a project; project_list lists them`;
-
-    return z.string({ error: needs }).min(1, needs);
-}
 
 const projectList = defineTool('project', {
     name: 'project_list',
@@ -24,7 +19,7 @@ const projectList = defineTool('project', {
 const projectOpen = defineTool('project', {
     name: 'project_open',
     description: 'Opens a project from Recent, without showing it.',
-    input: z.object({ project_id: projectId('project_open') }),
+    input: z.object({ project_id: projectIdInput('project_open') }),
     async run(input, call) {
         const projects = await scopedProjects(call.host, externalOf(call).grant);
         const open = projects.open.find((project) => project.projectId === input.project_id);
@@ -36,14 +31,10 @@ const projectOpen = defineTool('project', {
         const recent = projects.recent.find((project) => project.projectId === input.project_id);
 
         if (recent === undefined) {
-            throw new ToolRefusal(
-                'project-out-of-scope',
-                `${input.project_id} is no project this credential reaches; project_list lists them`,
-                accepted(projects)
-            );
+            throw outOfScope(input.project_id, projects);
         }
 
-        await call.host.reach?.reopen(recent.projectId);
+        await reachOf(call.host).reopen(recent.projectId);
 
         return [`project\t${recent.projectId}\t${field(recent.name)}\topened`];
     }
@@ -53,7 +44,7 @@ const projectOpen = defineTool('project', {
 const projectActivate = defineTool('project', {
     name: 'project_activate',
     description: 'Brings a project forward in the window that has it.',
-    input: z.object({ project_id: projectId('project_activate') }),
+    input: z.object({ project_id: projectIdInput('project_activate') }),
     async run(input, call) {
         const external = externalOf(call);
         const projects = await scopedProjects(call.host, external.grant);
@@ -67,7 +58,7 @@ const projectActivate = defineTool('project', {
             );
         }
 
-        const sent = call.host.reach?.ask('activate', open.projectId, open.projectId, external.id) === true;
+        const sent = reachOf(call.host).ask('activate', open.projectId, open.projectId, external.id);
 
         return [
             `showing\t${open.projectId}\t${field(open.name)}`,

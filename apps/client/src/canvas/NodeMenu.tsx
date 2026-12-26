@@ -1,8 +1,8 @@
 import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
 import { BookmarkSubmenu } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useProviders } from '@adecore/agents-react/state';
-import { DisabledReason, Icon, Kbd, ContextMenu, ScrollArea } from '@adecore/ui';
-import { nodeColorOf, type NodeAccent, type ProviderInfo, type Task, resolveStoredPath, taskRowId } from '@ruimte/contracts';
+import { DisabledReason, Icon, Kbd, ContextMenu, messageOf, ScrollArea } from '@adecore/ui';
+import { canOpenAsView, nodeColorOf, type NodeAccent, type ProviderInfo, type Task, resolveStoredPath, taskRowId } from '@ruimte/contracts';
 import {
     ChevronsDownUp,
     ChevronsUpDown,
@@ -34,7 +34,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { arrangeGroupAction, clearTerminalAction, colorNodeAction, createNodeAction, duplicateNodeAction, linkNodesAction } from '@/action-port/person-actions';
-import { ChatAgentSubmenu } from '@/agents/AgentMenus';
+import { AgentSubmenu } from '@/agents/AgentMenus';
 import { askBeforeClearingChat, askBeforeStoppingTask } from '@/agents/end-children';
 import { accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
@@ -54,7 +54,7 @@ import { useGroupWorktrees, useWorktreeOf } from '@/controllers/worktrees';
 import { NodeMenuSlot } from '@/extensions/SlotSurfaces';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FlagSubmenu } from '@/project/FlagSubmenu';
-import { askOpenAsView, canOpenAsView, showView } from '@/project/views';
+import { askOpenAsView, showView } from '@/project/views';
 import { setRunsHidden, useRunsHidden } from '@/routines/runs-hidden';
 import { canvasOfNode, maximizedNodeOf, useCanvas, useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -67,8 +67,8 @@ import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
+import { revealFile } from '@/surface/reveal-file';
 import { RowKbd } from '@/surface/RowKbd';
-import { fireAndForget } from '@/transport-api/transport';
 import { useWorkspace } from '@/workspace/connections';
 import { useTransport } from '@/workspace/context';
 import { NodeMachineScope } from '@/workspace/node-machine';
@@ -208,7 +208,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 useToasts.getState().show({
                     kind: 'error',
                     title: t('menu.clearFailed', { what: node.title }),
-                    description: error instanceof Error ? error.message : undefined
+                    description: messageOf(error)
                 })
             );
         });
@@ -256,8 +256,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
 
     // A collapsed group is only its header, which is no size to start a group at.
     const sizable = !(node.kind === 'group' && node.collapsed);
-    const worktreeOf = nodeWorktree && projectFolder !== null ? nodeWorktree : null;
-    const groupWorktreePaths = groupWorktrees.length > 0 && projectFolder !== null ? groupWorktrees.map((worktree) => worktree.path) : [];
+    const groupWorktreePaths = groupWorktrees.map((worktree) => worktree.path);
     const place = canOpenAsView(node.kind) || workingFolder !== null || filePath !== null;
     // A chat that has not run a turn yet has nothing to put under Conversation.
     const isChat = node.kind === 'chat' || node.kind === 'design';
@@ -359,27 +358,27 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     </ContextMenu.Popup>
                 </ContextMenu.SubmenuRoot>
             )}
-            {(worktreeOf !== null || groupWorktreePaths.length > 0) && projectFolder !== null && (
+            {(nodeWorktree !== null || groupWorktreePaths.length > 0) && projectFolder !== null && (
                 <ContextMenu.SubmenuRoot>
                     <ContextMenu.SubmenuTrigger>
                         <Icon icon={GitBranch} size={14} /> {t('menu.worktree')}
                     </ContextMenu.SubmenuTrigger>
                     <ContextMenu.Popup>
-                        {worktreeOf !== null && (
+                        {nodeWorktree !== null && (
                             <ContextMenu.Item
                                 onClick={() => {
                                     // Selecting the node is what points the git panel at the worktree it works in.
                                     canvas().getState().select([id]);
                                     useUi.getState().setPanel({ open: true, kind: 'git' });
-                                    const tab = worktreeDiffTab(worktreeOf);
+                                    const tab = worktreeDiffTab(nodeWorktree);
                                     useFiles.getState().open(tab.path, useSettings.getState().filesTabLimit, tab.view);
                                 }}
                             >
                                 <Icon icon={GitBranch} size={14} /> {t('menu.viewWorktree')}
-                                <ContextMenu.Hint className="font-mono">{worktreeOf.branch}</ContextMenu.Hint>
+                                <ContextMenu.Hint className="font-mono">{nodeWorktree.branch}</ContextMenu.Hint>
                             </ContextMenu.Item>
                         )}
-                        <WorktreeItems folder={projectFolder} paths={worktreeOf !== null ? [worktreeOf.path] : groupWorktreePaths} />
+                        <WorktreeItems folder={projectFolder} paths={nodeWorktree !== null ? [nodeWorktree.path] : groupWorktreePaths} />
                     </ContextMenu.Popup>
                 </ContextMenu.SubmenuRoot>
             )}
@@ -415,10 +414,11 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             {node.kind === 'note' && (
-                <ChatAgentSubmenu
+                <AgentSubmenu
+                    target="chat"
                     label={t('menu.startAgentFromNote')}
-                    icon={<Icon icon={Sparkles} size={14} />}
-                    onPick={(provider, account) => void startAgentFromNote(provider, account)}
+                    icon={Sparkles}
+                    onPick={(_target, provider, account) => void startAgentFromNote(provider, account)}
                 />
             )}
             {node.kind === 'routine' && viewId !== null && (
@@ -447,7 +447,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             {workingFolder && (
-                <ContextMenu.Item onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path: workingFolder }))}>
+                <ContextMenu.Item onClick={() => revealFile(transport, workingFolder)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('menu.openIn', { app: fileManagerName(platform) })}
                 </ContextMenu.Item>
             )}

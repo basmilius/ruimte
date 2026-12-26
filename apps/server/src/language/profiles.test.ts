@@ -12,27 +12,36 @@ import {
     resolveNativeTypescript,
     resolveTypescriptLib,
     usesVue,
-    type Activation
+    type Activation,
+    type ProjectFacts
 } from './profiles.ts';
 import { LANGUAGE_KIND_PACKAGES, LANGUAGE_PACKAGE_VERSIONS, pinnedVersionsOf, versionOf } from './versions.ts';
 
 const context = {
     installDirectory: '/home/.ruimte/language-servers/vue',
-    projectFolder: '/work/app',
     typescriptLib: '/work/app/node_modules/typescript/lib',
     typescriptExecutable: '/work/app/node_modules/@typescript/native/lib/tsc'
 };
 const nativeEntry = `@typescript/typescript-${process.platform}-${process.arch}/lib/${process.platform === 'win32' ? 'tsc.exe' : 'tsc'}`;
 
+function factsOf({ files = [], found, packageJson = null }: { files?: string[]; found?: string[]; packageJson?: string | null }): ProjectFacts {
+    return {
+        folder: '/work',
+        packageJson,
+        exists: async (path) => files.map((file) => normalize(file)).includes(path),
+        ...(found === undefined ? {} : { find: async () => found })
+    };
+}
+
 describe('server profiles', () => {
     it('routes a language to the kind that serves it', () => {
         expect(kindForLanguage('tsx')).toBe('typescript');
         expect(kindForLanguage('rust')).toBeNull();
-        expect(kindForLanguage('plaintext', {}, 'views/page.phtml')).toBe('php-native');
-        expect(kindForLanguage('plaintext', {}, 'notes/readme.txt')).toBeNull();
-        expect(kindForLanguage('plaintext', {}, 'templates/base.html.twig')).toBe('php-native');
-        expect(kindForLanguage('plaintext', {}, 'service/go.mod')).toBe('go');
-        expect(kindForLanguage('plaintext', {}, 'build.zig.zon')).toBe('zig');
+        expect(kindForLanguage('plaintext', 'views/page.phtml')).toBe('php-native');
+        expect(kindForLanguage('plaintext', 'notes/readme.txt')).toBeNull();
+        expect(kindForLanguage('plaintext', 'templates/base.html.twig')).toBe('php-native');
+        expect(kindForLanguage('plaintext', 'service/go.mod')).toBe('go');
+        expect(kindForLanguage('plaintext', 'build.zig.zon')).toBe('zig');
     });
 
     it('keeps ESLint and Tailwind out of the kind of a language, and offers them beside it', () => {
@@ -44,7 +53,7 @@ describe('server profiles', () => {
     });
 
     it('serves the configuration of a Symfony project with the PHP server beside the YAML one', async () => {
-        expect(kindForLanguage('yaml', {}, 'config/services.yaml')).toBe('yaml');
+        expect(kindForLanguage('yaml', 'config/services.yaml')).toBe('yaml');
         for (const path of ['config/services.yaml', 'config/packages/doctrine.yml', 'translations/messages.en.yaml', 'translations/admin/validators.nl.yml']) {
             expect(alongsideKindsForPath(path).map(([kind]) => kind)).toEqual(['php-native']);
             expect(componentServes(KIND_PROFILES['php-native'].components[0]!, 'yaml', path)).toBe(true);
@@ -53,41 +62,27 @@ describe('server profiles', () => {
             expect(alongsideKindsForPath(path)).toEqual([]);
         }
         const [[, needs]] = alongsideKindsForPath('config/services.yaml') as [[string, { activation: Activation }]];
-        const facts = (files: string[]) => ({
-            folder: '/work',
-            packageJson: null,
-            exists: async (path: string) => files.map((file) => normalize(file)).includes(path)
-        });
-        expect(await activates(needs, facts(['/work/composer.json']))).toBe(true);
-        expect(await activates(needs, facts([]))).toBe(false);
+        expect(await activates(needs, factsOf({ files: ['/work/composer.json'] }))).toBe(true);
+        expect(await activates(needs, factsOf({}))).toBe(false);
     });
 
     it('activates an addition by a config file, a dependency or a package.json field', async () => {
-        const facts = (packageJson: string | null, files: string[] = []) => ({
-            folder: '/work',
-            packageJson,
-            exists: async (path: string) => files.map((file) => normalize(file)).includes(path)
-        });
-        expect(await activates(KIND_PROFILES.eslint, facts(null, ['/work/eslint.config.mjs']))).toBe(true);
-        expect(await activates(KIND_PROFILES.eslint, facts(JSON.stringify({ eslintConfig: {} })))).toBe(true);
-        expect(await activates(KIND_PROFILES.eslint, facts(JSON.stringify({ devDependencies: { eslint: '^9' } })))).toBe(false);
-        expect(await activates(KIND_PROFILES.tailwind, facts(JSON.stringify({ devDependencies: { '@tailwindcss/vite': '^4' } })))).toBe(true);
-        expect(await activates(KIND_PROFILES.tailwind, facts('not json'))).toBe(false);
-        expect(await activates(KIND_PROFILES.typescript, facts(null, ['/work/eslint.config.js']))).toBe(false);
+        expect(await activates(KIND_PROFILES.eslint, factsOf({ files: ['/work/eslint.config.mjs'] }))).toBe(true);
+        expect(await activates(KIND_PROFILES.eslint, factsOf({ packageJson: JSON.stringify({ eslintConfig: {} }) }))).toBe(true);
+        expect(await activates(KIND_PROFILES.eslint, factsOf({ packageJson: JSON.stringify({ devDependencies: { eslint: '^9' } }) }))).toBe(false);
+        expect(await activates(KIND_PROFILES.tailwind, factsOf({ packageJson: JSON.stringify({ devDependencies: { '@tailwindcss/vite': '^4' } }) }))).toBe(
+            true
+        );
+        expect(await activates(KIND_PROFILES.tailwind, factsOf({ packageJson: 'not json' }))).toBe(false);
+        expect(await activates(KIND_PROFILES.typescript, factsOf({ files: ['/work/eslint.config.js'] }))).toBe(false);
     });
 
     it('runs rust-analyzer beside nothing, in a project with a crate at its root or a few folders down, told every topmost crate', async () => {
         expect(additionKindsForLanguage('rust')).toEqual(['rust']);
-        const facts = (files: string[], found: string[] = []) => ({
-            folder: '/work',
-            packageJson: null,
-            exists: async (path: string) => files.map((file) => normalize(file)).includes(path),
-            find: async () => found
-        });
-        expect(await activates(KIND_PROFILES.rust, facts(['/work/Cargo.toml']))).toBe(true);
-        expect(await activates(KIND_PROFILES.rust, facts([], ['/work/apps/bridge/Cargo.toml']))).toBe(true);
-        expect(await activates(KIND_PROFILES.rust, facts([]))).toBe(false);
-        expect(await activates(KIND_PROFILES.rust, { folder: '/work', packageJson: null, exists: async () => false })).toBe(false);
+        expect(await activates(KIND_PROFILES.rust, factsOf({ files: ['/work/Cargo.toml'], found: [] }))).toBe(true);
+        expect(await activates(KIND_PROFILES.rust, factsOf({ found: ['/work/apps/bridge/Cargo.toml'] }))).toBe(true);
+        expect(await activates(KIND_PROFILES.rust, factsOf({ found: [] }))).toBe(false);
+        expect(await activates(KIND_PROFILES.rust, factsOf({}))).toBe(false);
         const [component] = KIND_PROFILES.rust.components;
         const launch = { ...context, native: { executable: '/home/.cargo/bin/rust-analyzer' } };
         expect(component!.initializationOptions(launch)).toEqual({});
@@ -183,12 +178,12 @@ describe('server profiles', () => {
     it("serves SQL files with the SQL server, which reads the project's SQL and answers a file set to none on its own", () => {
         expect(kindForLanguage('mariadb')).toBe('sql-native');
         const [sql] = KIND_PROFILES['sql-native'].components;
-        const project = { sql: { dialect: 'mysql', schema: '/snap.json' }, php: { dialect: 'mysql' }, unbound: ['/work/loose.sql'] };
+        const project = { sql: { dialect: 'mysql', schema: '/snap.json' }, unbound: ['/work/loose.sql'] };
         expect(sql.initializationOptions({ ...context, sql: project })).toEqual({ sqlLanguageServer: project.sql });
         expect(sql.settings?.({ ...context, sql: project }, '/work/a.sql')).toEqual({ sqlLanguageServer: project.sql });
         expect(sql.settings?.({ ...context, sql: project }, '/work/loose.sql')).toEqual({ sqlLanguageServer: { dialect: 'generic' } });
         const [php] = KIND_PROFILES['php-native'].components;
-        expect(php.settings?.({ ...context, sql: project })).toEqual({ phpLanguageServer: { sql: project.php } });
+        expect(php.settings?.({ ...context, sql: project })).toEqual({ phpLanguageServer: { sql: project.sql } });
         expect(php.settings?.(context)).toEqual({});
     });
 

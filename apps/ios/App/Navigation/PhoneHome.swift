@@ -5,8 +5,8 @@ import UIKit
 
 /// The iPhone: Inbox, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
 /// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
-/// back with the pop, a swipe back included. Every pushed page has the amber button into Needs you while something
-/// waits elsewhere. The iPad keeps its split view in `AppHome`.
+/// back with the pop, a swipe back included; a project keeps the bar under its list of views. Every pushed page has the
+/// amber button into Needs you while something waits elsewhere. The iPad has a split view instead, in `PadHome`.
 ///
 /// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
 /// opens with. The router keeps a path for each tab's stack.
@@ -59,8 +59,7 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.routines) {
                 stack(.routines) {
                     ScheduledPage(
-                        runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
-                        addMachine: addMachine
+                        runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine
                     )
                 }
             } label: {
@@ -199,8 +198,7 @@ struct PhoneHome: View {
         switch route {
         case .project(let navigation):
             WorkspacePage(
-                navigation: navigation, navigator: router, settingsLink: settingsLink, gitLines: gitLines,
-                runtime: runtime)
+                navigation: navigation, navigator: router, gitLines: gitLines, runtime: runtime)
         case .view(let target):
             ProjectViewPage(runtime: runtime, target: target, preview: now.preview(of: target)).id(target.id)
         case .notification(let notification):
@@ -213,7 +211,7 @@ struct PhoneHome: View {
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
         case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
+                runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
                 filter: filter)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })

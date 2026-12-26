@@ -101,7 +101,7 @@ export function ModelsPointComparison({ models, marks, points, reference, candid
                             {metrics.map((metric) => {
                                 const value = reference !== null && !comparing ? null : metricValue(shown, metric);
                                 const original = reference === null ? null : metricValue(reference, metric);
-                                const change = comparing ? metricChange(reference, candidate!, metric) : null;
+                                const change = comparing ? metricChange(reference, candidate, metric) : null;
                                 return (
                                     <tr key={metric} className="first:border-t first:border-border first:*:pt-1.5 last:*:pb-1.5">
                                         <th className="py-0.5 pr-2 text-left font-normal text-text-muted">{t(`metrics.${metric}`)}</th>

@@ -24,7 +24,7 @@ import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, Machi
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { OpenedFile, OpenFileRequest } from './open-file.ts';
-import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
@@ -175,8 +175,6 @@ export const IPC_SEND = {
     'window:open': send<[key: string | null, view: string | null, at: WindowPoint | null]>(),
     'window:state': send<[state: string | null]>(),
     'window:tab-strip': send<[rect: { x: number; y: number; width: number; height: number } | null]>(),
-    'power:keep-awake': send<[keep: boolean]>(),
-    'power:keep-awake-request': send<[request: KeepAwakeRequest | null]>(),
     'agents:activity': send<[activity: AgentActivity]>(),
     'update:install': send<[confirmed: boolean]>(),
     'microphone:claim': send()

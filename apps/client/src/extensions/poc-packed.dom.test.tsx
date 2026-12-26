@@ -23,7 +23,7 @@ describe('a built extension', () => {
         const { buildExtension } = (await import(PACK)) as { buildExtension(folder: string): Promise<{ manifest: ExtensionManifest }> };
         const { manifest } = await buildExtension(FOLDER);
 
-        registerExtension({ manifest, base: '/', disposers: [], settings: null });
+        registerExtension({ manifest, base: '/', disposers: [] });
         await import(join(OUTPUT, 'client/index.js'));
 
         const panel = useContributions.getState().panels.find((entry) => entry.kind === 'extension:poc.surfaces/panel');

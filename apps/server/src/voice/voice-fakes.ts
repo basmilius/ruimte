@@ -1,9 +1,31 @@
 import type { ChatInfo, ChatItem, ChatRequestSummary } from '@ruimte/contracts';
 import { liveSessionBody, type LiveEvent, type LiveSessionAnswer, type LiveSessionRequest } from '@ruimte/voice';
+import type { VoiceCaller } from '../actions/context.ts';
 import type { VoiceClock } from './clock.ts';
 import { LiveError, type OpenAiLive } from './openai-live.ts';
 import { LiveSideband, type LiveSocket, type SidebandHandlers } from './sideband.ts';
 import type { VoiceChatEvent, VoiceFollowChats } from './voice-follower.ts';
+
+/* A session on a machine with no project open, which follows nothing it sets going. */
+export function voiceCaller(overrides: Partial<VoiceCaller> = {}): VoiceCaller {
+    return {
+        sessionId: 'session-1',
+        owner: { clientId: 'client-1', sceneId: 'scene-1' },
+        projectId: 'project-1',
+        projects: {
+            machine: { id: 'machine-a', label: 'Studio' },
+            open: async () => [],
+            switchTo: () => Promise.reject(new Error('This session moves to no other project'))
+        },
+        timeZone: 'Europe/Amsterdam',
+        follow: {
+            expectPrompt: () => ({ bind: () => undefined, drop: () => undefined }),
+            started: () => undefined,
+            cleared: () => undefined
+        },
+        ...overrides
+    };
+}
 
 export class FakeClock implements VoiceClock {
     #now = 1_000_000;
@@ -99,26 +121,23 @@ export class FakeSocket implements LiveSocket {
     }
 }
 
+/* A tool call as GPT-Live sends it on the sideband. */
+export function functionCall(callId: string, args: Record<string, unknown>, tool = 'communicate'): LiveEvent {
+    return {
+        type: 'response.event',
+        delegation_id: 'delegation-1',
+        event: { type: 'response.output_item.done', item: { type: 'function_call', call_id: callId, name: tool, arguments: JSON.stringify(args) } }
+    };
+}
+
 interface Pending<Value> {
     resolve(value: Value): void;
     reject(error: unknown): void;
 }
 
-function deferred<Value>(): { promise: Promise<Value> } & Pending<Value> {
-    let resolve!: (value: Value) => void;
-    let reject!: (error: unknown) => void;
-    const promise = new Promise<Value>((ok, fail) => {
-        resolve = ok;
-        reject = fail;
-    });
-    return { promise, resolve, reject };
-}
-
 export interface FakeAttach {
-    sessionId: string;
     socket: FakeSocket;
     sideband: LiveSideband;
-    handlers: SidebandHandlers;
     pending: Pending<LiveSideband>;
     signal: AbortSignal;
 }
@@ -140,7 +159,7 @@ export class FakeLive implements OpenAiLive {
     }
 
     mint(key: string, request: LiveSessionRequest, signal: AbortSignal): Promise<LiveSessionAnswer> {
-        const pending = deferred<LiveSessionAnswer>();
+        const pending = Promise.withResolvers<LiveSessionAnswer>();
         this.mints.push({ key, body: liveSessionBody(request, 'phone'), signal, pending });
         const due = this.#mintWaiters.filter((waiter) => waiter.count <= this.mints.length);
         this.#mintWaiters = this.#mintWaiters.filter((waiter) => !due.includes(waiter));
@@ -159,10 +178,10 @@ export class FakeLive implements OpenAiLive {
     }
 
     attach(key: string, sessionId: string, handlers: SidebandHandlers, signal: AbortSignal): Promise<LiveSideband> {
-        const pending = deferred<LiveSideband>();
+        const pending = Promise.withResolvers<LiveSideband>();
         const socket = new FakeSocket(`fake://${sessionId}`, key);
         const sideband = new LiveSideband(socket, this.clock, handlers);
-        this.attaches.push({ sessionId, socket, sideband, handlers, pending, signal });
+        this.attaches.push({ socket, sideband, pending, signal });
         signal.addEventListener('abort', () => pending.reject(new LiveError('voice-cancelled', 'The Voice start was stopped')), { once: true });
         return pending.promise;
     }
@@ -171,36 +190,31 @@ export class FakeLive implements OpenAiLive {
         this.closed.push(sessionId);
     }
 
-    /* Answers the oldest mint not answered yet with a new session. */
-    answerMint(index = this.mints.length - 1): string {
+    /* Answers the newest mint with a new session. */
+    answerMint(): string {
         const sessionId = `live_${++this.#minted}`;
-        this.mints[index]!.pending.resolve({ session: { id: sessionId }, transport: { type: 'webrtc', sdp: `answer-of-${sessionId}` } });
+        this.mints.at(-1)!.pending.resolve({ session: { id: sessionId }, transport: { type: 'webrtc', sdp: `answer-of-${sessionId}` } });
         return sessionId;
     }
 
-    failMint(error: unknown, index = this.mints.length - 1): void {
-        this.mints[index]!.pending.reject(error);
+    failMint(error: unknown): void {
+        this.mints.at(-1)!.pending.reject(error);
     }
 
     /* Opens the attach, which hands the session its sideband. */
-    answerAttach(index = this.attaches.length - 1): FakeAttach {
-        const attach = this.attaches[index]!;
+    answerAttach(): FakeAttach {
+        const attach = this.attaches.at(-1)!;
         attach.socket.open();
         attach.pending.resolve(attach.sideband);
         return attach;
     }
 
-    failAttach(index = this.attaches.length - 1): void {
-        this.attaches[index]!.pending.reject(new LiveError('voice-attach-failed', 'The machine could not attach to the GPT-Live session'));
+    failAttach(): void {
+        this.attaches.at(-1)!.pending.reject(new LiveError('voice-attach-failed', 'The machine could not attach to the GPT-Live session'));
     }
 }
 
-/* Lets every promise that is already settled run its callbacks. */
-export async function settle(): Promise<void> {
-    for (let i = 0; i < 10; i++) {
-        await Promise.resolve();
-    }
-}
+export { settle } from '../testing/settle.ts';
 
 /* The daemon's chats as the follower hears them: a test sets a chat's thread and says that it changed. */
 export class FakeChats implements VoiceFollowChats {

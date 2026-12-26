@@ -18,17 +18,17 @@ import SwiftUI
     var progress: String?
     /// Which repository a run over several of them is on, as "backend (2/9)".
     var step: String?
+    /// Goes up whenever a status landed, which is when a log may have moved too.
+    private(set) var revision = 0
 
     /// A folder with one repository names none, in the list, the log and the commit box.
     var named: Bool { checkouts.count > 1 }
     var changeCount: Int { checkouts.reduce(0) { $0 + $1.files.count } }
     var ahead: Int { checkouts.reduce(0) { $0 + $1.ahead } }
-    var behind: Int { checkouts.reduce(0) { $0 + $1.behind } }
 
     @ObservationIgnored private var leases: [String: MachineSubscription] = [:]
     /// What was made of the conflicts of every checkout so far, worktrees a merge stopped in included.
     @ObservationIgnored let conflicts = GitCheckoutCache(GitConflictSession.init(cwd:))
-    @ObservationIgnored let worktrees = GitCheckoutCache(GitWorktreesState.init(repo:))
 
     func checkout(_ path: String) -> GitCheckout? { checkouts.first { $0.path == path } }
 
@@ -81,11 +81,17 @@ import SwiftUI
     func refreshAll(client: any MachineRequesting) async {
         for path in checkouts.map(\.path) {
             if Task.isCancelled { return }
-            await refresh(client: client, cwd: path)
+            await readStatus(client: client, cwd: path)
         }
+        revision += 1
     }
 
     func refresh(client: any MachineRequesting, cwd: String) async {
+        await readStatus(client: client, cwd: cwd)
+        revision += 1
+    }
+
+    private func readStatus(client: any MachineRequesting, cwd: String) async {
         do {
             let status = try await client.request(.gitStatus, payload: .object(["cwd": .string(cwd)]))
             store(path: cwd, result: .success(try status.decoded(as: GitStatus.self)))
@@ -107,14 +113,12 @@ import SwiftUI
     }
 
     private func apply(_ payload: JSONValue) {
-        guard let event = try? payload.decoded(as: GitStatusEvent.self),
-            let index = checkouts.firstIndex(where: { $0.path == event.cwd })
-        else { return }
-        checkouts[index].status = hideNested(event.status, root: event.cwd)
-        checkouts[index].failure = nil
+        guard let event = try? payload.decoded(as: GitStatusEvent.self), checkout(event.cwd) != nil else { return }
+        store(path: event.cwd, result: .success(event.status))
+        revision += 1
     }
 
-    private func hideNested(_ status: GitStatus, root: String) -> GitStatus? {
+    private func hideNested(_ status: GitStatus, root: String) -> GitStatus {
         GitPanel.withoutNestedRepos(status, root: root, others: checkouts.map(\.path))
     }
 }

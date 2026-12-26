@@ -18,7 +18,7 @@ export interface ContextHost {
     /* A source the caller reads without a line, such as a node of the canvas a chat view names. */
     answerSource(targetId: string, source: ContextSource, tail: number | null, subagent: string | null, projectId?: string): Promise<ContextReading>;
     /* What a person pointed this agent at with `#` or `@` in its messages, read again at every call. */
-    referenced?(targetId: string): Reference[];
+    referenced(targetId: string): Reference[];
     /* The source behind an id the caller may read, by a line, a reference or as its own child; null for any other. */
-    sourceFor?(targetId: string, sourceId: string): ContextSource | null;
+    sourceFor(targetId: string, sourceId: string): ContextSource | null;
 }

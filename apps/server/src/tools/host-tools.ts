@@ -131,23 +131,17 @@ async function listed<Item>(
 
     const [cursorProvider, cursor] = input.cursor === undefined ? [undefined, undefined] : splitCursor(input.cursor);
     const providers = [...new Set(named.map((checkout) => checkout.provider))].filter((id) => cursorProvider === undefined || id === cursorProvider);
+
+    if (providers.length === 0) {
+        throw badCursor();
+    }
+
     const items: Item[] = [];
     const cursors: string[] = [];
 
     for (const id of providers) {
-        const provider = hosts.registry.provider(id);
-
-        if (provider === null) {
-            continue;
-        }
-
-        const found = await reading(() =>
-            page(
-                provider,
-                named.filter((checkout) => checkout.provider === id),
-                cursor
-            )
-        );
+        const repos = named.filter((checkout) => checkout.provider === id);
+        const found = await reading(async () => page(hosts.registry.providerOf(repos[0]!), repos, cursor));
 
         items.push(...found.items);
 
@@ -159,11 +153,15 @@ async function listed<Item>(
     return { items, cursors };
 }
 
+function badCursor(): ToolRefusal {
+    return new ToolRefusal('bad-cursor', 'cursor takes the value a cursor row printed for these repositories, such as github:2');
+}
+
 function splitCursor(cursor: string): [string, string] {
     const at = cursor.indexOf(':');
 
     if (at <= 0 || at === cursor.length - 1) {
-        throw new ToolRefusal('bad-cursor', 'cursor takes the value a cursor row printed, such as github:2');
+        throw badCursor();
     }
 
     return [cursor.slice(0, at), cursor.slice(at + 1)];
@@ -183,10 +181,12 @@ function issueRow(issue: HostIssueSummary): string[] {
     return [['issue', issue.ref, issue.state, day(issue.updatedAt), `${issue.comments} comments`].join('\t'), ...writtenLines(issue)];
 }
 
-function changeRow(change: HostChangeSummary): string[] {
-    const state = change.state === 'open' && change.draft ? 'draft' : change.state;
+function stateOf(change: HostChangeSummary): string {
+    return change.state === 'open' && change.draft ? 'draft' : change.state;
+}
 
-    return [['change', change.ref, state, day(change.updatedAt)].join('\t'), ...writtenLines(change)];
+function changeRow(change: HostChangeSummary): string[] {
+    return [['change', change.ref, stateOf(change), day(change.updatedAt)].join('\t'), ...writtenLines(change)];
 }
 
 const issueList = defineTool('host', {
@@ -199,11 +199,11 @@ const issueList = defineTool('host', {
     async run(input, call) {
         const { items, cursors } = await listed(call, input, (provider, repos, cursor) =>
             provider.issues(repos, {
-                ...(input.state === undefined ? {} : { state: input.state }),
-                ...(input.assigned === undefined ? {} : { assigned: input.assigned }),
-                ...(input.query === undefined ? {} : { query: input.query }),
-                ...(cursor === undefined ? {} : { cursor }),
-                ...(input.limit === undefined ? {} : { limit: input.limit })
+                state: input.state,
+                assigned: input.assigned,
+                query: input.query,
+                cursor,
+                limit: input.limit
             })
         );
 
@@ -262,12 +262,12 @@ const changeList = defineTool('host', {
     async run(input, call) {
         const { items, cursors } = await listed(call, input, (provider, repos, cursor) =>
             provider.changes(repos, {
-                ...(input.state === undefined ? {} : { state: input.state }),
-                ...(input.mine === undefined ? {} : { mine: input.mine }),
-                ...(input.assigned === undefined ? {} : { assigned: input.assigned }),
-                ...(input.query === undefined ? {} : { query: input.query }),
-                ...(cursor === undefined ? {} : { cursor }),
-                ...(input.limit === undefined ? {} : { limit: input.limit })
+                state: input.state,
+                mine: input.mine,
+                assigned: input.assigned,
+                query: input.query,
+                cursor,
+                limit: input.limit
             })
         );
 
@@ -369,11 +369,10 @@ const changeRead = defineTool('host', {
     input: z.object({ ref: REF_INPUT.optional() }),
     async run(input, call) {
         const { change } = await changeNamed(call, input.ref);
-        const state = change.state === 'open' && change.draft ? 'draft' : change.state;
 
         return [
             DATA_NOTE,
-            `change\t${change.ref}\t${state}\t${field(change.providerState)}`,
+            `change\t${change.ref}\t${stateOf(change)}\t${field(change.providerState)}`,
             ...writtenLines(change),
             `created\t${change.createdAt}\tupdated ${change.updatedAt}`,
             `head\t${change.headSha}`,

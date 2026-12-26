@@ -36,7 +36,6 @@ import { SessionPortMonitor } from '@/terminal/SessionPorts';
 import { TerminalMenuItems } from '@/terminal/TerminalMenu';
 import { useTerminalFind } from '@/terminal/use-terminal-find';
 import { bindTerminalKeys, drawSession, fittedGrid } from '@/terminal/xterm';
-import { fireAndForget } from '@/transport-api/transport';
 import { useTransportStatus } from '@/transport/status';
 import { sessionClientFor } from '@/workspace/connections';
 
@@ -257,10 +256,19 @@ const BAR = 'absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t b
 
 function HeldCommandBar({ id, endpointId, command }: { id: string; endpointId: string; command: string }) {
     const { t } = useTranslation('canvas');
+
+    const run = async (): Promise<void> => {
+        try {
+            await sessionClientFor(endpointId)?.runHeld(id);
+        } catch (e) {
+            useToasts.getState().show({ kind: 'error', title: t('terminal.runFailed'), description: messageOf(e) });
+        }
+    };
+
     return (
         <div className={clsx(BAR, 'text-text')}>
             <span className="grow truncate">{t('terminal.held', { command })}</span>
-            <Button size="sm" onClick={() => void fireAndForget('sessionClientFor', sessionClientFor(endpointId)?.runHeld(id))}>
+            <Button size="sm" onClick={() => void run()}>
                 <Icon icon={Play} size={12} /> {t('terminal.run')}
             </Button>
         </div>

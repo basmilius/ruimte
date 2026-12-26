@@ -1,13 +1,13 @@
 import type { OutsideReference } from '@adecore/agents-react';
 import { REFERENCE_ICONS, type Referable, type ReferableKind, type Referables } from '@adecore/agents-react/chat';
 import {
+    canvasTextName,
     designNodeChats,
     isCanvasView,
     isChatNode,
     isDividerView,
     isExternalActor,
     isUnlistedView,
-    UNKNOWN_KIND,
     type ProjectNode,
     type ProjectReferablesResult,
     type ProjectText,
@@ -21,7 +21,7 @@ import { useChatDrawers } from '@/extensions/drawn-chats';
 import { openProject } from '@/project/open';
 import { readProjectSource, subscribeProjectSource, type ProjectSource } from '@/project/project-source';
 import { revealNode, showView } from '@/project/views';
-import { liveCanvas, type TextElement } from '@/state/canvas';
+import { loadedCanvas, type TextElement } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { memoByIdentity } from '@/state/identity-memo';
 import { isThisMachine } from '@/state/local-machine';
@@ -38,11 +38,6 @@ type ReferableNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'pat
 
 /* A reader of a canvas view's texts, handed in so a test can pass its own. */
 type TextsOfView = (view: ProjectView) => readonly ProjectText[];
-
-// A text's first line is its name, as the daemon names it to an agent.
-function textName(text: string): string {
-    return text.split('\n')[0]?.trim().slice(0, 60) ?? '';
-}
 
 /*
  * A node as a `#` reaches it, or null for one no verb reaches: a group, a node with nothing to read,
@@ -95,7 +90,7 @@ const VIEW_KINDS: ReadonlySet<string> = new Set<ReferableKind>([
 ]);
 
 function viewReferable(view: ProjectView, draws?: (extensionId: string) => boolean): Referable | null {
-    if (isDividerView(view) || isUnlistedView(view, draws) || view.kind === UNKNOWN_KIND || !VIEW_KINDS.has(view.kind)) {
+    if (isDividerView(view) || isUnlistedView(view, draws) || !VIEW_KINDS.has(view.kind)) {
         return null;
     }
     return { id: view.id, name: view.name, kind: view.kind as ReferableKind, group: 'views' };
@@ -145,7 +140,7 @@ export function projectReferables(
                   ...nodesOf(canvas)
                       .flatMap((node) => nodeReferables(node, 'canvas'))
                       .filter((item) => item.id !== chatId),
-                  ...textsOf(canvas).map((text) => ({ id: text.id, name: textName(text.text), kind: 'text' as const, group: 'canvas' as const }))
+                  ...textsOf(canvas).map((text) => ({ id: text.id, name: canvasTextName(text.text), kind: 'text' as const, group: 'canvas' as const }))
               ];
     const taken = new Set([chatId, ...onCanvas.map((item) => item.id)]);
     // A chat view stands on no canvas, so it reaches a node through the canvas that node stands on.
@@ -239,9 +234,9 @@ function textsOfView(view: ProjectView): readonly ProjectText[] {
         return NO_TEXTS;
     }
 
-    const live = liveCanvas(view.id);
+    const live = loadedCanvas(view.id);
 
-    return live === null || live.viewId !== view.id ? view.texts : liveTexts(live.texts);
+    return live === null ? view.texts : liveTexts(live.texts);
 }
 
 /* A `#` reads a text's id and body alone, and moving any node hands a canvas a new record of its texts. */
@@ -321,11 +316,13 @@ function openHere(id: string): void {
     revealNode(id);
 }
 
-/* A reference in another project opens that project first. */
+/* A reference in another project opens that project first. Two projects can hold one id, such as the `main` canvas, and then the one on screen wins. */
 export function openReference(endpointId: string, id: string): void {
-    const elsewhere = useReachedReferables.getState().byEndpoint[endpointId]?.find(({ items }) => items.some((item) => item.id === id));
+    const holders = (useReachedReferables.getState().byEndpoint[endpointId] ?? []).filter(({ items }) => items.some((item) => item.id === id));
+    const own = useProject.getState().current?.projectId;
+    const elsewhere = holders[0];
 
-    if (elsewhere === undefined) {
+    if (elsewhere === undefined || holders.some(({ project }) => project.projectId === own)) {
         openHere(id);
         return;
     }

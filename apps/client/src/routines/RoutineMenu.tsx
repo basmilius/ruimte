@@ -1,5 +1,5 @@
 import { Icon, Menu, PromptDialog } from '@adecore/ui';
-import { isCanvasView, type RoutineEntry } from '@ruimte/contracts';
+import { isShownCanvasView, type RoutineEntry } from '@ruimte/contracts';
 import { LayoutGrid, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
@@ -25,7 +25,7 @@ export function RoutineMenuItems({ endpointId, entry, run = true, onRemove }: Ro
     const { t } = useTranslation('routines');
     const paused = entry.local.pausedAt !== undefined;
     const projectId = useProject((s) => s.current?.projectId ?? null);
-    const hasCanvas = useDocument((s) => s.views.some((view) => isCanvasView(view) && view.hidden !== true));
+    const hasCanvas = useDocument((s) => s.views.some(isShownCanvasView));
 
     return (
         <>

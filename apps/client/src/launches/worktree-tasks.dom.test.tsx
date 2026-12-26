@@ -3,6 +3,7 @@ import { REQUEST_SCHEMAS, type LaunchesDocument, type RequestType } from '@ruimt
 import { act } from 'react';
 import { useLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
+import { menuItem } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -23,12 +24,6 @@ const DOCUMENT: LaunchesDocument = {
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-
-function menuItem(text: string): HTMLElement | null {
-    const items = [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
-
-    return items.find((item) => item.textContent?.includes(text)) ?? null;
-}
 
 async function openMenu(): Promise<void> {
     workspace = await openFakeWorkspace(machine, { views: [MAIN] } as never, { activeViewId: MAIN.id, views: {} });

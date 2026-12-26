@@ -54,6 +54,15 @@ export async function guardBytesRequest(request: Request, remoteAddress: string,
     return decision.ok ? null : new Response(decision.reason, { status: decision.status });
 }
 
+/* The id a segment of a path spells; null for a malformed escape, which a route answers like any id it does not know. */
+export function decodedSegment(segment: string): string | null {
+    try {
+        return decodeURIComponent(segment);
+    } catch {
+        return null;
+    }
+}
+
 interface ServedFile {
     mime: string;
     size: number;
@@ -77,9 +86,14 @@ export function withoutControlCharacters(text: string): string {
         .join('');
 }
 
+/* The text with half of a character, such as an emoji cut in two, replaced: `encodeURIComponent` throws on one. */
+export function withoutLoneSurrogates(text: string): string {
+    return text.replaceAll(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd');
+}
+
 /* A header value is Latin-1 at most, so a name beyond ASCII also goes out in the form RFC 6266 has for it, with a plain stand-in for older clients. */
 function dispositionName(name: string): string {
-    const clean = withoutControlCharacters(name).replaceAll(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd');
+    const clean = withoutLoneSurrogates(withoutControlCharacters(name));
     const plain = Array.from(clean.replaceAll(/["\\]/g, ''), (char) => (char >= ' ' && char <= '~' ? char : '_')).join('');
     if (plain === clean.replaceAll(/["\\]/g, '')) {
         return `; filename="${plain}"`;

@@ -5,7 +5,7 @@ import { acquireProject, type RuimteProject } from '@/language/ruimte-project';
 import { useProject } from '@/state/project';
 import { useWindow, workspaceOf } from '@/workspace/window';
 
-/* The language side of the project this window shows, for as long as the tab is up. Null on the start screen, where no project runs a server. */
+/* The language side of the project this window shows, for as long as the caller is on screen. Null on the start screen, where no project runs a server. */
 export function useWindowProject(): RuimteProject | null {
     const workspace = useWindow((s) => workspaceOf(s.content));
     const projectId = useProject((s) => s.current?.projectId ?? null);

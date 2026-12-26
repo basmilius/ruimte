@@ -7,62 +7,45 @@ interface ResultSchemas {
     [type: string]: { result: z.ZodType } | undefined;
 }
 
-interface Def {
-    type: string;
-    shape?: Record<string, z.core.$ZodType>;
-    catchall?: z.core.$ZodType;
-    element?: z.core.$ZodType;
-    innerType?: z.core.$ZodType;
-    options?: z.core.$ZodType[];
-    valueType?: z.core.$ZodType;
-    items?: z.core.$ZodType[];
-    getter?: () => z.core.$ZodType;
-}
-
 /*
  * The value with every key left out that no object in the schema names. A parse keeps the keys of a loose
  * object, and a schema this package does not own may turn loose, so this does not rely on the parse to drop them.
  */
 function named(schema: z.core.$ZodType, value: unknown): unknown {
-    const def = schema._zod.def as unknown as Def;
+    const def = (schema as z.core.$ZodTypes)._zod.def;
     switch (def.type) {
         case 'object': {
-            if (!isRecord(value) || def.shape === undefined) {
+            if (!isRecord(value)) {
                 return value;
             }
             // A catchall that is a schema of its own names the other keys; the loose one (`unknown`) and the strict one do not.
-            const extra =
-                def.catchall !== undefined && !['unknown', 'never', 'any'].includes((def.catchall._zod.def as unknown as Def).type) ? def.catchall : null;
+            const extra = def.catchall !== undefined && !['unknown', 'never', 'any'].includes(def.catchall._zod.def.type) ? def.catchall : undefined;
             return Object.fromEntries(
                 Object.entries(value).flatMap(([key, entry]) => {
-                    const known = def.shape![key] ?? extra;
-                    return known === undefined || known === null ? [] : [[key, named(known, entry)]];
+                    const known = def.shape[key] ?? extra;
+                    return known === undefined ? [] : [[key, named(known, entry)]];
                 })
             );
         }
         case 'array':
-            return Array.isArray(value) && def.element !== undefined ? value.map((entry) => named(def.element!, entry)) : value;
+            return Array.isArray(value) ? value.map((entry) => named(def.element, entry)) : value;
         case 'tuple':
-            return Array.isArray(value) && def.items !== undefined
-                ? value.map((entry, i) => (def.items![i] === undefined ? entry : named(def.items![i]!, entry)))
-                : value;
+            return Array.isArray(value) ? value.map((entry, i) => (def.items[i] === undefined ? entry : named(def.items[i], entry))) : value;
         case 'record':
-            return isRecord(value) && def.valueType !== undefined
-                ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, named(def.valueType!, entry)]))
-                : value;
+            return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, named(def.valueType, entry)])) : value;
         case 'nullable':
         case 'optional':
         case 'default':
         case 'prefault':
         case 'readonly':
         case 'nonoptional':
-            return value === null || value === undefined || def.innerType === undefined ? value : named(def.innerType, value);
+            return value === null || value === undefined ? value : named(def.innerType, value);
         case 'union': {
-            const option = def.options?.find((candidate) => z.safeParse(candidate, value).success);
+            const option = def.options.find((candidate) => z.safeParse(candidate, value).success);
             return option === undefined ? value : named(option, value);
         }
         case 'lazy':
-            return def.getter === undefined ? value : named(def.getter(), value);
+            return named(def.getter(), value);
         default:
             return value;
     }

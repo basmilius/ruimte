@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatMoveInfoResult } from '@ruimte/contracts';
-import { baseName, defaultOwnFiles, folderSlug, joinFolder, moveTargetOf, NEW_PROJECT, workedCard, type MoveForm } from './move-chat-form';
+import { baseName, defaultOwnFiles, joinFolder, moveTargetOf, NEW_PROJECT, workedCard, type MoveForm } from './move-chat-form';
 
 const INFO = {
     folders: [
@@ -12,12 +12,6 @@ const INFO = {
 const FORM: MoveForm = { destination: NEW_PROJECT, folder: 'new', name: 'Vinyl shelf', newPath: '', initGit: true, chosenPath: '' };
 
 describe('the folder of a new project', () => {
-    test('is named after the project in plain words', () => {
-        expect(folderSlug('Vinyl Shelf')).toBe('vinyl-shelf');
-        expect(folderSlug('  Café & Bar!  ')).toBe('cafe-bar');
-        expect(folderSlug('日本')).toBe('');
-    });
-
     test('goes under its parent in the style of the machine', () => {
         expect(joinFolder('/work', 'vinyl')).toBe('/work/vinyl');
         expect(joinFolder('/work/', 'vinyl')).toBe('/work/vinyl');

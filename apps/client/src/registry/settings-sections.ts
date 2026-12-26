@@ -5,7 +5,6 @@ import { createRegistry } from './create-registry';
 /* A row the settings search can find. A pane draws only while it is open, so each row is named by its words here. */
 export interface SettingsSearchRow {
     readonly id: string;
-    readonly section: string;
     /* Full i18n keys, namespace included. */
     readonly label: string;
     readonly description?: string;
@@ -17,7 +16,6 @@ export interface SettingsSearchRow {
 export function settingsRow(id: `${string}.${string}`, available?: () => boolean): SettingsSearchRow {
     return {
         id,
-        section: id.slice(0, id.indexOf('.')),
         label: `settings:${id}.label`,
         description: `settings:${id}.description`,
         ...(available === undefined ? {} : { available })

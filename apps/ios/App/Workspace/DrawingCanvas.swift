@@ -236,14 +236,13 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
     }
     private func endpoints(_ element: JSONValue) -> [CGPoint] {
         let center = DrawingGeometry.center(of: element)
-        return element.list("points").compactMap { value in
-            guard let row = value.arrayValue, row.count >= 2 else { return nil }
-            return DrawingGeometry.rotate(
-                CGPoint(
-                    x: element.number("x") + (row[0].numberValue ?? 0),
-                    y: element.number("y") + (row[1].numberValue ?? 0)), around: center, angle: element.number("angle"))
+        return DrawingGeometry.points(element).map { point in
+            DrawingGeometry.rotate(
+                CGPoint(x: element.number("x") + point.x, y: element.number("y") + point.y), around: center,
+                angle: element.number("angle"))
         }
     }
+    private func rotateHandle(_ rect: CGRect) -> CGPoint { CGPoint(x: rect.midX, y: rect.minY - 28 / zoom) }
     func refreshSelection(marquee: CGRect? = nil) {
         let path = CGMutablePath()
         let handles = CGMutablePath()
@@ -264,7 +263,7 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
                     let ends = endpoints(element)
                     points = [ends.first, ends.last].compactMap { $0 }
                 } else {
-                    let rotate = CGPoint(x: rect.midX, y: rect.minY - 28 / zoom)
+                    let rotate = rotateHandle(rect)
                     path.move(to: surfacePoint(CGPoint(x: rect.midX, y: rect.minY)))
                     path.addLine(to: surfacePoint(rotate))
                     points.append(rotate)
@@ -288,13 +287,12 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
         } else if model.pencilDraws {
             return
         }
-        if activeTouch?.type == .pencil, !touches.contains(where: { $0.type == .pencil }) { return }
         if let pencil = touches.first(where: { $0.type == .pencil }) {
             cancelGesture()
             activeTouch = pencil
         } else if activeTouch == nil, event?.allTouches?.count == 1 {
             activeTouch = touches.first
-        } else if activeTouch?.type != .pencil {
+        } else {
             cancelGesture()
             return
         }
@@ -306,7 +304,6 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
         samples = []
         pendingShape = nil
         switch model.tool {
-        case .pan: break
         case .pen: gesture = .pen
         case .eraser: gesture = .erase
         case .select:
@@ -333,7 +330,7 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
                 }
             } else {
                 if selected.count == 1 {
-                    let rotate = CGPoint(x: rect.midX, y: rect.minY - 28 / zoom)
+                    let rotate = rotateHandle(rect)
                     if hypot(point.x - rotate.x, point.y - rotate.y) <= reach {
                         let center = CGPoint(x: rect.midX, y: rect.midY)
                         gesture = .rotate(center, atan2(point.y - center.y, point.x - center.x))
@@ -383,10 +380,8 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
         renderRevision += 1
         switch finished {
         case .pen:
-            if let stroke = DrawingStroke.element(
-                samples: samples, color: model.style.stroke, width: model.style.strokeWidth)
-            {
-                model.append(model.style.apply(to: stroke))
+            if let stroke = DrawingStroke.element(samples: samples, style: model.style) {
+                model.append(stroke)
                 model.selection = []
             }
         case .shape:
@@ -521,8 +516,7 @@ private final class DrawingInputSurface: SceneSurface, UIPencilInteractionDelega
         renderTask = Task {
             do {
                 let scene = try await LocalDocumentRenderer.shared.render(
-                    kind: "drawing",
-                    document: .object(["version": .number(1), "rev": .number(0), "elements": .array(elements)]))
+                    .object(["version": .number(1), "rev": .number(0), "elements": .array(elements)]))
                 guard !Task.isCancelled, revision == renderRevision else { return }
                 super.configure(scene.setting("bounds", virtualBounds))
                 if let scroll = superview as? UIScrollView {

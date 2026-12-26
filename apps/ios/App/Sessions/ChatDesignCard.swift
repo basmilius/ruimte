@@ -45,7 +45,7 @@ struct ChatDesignTaskCard: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the conversation")
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
-            frame(shown, entries: entries)
+            frame(shown, entries: entries, working: state == .running)
                 .padding(.horizontal, 12)
             footer(names: names, shown: shown, inProgress: inProgress, stopped: state == .failed || state == .cancelled)
                 .padding(.horizontal, 12).padding(.vertical, 10)
@@ -53,12 +53,9 @@ struct ChatDesignTaskCard: View {
         .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
-        .modifier(DesignListingWatch(client: workspace.client, folder: folder, watched: watched, listing: $listing))
-    }
-
-    /// The project folder sees the design's folder come; a folder outside it is watched itself.
-    private var watched: String {
-        folder.hasPrefix(workspace.folder + "/") ? workspace.folder : folder
+        .modifier(
+            DesignListingWatch(
+                client: workspace.client, folder: folder, projectFolder: workspace.folder, listing: $listing))
     }
 
     private func line(_ state: TaskRowState, pages: [String], _ inProgress: String?) -> String? {
@@ -71,7 +68,7 @@ struct ChatDesignTaskCard: View {
         return nil
     }
 
-    private func frame(_ shown: String?, entries: [FsEntry]) -> some View {
+    private func frame(_ shown: String?, entries: [FsEntry], working: Bool) -> some View {
         Color.clear
             .aspectRatio(16 / 9, contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -82,7 +79,7 @@ struct ChatDesignTaskCard: View {
                         project: workspace.projectID,
                         writtenAt: entries.first { $0.name == shown }?.mtime ?? 0)
                 } else {
-                    DesignPagePlaceholder()
+                    DesignPagePlaceholder(working: working)
                 }
             }
             .background(MobileStyle.inset)
@@ -249,9 +246,10 @@ struct DesignPageFrame: View {
     }
 }
 
-/// A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light. It looks like no
-/// design on purpose, so nothing in it is mistaken for what the agent makes.
+/// A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light while the agent
+/// works. It looks like no design on purpose, so nothing in it is mistaken for what the agent makes.
 private struct DesignPagePlaceholder: View {
+    let working: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var visible = false
@@ -285,7 +283,7 @@ private struct DesignPagePlaceholder: View {
                 .frame(height: size.height * 0.16)
             }
             .padding(.horizontal, size.width * 0.05).padding(.vertical, size.height * 0.04)
-            .overlay { shine(width: size.width) }
+            .overlay { if working { shine(width: size.width) } }
             .clipped()
         }
         .onAppear { visible = true }

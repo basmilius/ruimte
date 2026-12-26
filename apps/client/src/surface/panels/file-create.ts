@@ -1,5 +1,8 @@
+import { messageOf } from '@adecore/ui';
+import { ActionRefusal } from '@ruimte/actions';
 import { absoluteOf } from '@ruimte/contracts';
 import type { FsEntry } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { ancestorDirsOf, isDirectoryPath } from '@/surface/panels/files-tree';
 
 export type NewEntryKind = 'file' | 'directory';
@@ -88,6 +91,13 @@ export function validateNewEntry(input: string, kind: NewEntryKind, context: New
         directory = found.path;
     }
     return null;
+}
+
+/* What a refused or failed `file.create` or `file.rename` says to the person. */
+export function entryFailureOf(error: unknown, action: 'create' | 'rename'): string {
+    return error instanceof ActionRefusal
+        ? i18next.t(`panels:files.${action}.refused.${error.code}`, { defaultValue: error.message })
+        : messageOf(error, i18next.t('panels:error.generic'));
 }
 
 export function newEntryPathOf(parent: string, input: string, kind: NewEntryKind): string {

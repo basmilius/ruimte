@@ -1,22 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { UNDO_MS } from '@adecore/ui';
-import type { ProjectSummary } from '@ruimte/contracts';
 import { SHOW_TOAST_ID } from '@/state/show-toast';
 import { useToasts } from '@/state/toasts';
-import { useAgentCloseAsk } from './agent-asks';
+import { projectSummary } from '../../testing/project-fixtures';
+import { agentCloseAsk } from './agent-asks';
 import { activateProject, askToClose, type AgentProjectDeps } from './agent-project-watch';
 
-const TARGET: ProjectSummary = {
-    projectId: 'atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/work/atlas',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const TARGET = projectSummary('atlas', 'Atlas', '/work/atlas');
 
 const PAYLOAD = { projectId: 'atlas', fromProjectId: 'home', by: 'chat-1' };
 
@@ -56,7 +46,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    useAgentCloseAsk.setState({ ask: null });
+    agentCloseAsk.set(null);
     useToasts.getState().dismiss(SHOW_TOAST_ID);
     useToasts.setState({ toasts: [] });
     jest.useRealTimers();
@@ -113,7 +103,7 @@ describe('an agent asking to close a project', () => {
         const here = fakeWindow();
         await askToClose('m', PAYLOAD, here.deps);
 
-        expect(useAgentCloseAsk.getState().ask).toEqual({
+        expect(agentCloseAsk.get()).toEqual({
             endpointId: 'm',
             projectId: 'atlas',
             name: 'Atlas',
@@ -131,6 +121,6 @@ describe('an agent asking to close a project', () => {
         await askToClose('m', PAYLOAD, recent.deps);
 
         expect(elsewhere.asked() + recent.asked()).toBe(0);
-        expect(useAgentCloseAsk.getState().ask).toBeNull();
+        expect(agentCloseAsk.get()).toBeNull();
     });
 });

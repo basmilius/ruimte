@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
+import { cliExecutable, defaultAccountEnv, type ChatProvider } from '@adecore/agents/providers';
 import { isCanvasView, sourceOf, type ContextSource, type ExtensionDatabaseValue, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import type { Area } from '../area.ts';
@@ -38,9 +38,14 @@ function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[
 
 /* An `agentStop` for a run, also one that comes before its CLI started. */
 class StreamStop {
+    readonly clientId: string;
     stopped = false;
 
     private child: { kill(): void } | null = null;
+
+    constructor(clientId: string) {
+        this.clientId = clientId;
+    }
 
     started(child: { kill(): void }): void {
         this.child = child;
@@ -66,23 +71,28 @@ class AgentStreams {
             throw new ExtensionRefusal('refused', `A run ${runId} is already under way`);
         }
 
-        const stop = new StreamStop();
+        const stop = new StreamStop(clientId);
 
         this.runs.set(key, stop);
 
         return stop;
     }
 
-    release(clientId: string, runId: string, stop: StreamStop): void {
-        const key = AgentStreams.keyOf(clientId, runId);
-
-        if (this.runs.get(key) === stop) {
-            this.runs.delete(key);
-        }
+    release(clientId: string, runId: string): void {
+        this.runs.delete(AgentStreams.keyOf(clientId, runId));
     }
 
     stop(clientId: string, runId: string): void {
         this.runs.get(AgentStreams.keyOf(clientId, runId))?.kill();
+    }
+
+    /* A client that goes leaves nobody to read its runs: it comes back under another id. */
+    stopAllOf(clientId: string): void {
+        for (const stop of this.runs.values()) {
+            if (stop.clientId === clientId) {
+                stop.kill();
+            }
+        }
     }
 
     private static keyOf(clientId: string, runId: string): string {
@@ -102,17 +112,18 @@ async function tailOf(stream: ReadableStream<Uint8Array>, limit: number): Promis
     return tail;
 }
 
-/* One process that reads a prompt and prints an answer, for `agents.run` in `server/`, with no project behind it. */
+/* One process that reads a prompt and prints an answer, on the person's own CLI and plan; without a folder it has no project behind it. */
 export async function runExtensionPrompt(
     providers: ProviderRegistry,
-    options: { prompt: string; context?: string[]; provider?: string }
+    options: { prompt: string; context?: string[]; provider?: string },
+    folder = homedir()
 ): Promise<{ text: string }> {
     const provider = await oneShotProvider(
         providers,
         options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
         'answer an extension'
     );
-    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, {});
+    const result = await runOneShot(provider, folder, [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, {});
 
     if (result.code !== 0) {
         throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
@@ -127,6 +138,7 @@ export async function runExtensionPrompt(
  */
 export function extensionsArea(deps: ExtensionsDeps): Area {
     const { host } = deps;
+    const streams = new AgentStreams();
 
     return {
         name: 'extensions',
@@ -134,7 +146,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
         handlers: (dispatcher) => {
             const extensionDispatcher = forExtension(dispatcher);
 
-            registerExtensionCalls(extensionDispatcher, host, deps);
+            registerExtensionCalls(extensionDispatcher, host, deps, streams);
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
             dispatcher.register('extension.chatRead', async ({ chatId }) => ({ text: await deps.readChat(chatId) }));
@@ -149,6 +161,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
                 return document;
             });
         },
+        closed: (clientId) => streams.stopAllOf(clientId),
         stop: [{ phase: 'drain', label: 'Stopping extensions', run: () => host.stopAll() }]
     };
 }
@@ -172,7 +185,7 @@ function forExtension(dispatcher: Dispatcher): Pick<Dispatcher, 'register'> {
     };
 }
 
-function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps): void {
+function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps, streams: AgentStreams): void {
     dispatcher.register('extension.contextRead', async (payload) => {
         const folder = deps.folderOf(payload.projectId);
         const views = deps.viewsOf(payload.projectId);
@@ -198,23 +211,9 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         };
     });
 
-    // One process that reads a prompt and prints an answer, on the person's own CLI and plan.
-    dispatcher.register('extension.agentRun', async (payload) => {
-        const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
-        const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
+    dispatcher.register('extension.agentRun', (payload) => runExtensionPrompt(deps.providers, payload, deps.folderOf(payload.projectId) ?? undefined));
 
-        const result = await runOneShot(provider, deps.folderOf(payload.projectId) ?? homedir(), payload.prompt, AGENT_RUN_TIMEOUT_MS, options);
-
-        if (result.code !== 0) {
-            throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
-        }
-
-        return { text: result.stdout };
-    });
-
-    const streams = new AgentStreams();
-
-    // The same process as above, read as it writes rather than when it is done, its pieces only to the client that asked.
+    // The same process as `extension.agentRun` starts, read as it writes rather than when it is done, its pieces only to the client that asked.
     dispatcher.register('extension.agentStream', async (payload, client) => {
         // Taken before the first await, so an `agentStop` that comes while the provider is looked up still lands.
         const stop = streams.claim(client.id, payload.runId);
@@ -226,7 +225,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
                 }
             });
         } finally {
-            streams.release(client.id, payload.runId, stop);
+            streams.release(client.id, payload.runId);
         }
     });
 
@@ -249,7 +248,7 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
         const child = Bun.spawn([cliExecutable(provider), ...run.args], {
             cwd: deps.folderOf(payload.projectId) ?? homedir(),
-            ...(run.env === undefined ? {} : { env: { ...process.env, ...run.env } }),
+            env: { ...defaultAccountEnv(provider, process.env), ...run.env },
             stdin: run.stdin === undefined ? 'ignore' : new TextEncoder().encode(run.stdin),
             stdout: 'pipe',
             stderr: 'pipe'
@@ -284,9 +283,9 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
             throw new ExtensionRefusal('timeout', `${provider.name} did not answer within ${AGENT_RUN_TIMEOUT_MS / 1000} seconds`);
         }
 
-        // A CLI that is not signed in prints nothing and exits with a code. One stopped through `agentStop` has none.
-        if (child.exitCode !== null && child.exitCode !== 0) {
-            throw new ExtensionRefusal('failed', `${provider.name} did not answer: ${(await stderr).trim()}`);
+        // A CLI that is not signed in prints nothing and exits with a code, and one that was killed has a signal and no code.
+        if (!stop.stopped && child.exitCode !== 0) {
+            throw new ExtensionRefusal('failed', `${provider.name} did not answer: ${(await stderr).trim() || (child.signalCode ?? '')}`);
         }
 
         return {};

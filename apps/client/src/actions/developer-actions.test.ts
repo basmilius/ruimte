@@ -1,41 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
-import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestMap, type RequestType, type Worktree } from '@ruimte/contracts';
+import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestType, type Worktree } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
-import { TransportError, type Transport } from '@/transport-api/transport';
+import { TransportError } from '@/transport-api/transport';
+import { answeringTransport, type Answers, type AskedRequest } from '../../testing/answering-transport';
+import { gitStatus } from '../../testing/project-fixtures';
 import { confirmed, questionOf } from './action-support';
 import { developerActions } from './developer-actions';
 
 const FOLDER = '/work/atlas';
 
 function status(extra: Partial<GitStatus> = {}): GitStatus {
-    return {
-        repo: true,
-        root: FOLDER,
-        branch: 'main',
-        detached: false,
-        upstream: 'origin/main',
-        ahead: 0,
-        behind: 0,
-        base: 'main',
-        mergeBase: null,
-        files: [],
-        truncated: false,
-        live: true,
-        ...extra
-    };
+    return gitStatus({ root: FOLDER, ...extra });
 }
 
 function file(path: string, state: GitFile['state']): GitFile {
     return { path, state, status: 'M', added: 1, deleted: 0, binary: false };
 }
 
-type Answers = { [Type in RequestType]?: (payload: RequestMap[Type]['payload']) => RequestMap[Type]['result'] | Promise<RequestMap[Type]['result']> };
-
 interface Fake {
     registry: ActionRegistry<void>;
-    asked: { type: RequestType; payload: Record<string, unknown> }[];
+    asked: AskedRequest[];
     of(type: RequestType): Record<string, unknown>[];
 }
 
@@ -49,8 +35,7 @@ function worktree(branch: string, extra: Partial<Worktree> = {}): Worktree {
 }
 
 function fake(answers: Answers, options: { hidden?: string[] } = {}): Fake {
-    const asked: Fake['asked'] = [];
-    const defaults: Answers = {
+    const { transport, asked } = answeringTransport({
         'git.repos': () => ({
             repos: [
                 { path: FOLDER, label: 'atlas', kind: 'root' },
@@ -60,18 +45,9 @@ function fake(answers: Answers, options: { hidden?: string[] } = {}): Fake {
         }),
         'git.worktree-list': () => ({ worktrees: [] }),
         'git.status': () => status(),
-        'git.action': (payload) => ({ actionId: payload.actionId, summary: `${payload.kind} done`, output: '' })
-    };
-    const transport = {
-        request: (async (type: RequestType, payload: Record<string, unknown>) => {
-            asked.push({ type, payload });
-            const answer = (answers[type] ?? defaults[type]) as ((payload: unknown) => unknown) | undefined;
-            if (!answer) {
-                throw new Error(`No answer for ${type}`);
-            }
-            return answer(payload);
-        }) as unknown as Transport['request']
-    };
+        'git.action': (payload) => ({ actionId: payload.actionId, summary: `${payload.kind} done`, output: '' }),
+        ...answers
+    });
     let runs = 0;
     const registry = new ActionRegistry<void>(
         developerActions(useDocument, {
@@ -115,6 +91,13 @@ describe('git actions for a person', () => {
             { type: 'git.stage', payload: { cwd: `${FOLDER}/web`, paths: ['a.ts'], staged: true } },
             { type: 'git.stage', payload: { cwd: `${FOLDER}/web`, paths: ['a.ts'], staged: false } }
         ]);
+    });
+
+    test('a checkout on a Windows share is a path the panel names too', async () => {
+        const share = '\\\\server\\share\\repo';
+        const { registry, asked } = fake({ 'git.stage': () => ({}) });
+        await registry.execute('git.stage', { repository: share, paths: ['a.ts'] }, PERSON_ACTION_CALL);
+        expect(asked).toEqual([{ type: 'git.stage', payload: { cwd: share, paths: ['a.ts'], staged: true } }]);
     });
 
     test('a person runs a discard straight away, since the dialog asked', async () => {
@@ -200,6 +183,20 @@ describe('git actions for Voice', () => {
         const unknown = await registry.execute('git.refs', { repository: 'api' }, VOICE_ACTION_CALL);
         expect(unknown).toMatchObject({ status: 'failed', error: { code: 'unknown-repository' } });
         expect(unknown.status === 'failed' && unknown.error.message).toContain('“atlas” and “web”');
+    });
+
+    test.each([
+        ['not-a-repo', 'unknown-repository'],
+        ['timeout', 'timeout']
+    ])('a worktree list that fails with %s names a repository all the same, and an unknown name is refused with %s', async (listed, refused) => {
+        const { registry } = fake({
+            'git.refs': () => ({ refs: [], current: 'main', stashes: [] }),
+            'git.worktree-list': () => {
+                throw new TransportError(listed, 'No worktrees');
+            }
+        });
+        expect(await registry.execute('git.refs', { repository: 'web' }, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(await registry.execute('git.refs', { repository: 'lexer' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: refused } });
     });
 
     test('status over every repository leaves out the ones a person hid', async () => {
@@ -313,11 +310,11 @@ describe('git actions for Voice', () => {
         expect(await clean.registry.execute('git.checkout', { repository: 'atlas', branch: 'dev' }, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
         expect(clean.of('git.action')).toEqual([{ cwd: FOLDER, actionId: 'run-1', kind: 'checkout', ref: 'dev' }]);
 
-        const dirty = fake({ 'git.status': () => status({ files: [file('a.ts', 'unstaged')] }) });
+        const dirty = fake({ 'git.status': () => status({ files: [file('a.ts', 'staged'), file('a.ts', 'unstaged')] }) });
         const asked = await dirty.registry.execute('git.checkout', { repository: 'atlas', branch: 'dev' }, VOICE_ACTION_CALL);
         expect(questionOf(asked)).toContain('1 changed file on main: a.ts');
         expect(dirty.of('git.action')).toEqual([]);
-        await dirty.registry.confirm((asked as { confirmationToken: string }).confirmationToken, true, VOICE_ACTION_CALL);
+        await confirmed(dirty.registry, asked);
         expect(dirty.of('git.action')).toEqual([{ cwd: FOLDER, actionId: 'run-2', kind: 'checkout', ref: 'dev', stash: true }]);
     });
 
@@ -446,6 +443,84 @@ describe('worktree actions for Voice', () => {
             release();
             await fetching;
             expect(await registry.execute('operation.cancel', { operationId: null }, VOICE_ACTION_CALL)).toMatchObject({ output: { operations: [] } });
+        });
+
+        test('a cancel over several repositories stops the one that goes and starts none after it', async () => {
+            let stop: () => void = () => undefined;
+            let asked: () => void = () => undefined;
+            const running = new Promise<void>((resolve) => {
+                asked = resolve;
+            });
+            const { registry, of } = fake({
+                'git.status': () => status({ ahead: 1 }),
+                'git.action': () =>
+                    new Promise((_resolve, reject) => {
+                        stop = () => reject(new TransportError('git-failed', 'The action was canceled.'));
+                        asked();
+                    }),
+                'git.cancel': () => {
+                    stop();
+                    return {};
+                }
+            });
+            const pushing = confirmed(registry, await registry.execute('git.push', { repository: null, run: null }, VOICE_ACTION_CALL));
+            await running;
+            await registry.execute('operation.cancel', { operationId: null }, VOICE_ACTION_CALL);
+            expect(await pushing).toMatchObject({
+                status: 'completed',
+                output: {
+                    runs: [
+                        { repository: 'atlas', error: { code: 'git-failed' } },
+                        { repository: 'web', error: { code: 'canceled' } }
+                    ]
+                }
+            });
+            expect(of('git.action').map((payload) => payload.cwd)).toEqual([FOLDER]);
+        });
+
+        test('a cancel while the repositories are still read starts no git at all', async () => {
+            let read: () => void = () => undefined;
+            let asked: () => void = () => undefined;
+            const reading = new Promise<void>((resolve) => {
+                asked = resolve;
+            });
+            const { registry, of } = fake({
+                'git.repos': () =>
+                    new Promise((resolve) => {
+                        read = () => resolve({ repos: [{ path: FOLDER, label: 'atlas', kind: 'root' }], truncated: false });
+                        asked();
+                    }),
+                'git.cancel': () => ({})
+            });
+            const fetching = registry.execute('git.fetch', { repository: 'atlas' }, VOICE_ACTION_CALL);
+            await reading;
+            await registry.execute('operation.cancel', { operationId: null }, VOICE_ACTION_CALL);
+            read();
+            expect(await fetching).toMatchObject({ status: 'failed', error: { code: 'canceled' } });
+            expect(of('git.action')).toEqual([]);
+        });
+
+        test('taking a rebase back is said to go on, since the machine has nothing to stop it with', async () => {
+            let release: () => void = () => undefined;
+            let asked: () => void = () => undefined;
+            const running = new Promise<void>((resolve) => {
+                asked = resolve;
+            });
+            const { registry, of } = fake({
+                'git.operation': (payload) =>
+                    new Promise((resolve) => {
+                        release = () => resolve({ actionId: payload.actionId, summary: 'Took the rebase back.', output: '' });
+                        asked();
+                    })
+            });
+            const aborting = registry.execute('git.operation', { repository: FOLDER, step: 'abort', run: 'panel-8' }, PERSON_ACTION_CALL);
+            await running;
+            expect(await registry.execute('operation.cancel', { operationId: 'git:panel-8' }, PERSON_ACTION_CALL)).toMatchObject({
+                output: { operations: [{ operationId: 'git:panel-8', status: 'left' }] }
+            });
+            expect(of('git.cancel')).toEqual([]);
+            release();
+            expect(await aborting).toMatchObject({ status: 'completed' });
         });
 
         test('a person cancels the run of the panel by the id its progress streams under', async () => {

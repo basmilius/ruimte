@@ -1,3 +1,4 @@
+import { isRecord } from '@adecore/utils/record';
 import {
     HOST_LIMITS,
     type HostChange,
@@ -21,7 +22,7 @@ type Json = Record<string, unknown>;
 
 export const GITHUB = 'github';
 
-export function githubRef(locator: string, number: number): string {
+function githubRef(locator: string, number: number): string {
     return `${GITHUB}:${locator}#${number}`;
 }
 
@@ -34,7 +35,7 @@ export function parseJson(output: string): unknown {
 }
 
 function object(value: unknown): Json {
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+    return isRecord(value) ? value : {};
 }
 
 function list(value: unknown): unknown[] {
@@ -54,9 +55,7 @@ function login(value: unknown): string {
 }
 
 function capped(value: unknown, max: number): string {
-    const whole = text(value);
-
-    return whole.length > max ? whole.slice(0, max) : whole;
+    return text(value).slice(0, max);
 }
 
 /* The repository an API URL or a web link points into, such as `owner/name`. */
@@ -226,8 +225,6 @@ export function changeOf(value: unknown, locator: string, threads: HostThread[],
 
     return {
         ...issue,
-        state: stateOf(text(view.state), false),
-        providerState: text(view.state).toLowerCase(),
         draft: view.isDraft === true,
         head: text(view.headRefName),
         base: text(view.baseRefName),
@@ -264,7 +261,7 @@ export function threadPageOf(value: unknown): { threads: HostThread[]; next: str
 }
 
 /* A change `gh pr list --head` found for a branch, with the commit its head is at. */
-export interface BranchChange {
+interface BranchChange {
     number: number;
     open: boolean;
     head: string;

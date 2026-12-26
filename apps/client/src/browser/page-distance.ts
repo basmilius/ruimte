@@ -8,8 +8,6 @@ export interface PageDistance {
     distance: RenderDistance;
     /* The node fills the canvas at actual size. */
     maximized: boolean;
-    /* False for a browser that is a view of its own, which has no camera. */
-    onCanvas: boolean;
     /* The node has the keyboard (`bodyFocusId`). */
     active: boolean;
     /* A recording shows the page, from the moment it starts until it ends: a hidden guest gives no frames. */
@@ -35,7 +33,7 @@ export interface PageDistance {
  * there for `FAR_AFTER_MS` with no gesture running.
  */
 export function pageFar(page: PageDistance): boolean {
-    if (!page.onCanvas || page.maximized || page.active || page.recording || rendersAtZoom(page.distance, page.zoom)) {
+    if (page.maximized || page.active || page.recording || rendersAtZoom(page.distance, page.zoom)) {
         return false;
     }
     if (page.wasFar) {

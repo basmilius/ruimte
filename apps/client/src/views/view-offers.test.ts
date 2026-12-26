@@ -11,7 +11,6 @@ const chat: ViewOffersInput = {
     asChat: null,
     asTerminal: null,
     workingFolder: '/home/ada/.ruimte/scratch/chat-1',
-    filePath: null,
     written: true,
     moves: true
 };

@@ -35,6 +35,7 @@
     "busy": {
         "title": "Poort {{port}} is bezet",
         "description": "{{other}} stoppen en {{name}} starten?",
+        "otherProject": "{{other}} in het project {{project}} stoppen en {{name}} starten?",
         "confirm": "Stoppen en starten"
     },
     "failed": {

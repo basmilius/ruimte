@@ -61,27 +61,16 @@ struct LaunchOutputPage: View {
             }
         }
         .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
-        .onAppear { deviceFinder.follow(command: command) }
-        .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
-        .onDisappear { deviceFinder.stop() }
-        .alert(
-            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
-            isPresented: $deleting.isPresent(),
-            presenting: deleting
-        ) { launch in
-            Button("Delete launch", role: .destructive) {
-                Task {
-                    await store.delete(launch.id)
-                    if store.problem == nil { dismiss() }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { launch in
-            Text(
-                launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
-                    : "It goes from the launches only you have on this machine.")
+        .onAppear {
+            store.appear()
+            deviceFinder.follow(command: command)
         }
+        .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
+        .onDisappear {
+            deviceFinder.stop()
+            store.disappear()
+        }
+        .modifier(LaunchDeleteModifier(deleting: $deleting, store: store) { dismiss() })
     }
 
     @ViewBuilder private func content(_ view: LaunchView, output: LaunchView?) -> some View {
@@ -118,7 +107,7 @@ struct LaunchOutputPage: View {
         let launch = output.launch
         let address = output.phase == .running ? LaunchAddress(output) : nil
         return VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: LaunchPath.cwd(launch.cwd, in: store.folder)).foregroundStyle(MobileStyle.muted)
+            Text(verbatim: LaunchLogic.folder(of: launch, in: store.folder)).foregroundStyle(MobileStyle.muted)
             Text(verbatim: "$ \(launch.command ?? "")")
             if let address {
                 LaunchAddressButton(address: address, client: store.client, open: { browsing = $0 }) {

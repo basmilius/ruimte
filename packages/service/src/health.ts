@@ -28,6 +28,13 @@ const POLL_MS = 25;
  * A daemon that still boots answers with `starting`, which is a Ruimte machine and not an answer to wait on yet.
  */
 export async function probeHealth(port: number, options: HealthProbeOptions = {}): Promise<MachineHealth | null> {
+    const answer = await askHealth(port, options);
+
+    return answer === 'timed-out' ? null : answer;
+}
+
+/* Tells a port that takes the connection and stays silent, as a daemon with a stuck event loop does, from one nobody holds. */
+async function askHealth(port: number, options: HealthProbeOptions): Promise<MachineHealth | 'timed-out' | null> {
     const ask = options.fetch ?? fetch;
     try {
         const response = await ask(`http://127.0.0.1:${port}${MACHINE_HEALTH_PATH}`, { signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS) });
@@ -41,8 +48,8 @@ export async function probeHealth(port: number, options: HealthProbeOptions = {}
             service: parsed.data.service ?? null,
             starting: parsed.data.starting === true
         };
-    } catch {
-        return null;
+    } catch (e) {
+        return e instanceof DOMException && e.name === 'TimeoutError' ? 'timed-out' : null;
     }
 }
 
@@ -54,7 +61,8 @@ export interface HealthWaitOptions extends HealthProbeOptions {
 
 /*
  * Resolves once the port answers with a health `accept` takes, one that finished starting; rejects when it does not
- * within the time. A daemon that says it is starting gets longer, since it holds the port and is on its way.
+ * within the time. A daemon that says it is starting gets longer, since it holds the port and is on its way, also while
+ * an ask times out. A refused connection means it ended, and brings the shorter time back.
  */
 export async function waitForHealth(port: number, accept: (health: MachineHealth) => boolean, options: HealthWaitOptions = {}): Promise<void> {
     const { now, sleep } = clockOf(options);
@@ -63,10 +71,14 @@ export async function waitForHealth(port: number, accept: (health: MachineHealth
     let last: MachineHealth | null = null;
 
     while (now() - startedAt < (last?.starting === true ? Math.max(within, STARTING_WAIT_MS) : within)) {
-        last = await probeHealth(port, options);
+        const answer = await askHealth(port, options);
 
-        if (last !== null && !last.starting && accept(last)) {
-            return;
+        if (answer !== 'timed-out') {
+            last = answer;
+
+            if (last !== null && !last.starting && accept(last)) {
+                return;
+            }
         }
 
         await sleep(POLL_MS);
@@ -90,7 +102,11 @@ export async function settledHealth(port: number, options: HealthWaitOptions = {
     let health = await probeHealth(port, options);
     while (health?.starting === true && now() < deadline) {
         await sleep(POLL_MS);
-        health = await probeHealth(port, options);
+        const answer = await askHealth(port, options);
+
+        if (answer !== 'timed-out') {
+            health = answer;
+        }
     }
 
     return health;

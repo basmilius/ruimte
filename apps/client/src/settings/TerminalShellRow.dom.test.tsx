@@ -13,8 +13,8 @@ function setMissing(gitBashMissing: boolean): void {
     }));
 }
 
-async function rowText(gitBashMissing: boolean): Promise<string> {
-    setMissing(gitBashMissing);
+async function rowText(): Promise<string> {
+    setMissing(true);
     const endpoint = useEndpoints.getState().endpoints.find((entry) => entry.id === LOCAL_ENDPOINT_ID);
     if (endpoint === undefined) {
         throw new Error('The local machine is always listed');
@@ -32,6 +32,6 @@ afterEach(async () => {
 
 describe('the terminal shell on a Windows machine', () => {
     test('says what is missing without Git for Windows', async () => {
-        expect(await rowText(true)).toContain('Git for Windows is not installed');
+        expect(await rowText()).toContain('Git for Windows is not installed');
     });
 });

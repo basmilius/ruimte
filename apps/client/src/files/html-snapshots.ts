@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { MAX_CAPTURES, shrinkToWebp } from '@/browser/page-snapshots';
+import { CaptureQueue } from '@/browser/capture-queue';
+import { shrinkToWebp } from '@/browser/page-snapshots';
 import { guestDrawn } from '@/clients/browser/preview-guests';
 import { captureGuest } from '@/clients/browser/registry';
 import { orNull } from '@/transport-api/transport';
@@ -16,7 +17,7 @@ interface HtmlSnapshotStore {
 export const useHtmlSnapshots = create<HtmlSnapshotStore>(() => ({ byKey: {} }));
 
 /* Pictures kept at once over every machine; the one least recently taken or shown goes first. */
-export const MAX_HTML_SNAPSHOTS = 100;
+const MAX_HTML_SNAPSHOTS = 100;
 
 interface SnapshotDeps {
     shrink(png: Uint8Array, width: number): Promise<Blob | null>;
@@ -37,9 +38,7 @@ export class HtmlSnapshots {
     private readonly limit: number;
     /* Oldest first, so the front is what goes once the limit is reached. */
     private readonly recent = new Map<string, string>();
-    private readonly busy = new Set<string>();
-    private queue: Job[] = [];
-    private running = 0;
+    private readonly captures = new CaptureQueue<Job>((job) => this.run(job));
 
     constructor(deps: SnapshotDeps, limit = MAX_HTML_SNAPSHOTS) {
         this.deps = deps;
@@ -48,8 +47,7 @@ export class HtmlSnapshots {
 
     /* A picture at most `width` pixels wide; a newer ask for the same key replaces one that has not started. */
     take(key: string, width: number, capture: () => Promise<Uint8Array | null>): void {
-        this.queue = [...this.queue.filter((queued) => queued.key !== key), { key, width, capture }];
-        this.next();
+        this.captures.add({ key, width, capture });
     }
 
     /* A plate that shows the picture keeps it from going first. */
@@ -59,26 +57,6 @@ export class HtmlSnapshots {
         if (url !== undefined) {
             this.recent.delete(key);
             this.recent.set(key, url);
-        }
-    }
-
-    private next(): void {
-        while (this.running < MAX_CAPTURES) {
-            const index = this.queue.findIndex((job) => !this.busy.has(job.key));
-
-            if (index === -1) {
-                return;
-            }
-
-            const [job] = this.queue.splice(index, 1) as [Job];
-
-            this.running += 1;
-            this.busy.add(job.key);
-            void this.run(job).finally(() => {
-                this.running -= 1;
-                this.busy.delete(job.key);
-                this.next();
-            });
         }
     }
 

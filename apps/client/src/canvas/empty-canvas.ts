@@ -1,19 +1,12 @@
-import { isMeasured } from '@/canvas-model/math';
+import { isMeasured, type Rect } from '@/canvas-model/math';
 import type { NodeKind } from '@/state/canvas';
 
 export type GhostKind = Extract<NodeKind, 'chat' | 'terminal' | 'browser' | 'note'>;
 
-interface GhostFrame {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
 /* The group of ghosts, in canvas units on the 8px grid. */
 export const GHOST_AREA = { w: 792, h: 312 };
 
-export const GHOST_FRAMES: Record<GhostKind, GhostFrame> = {
+export const GHOST_FRAMES: Record<GhostKind, Rect> = {
     chat: { x: 0, y: 0, w: 432, h: 312 },
     terminal: { x: 456, y: 0, w: 336, h: 144 },
     browser: { x: 456, y: 168, w: 156, h: 144 },

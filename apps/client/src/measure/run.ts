@@ -2,6 +2,7 @@ import { copyText, messageOf } from '@adecore/ui';
 import i18next from 'i18next';
 import { startRecording, take } from '@/measure/recorder';
 import { measureScene, sceneFacts, type MeasureVariant } from '@/measure/scene';
+import { separatorFor } from '@/paths/machine-path';
 import { openFolderOn } from '@/project/open';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
@@ -10,13 +11,9 @@ import { serverInfoOf } from '@/state/server';
 import { useToasts } from '@/state/toasts';
 import { transportFor } from '@/transport';
 
-function separatorOf(platform: string | null): string {
-    return platform === 'win32' ? '\\' : '/';
-}
-
 /* Beside the person's own work and outside `$RUIMTE_HOME`, which a file request may not write. */
 function folderFor(home: string, platform: string | null, variant: MeasureVariant): string {
-    return [home.replace(/[\\/]+$/, ''), '.cache', 'ruimte-measure', variant].join(separatorOf(platform));
+    return [home.replace(/[\\/]+$/, ''), '.cache', 'ruimte-measure', variant].join(separatorFor(platform));
 }
 
 function failed(error: unknown): void {
@@ -68,7 +65,7 @@ export async function buildMeasureScene(variant: MeasureVariant): Promise<void> 
     }
     const scene = measureScene(variant);
     const folder = folderFor(home, platform, variant);
-    const separator = separatorOf(platform);
+    const separator = separatorFor(platform);
     try {
         const opened = await transport.request('project.open', { folder, createFolder: true, name: scene.content.name });
         const { projectId } = opened.summary;
@@ -99,9 +96,9 @@ export async function buildMeasureScene(variant: MeasureVariant): Promise<void> 
     }
 }
 
-export function copyMeasurements(): void {
+export async function copyMeasurements(): Promise<void> {
     const json = JSON.stringify(take(), null, 2);
     console.info(json);
-    copyText(json);
-    useToasts.getState().show({ kind: 'success', title: i18next.t('shell:measure.copied') });
+    const copied = await copyText(json);
+    useToasts.getState().show({ kind: copied ? 'success' : 'error', title: i18next.t(copied ? 'shell:measure.copied' : 'shell:measure.copyFailed') });
 }

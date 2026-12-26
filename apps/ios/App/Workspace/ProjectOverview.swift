@@ -58,10 +58,6 @@ struct ProjectGitLine: Equatable {
         guard added + deleted > 0 else { return nil }
         return "+\(Format.number(Double(added))) \u{2212}\(Format.number(Double(deleted)))"
     }
-
-    var changedText: String? {
-        changed == 0 ? nil : String(localized: "\(changed) changed", comment: "Files changed in a git checkout")
-    }
 }
 
 extension ProjectGitLine {

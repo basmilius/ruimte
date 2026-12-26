@@ -18,8 +18,7 @@ async function helperOver(fake: FakeHelper, launches: string[] = [], appPath: st
             launches.push(`${path} ${home}`);
             fake.running = true;
         },
-        sleep: async () => undefined,
-        startWaitMs: 500
+        sleep: async () => undefined
     });
 }
 
@@ -81,11 +80,12 @@ describe('the helper', () => {
     });
 
     test('gets the time its keys take for the longest type or key, past the slowest pace the helper types at', () => {
-        // A Return in the background is the slowest key: a press of 25 ms and the 40 ms gap after it.
-        const slowest = 65;
-        expect(answerWithinMs({ command: 'type', text: '\n'.repeat(MAX_TYPED_LENGTH) })).toBeGreaterThan(20_000 + MAX_TYPED_LENGTH * slowest);
+        // A Return in the background is the slowest key to type: a press of 25 ms and the 40 ms gap after it. A combo waits 60 ms after its press.
+        const typed = 65;
+        const combo = 85;
+        expect(answerWithinMs({ command: 'type', text: '\n'.repeat(MAX_TYPED_LENGTH) })).toBeGreaterThan(20_000 + MAX_TYPED_LENGTH * typed);
         expect(answerWithinMs({ command: 'key', combos: Array.from({ length: MAX_KEY_COMBOS }, () => 'return') })).toBeGreaterThan(
-            20_000 + MAX_KEY_COMBOS * 85
+            20_000 + MAX_KEY_COMBOS * combo
         );
         expect(answerWithinMs({ command: 'type', text: 'hi' })).toBeLessThan(21_000);
     });
@@ -150,8 +150,7 @@ describe('the helper', () => {
             appPath: '/Apps/Helper.app',
             transport: fake,
             launch: async () => undefined,
-            sleep: async () => undefined,
-            startWaitMs: 300
+            sleep: async () => undefined
         });
         expect((await failureOf(helper.request({ command: 'doctor', prompt: false }, DoctorResultSchema))).code).toBe('helper-unreachable');
     });

@@ -1,21 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectDocument, ProjectNode, ProjectView } from '@ruimte/contracts';
+import type { ProjectDocument, ProjectNode, ProjectView } from '@ruimte/contracts';
 import { GRID } from '@/canvas-model/math';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { provideViewHomes } from '@/state/view-homes';
+import { canvasOf } from '../../testing/project-fixtures';
 import { carriedFrame, landingPoint, selectionCanLeave, takesSelection } from './move-drop';
 
 function node(id: string, x: number, y: number, extra: Partial<ProjectNode> = {}): ProjectNode {
     return { id, kind: 'note', title: id, x, y, w: 200, h: 100, body: '', ...extra } as ProjectNode;
 }
 
-function canvas(id: string, nodes: ProjectNode[] = [], extra: Partial<ProjectCanvasView> = {}): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes, texts: [], edges: [], layouts: [], ...extra };
-}
-
 const GROUP = node('group', 400, 400, { kind: 'group', w: 600, h: 400 } as Partial<ProjectNode>);
-const MAIN = canvas('main', [node('a', 0, 0), GROUP, node('inside', 480, 480), node('far', 2000, 2000)]);
+const MAIN = canvasOf('main', [node('a', 0, 0), GROUP, node('inside', 480, 480), node('far', 2000, 2000)]);
 const DRAWING = { kind: 'drawing', id: 'sketch', name: 'Sketch' } as ProjectView;
 
 function load(views: ProjectView[]): void {
@@ -24,7 +21,7 @@ function load(views: ProjectView[]): void {
 }
 
 beforeEach(() => {
-    load([MAIN, canvas('other'), canvas('hidden', [], { hidden: true }), DRAWING]);
+    load([MAIN, canvasOf('other'), canvasOf('hidden', [], { hidden: true }), DRAWING]);
 });
 
 afterEach(() => {
@@ -54,7 +51,7 @@ describe('whether a selection dragged off a canvas has anywhere to go', () => {
     });
 
     test('it does not from the only canvas a person could drop on, or from no canvas at all', () => {
-        load([MAIN, canvas('hidden', [], { hidden: true }), DRAWING]);
+        load([MAIN, canvasOf('hidden', [], { hidden: true }), DRAWING]);
         expect(selectionCanLeave('main')).toBe(false);
         expect(selectionCanLeave(null)).toBe(false);
     });

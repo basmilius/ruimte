@@ -17,8 +17,9 @@ import { PeerKey } from '../peer/giver/peer-key.ts';
 import { ClosedLidError, DEFAULT_ADMIN_PROMPT } from '../power/closed-lid.ts';
 import { MachineUpdates } from '../power/machine-update.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import type { ClientAccess, ClientConnection } from '../wire.ts';
+import type { ClientAccess } from '../wire.ts';
 import { authArea } from './auth.ts';
+import { askOnce, OWNER } from './test-helpers.ts';
 
 const worktreeRoot = tempHomes('ruimte-wt-root-');
 
@@ -39,23 +40,6 @@ let updates: MachineUpdates;
 let integrations: AgentIntegrations;
 let peerKey: PeerKey;
 
-function client(access?: ClientAccess): { connection: ClientConnection; frames: ServerFrame[] } {
-    const frames: ServerFrame[] = [];
-    return {
-        frames,
-        connection: {
-            id: 'c1',
-            access,
-            send(frame) {
-                frames.push(frame);
-            }
-        }
-    };
-}
-
-// A client that presented the local secret: the app on this machine, or `ruimte login`.
-const LOCAL: ClientAccess = { reachability: 'loopback', sessionId: null };
-
 function sessionOf(admission: StatementAdmission): string {
     if (!('sessionId' in admission)) {
         throw new Error(`Expected an admission, got ${admission.refused}`);
@@ -63,10 +47,8 @@ function sessionOf(admission: StatementAdmission): string {
     return admission.sessionId;
 }
 
-async function ask(access: ClientAccess | undefined, type: string, payload: unknown = {}): Promise<ServerFrame> {
-    const { connection, frames } = client(access);
-    await dispatcher.handle(connection, JSON.stringify({ id: '1', type, payload }));
-    return frames[0]!;
+function ask(access: ClientAccess | undefined, type: string, payload: unknown = {}): Promise<ServerFrame> {
+    return askOnce(dispatcher, { id: 'c1', access }, type, payload);
 }
 
 const NOW = Date.UTC(2026, 9, 1);
@@ -156,7 +138,7 @@ afterEach(async () => {
 
 describe('auth handlers', () => {
     test('endpoint.info says where the door on the local network stands, and the switch closes it from any client', async () => {
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.info')).toMatchObject({
             ok: true,
             result: { lan: { port: 4220, addresses: ['192.168.1.20'] }, lanDoor: true, lanDoorFixed: false }
         });
@@ -172,9 +154,8 @@ describe('auth handlers', () => {
         const listed = await ask({ reachability: 'lan', sessionId: laptop }, 'auth.sessions');
         expect(listed).toMatchObject({ ok: true, result: { sessions: [{ id: laptop, label: 'laptop', current: true }] } });
 
-        const loopback: ClientAccess = { reachability: 'loopback', sessionId: null };
-        expect(await ask(loopback, 'auth.revoke', { id: 'nope' })).toMatchObject({ ok: false, error: { code: 'session-not-found' } });
-        expect(await ask(loopback, 'auth.revoke', { id: laptop })).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'auth.revoke', { id: 'nope' })).toMatchObject({ ok: false, error: { code: 'session-not-found' } });
+        expect(await ask(OWNER, 'auth.revoke', { id: laptop })).toMatchObject({ ok: true });
         expect(await store.list(null)).toEqual([]);
         expect(disconnected).toEqual([laptop]);
     });
@@ -240,21 +221,21 @@ describe('auth handlers', () => {
         });
         expect(identity.worktreeRoot).toBeNull();
 
-        expect(await ask(LOCAL, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: '/' })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: '/' })).toMatchObject({
             ok: false,
             error: { code: 'root-refused' }
         });
         expect(identity.worktreeRoot).toBeNull();
 
         const chosen = join(await worktreeRoot(), 'wt');
-        expect(await ask(LOCAL, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: chosen })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: chosen })).toMatchObject({
             ok: true,
             result: { worktreeRoot: chosen }
         });
         expect(identity.worktreeRoot).toBe(chosen);
         expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info')).not.toHaveProperty('result.worktreeRoot');
 
-        expect(await ask(LOCAL, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: '' })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.setIdentity', { name: null, icon: null, worktreeRoot: '' })).toMatchObject({
             ok: true,
             result: { worktreeRoot: null }
         });
@@ -268,8 +249,8 @@ describe('auth handlers', () => {
         });
         expect(ruleRequests).toEqual([]);
 
-        expect(await ask(LOCAL, 'endpoint.closedLidRule', { install: true })).toMatchObject({ ok: true, result: { keepAwakeLidRule: true } });
-        expect(await ask(LOCAL, 'endpoint.closedLidRule', { install: false, prompt: 'Ruimte wil de regel weghalen.' })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.closedLidRule', { install: true })).toMatchObject({ ok: true, result: { keepAwakeLidRule: true } });
+        expect(await ask(OWNER, 'endpoint.closedLidRule', { install: false, prompt: 'Ruimte wil de regel weghalen.' })).toMatchObject({
             ok: true,
             result: { keepAwakeLidRule: false }
         });
@@ -279,7 +260,7 @@ describe('auth handlers', () => {
         ]);
 
         lidCancels = true;
-        expect(await ask(LOCAL, 'endpoint.closedLidRule', { install: true })).toMatchObject({ ok: false, error: { code: 'closed-lid-cancelled' } });
+        expect(await ask(OWNER, 'endpoint.closedLidRule', { install: true })).toMatchObject({ ok: false, error: { code: 'closed-lid-cancelled' } });
     });
 
     test('only the app on this machine says where its update stands', async () => {
@@ -288,7 +269,7 @@ describe('auth handlers', () => {
             ok: false,
             error: { code: 'forbidden' }
         });
-        expect(await ask(LOCAL, 'endpoint.reportUpdate', report)).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'endpoint.reportUpdate', report)).toMatchObject({ ok: true });
         expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info')).toMatchObject({
             result: { update: { app: true, status: 'ready', version: '1.1.0' } }
         });
@@ -304,10 +285,10 @@ describe('auth handlers', () => {
 
         const heard: unknown[] = [];
         updates.subscribe('c1', (event) => heard.push(event));
-        await ask(LOCAL, 'endpoint.reportUpdate', { status: 'current' });
+        await ask(OWNER, 'endpoint.reportUpdate', { status: 'current' });
         expect(await ask(phone, 'endpoint.installUpdate', { confirm: true })).toMatchObject({ ok: false, error: { code: 'update-none' } });
 
-        await ask(LOCAL, 'endpoint.reportUpdate', { status: 'available', version: '1.1.0' });
+        await ask(OWNER, 'endpoint.reportUpdate', { status: 'available', version: '1.1.0' });
         expect(await ask(phone, 'endpoint.installUpdate', { confirm: true })).toMatchObject({
             ok: true,
             result: { started: true, ending: { terminals: 1, agents: 2 } }
@@ -381,9 +362,9 @@ describe('auth handlers', () => {
         const features = dispatcher.types();
 
         const paired = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info');
-        expect(paired).toEqual({ id: '1', ok: true, result: { ...fields, reachability: 'lan', authenticated: true, features } });
+        expect(paired).toEqual({ id: 'request', ok: true, result: { ...fields, reachability: 'lan', authenticated: true, features } });
 
-        const local = (await ask(LOCAL, 'endpoint.info')) as { result: Record<string, unknown> };
+        const local = (await ask(OWNER, 'endpoint.info')) as { result: Record<string, unknown> };
         const { gitBashMissing: _gitBashMissing, ...localResult } = local.result;
         expect(localResult).toEqual({
             ...fields,
@@ -400,7 +381,6 @@ describe('auth handlers', () => {
         const info = await ask(undefined, 'endpoint.info');
         const features = (info as { result: { features: string[] } }).result.features;
         expect(features).toEqual(expect.arrayContaining(['endpoint.info', 'endpoint.settings', 'endpoint.setIdentity']));
-        expect(features).not.toContain('auth.pairingToken');
         expect(features.toSorted()).toEqual(dispatcher.types().toSorted());
         // A reply to a change of the switches leaves the list out; only the request that introduces the machine carries it.
         expect(await ask(undefined, 'endpoint.settings', { visualReplies: false })).not.toHaveProperty('result.features');
@@ -460,21 +440,20 @@ describe('auth handlers', () => {
         expect(refused).toMatchObject({ ok: false, error: { code: 'owner-only' } });
         expect(identity.usageStats).toBe(true);
 
-        const off = await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.settings', { usageStats: false });
+        const off = await ask(OWNER, 'endpoint.settings', { usageStats: false });
         expect(off).toMatchObject({ ok: true, result: { usageStats: false } });
         expect(identity.usageStats).toBe(false);
     });
 
     test('only the app on this machine hands over what it alone counts and how long it took to start, and only names from the list', async () => {
         const lan: ClientAccess = { reachability: 'lan', sessionId: 's1' };
-        const local: ClientAccess = { reachability: 'loopback', sessionId: null };
         expect(await ask(lan, 'usage.startup', { ms: 1200 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await ask(local, 'usage.startup', { ms: 1200 })).toEqual(expect.objectContaining({ ok: true }));
+        expect(await ask(OWNER, 'usage.startup', { ms: 1200 })).toEqual(expect.objectContaining({ ok: true }));
         expect(await ask(lan, 'usage.count', { counter: 'dictations' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await ask(lan, 'usage.timing', { timing: 'remoteConnectMs', ms: 640 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await ask(local, 'usage.count', { counter: 'dictations' })).toEqual(expect.objectContaining({ ok: true }));
-        expect(await ask(local, 'usage.timing', { timing: 'remoteConnectMs', ms: 640 })).toEqual(expect.objectContaining({ ok: true }));
-        expect(await ask(local, 'usage.count', { counter: 'git.commits' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
+        expect(await ask(OWNER, 'usage.count', { counter: 'dictations' })).toEqual(expect.objectContaining({ ok: true }));
+        expect(await ask(OWNER, 'usage.timing', { timing: 'remoteConnectMs', ms: 640 })).toEqual(expect.objectContaining({ ok: true }));
+        expect(await ask(OWNER, 'usage.count', { counter: 'git.commits' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
     });
 
     test('any client the machine let in sets the size of new nodes of a kind, and every client hears it', async () => {
@@ -549,7 +528,7 @@ describe('auth handlers', () => {
 
     test('a registration is signed by the machine for the account a client names, with what a client needs to reach it', async () => {
         await identity.setIdentity('Studio', { kind: 'lucide', value: 'server' });
-        const frame = await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' });
+        const frame = await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-1' });
         if (!('ok' in frame) || !frame.ok) {
             throw new Error(`Expected an answer, got ${JSON.stringify(frame)}`);
         }
@@ -581,24 +560,24 @@ describe('auth handlers', () => {
     });
 
     test('signing a registration puts the machine on that account, and a second account is refused until a person takes it off', async () => {
-        expect(await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' })).toMatchObject({ ok: true });
-        expect(await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' })).toMatchObject({ ok: true });
-        expect(await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-2' })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-1' })).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-1' })).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-2' })).toMatchObject({
             ok: false,
             error: { code: 'machine-has-account' }
         });
-        expect(await ask(LOCAL, 'endpoint.info')).toMatchObject({ ok: true, result: { accountId: 'account-1' } });
+        expect(await ask(OWNER, 'endpoint.info')).toMatchObject({ ok: true, result: { accountId: 'account-1' } });
 
         expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.leaveAccount')).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await ask(LOCAL, 'endpoint.leaveAccount')).toMatchObject({ ok: true, result: { revoked: 0 } });
-        expect(await ask(LOCAL, 'endpoint.info')).toMatchObject({ ok: true, result: { accountId: null } });
-        expect(await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-2' })).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'endpoint.leaveAccount')).toMatchObject({ ok: true, result: { revoked: 0 } });
+        expect(await ask(OWNER, 'endpoint.info')).toMatchObject({ ok: true, result: { accountId: null } });
+        expect(await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-2' })).toMatchObject({ ok: true });
         expect(await store.accountBinding()).toMatchObject({ id: 'account-2' });
     });
 
     test('a peer access request is signed by the peer key and by the machine key, for any client', async () => {
         const nonce = 'n'.repeat(22);
-        for (const access of [LOCAL, { reachability: 'lan', sessionId: 's1' } as const]) {
+        for (const access of [OWNER, { reachability: 'lan', sessionId: 's1' } as const]) {
             const frame = await ask(access, 'endpoint.signPeerAccess', { machineId: 'machine-b', nonce });
             if (!('ok' in frame) || !frame.ok) {
                 throw new Error(`Expected an answer, got ${JSON.stringify(frame)}`);
@@ -619,11 +598,11 @@ describe('auth handlers', () => {
     });
 
     test('a machine does not ask to work in itself, and the request needs a nonce', async () => {
-        expect(await ask(LOCAL, 'endpoint.signPeerAccess', { machineId: identity.id, nonce: 'n'.repeat(22) })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.signPeerAccess', { machineId: identity.id, nonce: 'n'.repeat(22) })).toMatchObject({
             ok: false,
             error: { code: 'bad-request' }
         });
-        expect(await ask(LOCAL, 'endpoint.signPeerAccess', { machineId: 'machine-b', nonce: 'short' })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.signPeerAccess', { machineId: 'machine-b', nonce: 'short' })).toMatchObject({
             ok: false,
             error: { code: 'bad-request' }
         });
@@ -684,11 +663,11 @@ describe('auth handlers', () => {
 
         test('is listed as a machine beside the clients, and revoking it closes its channel and refuses its key for good', async () => {
             const peer = await admitPeer();
-            expect(await ask(LOCAL, 'auth.sessions')).toMatchObject({
+            expect(await ask(OWNER, 'auth.sessions')).toMatchObject({
                 ok: true,
                 result: { sessions: [{ id: peer.sessionId, label: 'Studio', origin: 'statement', machineId: 'machine-a' }] }
             });
-            expect(await ask(LOCAL, 'auth.revoke', { id: peer.sessionId })).toMatchObject({ ok: true });
+            expect(await ask(OWNER, 'auth.revoke', { id: peer.sessionId })).toMatchObject({ ok: true });
             expect(disconnected).toContain(peer.sessionId);
             expect(await store.sessionForPublicKey(peer.publicKey)).toBeNull();
             expect(await admitStatementFor(peer.publicKey, 'Studio', 'q', 'owner', peerOf())).toEqual({ refused: 'revoked' });
@@ -696,11 +675,11 @@ describe('auth handlers', () => {
     });
 
     test('leaving the account revokes its statement clients and closes their channels', async () => {
-        await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' });
+        await ask(OWNER, 'endpoint.signRegistration', { accountId: 'account-1' });
         const phone = generateKeyPair();
         const admitted = await admitStatementFor(phone.publicKey, 'Phone', 'n', 'account-1');
 
-        expect(await ask(LOCAL, 'endpoint.leaveAccount')).toMatchObject({ ok: true, result: { revoked: 1 } });
+        expect(await ask(OWNER, 'endpoint.leaveAccount')).toMatchObject({ ok: true, result: { revoked: 1 } });
         expect(disconnected).toEqual([sessionOf(admitted)]);
         expect(await store.list(null)).toEqual([]);
     });
@@ -708,7 +687,7 @@ describe('auth handlers', () => {
     test('joining an account cuts off a client another account let in on a statement', async () => {
         const colleague = generateKeyPair();
         const admitted = await admitStatementFor(colleague.publicKey, 'Colleague', 'c', 'colleague');
-        expect(await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'owner' })).toMatchObject({ ok: true });
+        expect(await ask(OWNER, 'endpoint.signRegistration', { accountId: 'owner' })).toMatchObject({ ok: true });
         expect(disconnected).toEqual([sessionOf(admitted)]);
         expect(await store.list(null)).toEqual([]);
     });
@@ -727,19 +706,19 @@ describe('auth handlers', () => {
         expect(await ask(lan, 'endpoint.setAgentIntegration', { provider: 'claude', on: true })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(integrations.allows('claude')).toBe(false);
 
-        expect(await ask(LOCAL, 'endpoint.setAgentIntegration', { provider: 'claude', on: true })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.setAgentIntegration', { provider: 'claude', on: true })).toMatchObject({
             ok: true,
             result: { summary: { providers: expect.arrayContaining([{ provider: 'claude', state: 'on', reviewed: true }]) } }
         });
         expect(integrations.allows('claude')).toBe(true);
-        expect(await ask(LOCAL, 'endpoint.agentIntegrations')).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.agentIntegrations')).toMatchObject({
             ok: true,
             result: { files: expect.arrayContaining([expect.objectContaining({ provider: 'claude', kind: 'hooks', ours: true })]) }
         });
     });
 
     test('a provider whose settings Ruimte does not write is unknown', async () => {
-        expect(await ask(LOCAL, 'endpoint.setAgentIntegration', { provider: 'nanogpt', on: true })).toMatchObject({
+        expect(await ask(OWNER, 'endpoint.setAgentIntegration', { provider: 'nanogpt', on: true })).toMatchObject({
             ok: false,
             error: { code: 'unknown-provider' }
         });

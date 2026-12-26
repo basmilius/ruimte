@@ -5,6 +5,7 @@ import { liveCanvas } from '@/state/canvas';
 import { windowWorkspace } from '@/workspace/window';
 import { openCanvasPage, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { until } from '../../testing/dom';
+import { pointerEvent } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const GAP = 40;
@@ -33,23 +34,19 @@ const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', node
 let machine: FakeMachine;
 let canvas: CanvasPage;
 
-function at(type: string, x: number, y: number, modifiers: PointerEventInit = {}): PointerEvent {
-    return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y, ...modifiers });
-}
-
 /* Drags the handle on the right edge of `a` by `dx`, the camera being at the origin. */
 async function dragRightEdge(dx: number): Promise<void> {
     const surface = canvas.page.host.querySelector('[data-canvas-surface]')!;
     const edge = WIDTH + 6;
 
     await act(async () => {
-        surface.dispatchEvent(at('pointermove', edge, HANDLE_Y));
+        surface.dispatchEvent(pointerEvent('pointermove', edge, HANDLE_Y));
     });
     await until(() => canvas.page.host.querySelector('[data-resize-node="a"][data-resize="e"]') !== null);
     await act(async () => {
-        canvas.page.host.querySelector('[data-resize-node="a"][data-resize="e"]')!.dispatchEvent(at('pointerdown', edge, HANDLE_Y));
-        surface.dispatchEvent(at('pointermove', edge + dx, HANDLE_Y));
-        surface.dispatchEvent(at('pointerup', edge + dx, HANDLE_Y));
+        canvas.page.host.querySelector('[data-resize-node="a"][data-resize="e"]')!.dispatchEvent(pointerEvent('pointerdown', edge, HANDLE_Y));
+        surface.dispatchEvent(pointerEvent('pointermove', edge + dx, HANDLE_Y));
+        surface.dispatchEvent(pointerEvent('pointerup', edge + dx, HANDLE_Y));
     });
 }
 

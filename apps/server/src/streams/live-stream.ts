@@ -64,10 +64,6 @@ export class LiveStreamHub {
         };
     }
 
-    has(id: string): boolean {
-        return this.entries.has(id);
-    }
-
     requestKeyFrame(id: string): void {
         this.entries.get(id)?.source.requestKeyFrame?.();
     }

@@ -3,9 +3,22 @@ import type { FsBrowseResult } from '@ruimte/contracts';
 import { ArrowLeft, CornerLeftUp, Folder, FolderCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { endsWithSeparator, parentOf, separatorFor, shownPath } from '@/paths/machine-path';
+import { endsWithSeparator, lastSegment, parentOf, separatorFor, shownPath } from '@/paths/machine-path';
 import { useServers } from '@/state/server';
 import { transportFor } from '@/transport/index';
+
+/* The folder a typed path names. Without a separator on the end the machine lists the parent and filters it, so the path names one of the entries, or nothing yet. */
+function namedFolder(path: string, listing: FsBrowseResult, sep: string): string | null {
+    const typed = path.trim();
+
+    if (typed === '~' || endsWithSeparator(typed)) {
+        return listing.parentPath;
+    }
+
+    const name = lastSegment(typed, sep);
+
+    return listing.entries.find((entry) => entry.name === name)?.fullPath ?? null;
+}
 
 /*
  * The folders of another machine, one level at a time, for the checkout that is none of its projects
@@ -27,7 +40,7 @@ export function RemoteFolderPicker({
     const platform = useServers((s) => s.byEndpoint[endpointId]?.platform ?? null);
     const sep = separatorFor(platform);
     const [path, setPath] = useState(`~${sep}`);
-    const [listing, setListing] = useState<FsBrowseResult | null>(null);
+    const [listing, setListing] = useState<(FsBrowseResult & { path: string }) | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
 
     useEffect(() => {
@@ -37,9 +50,9 @@ export function RemoteFolderPicker({
             .then(
                 (answer) => {
                     if (current) {
-                        setListing(answer);
+                        setListing({ ...answer, path });
                         setFailure(null);
-                        // The machine's own way of writing its home folder replaces the tilde once it has said which it is.
+                        // On Windows the home folder as the machine writes it replaces the tilde.
                         setPath(shownPath(path, answer.parentPath, platform));
                     }
                 },
@@ -56,6 +69,9 @@ export function RemoteFolderPicker({
 
     const enter = (folder: string): void => setPath(endsWithSeparator(folder) ? folder : `${folder}${sep}`);
     const parent = listing === null ? null : parentOf(listing.parentPath, sep);
+    // The listing of an earlier path stays on screen while the machine looks or refuses, and says nothing about the one typed now.
+    const folder = listing === null || listing.path !== path ? null : namedFolder(path, listing, sep);
+
     return (
         <div className="mt-2 flex flex-col gap-2">
             <div className="flex items-center gap-2">
@@ -94,7 +110,7 @@ export function RemoteFolderPicker({
                 ))}
                 {listing !== null && listing.entries.length === 0 && <li className="px-2 py-1 text-sm text-text-muted">{t('remoteNode.folders.none')}</li>}
             </ScrollArea>
-            <Button size="sm" variant="primary" disabled={listing === null} onClick={() => listing !== null && onPick(listing.parentPath)}>
+            <Button size="sm" variant="primary" disabled={folder === null} onClick={() => folder !== null && onPick(folder)}>
                 {t('remoteNode.folders.use')}
             </Button>
         </div>

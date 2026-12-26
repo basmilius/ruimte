@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { LanguageServerStatus } from '@ruimte/contracts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -44,7 +44,7 @@ describe('a server kept from building code in a worktree', () => {
         await page.render(<ServerActionButtons status={HELD} tracker={tracker} size="xs" stepBack={false} onLog={() => undefined} />);
 
         await until(() => document.body.textContent?.includes('Turn on for this repository') === true);
-        await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'Turn on for this repository') ?? null);
+        await clickOn(buttonWithText('Turn on for this repository'));
 
         expect(machine.requests('language.worktreeBuild')).toEqual([{ projectId: 'project-atlas', on: true }]);
         await until(() => tracker.getSnapshot()[0]?.buildHeld === undefined);
@@ -58,7 +58,7 @@ describe('a server kept from building code in a worktree', () => {
 
         await until(() => document.body.textContent?.includes('Turn off for this repository') === true);
         expect(document.body.textContent).not.toContain('Turn on for this repository');
-        await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'Turn off for this repository') ?? null);
+        await clickOn(buttonWithText('Turn off for this repository'));
 
         expect(machine.requests('language.worktreeBuild')).toEqual([{ projectId: 'project-atlas', on: false }]);
         await until(() => tracker.getSnapshot()[0]?.buildHeld === true);

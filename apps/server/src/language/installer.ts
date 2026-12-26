@@ -1,11 +1,11 @@
-import { lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { fileExists } from '@adecore/utils/fs';
+import { fileExists, writeAtomic } from '@adecore/utils/fs';
 import { LanguageServerKindSchema, type LanguageServerKind } from '@ruimte/contracts';
-import { downloadFile } from '../disk/download.ts';
+import { downloadFile, type FileDownload } from '../disk/download.ts';
 import { sha256 } from '../disk/hash.ts';
 import { errorText } from '../error-text.ts';
-import { GIT } from '../git/bare-repository.ts';
+import { git, READ_ONLY_GIT } from '../git/run.ts';
 import { LanguageLog } from './log.ts';
 import {
     cargoCommand,
@@ -13,18 +13,16 @@ import {
     installRelease,
     isNativeKind,
     nativeHasStubs,
-    nativeProgramFile,
     nativeProgramOf,
     nativeStorageOf,
     nativeStubsOf,
     nativeTitleOf,
     NativePolicy,
     stubsComplete,
-    type Download,
     type NativeKind,
     type NativePlan
 } from './native.ts';
-import { PackageStore } from './package-store.ts';
+import { installPackages, PackageStore } from './package-store.ts';
 import { CATALOG_KINDS, KIND_PROFILES, type CatalogKind } from './profiles.ts';
 import { runCommand, type LanguageRuntime, type RunCommand } from './runtime.ts';
 import {
@@ -41,9 +39,6 @@ import { pinnedVersionsOf, versionOf, type NpmKind } from './versions.ts';
 const MARKER = 'installed.json';
 const SELECTION = 'current.json';
 const VERSIONS = 'versions';
-/* The install from before installs had a folder each: the packages, the program and the marker in the kind's own folder. */
-const LEGACY = 'legacy';
-const LEGACY_ENTRIES = [MARKER, 'package.json', 'bun.lock', 'bun.lockb', 'node_modules', 'bin'];
 /* A checkout builds into itself, so it has one install that a build replaces. */
 const DEV = 'dev';
 
@@ -52,10 +47,13 @@ const NO_RELEASE = 'No release of this server is available yet';
 
 type InstallState = 'installed' | 'installing' | 'missing';
 
+/* The kinds an install puts on disk; a toolchain brings its own program. */
+type InstallableKind = NativeKind | NpmKind;
+
 /* A checkout's commit and a hash of what was changed in it, or null when it cannot be read. */
 export type CheckoutRevision = (folder: string) => Promise<string | null>;
 
-export interface LanguageInstallerOptions {
+interface LanguageInstallerOptions {
     /* `$RUIMTE_HOME/language-servers`. */
     root: string;
     runtime: LanguageRuntime;
@@ -63,7 +61,7 @@ export interface LanguageInstallerOptions {
     now?: () => number;
     /* Where the native kinds come from; none by default, so a daemon with no checkout and no release has nothing to install. */
     native?: NativePolicy;
-    download?: Download;
+    download?: FileDownload;
     /* A kind changed state: an install began or ended. */
     onChange: (kind: CatalogKind) => void;
     /* A kind runs another install now: an update, a rebuild or a step back, so what runs it has to start again. */
@@ -74,13 +72,14 @@ export interface LanguageInstallerOptions {
 }
 
 interface Marker {
-    versions?: Record<string, string>;
+    versions: Record<string, string>;
+    /* What a person reads as the version of the install. */
+    version: string;
     /* Native kinds: whether a checkout built the server (`dev`) or a release supplied it. */
     source?: string;
     /* Native kinds that read stubs: the commit of the stubs installed beside it. */
     stubs?: string;
-    /* What a person reads as the version of the install; a legacy marker has none. */
-    version?: string;
+    /* Native kinds: the program the install runs. */
     executable?: string;
     /* A checkout: the revision it was built at (`CheckoutRevision`). */
     revision?: string;
@@ -113,23 +112,30 @@ interface InstallUpdate {
     rebuild?: true;
 }
 
-/* The commit of a checkout, and a hash of `git status` when something in it was changed, read with git and never changing it. */
+/* The commit of a checkout, and a hash of what was changed in it since, read with git and never changing it. */
 const gitRevision: CheckoutRevision = async (folder) => {
-    const output = async (args: string[]): Promise<string | null> => {
-        try {
-            const child = Bun.spawn([...GIT, '-C', folder, ...args], { stdout: 'pipe', stderr: 'ignore' });
-            const [text, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-            return code === 0 ? text : null;
-        } catch {
-            return null;
-        }
-    };
-    const [head, status] = await Promise.all([output(['rev-parse', 'HEAD']), output(['status', '--porcelain'])]);
-    if (head === null || status === null) {
+    const [head, diff, untracked] = await Promise.all([
+        git(['rev-parse', 'HEAD'], folder, READ_ONLY_GIT),
+        git(['diff', '--no-ext-diff', '--no-textconv', 'HEAD'], folder, READ_ONLY_GIT),
+        git(['ls-files', '--others', '--exclude-standard', '-z'], folder, READ_ONLY_GIT)
+    ]);
+    if (head === null || diff === null || untracked === null) {
         return null;
     }
-    const changed = status.trim() === '' ? '' : `+${sha256(status).slice(0, 12)}`;
-    return `${head.trim()}${changed}`;
+    if (diff === '' && untracked === '') {
+        return head.trim();
+    }
+    // Git says nothing of what is in a file it does not track, so its size and time stand for that.
+    const files = await Promise.all(
+        untracked
+            .split('\0')
+            .filter((path) => path !== '')
+            .map(async (path) => {
+                const stats = await lstat(join(folder, path)).catch(() => null);
+                return `${path} ${stats?.size} ${stats?.mtimeMs}`;
+            })
+    );
+    return `${head.trim()}+${sha256([diff, ...files].join('\n')).slice(0, 12)}`;
 };
 
 /*
@@ -179,15 +185,11 @@ export class LanguageInstaller {
         if (isToolchainKind(kind)) {
             return this.toolchains.get(kind)?.version ?? '';
         }
-        const current = this.known.get(kind)?.current;
-        return current ? (current.marker.version ?? this.legacyVersionOf(kind, current.marker)) : this.pinnedVersionOf(kind);
+        return this.known.get(kind)?.current?.marker.version ?? this.pinnedVersionOf(kind);
     }
 
-    /* The version an install brings now; nothing for a toolchain kind, whose version is the toolchain's. */
-    pinnedVersionOf(kind: CatalogKind): string {
-        if (isToolchainKind(kind)) {
-            return '';
-        }
+    /* The version an install brings now. */
+    private pinnedVersionOf(kind: InstallableKind): string {
         return isNativeKind(kind) ? (this.pinnedPlanOf(kind)?.version ?? '') : versionOf(kind);
     }
 
@@ -205,15 +207,13 @@ export class LanguageInstaller {
         if (!isNativeKind(kind)) {
             return null;
         }
-        const current = this.known.get(kind)?.current;
-        const executable = current ? this.executableOf(kind, current) : null;
-        if (!current || executable === null) {
+        const { executable, stubs } = this.known.get(kind)?.current?.marker ?? {};
+        if (executable === undefined) {
             return null;
         }
         if (!nativeHasStubs(kind)) {
             return { executable };
         }
-        const stubs = current.marker.stubs;
         return stubs === undefined ? null : { executable, stubsCommit: stubs };
     }
 
@@ -259,8 +259,7 @@ export class LanguageInstaller {
     }
 
     previousOf(kind: CatalogKind): string | null {
-        const previous = this.known.get(kind)?.previous;
-        return previous ? (previous.marker.version ?? this.legacyVersionOf(kind, previous.marker)) : null;
+        return this.known.get(kind)?.previous?.marker.version ?? null;
     }
 
     /* Reads again the revision of every checkout a native kind builds from, which a change in the checkout moves. */
@@ -285,7 +284,7 @@ export class LanguageInstaller {
     /* Why the last install of the kind failed, until the next one starts; for a toolchain kind this machine lacks, how to get it. */
     failureOf(kind: CatalogKind): string | null {
         const failure = this.failures.get(kind) ?? null;
-        if (failure === null && isToolchainKind(kind) && this.toolchains.has(kind) && this.toolchains.get(kind) === null) {
+        if (failure === null && isToolchainKind(kind) && this.toolchains.get(kind) === null) {
             return toolchainMissingOf(kind);
         }
         return failure;
@@ -346,7 +345,7 @@ export class LanguageInstaller {
         return this.native.plan(kind, this.directoryOf(kind));
     }
 
-    private get downloader(): Download {
+    private get downloader(): FileDownload {
         return this.options.download ?? downloadFile;
     }
 
@@ -354,15 +353,12 @@ export class LanguageInstaller {
         return this.options.checkoutRevision ?? gitRevision;
     }
 
-    private folderOf(kind: CatalogKind, id: string): string {
-        return id === LEGACY ? this.directoryOf(kind) : join(this.directoryOf(kind), VERSIONS, id);
+    private folderOf(kind: LanguageServerKind, id: string): string {
+        return join(this.directoryOf(kind), VERSIONS, id);
     }
 
     /* The id an install of the pins takes: a hash of the packages, the version of a release, or the one install of a checkout. */
-    private pinnedIdOf(kind: CatalogKind): string | null {
-        if (isToolchainKind(kind)) {
-            return null;
-        }
+    private pinnedIdOf(kind: InstallableKind): string | null {
         if (isNativeKind(kind)) {
             const plan = this.pinnedPlanOf(kind);
             return plan === null ? null : plan.source === 'dev' ? DEV : plan.version;
@@ -376,14 +372,14 @@ export class LanguageInstaller {
             const selection = JSON.parse(await readFile(join(this.directoryOf(kind), SELECTION), 'utf8')) as Selection;
             return typeof selection.current === 'string' ? selection : null;
         } catch {
-            return (await this.readMarker(this.directoryOf(kind))) === null ? null : { current: LEGACY };
+            return null;
         }
     }
 
     private async readMarker(folder: string): Promise<Marker | null> {
         try {
-            const marker = JSON.parse(await readFile(join(folder, MARKER), 'utf8')) as Marker;
-            return { ...marker, versions: marker.versions ?? {} };
+            const marker = JSON.parse(await readFile(join(folder, MARKER), 'utf8')) as Partial<Marker>;
+            return { ...marker, versions: marker.versions ?? {}, version: marker.version ?? '' };
         } catch {
             return null;
         }
@@ -408,53 +404,25 @@ export class LanguageInstaller {
         return installs;
     }
 
-    /* A legacy marker names its packages and not a version to read; the main package is that version. */
-    private legacyVersionOf(kind: CatalogKind, marker: Marker): string {
-        if (isToolchainKind(kind)) {
-            return '';
-        }
-        if (isNativeKind(kind)) {
-            return marker.versions?.[nativeProgramOf(kind)] ?? '';
-        }
-        const main = Object.keys(pinnedVersionsOf(kind))[0];
-        return (main === undefined ? undefined : marker.versions?.[main]) ?? '';
-    }
-
-    /* The program a native install runs: the one its marker names, or for a legacy install the one it left in the kind's folder or the checkout's. */
-    private executableOf(kind: NativeKind, install: Install): string | null {
-        if (install.marker.executable !== undefined) {
-            return install.marker.executable;
-        }
-        const plan = this.native.plan(kind, install.directory);
-        if (install.marker.source === 'dev') {
-            return plan?.source === 'dev' ? plan.executable : null;
-        }
-        return join(install.directory, 'bin', nativeProgramFile(kind, process.platform));
-    }
-
-    private matchesPins(kind: CatalogKind, marker: Marker): boolean {
-        if (isToolchainKind(kind)) {
-            return true;
-        }
+    private matchesPins(kind: InstallableKind, marker: Marker): boolean {
         if (isNativeKind(kind)) {
             const plan = this.pinnedPlanOf(kind);
             return (
-                plan !== null && marker.versions?.[nativeProgramOf(kind)] === plan.version && marker.source === plan.source && marker.stubs === plan.stubsCommit
+                plan !== null && marker.versions[nativeProgramOf(kind)] === plan.version && marker.source === plan.source && marker.stubs === plan.stubsCommit
             );
         }
-        return Object.entries(pinnedVersionsOf(kind)).every(([name, version]) => marker.versions?.[name] === version);
+        return Object.entries(pinnedVersionsOf(kind)).every(([name, version]) => marker.versions[name] === version);
     }
 
     private async isWhole(kind: CatalogKind, install: Install): Promise<boolean> {
         if (isNativeKind(kind)) {
-            const executable = this.executableOf(kind, install);
-            if (executable === null || !(await fileExists(executable))) {
+            const { executable, stubs } = install.marker;
+            if (executable === undefined || !(await fileExists(executable))) {
                 return false;
             }
             if (!nativeHasStubs(kind)) {
                 return true;
             }
-            const stubs = install.marker.stubs;
             return stubs !== undefined && (await stubsComplete(nativeStubsOf(this.directoryOf(kind), stubs)));
         }
         const entries = KIND_PROFILES[kind].components.map((component) => join(install.directory, 'node_modules', component.entry));
@@ -538,12 +506,12 @@ export class LanguageInstaller {
             // The version a person went back from is still whole beside the one in use, so going forward again takes it as it is.
             if (there !== null && this.matchesPins(kind, there.marker) && (await this.isWhole(kind, there))) {
                 await this.switchTo(kind, id);
-                log.push('install', `Using ${there.marker.version ?? id} again`);
+                log.push('install', `Using ${there.marker.version} again`);
                 this.options.onSwitched?.(kind);
                 return;
             }
             if (id !== DEV) {
-                // A folder an earlier attempt left half done is started over; the install the kind runs is never this one.
+                // A folder an earlier attempt left half done is started over, and so is the install the kind runs when it is broken.
                 await this.removeInstallFolder(target);
             }
             await mkdir(target, { recursive: true });
@@ -564,20 +532,21 @@ export class LanguageInstaller {
 
     private async performPackages(kind: NpmKind, target: string, log: LanguageLog): Promise<void> {
         const dependencies = pinnedVersionsOf(kind);
+        const entries = KIND_PROFILES[kind].components.map((component) => component.entry);
+        const push = (line: string): void => log.push('install', line);
 
         await writeFile(join(target, 'package.json'), `${JSON.stringify({ name: `ruimte-language-server-${kind}`, private: true, dependencies }, null, 2)}\n`);
 
         // Windows does not link folders without a privilege, so there an install holds its own packages.
         if (process.platform === 'win32') {
-            await this.installOwnPackages(kind, target, dependencies, log);
+            await installPackages({ runtime: this.options.runtime, run: this.run, folder: target, destination: target, dependencies, entries, log: push });
             await this.verifyPrograms(kind, target, log);
             await this.writeMarker(target, { versions: dependencies, version: versionOf(kind) });
 
             return;
         }
 
-        const entries = KIND_PROFILES[kind].components.map((component) => component.entry);
-        const lease = await this.store.ensure(dependencies, entries, (line) => log.push('install', line));
+        const lease = await this.store.ensure(dependencies, entries, push);
 
         try {
             // Relative, so the whole language-servers folder can move and a link never points outside it.
@@ -586,34 +555,6 @@ export class LanguageInstaller {
             await this.writeMarker(target, { versions: dependencies, version: versionOf(kind), packages: lease.setId });
         } finally {
             lease.release();
-        }
-    }
-
-    private async installOwnPackages(kind: NpmKind, target: string, dependencies: Record<string, string>, log: LanguageLog): Promise<void> {
-        const { runtime } = this.options;
-
-        log.push(
-            'install',
-            `Installing ${Object.entries(dependencies)
-                .map(([name, version]) => `${name}@${version}`)
-                .join(', ')}`
-        );
-
-        const code = await this.run(
-            { command: runtime.command, args: [...runtime.args, 'install', '--ignore-scripts'], cwd: target, env: runtime.env },
-            (line) => log.push('install', line)
-        );
-
-        if (code !== 0) {
-            throw new Error(`The installer exited with code ${code}`);
-        }
-
-        for (const component of KIND_PROFILES[kind].components) {
-            const entry = join(target, 'node_modules', component.entry);
-
-            if (!(await fileExists(entry))) {
-                throw new Error(`The install did not leave ${entry}`);
-            }
         }
     }
 
@@ -635,7 +576,7 @@ export class LanguageInstaller {
             const selection = await this.readSelection(kind);
 
             for (const id of [selection?.current, selection?.previous]) {
-                if (id === undefined || id === LEGACY) {
+                if (id === undefined) {
                     continue;
                 }
 
@@ -682,13 +623,8 @@ export class LanguageInstaller {
                     continue;
                 }
 
-                const folders = [this.directoryOf(kind)];
-
                 for (const id of await readdir(join(this.directoryOf(kind), VERSIONS)).catch(ignoreMissing)) {
-                    folders.push(join(this.directoryOf(kind), VERSIONS, id));
-                }
-
-                for (const folder of folders) {
+                    const folder = this.folderOf(kind, id);
                     const link = await readlink(join(folder, 'node_modules')).catch(ignoreNotALink);
 
                     if (link !== null) {
@@ -752,15 +688,14 @@ export class LanguageInstaller {
     }
 
     private async writeMarker(target: string, marker: Marker): Promise<void> {
-        await writeFile(join(target, MARKER), `${JSON.stringify({ ...marker, installedAt: (this.options.now ?? Date.now)() })}\n`);
+        await writeFile(join(target, MARKER), `${JSON.stringify({ ...marker, installedAt: this.now() })}\n`);
     }
 
     /* The new install becomes the one in use and the one it replaces the one to go back to; anything older goes. */
     private async switchTo(kind: CatalogKind, id: string): Promise<void> {
         const selection = await this.readSelection(kind);
         const before = (await this.refresh(kind)).current;
-        // A build of a checkout runs the checkout's own program, so an earlier build of it is nothing to go back to.
-        const replaced = selection === null || selection.current === id || before === null || (id === DEV && before.marker.source === 'dev');
+        const replaced = selection === null || selection.current === id || before === null;
         const previous = replaced ? selection?.previous : selection.current;
         await this.select(kind, { current: id, ...(previous === undefined || previous === id ? {} : { previous }) });
         await this.prune(kind);
@@ -768,10 +703,7 @@ export class LanguageInstaller {
     }
 
     private async select(kind: CatalogKind, selection: Selection): Promise<void> {
-        const file = join(this.directoryOf(kind), SELECTION);
-        const partial = `${file}.partial`;
-        await writeFile(partial, `${JSON.stringify(selection)}\n`);
-        await rename(partial, file);
+        await writeAtomic(join(this.directoryOf(kind), SELECTION), `${JSON.stringify(selection)}\n`);
         await this.refresh(kind);
     }
 
@@ -783,11 +715,6 @@ export class LanguageInstaller {
         for (const id of await readdir(versions).catch(() => [] as string[])) {
             if (!kept.has(id)) {
                 await this.removeInstallFolder(join(versions, id));
-            }
-        }
-        if (!kept.has(LEGACY)) {
-            for (const entry of LEGACY_ENTRIES) {
-                await rm(join(this.directoryOf(kind), entry), { recursive: true, force: true });
             }
         }
         if (isNativeKind(kind) && nativeHasStubs(kind)) {

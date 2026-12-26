@@ -19,7 +19,8 @@ type RemoteFile = z.infer<typeof RemoteFileSchema>;
 /*
  * Which node of which project runs on another machine, under `$RUIMTE_HOME/remote`. Never in a project
  * file: a saved file is one a colleague can push, a client of an older release drops a field it does not
- * know, and an agent with a shell can rewrite it. Only a person's `project.save` sets a binding.
+ * know, and an agent with a shell can rewrite it. A person's `project.save` sets a binding, and so does the
+ * `bindMachines` of a mutation; the `machine` a tool writes on a node never does.
  */
 export class RemoteStore {
     private readonly files: RecordDirectory<RemoteFile>;
@@ -43,7 +44,7 @@ export class RemoteStore {
     }
 
     /*
-     * Sets what a person's save named, for nodes the save holds. A node the save did not name keeps its
+     * Sets what a write named, for nodes its document holds. A node the write did not name keeps its
      * binding, which is what an older client's save amounts to.
      */
     async bind(projectId: string, asked: ReadonlyMap<string, string>, alive: ReadonlySet<string>): Promise<void> {

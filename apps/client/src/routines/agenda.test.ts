@@ -1,38 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { zonedTime, type RoutineEntry, type RoutineRun } from '@ruimte/contracts';
-import { awaitingApproval, blocksOf, cellItems, freshRoutineId, pausedBand, weekOf } from './agenda';
-
-const AMS = 'Europe/Amsterdam';
-// Sunday 25 October 2026, 14:20 in Amsterdam: the night the clocks went back.
-const NOW = zonedTime(2026, 10, 25, 14, 20, AMS);
+import { AMS, NOW, routineEntry } from '../../testing/routine-fixtures';
+import { awaitingApproval, blocksOf, cellItems, pausedBand, weekOf } from './agenda';
 
 function run(patch: Partial<RoutineRun> & Pick<RoutineRun, 'runId' | 'due' | 'state'>): RoutineRun {
     return { routineId: 'morning', projectId: 'atlas', kind: 'scheduled', at: patch.due, ...patch };
 }
 
+// On Sunday too, the day of `NOW`.
 function entry(patch: Partial<RoutineEntry> = {}): RoutineEntry {
-    return {
-        routine: {
-            id: 'morning',
-            kind: 'agent',
-            title: 'Morning summary',
-            schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5, 7], time: '09:00' },
-            outputKey: 'morning',
-            prompt: 'Summarize',
-            provider: 'claude',
-            mode: 'supervised',
-            perRun: 'new'
-        },
-        projectId: 'atlas',
-        projectName: 'Atlas',
-        shared: false,
-        local: {},
-        digest: 'd1',
-        approved: true,
-        next: null,
-        runs: [],
-        ...patch
-    };
+    const weekdays = routineEntry('morning', 'Morning summary');
+    return { ...weekdays, routine: { ...weekdays.routine, schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5, 7], time: '09:00' } }, ...patch };
 }
 
 describe('the week', () => {
@@ -91,14 +69,8 @@ describe('the week', () => {
 
     test('a routine said no to is no longer waiting for approval', () => {
         expect(awaitingApproval([entry({ approved: false, held: 'agent' })])).toHaveLength(1);
-        expect(awaitingApproval([entry({ approved: false, held: 'agent', local: { declined: 'd1' } })])).toHaveLength(0);
+        expect(awaitingApproval([entry({ approved: false, held: 'agent', local: { declined: 'digest-morning' } })])).toHaveLength(0);
     });
-});
-
-test('an id out of the title that no other routine of the project has', () => {
-    expect(freshRoutineId('Morning summary of main!', new Set())).toBe('morning-summary-of-main');
-    expect(freshRoutineId('Morning summary', new Set(['morning-summary']))).toBe('morning-summary-2');
-    expect(freshRoutineId('…', new Set())).toBe('routine');
 });
 
 describe('a day of a repeat within a day', () => {

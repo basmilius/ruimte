@@ -30,6 +30,39 @@ final class MemorySessionStore: SessionStore {
     func write(_ session: StoredSession?) { self.session.withLock { $0 = session } }
 }
 
+/// Holds whoever waits until the test opens it, and tells the test when somebody arrived.
+actor RequestGate {
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var arrivals: [CheckedContinuation<Void, Never>] = []
+    private var arrived = false
+
+    func wait() async {
+        arrived = true
+        let arrivals = arrivals
+        self.arrivals = []
+        for arrival in arrivals { arrival.resume() }
+        if !opened {
+            await withCheckedContinuation { waiters.append($0) }
+        }
+    }
+
+    func waitForArrival() async {
+        if !arrived {
+            await withCheckedContinuation { arrivals.append($0) }
+        }
+    }
+
+    func open() {
+        opened = true
+        let continuations = waiters
+        waiters = []
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+}
+
 func answer(_ request: URLRequest, status: Int = 200, body: Data = Data()) -> (Data, HTTPURLResponse) {
     (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
 }

@@ -219,7 +219,7 @@ describe('the camera of an editor that has not been measured', () => {
 
     /* A view that goes into a cell gets an editor a frame before the element holding it has a size,
        so revealing a node on another view lands here. Without the wait the node ends up in the
-       corner, which is the whole of the bug, since the middle of a viewport of zero is (0, 0). */
+       corner, since the middle of a viewport of zero is (0, 0). */
     test('goToNode waits for the size instead of parking the node in the top left', () => {
         const store = createCanvasStore();
         store.getState().loadView(viewWith(node('a', 1000, 600)), { camera: { center: { x: 600, y: 400 }, zoom: 1 }, focusedNodeId: null });
@@ -602,17 +602,68 @@ describe('another writer and the history', () => {
     });
 });
 
+describe('a saved layout', () => {
+    test('holds the height a folded node opens to, and leaves a node folded or open as it is', () => {
+        const store = createCanvasStore();
+        store.setState({ nodes: { a: node('a', 0, 0), b: node('b', 300, 0), g: node('g', 600, 0, 'group') }, order: ['a', 'b', 'g'] });
+        store.getState().toggleCollapse('a');
+        store.getState().toggleCollapse('g');
+        store.getState().saveLayout('work');
+        expect(store.getState().layouts[0]!.nodes).toMatchObject({ a: { h: 100 }, b: { h: 100 }, g: { h: 100 } });
+
+        store.getState().toggleCollapse('a');
+        store.getState().toggleCollapse('b');
+        const header = store.getState().nodes.b!.h;
+        store.setState((state) => ({ nodes: { ...state.nodes, b: { ...state.nodes.b!, x: 900, expandedHeight: 500 } } }));
+        store.getState().applyLayout('work');
+        expect(store.getState().nodes.a).toMatchObject({ h: 100 });
+        expect(store.getState().nodes.b).toMatchObject({ x: 300, h: header, collapsed: true, expandedHeight: 100 });
+    });
+
+    test('of an older version that stored the header of a folded node changes no height', () => {
+        const store = createCanvasStore();
+        const place = { x: 50, y: 60, w: 300, h: 40 };
+        store.setState({
+            nodes: { open: node('open', 0, 0), folded: { ...node('folded', 0, 200), collapsed: true, h: 40, expandedHeight: 360 } },
+            layouts: [{ name: 'old', nodes: { open: place, folded: place }, texts: {} }]
+        });
+        store.getState().applyLayout('old');
+        expect(store.getState().nodes.open).toMatchObject({ x: 50, y: 60, w: 300, h: 100 });
+        expect(store.getState().nodes.folded).toMatchObject({ x: 50, h: 40, expandedHeight: 360 });
+    });
+});
+
+test('a box takes a text along where its words stand, and not beside them', () => {
+    const store = createCanvasStore();
+    store.setState({
+        texts: {
+            long: { id: 'long', x: 0, y: 0, size: 18, text: 'x'.repeat(40) },
+            tall: { id: 'tall', x: 0, y: 100, size: 18, text: 'one\ntwo\nthree\nfour' },
+            short: { id: 'short', x: 0, y: 300, size: 18, text: 'Hi' }
+        }
+    });
+    const boxed = (x: number, y: number): string[] => {
+        store.getState().selectInRect({ x, y, w: 40, h: 10 });
+        return store.getState().selection;
+    };
+    expect(boxed(300, 5)).toEqual(['long']);
+    expect(boxed(0, 155)).toEqual(['tall']);
+    expect(boxed(100, 305)).toEqual([]);
+});
+
 describe('patchSnapshot', () => {
     test('adds what is new, drops what is gone and leaves the fields of what it holds', () => {
         const snapshot = {
             nodes: { kept: node('kept', 0, 0), gone: node('gone', 0, 0) },
             order: ['kept', 'gone'],
             texts: { note: { id: 'note', x: 0, y: 0, text: 'hi', size: 18 } },
+            lines: {},
             edges: [
                 { id: 'into-gone', from: 'kept', to: 'gone' },
                 { id: 'removed', from: 'kept', to: 'note' }
             ],
-            layouts: []
+            layouts: [],
+            mark: {}
         };
         const patched = patchSnapshot(snapshot, {
             nodes: [node('kept', 900, 900), node('fresh', 10, 10)],
@@ -770,7 +821,7 @@ describe('the camera history of a view', () => {
 });
 
 describe('what an editor writes back', () => {
-    /* The daemon used to strip a key the schemas did not know, which hid a leak. Now it would reach the file. */
+    /* The daemon keeps a key its schemas do not know, so a leaked one reaches the file. */
     test('every key of a node or text made here is a field of the stored schemas', () => {
         const store = createCanvasStore();
         store.getState().loadView({ kind: 'canvas', id: 'view', name: 'Canvas', nodes: [], texts: [], edges: [], layouts: [] }, null);

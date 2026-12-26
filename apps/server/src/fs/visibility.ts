@@ -79,21 +79,16 @@ export function isBuildOutput(name: string): boolean {
     return BUILD_OUTPUT.has(name);
 }
 
-interface ClassifyOptions {
-    ignored?: boolean;
-    inRepository?: boolean;
-}
-
 /*
  * Outside a repository git cannot say what is generated, so a dot goes back to meaning hidden.
  * That is the one place the two readings differ, and it is the rare one: a project folder here
  * almost always has a checkout in it.
  */
-export function classifyEntry(name: string, options: ClassifyOptions = {}): FsVisibility {
+export function classifyEntry(name: string, options: { inRepository?: boolean } = {}): FsVisibility {
     if (TOOL_STATE.has(name) || isOsNoise(name)) {
         return 'never';
     }
-    if (options.ignored === true || isBuildOutput(name)) {
+    if (isBuildOutput(name)) {
         return 'shy';
     }
     if (options.inRepository !== true && name.startsWith('.')) {

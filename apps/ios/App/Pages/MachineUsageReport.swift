@@ -108,8 +108,6 @@ struct UsageReport: Equatable, Sendable {
         let id: String
         let date: Date
         var byProvider: [String: UsageAmount]
-
-        func value(_ metric: UsageMetric) -> Double { byProvider.values.reduce(0) { $0 + $1.value(metric) } }
     }
 
     struct ProviderTotal: Identifiable, Equatable, Sendable {
@@ -121,7 +119,8 @@ struct UsageReport: Equatable, Sendable {
     struct Row: Identifiable, Equatable, Sendable {
         let id: String
         let title: String
-        let detail: String
+        /// The shortened folder of a project, nil for a model or a day.
+        var path: String?
         let provider: String?
         /// Nil for a model without a known price, which is not the same as free.
         let costUsd: Double?
@@ -150,7 +149,7 @@ struct UsageReport: Equatable, Sendable {
         var slots = keys.map { Slot(id: $0.0, date: $0.1, byProvider: [:]) }
         let index = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1.id, $0) })
         var providers: [String: UsageAmount] = [:]
-        var days: [String: (amount: UsageAmount, providers: Set<String>)] = [:]
+        var days: [String: UsageAmount] = [:]
         var total = UsageAmount()
         var savings = 0.0
         for bucket in summary.buckets where offers(bucket.provider) {
@@ -161,9 +160,7 @@ struct UsageReport: Equatable, Sendable {
                 slots[position].byProvider[provider, default: UsageAmount()].add(amount)
             }
             providers[provider, default: UsageAmount()].add(amount)
-            let day = String(slot.prefix(10))
-            days[day, default: (UsageAmount(), [])].amount.add(amount)
-            days[day]?.providers.insert(provider)
+            days[String(slot.prefix(10)), default: UsageAmount()].add(amount)
             total.add(amount)
             savings += bucket.cacheSavingsUsd
         }
@@ -179,21 +176,19 @@ struct UsageReport: Equatable, Sendable {
             let tokens = UsageTokens(model.totals)
             return Row(
                 id: "\(model.provider) \(model.model) \(model.account ?? "")",
-                title: ModelName.fromSlug(model.model), detail: usageProviderName(model.provider),
-                provider: model.provider, costUsd: model.costUsd, tokens: tokens.total, calls: tokens.calls)
+                title: ModelName.fromSlug(model.model), provider: model.provider, costUsd: model.costUsd,
+                tokens: tokens.total, calls: tokens.calls)
         }
         projects = summary.projects.map { project in
             let tokens = UsageTokens(project.totals)
             return Row(
-                id: project.folder, title: project.name, detail: Self.shortPath(project.folder), provider: nil,
+                id: project.folder, title: project.name, path: Self.shortPath(project.folder), provider: nil,
                 costUsd: project.costUsd, tokens: tokens.total, calls: tokens.calls)
         }
-        self.days = days.sorted { $0.key > $1.key }.map { day in
+        self.days = days.sorted { $0.key > $1.key }.map { day, amount in
             Row(
-                id: day.key, title: day.key,
-                detail: day.value.providers.sorted().map(usageProviderName).joined(separator: ", "),
-                provider: nil, costUsd: day.value.amount.costUsd, tokens: day.value.amount.tokens.total,
-                calls: day.value.amount.tokens.calls)
+                id: day, title: day, provider: nil, costUsd: amount.costUsd, tokens: amount.tokens.total,
+                calls: amount.tokens.calls)
         }
     }
 
@@ -219,9 +214,11 @@ struct UsageReport: Equatable, Sendable {
         else { return [] }
         if summary.resolution == .hour {
             return (0..<24).compactMap { hour in
-                calendar.date(byAdding: .hour, value: hour, to: to).map {
-                    ("\(summary.to)T\(String(format: "%02d", hour))", $0)
-                }
+                // The hour the clocks skip has no date of its own and would cover the bar of the next one.
+                guard let date = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: to),
+                    calendar.component(.hour, from: date) == hour
+                else { return nil }
+                return ("\(summary.to)T\(String(format: "%02d", hour))", date)
             }
         }
         var slots: [(String, Date)] = []

@@ -16,6 +16,8 @@ final class AppRuntime {
     var machines: [Machine] = [] {
         didSet { CrashRedactions.remember(machines.map(\.name)) }
     }
+    /// Whether `machines` is the account's list, which an empty one does not say by itself.
+    private(set) var machinesLoaded = false
     var problem: String?
     var signingIn = false
     var signingOut = false
@@ -54,8 +56,7 @@ final class AppRuntime {
 
     init(
         client: AddressBookClient = addressBook(), vault: SessionVault? = nil, defaults: UserDefaults = .standard,
-        connections: MachineConnections? = nil, pairings: StatementPairings? = nil, lanDoors: LanDoors? = nil,
-        deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
+        connections: MachineConnections? = nil, deviceKey: DeviceKey? = nil, pushAPI: PushAPI? = nil,
         pushStore: @escaping @Sendable () throws -> SharedPushStore = { try SharedPushStore() }
     ) {
         self.client = client
@@ -65,8 +66,8 @@ final class AppRuntime {
         self.pushAPI = pushAPI ?? PushAPI(baseURL: client.baseURL)
         self.pushStore = pushStore
         self.connections = connections ?? MachineConnections()
-        self.pairings = pairings ?? StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
-        self.lanDoors = lanDoors ?? LanDoors(defaults: defaults)
+        self.pairings = StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
+        self.lanDoors = LanDoors(defaults: defaults)
     }
 
     private static func addressBook() -> AddressBookClient {
@@ -141,9 +142,9 @@ final class AppRuntime {
             let restored = try await restoreSession()
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
-            account = restored?.account
+            account = restored
             initialized = true
-            notifications.startBackgroundActivityDelivery()
+            notifications.startActivityObservers()
             async let availableProviders = client.providers()
             if account != nil { await refreshMachines() }
             do {
@@ -168,7 +169,20 @@ final class AppRuntime {
         }
     }
 
-    private func restoreSession() async throws -> RestoredSession? {
+    /// Asks again which ways to sign in there are. `start` does nothing once it ran, also when it ran for a restored
+    /// account and the ways to sign in never came.
+    func retryProviders() async {
+        await start()
+        guard key != nil, providers.isEmpty else { return }
+        do {
+            providers = try await client.providers().compactMap(ProviderId.init(rawValue:))
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    private func restoreSession() async throws -> Account? {
         if let restored = try await vault?.restore() { return restored }
         #if DEBUG && targetEnvironment(simulator)
             if PhoneRig.addressBook != nil, let vault {
@@ -239,6 +253,16 @@ final class AppRuntime {
         }
     }
 
+    /// The account says nothing when a machine joins it, so a page that waits for one reads the list again while it
+    /// shows.
+    func lookForMachines() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await refreshMachines()
+        }
+    }
+
     func refreshMachines() async {
         let operation = sessionRevision
         do {
@@ -246,6 +270,7 @@ final class AppRuntime {
             guard operation == sessionRevision else { return }
             guard let token else {
                 account = nil
+                machinesLoaded = false
                 applyMachines([])
                 scheduleNotificationSync()
                 problem = nil
@@ -272,6 +297,7 @@ final class AppRuntime {
         let removed = Set(result.removedMachineIds ?? [])
         for id in removed { invalidateMachine(id, forgetPairing: true) }
         applyMachines(result.machines.filter { !removed.contains($0.id) })
+        machinesLoaded = true
     }
 
     func forgetMachine(_ id: String) {
@@ -409,6 +435,7 @@ final class AppRuntime {
         connections.disconnectAll()
         account = nil
         machines = []
+        machinesLoaded = false
         publishWidgetMachines()
         problem = nil
         do {

@@ -48,72 +48,82 @@ struct PadCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
-            button("Settings", PadKeys.settings) { $0.settings() }
+            button("Settings", .settings) { $0.settings() }
         }
         CommandGroup(after: .newItem) {
-            button("New chat", PadKeys.newChat) { $0.router.startNewChat() }
+            button("New chat", .newChat) { $0.router.startNewChat() }
             Button("Open in new window") {
                 if let place = router?.place { openWindow(value: NewWindow(place: place)) }
             }
             .disabled(router?.place == nil)
         }
         CommandGroup(replacing: .sidebar) {
-            button(router?.sidebarShown == true ? "Hide sidebar" : "Show sidebar", PadKeys.sidebar) {
+            button(router?.sidebarShown == true ? "Hide sidebar" : "Show sidebar", .sidebar) {
                 $0.router.toggleSidebar()
             }
             Divider()
-            button("Files", PadKeys.files, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.files) }
-            button("Git", PadKeys.git, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.git) }
+            button("Files", .files, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.files) }
+            button("Git", .git, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.git) }
         }
         CommandMenu("Go") {
-            button("Search", PadKeys.search) { $0.search() }
-            button("Inbox", PadKeys.inbox) { $0.router.detail = .now }
-            button("Needs you", PadKeys.needsYou) { target in
+            button("Search", .search) { $0.search() }
+            button("Inbox", .inbox) { $0.router.detail = .now }
+            button("Needs you", .needsYou) { target in
                 target.router.showNeedsYou(waiting: target.now.board.needsYou.map(\.target.itemID))
             }
             Divider()
-            button("Previous view", PadKeys.previousView, enabled: router?.canStep == true) { $0.router.step(-1) }
-            button("Next view", PadKeys.nextView, enabled: router?.canStep == true) { $0.router.step(1) }
+            button("Previous view", .previousView, enabled: router?.canStep == true) { $0.router.step(-1) }
+            button("Next view", .nextView, enabled: router?.canStep == true) { $0.router.step(1) }
             Divider()
-            button("Stop turn", PadKeys.stopTurn, enabled: target?.runningChat != nil) { $0.stopTurn() }
+            button("Stop turn", .stopTurn, enabled: target?.runningChat != nil) { $0.stopTurn() }
         }
     }
 
     private func button(
-        _ title: LocalizedStringKey, _ shortcut: KeyboardShortcut, enabled: Bool = true,
+        _ title: LocalizedStringKey, _ key: PadKey, enabled: Bool = true,
         action: @escaping (PadCommandTarget) -> Void
     ) -> some View {
         Button(title) { target.map(action) }
-            .keyboardShortcut(shortcut)
+            .keyboardShortcut(key.shortcut)
             .disabled(target == nil || !enabled)
     }
 }
 
 /// The keys of the iPad's own commands, which the palette names beside them.
-enum PadKeys {
-    static let search = KeyboardShortcut("k", modifiers: .command)
-    static let newChat = KeyboardShortcut("n", modifiers: [.command, .option])
-    static let settings = KeyboardShortcut(",", modifiers: .command)
-    static let sidebar = KeyboardShortcut("b", modifiers: .command)
-    static let previousView = KeyboardShortcut("[", modifiers: [.command, .shift])
-    static let nextView = KeyboardShortcut("]", modifiers: [.command, .shift])
-    static let needsYou = KeyboardShortcut("p", modifiers: [.command, .option, .shift])
+enum PadKey: CaseIterable {
+    case search, newChat, settings, sidebar, previousView, nextView, needsYou
     // The desktop has no key for these.
-    static let inbox = KeyboardShortcut("i", modifiers: [.command, .shift])
-    static let files = KeyboardShortcut("e", modifiers: [.command, .shift])
-    static let git = KeyboardShortcut("g", modifiers: [.command, .shift])
-    static let stopTurn = KeyboardShortcut(".", modifiers: .command)
+    case inbox, files, git, stopTurn
 
-    static let all = [
-        search, newChat, settings, sidebar, previousView, nextView, needsYou, inbox, files, git, stopTurn,
-    ]
-
-    static func shortcut(for action: PaletteCommand.Action) -> String? {
-        guard MobileDevice.isPad else { return nil }
+    /// The key of a command the palette lists; nil for one without a key.
+    init?(_ action: PaletteCommand.Action) {
         switch action {
-        case .newChat: return "⌥⌘N"
-        case .settings: return "⌘,"
+        case .newChat: self = .newChat
+        case .settings: self = .settings
         default: return nil
         }
+    }
+
+    var shortcut: KeyboardShortcut {
+        switch self {
+        case .search: KeyboardShortcut("k", modifiers: .command)
+        case .newChat: KeyboardShortcut("n", modifiers: [.command, .option])
+        case .settings: KeyboardShortcut(",", modifiers: .command)
+        case .sidebar: KeyboardShortcut("b", modifiers: .command)
+        case .previousView: KeyboardShortcut("[", modifiers: [.command, .shift])
+        case .nextView: KeyboardShortcut("]", modifiers: [.command, .shift])
+        case .needsYou: KeyboardShortcut("p", modifiers: [.command, .option, .shift])
+        case .inbox: KeyboardShortcut("i", modifiers: [.command, .shift])
+        case .files: KeyboardShortcut("e", modifiers: [.command, .shift])
+        case .git: KeyboardShortcut("g", modifiers: [.command, .shift])
+        case .stopTurn: KeyboardShortcut(".", modifiers: .command)
+        }
+    }
+
+    /// The shortcut as the system's menus write it, its modifiers in their order.
+    var label: String {
+        let glyphs: [(EventModifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        let modifiers = glyphs.filter { shortcut.modifiers.contains($0.0) }.map(\.1).joined()
+        return modifiers + shortcut.key.character.uppercased()
     }
 }

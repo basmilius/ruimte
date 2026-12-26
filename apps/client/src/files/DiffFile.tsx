@@ -52,7 +52,52 @@ function joined(...stops: ReadonlyArray<() => void>): () => void {
 }
 
 function DiffMessage({ children }: { children: ReactNode }) {
-    return <div className="file-diff grid min-h-0 grow place-items-center">{children}</div>;
+    return <div className="file-diff grid min-h-0 min-w-0 grow place-items-center">{children}</div>;
+}
+
+/*
+ * The answer to `ask`, read again whenever the checkout at `watched` moves. The answer to another question
+ * reads as loading, and a reread of the same one keeps the diff on screen until the new one lands, or every
+ * write would blink the tab back to its spinner.
+ */
+function useGitDiff(
+    tabKey: string,
+    ask: ActionInput<'git.diff'>,
+    watched: string | null,
+    failure: 'readFailed' | 'commitFailed'
+): { state: DiffState; reread(): void } {
+    // As a string, so the diff is not read again for every new object that asks the same.
+    const asked = JSON.stringify(ask);
+    const [nonce, setNonce] = useState(0);
+    const signal = useGitSignal(watched);
+    const [held, setHeld] = useState<{ asked: string; state: DiffState } | null>(null);
+    // The same path on another machine is another diff, so a switch reads it again.
+    const transport = useTransport();
+
+    useEffect(() => {
+        let alive = true;
+        perform('git.diff', JSON.parse(asked) as ActionInput<'git.diff'>)
+            .then((diff) => {
+                if (alive) {
+                    setHeld({ asked, state: { status: 'ready', diff } });
+                    const split = diff.files !== undefined && diff.truncated !== true ? splitChanges(diff.files) : undefined;
+                    useGit.getState().setCounts(tabKey, { added: diff.added, deleted: diff.deleted, ...(split === undefined ? {} : { split }) });
+                }
+            })
+            .catch((error: unknown) => {
+                if (alive) {
+                    setHeld({ asked, state: { status: 'error', message: messageOf(error, i18next.t(`panels:diff.${failure}`)) } });
+                }
+            });
+        return () => {
+            alive = false;
+        };
+    }, [transport, asked, nonce, signal, tabKey, failure]);
+
+    return {
+        state: held !== null && held.asked === asked ? held.state : { status: 'loading' },
+        reread: () => setNonce((count) => count + 1)
+    };
 }
 
 /*
@@ -79,24 +124,10 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
     const layout = useSettings((s) => s.diffLayout);
     const whitespace = useSettings((s) => s.diffWhitespace);
     const wrap = useSettings((s) => s.codeWrap);
-    const [nonce, setNonce] = useState(0);
-    /* Goes up whenever the checkout moved, which is the tab reading itself again. */
-    const signal = useGitSignal(view.cwd);
     const relative = relativeTo(view.cwd, path);
-    /* Which diff was asked for, so an answer to an older question is not drawn and a switch of scope
-       reads as loading. A reread of the same question keeps the diff on screen until the new one
-       lands, or every write would blink the tab back to its spinner. */
-    const asked = `${view.cwd}\u0000${relative}\u0000${view.scope}\u0000${String(view.staged)}\u0000${String(whitespace)}\u0000${view.base ?? ''}`;
-    const [held, setHeld] = useState<{ asked: string; state: DiffState } | null>(null);
-    // The same path on another machine is another diff, so a switch reads it again.
-    const transport = useTransport();
-    const state: DiffState = held !== null && held.asked === asked ? held.state : { status: 'loading' };
-    const review = reviewKeyOf(useEndpointId(), view.cwd, undefined);
-    const comments = useDiffComments(review, relative, state.status === 'ready' ? state.diff : null, !whitespace);
-
-    useEffect(() => {
-        let alive = true;
-        perform('git.diff', {
+    const { state, reread: refresh } = useGitDiff(
+        tabKey,
+        {
             repository: view.cwd,
             path: relative,
             scope: view.scope,
@@ -104,24 +135,12 @@ function FileDiffView({ tabKey, path, name, view }: { tabKey: string; path: stri
             staged: view.staged,
             ignoreWhitespace: !whitespace,
             base: view.base ?? null
-        })
-            .then((diff) => {
-                if (alive) {
-                    setHeld({ asked, state: { status: 'ready', diff } });
-                    useGit.getState().setCounts(tabKey, { added: diff.added, deleted: diff.deleted });
-                }
-            })
-            .catch((error: unknown) => {
-                if (alive) {
-                    setHeld({ asked, state: { status: 'error', message: messageOf(error, i18next.t('panels:diff.readFailed')) } });
-                }
-            });
-        return () => {
-            alive = false;
-        };
-    }, [transport, asked, nonce, signal, relative, tabKey, view.cwd, view.scope, view.staged, view.base, whitespace]);
-
-    const refresh = () => setNonce((count) => count + 1);
+        },
+        view.cwd,
+        'readFailed'
+    );
+    const review = reviewKeyOf(useEndpointId(), view.cwd, undefined);
+    const comments = useDiffComments(review, relative, state.status === 'ready' ? state.diff : null, !whitespace);
     const actions = { path, name, on: 'tab' as const, tabKey, refresh };
 
     const setScope = (scope: GitDiffScope): void => {
@@ -263,41 +282,15 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
     const layout = useSettings((s) => s.diffLayout);
     const wrap = useSettings((s) => s.codeWrap);
     const now = useNow(MINUTE_MS);
-    const [nonce, setNonce] = useState(0);
-    /* A commit never changes, so only the changes of a checkout follow the tree. */
-    const signal = useGitSignal(commit === undefined ? cwd : null);
-    /* Which commit was asked for, so a tab that just changed reads as loading without an effect
-       that has to empty the state first. A reread of the same one keeps what is on screen. */
-    const asked = `${cwd}\u0000${commit ?? ''}\u0000${base ?? ''}`;
-
-    const [held, setHeld] = useState<{ asked: string; state: DiffState } | null>(null);
-    // The same path on another machine is another diff, so a switch reads it again.
-    const transport = useTransport();
-    const state: DiffState = held !== null && held.asked === asked ? held.state : { status: 'loading' };
-
-    useEffect(() => {
-        let alive = true;
-        const ask: ActionInput<'git.diff'> =
-            commit === undefined
-                ? { repository: cwd, path: null, scope: 'base', commit: null, staged: null, ignoreWhitespace: null, base: base ?? null }
-                : { repository: cwd, path: null, scope: 'commit', commit, staged: null, ignoreWhitespace: null, base: null };
-        perform('git.diff', ask)
-            .then((diff) => {
-                if (alive) {
-                    setHeld({ asked, state: { status: 'ready', diff } });
-                    const split = diff.files !== undefined && diff.truncated !== true ? splitChanges(diff.files) : undefined;
-                    useGit.getState().setCounts(tabKey, { added: diff.added, deleted: diff.deleted, ...(split === undefined ? {} : { split }) });
-                }
-            })
-            .catch((error: unknown) => {
-                if (alive) {
-                    setHeld({ asked, state: { status: 'error', message: messageOf(error, i18next.t('panels:diff.commitFailed')) } });
-                }
-            });
-        return () => {
-            alive = false;
-        };
-    }, [transport, asked, nonce, signal, commit, base, cwd, tabKey]);
+    const { state, reread } = useGitDiff(
+        tabKey,
+        commit === undefined
+            ? { repository: cwd, path: null, scope: 'base', commit: null, staged: null, ignoreWhitespace: null, base: base ?? null }
+            : { repository: cwd, path: null, scope: 'commit', commit, staged: null, ignoreWhitespace: null, base: null },
+        // A commit never changes, so only the changes of a checkout follow the tree.
+        commit === undefined ? cwd : null,
+        'commitFailed'
+    );
 
     const review = reviewKeyOf(useEndpointId(), cwd, commit);
     const ready = state.status === 'ready' ? state.diff : null;
@@ -319,7 +312,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
                 <span className="grow" />
                 {commit === undefined && (
                     <>
-                        <FileToolbarToggle icon={RefreshCw} label={t('diff.readAgain')} active={false} onClick={() => setNonce((count) => count + 1)} />
+                        <FileToolbarToggle icon={RefreshCw} label={t('diff.readAgain')} active={false} onClick={reread} />
                         <Separator />
                     </>
                 )}
@@ -337,7 +330,7 @@ function CommitDiff({ tabKey, cwd, commit, base }: { tabKey: string; cwd: string
                 </DiffMessage>
             )}
             {ready !== null && (
-                <ErrorBoundary label={t('diff.commitCrashed')} resetKeys={[asked]} className="min-h-0 grow">
+                <ErrorBoundary label={t('diff.commitCrashed')} resetKeys={[cwd, commit, base]} className="min-h-0 grow">
                     <TreeSplit
                         side={
                             <>
@@ -413,11 +406,7 @@ function CommitFileDiff({
     const onPane = (source: DiffSource) => joined(onSource(source), comments.attach(source));
 
     if (file === null) {
-        return (
-            <div className="file-diff grid min-h-0 min-w-0 grow place-items-center">
-                {empty && commit && <EmptyState icon={GitCompare}>{t('diff.noFiles')}</EmptyState>}
-            </div>
-        );
+        return <DiffMessage>{empty && commit && <EmptyState icon={GitCompare}>{t('diff.noFiles')}</EmptyState>}</DiffMessage>;
     }
 
     return (
@@ -431,9 +420,9 @@ function CommitFileDiff({
         >
             <FileTextMenu className="flex min-h-0 min-w-0 grow flex-col">
                 {file.diff === '' ? (
-                    <div className="file-diff grid min-h-0 min-w-0 grow place-items-center">
+                    <DiffMessage>
                         <EmptyState icon={FileWarning}>{omittedLabel(file.omitted)}</EmptyState>
-                    </div>
+                    </DiffMessage>
                 ) : (
                     <ScrollArea axis="both" viewportRef={surface} className="grow" viewportClassName="file-diff flex flex-col">
                         <LazyBoundary fallback={<div className="px-3 py-2 text-xs text-text-faint">{t('diff.loading')}</div>}>

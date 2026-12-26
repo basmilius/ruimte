@@ -14,6 +14,7 @@ import {
     FileDiff,
     FileSearch,
     FilePlus,
+    FileWarning,
     Folder,
     FolderOpen,
     FolderGit2,
@@ -42,7 +43,6 @@ import { repoParts } from '@/files/git-tree';
 import { GitTreeMarks } from '@/files/GitTreeMarks';
 import { NewEntryRow } from '@/files/NewEntryRow';
 import { isQuickLookKey, useQuickLook } from '@/files/quick-look';
-import { revealFile } from '@/files/reveal-file';
 import { basenameOf, dirnameOf } from '@/paths/file-path';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -57,10 +57,12 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { writePathsDrag } from '@/surface/canvas/drop';
+import { isTypingTarget } from '@/surface/canvas/typing-target';
 import { PanelHeaderActions, PanelHeaderLeadingSlot, PanelHeaderSlot, PanelHeaderTitleHidden } from '@/surface/PanelHeaderSlot';
 import type { CopyTarget } from '@/surface/panels/file-copy';
 import {
     creationParentOf,
+    entryFailureOf,
     newEntryPathOf,
     placeholderPathOf,
     validateNewEntry,
@@ -70,7 +72,7 @@ import {
     type NewEntryKind
 } from '@/surface/panels/file-create';
 import {
-    LOADING_NAME,
+    LOADING_CSS,
     ancestorDirsOf,
     buildTreeInput,
     checkoutOfPath,
@@ -86,13 +88,14 @@ import {
     sameEntries,
     type EntryCache
 } from '@/surface/panels/files-tree';
+import { revealFile } from '@/surface/reveal-file';
 import { RowKbd } from '@/surface/RowKbd';
 import { FilesScene } from '@/ui/EmptyScenes';
 import { useTransport } from '@/workspace/context';
 import { nodeNames, nodesInWorktree, worktreeBase } from '@/worktree-rules/worktree-rows';
 import { WorktreeBar } from '@/worktrees/WorktreeMenu';
 
-const { directoryHandle, menuTargetsOf, resetExpandedPaths, rowPathOf } = FileTree;
+const { directoryHandle, dirPathOf, menuTargetsOf, resetExpandedPaths, rowPathOf, selectOnly } = FileTree;
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LIMIT = 200;
@@ -102,19 +105,33 @@ const SEARCH_LIMIT = 200;
  * of a folder with changes at full strength, in the color of the letters on the files inside it.
  */
 const FILES_TREE_CSS = `
-    [data-item-path$="/${LOADING_NAME}"] { display: none !important; }
+    ${LOADING_CSS}
     [data-item-contains-git-change="true"] > [data-item-section="git"] { opacity: 1; }
     ${PLACEHOLDER_CSS}
 `;
 
-/* A key typed into a field inside the tree, such as its own search, is text and no command. */
-function typing(event: Event): boolean {
-    const origin = event.composedPath()[0];
-    return origin instanceof HTMLElement && (origin instanceof HTMLInputElement || origin instanceof HTMLTextAreaElement || origin.isContentEditable);
-}
-
 const EMPTY_MATCHES: readonly string[] = [];
 const EMPTY_CACHE: EntryCache = new Map();
+const NO_FAILURES: ReadonlyMap<string, string> = new Map();
+
+interface Listed {
+    root: string | null;
+    byDir: EntryCache;
+    /* Why a folder without a listing has none. One with a listing keeps it when a later read fails. */
+    failed: ReadonlyMap<string, string>;
+}
+
+const NOTHING_LISTED: Listed = { root: null, byDir: EMPTY_CACHE, failed: NO_FAILURES };
+
+/* What was read of `root`: nothing yet while `listed` still holds another one. */
+function listedOf(listed: Listed, root: string | null): Listed {
+    return listed.root === root ? listed : NOTHING_LISTED;
+}
+
+/* The link being down is no failure of the folder: the watch reads it again once the machine is back. */
+function isLinkDown(error: unknown): boolean {
+    return error instanceof ActionRefusal && ['no-machine', 'not-connected', 'disconnected'].includes(error.code);
+}
 
 /*
  * The folder of the open project, or one of its worktrees, as a tree; the file it opens is drawn by
@@ -164,7 +181,7 @@ export function FilesPanel() {
 
     /* The listings carry the folder they belong to, so a project or worktree switch drops them
        without an effect that would render twice to empty the tree. */
-    const [listed, setListed] = useState<{ root: string | null; byDir: EntryCache }>({ root: null, byDir: EMPTY_CACHE });
+    const [listed, setListed] = useState(NOTHING_LISTED);
     const [query, setQuery] = useState('');
     const search = useRef(new FileSearchFlow());
     const [searchResult, setSearchResult] = useState<{ key: string; result: FileSearchResult } | null>(null);
@@ -177,7 +194,7 @@ export function FilesPanel() {
     const expandedRef = useRef<ReadonlySet<string>>(new Set());
     const directoriesRef = useRef<ReadonlySet<string>>(new Set());
     const resettingRef = useRef(false);
-    const selectionRef = useRef<readonly string[]>([]);
+    const rootRef = useRef(root);
     const [menuPath, setMenuPath] = useState<string | null>(null);
     /* The rows the open context menu acts on: one, or the whole selection when the row is part of one. */
     const [menuTargets, setMenuTargets] = useState<string[]>([]);
@@ -201,7 +218,7 @@ export function FilesPanel() {
     const createRequest = useFiles((s) => s.createRequest);
     /* The reveal that was answered, so a listing arriving later does not scroll the tree again. */
     const answeredReveal = useRef(0);
-    const cache = listed.root === root ? listed.byDir : EMPTY_CACHE;
+    const { byDir: cache, failed } = listedOf(listed, root);
     const reveal = useFiles((s) => s.reveal);
     const quickLook = useQuickLook(endpointId, folder);
 
@@ -211,9 +228,6 @@ export function FilesPanel() {
         dragAndDrop: { canDrag: () => true, canDrop: () => true, onDropComplete: (event) => dropRef.current(event) },
         flattenEmptyDirectories: false,
         initialExpansion: 'closed',
-        onSelectionChange: (paths) => {
-            selectionRef.current = paths;
-        },
         sort: compareRows,
         unsafeCSS: FILES_TREE_CSS
     });
@@ -224,9 +238,6 @@ export function FilesPanel() {
         paths: [],
         dragAndDrop: { canDrag: () => true, canDrop: () => false },
         initialExpansion: 'open',
-        onSelectionChange: (paths) => {
-            selectionRef.current = paths;
-        },
         sort: compareRows,
         unsafeCSS: FILES_TREE_CSS
     });
@@ -235,7 +246,14 @@ export function FilesPanel() {
     const activeModel = searching ? searchModel : model;
     /* The rows the tree is fed, kept here as well because what they add up to is what says whether
        the panel has anything to show. */
-    const listedInput = useMemo(() => buildTreeInput(root ?? '', cache, showHidden), [cache, root, showHidden]);
+    const listedInput = useMemo(() => {
+        // A folder that could not be read is drawn as one without rows, so the line that says why has a place.
+        const drawn = new Map(cache);
+        for (const dir of failed.keys()) {
+            drawn.set(dir, []);
+        }
+        return buildTreeInput(root ?? '', drawn, showHidden);
+    }, [cache, failed, root, showHidden]);
     const treeInput = useMemo(
         () => (creation === null ? listedInput : { ...listedInput, paths: [...listedInput.paths, placeholderPathOf(creation.parent, creation.kind)] }),
         [listedInput, creation]
@@ -277,15 +295,29 @@ export function FilesPanel() {
             try {
                 // Always with the hidden entries: the eye button then rebuilds from the cache alone.
                 const result = await perform('file.list', { path: dir, hidden: true });
+                // The tree went to another root while this folder was read, whose listings it would replace.
+                if (rootRef.current !== root) {
+                    return;
+                }
                 setListed((current) => {
-                    const before = current.root === root ? current.byDir.get(dir) : undefined;
+                    const held = listedOf(current, root);
+                    const before = held.byDir.get(dir);
                     if (before !== undefined && sameEntries(before, result.entries)) {
                         return current;
                     }
-                    return { root, byDir: new Map(current.root === root ? current.byDir : []).set(dir, result.entries) };
+                    const failed = new Map(held.failed);
+                    failed.delete(dir);
+                    return { root, byDir: new Map(held.byDir).set(dir, result.entries), failed };
                 });
-            } catch {
-                // A folder that went away keeps the rows it had until the next refresh.
+            } catch (error: unknown) {
+                if (rootRef.current !== root || isLinkDown(error)) {
+                    return;
+                }
+                const reason = messageOf(error);
+                setListed((current) => {
+                    const held = listedOf(current, root);
+                    return held.byDir.has(dir) ? current : { root, byDir: held.byDir, failed: new Map(held.failed).set(dir, reason) };
+                });
             }
         },
         [root]
@@ -293,7 +325,8 @@ export function FilesPanel() {
 
     useEffect(() => {
         cacheRef.current = cache;
-    }, [cache]);
+        rootRef.current = root;
+    }, [cache, root]);
 
     useEffect(() => {
         // What the project remembered is where the tree starts, and what it has to fetch to get there.
@@ -311,8 +344,16 @@ export function FilesPanel() {
         // Listed at once and again when the watch is sure of every write, so one that fell in between still shows.
         const watch = folderWatches.watch(endpointId, root, loadAll);
         loadAll();
-        void watch.ready.then(loadAll);
-        return watch.release;
+        let released = false;
+        void watch.ready.then(() => {
+            if (!released) {
+                loadAll();
+            }
+        });
+        return () => {
+            released = true;
+            watch.release();
+        };
     }, [endpointId, root, load]);
 
     useEffect(() => {
@@ -404,11 +445,7 @@ export function FilesPanel() {
             if (model.getItem(path) === null) {
                 return false;
             }
-            // The tree selects per item, so what was selected has to let go first.
-            for (const selected of model.getSelectedPaths()) {
-                model.getItem(selected)?.deselect();
-            }
-            model.getItem(path)?.select();
+            selectOnly(model, path);
             model.scrollToPath(path, { offset: 'nearest' });
             return true;
         },
@@ -430,6 +467,12 @@ export function FilesPanel() {
             setCreation({ kind, parent });
         },
         [model]
+    );
+
+    /* An entry asked for without a row under a menu goes in the folder that is selected, or the tree's root. */
+    const createInSelection = useCallback(
+        (kind: NewEntryKind): void => startCreate(kind, creationParentOf(activeModel.getSelectedPaths()[0] ?? null)),
+        [activeModel, startCreate]
     );
 
     /*
@@ -474,7 +517,7 @@ export function FilesPanel() {
         }
     }, [bringIntoView, cache, model, treeInput]);
 
-    /* A new file or folder asked from a menu or the palette goes in the folder that is selected here, or the tree's root. */
+    /* A new file or folder asked from a menu or the palette. */
     useEffect(() => {
         if (!root || createRequest === null || !cache.has(root)) {
             return;
@@ -482,8 +525,8 @@ export function FilesPanel() {
         useFiles.setState({ createRequest: null });
         // The ask is another surface's, and it can wait on the first listing, so it is answered here and not where it was made.
         // oxlint-disable-next-line react/set-state-in-effect
-        startCreate(createRequest.kind, creationParentOf(selectionRef.current[0] ?? null));
-    }, [cache, createRequest, root, startCreate]);
+        createInSelection(createRequest.kind);
+    }, [cache, createInSelection, createRequest, root]);
 
     useEffect(() => {
         const flow = search.current;
@@ -520,7 +563,8 @@ export function FilesPanel() {
 
     /* Space shows the focused file in Quick Look and hides it again; Escape hides it too. A folder has none. */
     const onTreeKey = (event: KeyboardEvent<HTMLDivElement>): void => {
-        if (quickLook === null || !root || typing(event.nativeEvent)) {
+        // The tree draws in a shadow root, where only the path of the event names the field a key was typed in.
+        if (quickLook === null || !root || isTypingTarget(event.nativeEvent.composedPath()[0] ?? null)) {
             return;
         }
         if (event.key === 'Escape' && quickLook.close()) {
@@ -551,10 +595,7 @@ export function FilesPanel() {
         const named = root === folder ? paths : paths.map((entry) => absoluteOf(root, entry));
         // The canvas needs directory slashes; a chat mention only needs the path.
         writePathsDrag(event.dataTransfer, named);
-        writeMentionDrag(
-            event.dataTransfer,
-            named.map((entry) => (isDirectoryPath(entry) ? entry.slice(0, -1) : entry))
-        );
+        writeMentionDrag(event.dataTransfer, named.map(dirPathOf));
     };
 
     const expandAll = (): void => {
@@ -575,17 +616,11 @@ export function FilesPanel() {
     };
 
     const reloadListed = (): void => {
-        for (const dir of cacheRef.current.keys()) {
+        setListed((current) => (current.failed.size === 0 ? current : { ...current, failed: NO_FAILURES }));
+        for (const dir of new Set([...cacheRef.current.keys(), ...failed.keys()])) {
             void load(dir);
         }
     };
-
-    const failureOf = (error: unknown, action: 'create' | 'rename'): string =>
-        error instanceof ActionRefusal
-            ? t(`files.${action}.refused.${error.code}`, { defaultValue: error.message })
-            : error instanceof Error
-              ? error.message
-              : t('error.generic');
 
     const cancelEntry = (): void => {
         setCreation(null);
@@ -605,7 +640,7 @@ export function FilesPanel() {
         try {
             await perform('file.create', { path, kind, text: null });
         } catch (error: unknown) {
-            setEntryFailure(failureOf(error, 'create'));
+            setEntryFailure(entryFailureOf(error, 'create'));
             submittingRef.current = false;
             setEntryBusy(false);
             return;
@@ -642,12 +677,7 @@ export function FilesPanel() {
     const manyTargets = menuTargets.length > 1;
 
     const copyTargets: CopyTarget[] =
-        root === null
-            ? []
-            : menuTargets.map((treePath) => ({
-                  absolute: absoluteOf(root, treePath).replace(/\/+$/, ''),
-                  relative: isDirectoryPath(treePath) ? treePath.slice(0, -1) : treePath
-              }));
+        root === null ? [] : menuTargets.map((treePath) => ({ absolute: absoluteOf(root, treePath), relative: dirPathOf(treePath) }));
 
     const onMenuPath = (act: (absolute: string, treePath: string) => void) => (): void => {
         if (root && menuPath) {
@@ -679,7 +709,7 @@ export function FilesPanel() {
         try {
             await perform('file.rename', { path: renaming.absolute, to: newEntryPathOf(parent, name, kind) });
         } catch (error: unknown) {
-            throw new Error(failureOf(error, 'rename'));
+            throw new Error(entryFailureOf(error, 'rename'));
         }
         setRenaming(null);
         // The machine's change report settles for a moment; asking now keeps the old name from lingering.
@@ -698,7 +728,7 @@ export function FilesPanel() {
                     await perform('file.rename', { path: move.from, to: move.to });
                 }
             } catch (error: unknown) {
-                const message = failureOf(error, 'rename');
+                const message = entryFailureOf(error, 'rename');
                 useToasts.getState().show({ title: t('files.rename.failed'), description: message, kind: 'error', output: message });
             }
             reloadListed();
@@ -764,9 +794,17 @@ export function FilesPanel() {
 
     const repoOfRow = (row: FileTreeVisibleRow) => repoRows.get(isDirectoryPath(row.path) ? row.path : `${row.path}/`);
 
-    /* Only a listing that came back empty says so: a folder still loading, or holding only hidden entries, draws no line. */
-    const emptyFolderLabel = (row: FileTreeVisibleRow): string | undefined =>
-        root !== null && cache.get(absoluteOf(root, row.path))?.length === 0 ? t('files.emptyFolder') : undefined;
+    /* The reason a folder has no listing, or undefined while it is being read. */
+    const readFailure = (dir: string): string | undefined => {
+        const reason = failed.get(dir);
+        return reason === undefined ? undefined : t('files.readFailed', { name: basenameOf(dir), reason });
+    };
+
+    /* A folder still loading, or holding only hidden entries, draws no line. */
+    const emptyFolderLabel = (row: FileTreeVisibleRow): string | undefined => {
+        const dir = absoluteOf(root, row.path);
+        return cache.get(dir)?.length === 0 ? t('files.emptyFolder') : readFailure(dir);
+    };
 
     const decorate = (row: FileTreeVisibleRow): ReactNode => {
         const checkout = repoOfRow(row);
@@ -797,6 +835,22 @@ export function FilesPanel() {
             }
             return matches.length > 0 ? null : <EmptyState icon={Search}>{t('files.noMatch')}</EmptyState>;
         }
+        const rootFailure = readFailure(root);
+        if (rootFailure !== undefined) {
+            return (
+                <EmptyState
+                    className="select-text"
+                    icon={FileWarning}
+                    action={
+                        <Button size="sm" onClick={reloadListed}>
+                            {t('common:action.retry')}
+                        </Button>
+                    }
+                >
+                    {rootFailure}
+                </EmptyState>
+            );
+        }
         if (!cache.has(root)) {
             return <EmptyState busy>{t('files.reading', { name: basenameOf(root) })}</EmptyState>;
         }
@@ -811,7 +865,7 @@ export function FilesPanel() {
                 scene={<FilesScene />}
                 title={t('files.emptyTitle')}
                 action={
-                    <Button size="sm" variant="secondary" onClick={() => startCreate('file', creationParentOf(selectionRef.current[0] ?? null))}>
+                    <Button size="sm" variant="secondary" onClick={() => createInSelection('file')}>
                         <Icon icon={FilePlus} size={14} /> {t('files.create.file')}
                     </Button>
                 }
@@ -850,16 +904,8 @@ export function FilesPanel() {
             <PanelHeaderSlot>
                 <PanelHeaderActions>
                     <ButtonGroup key="create">
-                        <IconButton
-                            icon={FilePlus}
-                            label={t('files.create.file')}
-                            onClick={() => startCreate('file', creationParentOf(selectionRef.current[0] ?? null))}
-                        />
-                        <IconButton
-                            icon={FolderPlus}
-                            label={t('files.create.folder')}
-                            onClick={() => startCreate('directory', creationParentOf(selectionRef.current[0] ?? null))}
-                        />
+                        <IconButton icon={FilePlus} label={t('files.create.file')} onClick={() => createInSelection('file')} />
+                        <IconButton icon={FolderPlus} label={t('files.create.folder')} onClick={() => createInSelection('directory')} />
                     </ButtonGroup>
                     <Menu.Root key="more">
                         <IconButton icon={MoreHorizontal} label={t('common:action.more')} render={<Menu.Trigger />} />
@@ -943,13 +989,11 @@ export function FilesPanel() {
                                     setMenuTargets([]);
                                     return;
                                 }
-                                const targets = menuTargetsOf(path, selectionRef.current);
-                                if (targets.length === 1 && !selectionRef.current.includes(path)) {
+                                const selection = activeModel.getSelectedPaths();
+                                const targets = menuTargetsOf(path, selection);
+                                if (!selection.includes(path)) {
                                     // A right click outside the selection acts on its own row, so the selection lets go first.
-                                    for (const selected of activeModel.getSelectedPaths()) {
-                                        activeModel.getItem(selected)?.deselect();
-                                    }
-                                    activeModel.getItem(path)?.select();
+                                    selectOnly(activeModel, path);
                                 }
                                 setMenuTargets(targets);
                             }}
@@ -987,7 +1031,7 @@ export function FilesPanel() {
                                         className="text-status-error"
                                         onClick={() =>
                                             setDeleting({
-                                                absolutes: menuTargets.map((treePath) => absoluteOf(root, treePath).replace(/\/+$/, '')),
+                                                absolutes: copyTargets.map((target) => target.absolute),
                                                 directory: false
                                             })
                                         }
@@ -999,19 +1043,21 @@ export function FilesPanel() {
                                 <>
                                     {menuPath !== null && (
                                         <>
-                                            <ContextMenu.Item onClick={onMenuPath((_absolute, treePath) => openPath(treePath))}>
-                                                <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
-                                            </ContextMenu.Item>
-                                            {changedFile !== null && (
-                                                <ContextMenu.Item onClick={openChanges}>
-                                                    <Icon icon={FileDiff} size={14} /> {t('git.list.openChanges')}
-                                                </ContextMenu.Item>
+                                            {!isDirectoryPath(menuPath) && (
+                                                <>
+                                                    <ContextMenu.Item onClick={onMenuPath((_absolute, treePath) => openPath(treePath))}>
+                                                        <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
+                                                    </ContextMenu.Item>
+                                                    {changedFile !== null && (
+                                                        <ContextMenu.Item onClick={openChanges}>
+                                                            <Icon icon={FileDiff} size={14} /> {t('git.list.openChanges')}
+                                                        </ContextMenu.Item>
+                                                    )}
+                                                    <ContextMenu.Separator />
+                                                </>
                                             )}
-                                            <ContextMenu.Separator />
                                             <ContextMenu.Item
-                                                onClick={onMenuPath((absolute, treePath) =>
-                                                    setRenaming({ absolute: absolute.replace(/\/+$/, ''), directory: isDirectoryPath(treePath) })
-                                                )}
+                                                onClick={onMenuPath((absolute, treePath) => setRenaming({ absolute, directory: isDirectoryPath(treePath) }))}
                                             >
                                                 <Icon icon={Pencil} size={14} /> {t('files.rename.menu')}
                                             </ContextMenu.Item>
@@ -1042,7 +1088,7 @@ export function FilesPanel() {
                                             <ContextMenu.Item
                                                 className="text-status-error"
                                                 onClick={onMenuPath((absolute, treePath) =>
-                                                    setDeleting({ absolutes: [absolute.replace(/\/+$/, '')], directory: isDirectoryPath(treePath) })
+                                                    setDeleting({ absolutes: [absolute], directory: isDirectoryPath(treePath) })
                                                 )}
                                             >
                                                 <Icon icon={Trash2} size={14} /> {t('files.delete')}

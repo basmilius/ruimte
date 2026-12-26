@@ -10,14 +10,12 @@ interface NodeNoticeProps {
     children: ReactNode;
     /* Present when the notice is something the reader can act on; draws the retry button. */
     onRetry?: () => void;
-    /* Overrides the button's name where a retry is something more precise than trying again. */
-    retryLabel?: string;
     /* A way out the reader takes elsewhere, such as the settings that fix what the notice says. */
     action?: { label: string; onClick(): void };
 }
 
 /* The card a node floats over its own content when it cannot show it, one shape for every kind of node. */
-export function NodeNotice({ tone = 'muted', children, onRetry, retryLabel, action }: NodeNoticeProps) {
+export function NodeNotice({ tone = 'muted', children, onRetry, action }: NodeNoticeProps) {
     const { t } = useTranslation('canvas');
     const message = useRef<HTMLSpanElement>(null);
     const className = clsx(
@@ -35,7 +33,7 @@ export function NodeNotice({ tone = 'muted', children, onRetry, retryLabel, acti
                     {action.label}
                 </Button>
             )}
-            {onRetry && <IconButton icon={RotateCw} size="sm" label={retryLabel ?? t('common:action.retry')} onClick={onRetry} />}
+            {onRetry && <IconButton icon={RotateCw} size="sm" label={t('common:action.retry')} onClick={onRetry} />}
         </>
     );
     if (tone !== 'error') {

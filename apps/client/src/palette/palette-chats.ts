@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { perform } from '@/action-port/perform';
 import { matches } from '@/palette/palette-entries';
 import { focusChat } from '@/plan/plan-actions';
+import { runsOf } from '@/runs-of';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
@@ -64,16 +65,11 @@ interface ChatHitGroup {
 }
 
 export function groupByChat(hits: readonly ChatSearchHit[], chats: ChatSearchResult['chats']): ChatHitGroup[] {
-    const groups: ChatHitGroup[] = [];
-    for (const hit of hits) {
-        const last = groups.at(-1);
-        if (last?.chatId === hit.chatId) {
-            last.hits.push(hit);
-        } else {
-            groups.push({ chatId: hit.chatId, title: chats.find((chat) => chat.chatId === hit.chatId)?.title ?? '', hits: [hit] });
-        }
-    }
-    return groups;
+    return runsOf(hits, (hit) => hit.chatId).map(({ key, items }) => ({
+        chatId: key,
+        title: chats.find((chat) => chat.chatId === key)?.title ?? '',
+        hits: items
+    }));
 }
 
 let searches = 0;
@@ -147,7 +143,7 @@ export function useExternalSessions(projectId: string | null): ExternalSessionsS
         let current = true;
         perform('chat.external', {})
             .then((result) => current && setState({ projectId, value: { sessions: result.sessions, failed: result.failed, failure: null } }))
-            .catch((e: unknown) => current && setState({ projectId, value: { ...NO_EXTERNAL, failure: messageOf(e, '') } }));
+            .catch((e: unknown) => current && setState({ projectId, value: { ...NO_EXTERNAL, failure: messageOf(e) } }));
         return () => {
             current = false;
         };

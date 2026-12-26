@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { AddressBookClient, AddressBookRequestError } from './index.ts';
 
-const TICKET = { ticket: `${'S'.repeat(43)}.1800003600000.${'M'.repeat(43)}`, expiresAt: 1_800_003_600_000 };
+const TICKET = { ticket: `${'S'.repeat(43)}.1800003600000.${'M'.repeat(43)}`, expiresAt: 1_800_003_600_000, issuedAt: 1_800_000_000_000 };
 
 function client(answer: (url: string, init: RequestInit) => Response): { client: AddressBookClient; calls: { url: string; init: RequestInit }[] } {
     const calls: { url: string; init: RequestInit }[] = [];
@@ -33,6 +33,14 @@ describe('a map ticket', () => {
         const error = await unconfigured.client.mapsTicket('t').catch((e: unknown) => e);
         expect(error).toBeInstanceOf(AddressBookRequestError);
         expect(error).toMatchObject({ code: 'not-configured', status: 503, message: 'No tickets yet' });
+    });
+
+    test('an answer that breaks off is no answer, while a refusal that does keeps its status', async () => {
+        const broken = (status: number) =>
+            client(() => new Response(new ReadableStream({ start: (body) => body.error(new Error('reset')) }), { status })).client;
+        await expect(broken(200).mapsTicket('t')).rejects.toMatchObject({ code: 'network', message: 'The address book could not be reached: reset' });
+        await expect(broken(502).mapsTicket('t')).rejects.toMatchObject({ code: 'bad-answer', status: 502 });
+        await expect(broken(200).deleteMachine('t', 'machine-1')).resolves.toBeUndefined();
     });
 });
 

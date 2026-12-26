@@ -11,11 +11,10 @@ export interface EdgeLook {
     dashed: boolean;
     /* A line that carries something is drawn in the context color, every other one in the neutral. */
     accent: boolean;
-    /* The stroke at rest. Hovered or selected a line is drawn one step heavier than this. */
-    width: number;
 }
 
-const EDGE_WIDTH = 2;
+/* The stroke at rest. Hovered or selected a line is drawn one step heavier than this. */
+export const EDGE_WIDTH = 2;
 
 /* What a line means and which way it is drawn, since a person draws a pair of meanings both ways. */
 interface LineMeaning {
@@ -39,10 +38,7 @@ function roleOf(line: EdgeLine, reads: (nodeId: string) => boolean, driven: (nod
     if ((reads(line.edge.from) && driven(line.edge.to)) || (reads(line.edge.to) && driven(line.edge.from))) {
         return 'target';
     }
-    if (reads(line.edge.to) || (line.back !== null && reads(line.back.to))) {
-        return 'context';
-    }
-    return reads(line.edge.from) ? 'context' : 'plain';
+    return reads(line.edge.to) || reads(line.edge.from) ? 'context' : 'plain';
 }
 
 export function lineMeaning(line: EdgeLine, reads: (nodeId: string) => boolean, driven: (nodeId: string) => boolean): LineMeaning {
@@ -57,18 +53,18 @@ export function lineMeaning(line: EdgeLine, reads: (nodeId: string) => boolean, 
  */
 function lookOf(role: LineRole, pair: boolean, openTask: boolean): EdgeLook {
     if (openTask) {
-        return { tail: 'point', head: 'dot', dashed: true, accent: true, width: EDGE_WIDTH };
+        return { tail: 'point', head: 'dot', dashed: true, accent: true };
     }
     switch (role) {
         case 'context':
-            return { tail: pair ? 'dot' : 'point', head: 'dot', dashed: false, accent: true, width: EDGE_WIDTH };
+            return { tail: pair ? 'dot' : 'point', head: 'dot', dashed: false, accent: true };
         case 'target':
-            return { tail: 'point', head: 'chevron', dashed: false, accent: false, width: EDGE_WIDTH };
+            return { tail: 'point', head: 'chevron', dashed: false, accent: false };
         case 'origin':
             // A target line's shape, dashed because it grants nothing: it only says where a node came from.
-            return { tail: 'point', head: 'chevron', dashed: true, accent: false, width: EDGE_WIDTH };
+            return { tail: 'point', head: 'chevron', dashed: true, accent: false };
         case 'plain':
-            return { tail: 'dot', head: 'dot', dashed: false, accent: false, width: EDGE_WIDTH };
+            return { tail: 'dot', head: 'dot', dashed: false, accent: false };
     }
 }
 

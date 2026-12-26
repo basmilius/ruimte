@@ -10,16 +10,8 @@ function read(): TransportStatus {
     return transport.status;
 }
 
-// A transport without a reconnect loop still needs one object per status, or the snapshot
-// would be a new object on every render and React would never stop re-rendering.
-const PLAIN: Record<TransportStatus, ConnectionState> = {
-    open: { status: 'open', attempts: 0, retryAt: null },
-    connecting: { status: 'connecting', attempts: 0, retryAt: null },
-    closed: { status: 'closed', attempts: 0, retryAt: null }
-};
-
 function readConnection(): ConnectionState {
-    return transport.connection ?? PLAIN[transport.status];
+    return transport.connection;
 }
 
 function subscribePool(onChange: () => void): () => void {

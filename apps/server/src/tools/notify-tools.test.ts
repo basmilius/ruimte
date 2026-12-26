@@ -1,8 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { type AgentHost } from '../agent-calls/host.ts';
-import { projectReach } from '../agent-calls/reach.ts';
 import { agentHostFixture, type CanvasFixture, madeId } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -90,50 +86,21 @@ describe('notify', () => {
 });
 
 describe('reaching another open project', () => {
-    let other: string;
     let otherId: string;
-    let reachOn: boolean;
 
     beforeEach(async () => {
-        reachOn = true;
-        other = join(fx.root, 'other');
-        await mkdir(other);
-        const opened = await fx.store.openProject({ folder: other });
-        otherId = opened.summary.projectId;
-        await fx.store.save(otherId, opened.document.rev, {
-            name: 'other',
-            color: '#654321',
-            views: [
-                {
-                    kind: 'canvas',
-                    id: 'work',
-                    name: 'Work',
-                    nodes: [{ id: 'note-b', kind: 'note', title: 'Their plan', x: 0, y: 0, w: 320, h: 240, body: 'ship it' }],
-                    texts: [],
-                    edges: [],
-                    layouts: []
-                },
-                { kind: 'chat', id: 'chat-b', name: 'Their chat', node: {} }
-            ]
-        });
-        fx.store.hold('client-1', otherId);
-        fx.store.letGo('client-1', otherId);
+        otherId = (await fx.openOther()).projectId;
     });
 
-    function reaching(): AgentHost {
-        return {
-            ...fx.host(),
-            reach: projectReach(fx.store, () => reachOn)
-        };
-    }
-
     test('notify project reaches a chat of the other project, signed with the caller and its project', async () => {
-        const sent = await fx.invoke('notify', { id: 'chat-b', project: otherId, text: 'Your API changed' }, 'term', reaching());
+        const sent = await fx.invoke('notify', { id: 'chat-b', project: otherId, text: 'Your API changed' }, 'term', fx.reaching());
         expect(sent.status).toBe(200);
         expect(fx.notified).toEqual([{ projectId: otherId, targetId: 'chat-b', from: 'term-1', fromTitle: 'shell in repo', text: 'Your API changed' }]);
-        expect((await fx.invoke('notify', { id: 'chat-1', project: otherId, text: 'x' }, 'term', reaching())).lines[0]).toStartWith('refused\tunknown-node\t');
-        reachOn = false;
-        expect((await fx.invoke('notify', { id: 'chat-b', project: otherId, text: 'x' }, 'term', reaching())).lines[0]).toStartWith(
+        expect((await fx.invoke('notify', { id: 'chat-1', project: otherId, text: 'x' }, 'term', fx.reaching())).lines[0]).toStartWith(
+            'refused\tunknown-node\t'
+        );
+        fx.knobs.reachOpenProjects = false;
+        expect((await fx.invoke('notify', { id: 'chat-b', project: otherId, text: 'x' }, 'term', fx.reaching())).lines[0]).toStartWith(
             'refused\tprojects-not-reachable\t'
         );
         expect(fx.notified).toHaveLength(1);

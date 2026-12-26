@@ -54,7 +54,6 @@ interface IndexedGroup {
 
 export interface TreeIndex {
     sample: RawSample;
-    byPid: Map<number, RawProcess>;
     /* Every group of Ruimte's own tree, in a stable order. */
     groups: IndexedGroup[];
     ruimte: Set<string>;
@@ -192,7 +191,12 @@ export function indexTree(sample: RawSample, roots: TreeRoots, argsOf: (process:
     for (const process of sample.processes) {
         inherited(process);
     }
-    return { sample, byPid, groups, ruimte, family, ownFamily };
+    return { sample, groups, ruimte, family, ownFamily };
+}
+
+/* A counter that could not be read adds nothing, and a sum of only those stays null rather than zero. */
+function plus(sum: number | null, value: number | null): number | null {
+    return value === null ? sum : (sum ?? 0) + value;
 }
 
 /* Read and write together, or null when neither could be read. */
@@ -239,21 +243,10 @@ function groupOf({ id, kind, nodeId, label }: Pick<IndexedGroup, 'id' | 'kind' |
     let diskWrite: number | null = null;
 
     for (const row of rows) {
-        if (row.cpu !== null) {
-            cpu = (cpu ?? 0) + row.cpu;
-        }
-
-        if (row.memory !== null) {
-            memory = (memory ?? 0) + row.memory;
-        }
-
-        if (row.diskRead !== null) {
-            diskRead = (diskRead ?? 0) + row.diskRead;
-        }
-
-        if (row.diskWrite !== null) {
-            diskWrite = (diskWrite ?? 0) + row.diskWrite;
-        }
+        cpu = plus(cpu, row.cpu);
+        memory = plus(memory, row.memory);
+        diskRead = plus(diskRead, row.diskRead);
+        diskWrite = plus(diskWrite, row.diskWrite);
     }
 
     return {
@@ -330,19 +323,9 @@ export function ruimteTotals(index: TreeIndex, rates: Map<string, ProcessRate>):
             continue;
         }
 
-        if (rate.cpu !== null) {
-            cpu = (cpu ?? 0) + rate.cpu;
-        }
-
-        if (rate.memory !== null) {
-            memory = (memory ?? 0) + rate.memory;
-        }
-
-        const throughput = diskOf(rate);
-
-        if (throughput !== null) {
-            disk = (disk ?? 0) + throughput;
-        }
+        cpu = plus(cpu, rate.cpu);
+        memory = plus(memory, rate.memory);
+        disk = plus(disk, diskOf(rate));
     }
 
     return { cpu, memory, disk };
@@ -354,13 +337,8 @@ export function machineDisk(rates: Map<string, ProcessRate>): { read: number | n
     let write: number | null = null;
 
     for (const rate of rates.values()) {
-        if (rate.diskRead !== null) {
-            read = (read ?? 0) + rate.diskRead;
-        }
-
-        if (rate.diskWrite !== null) {
-            write = (write ?? 0) + rate.diskWrite;
-        }
+        read = plus(read, rate.diskRead);
+        write = plus(write, rate.diskWrite);
     }
 
     return { read, write };

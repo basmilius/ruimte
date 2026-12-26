@@ -47,6 +47,10 @@ struct ChatReferenceSource {
     var viewReferences: () -> Bool = { false }
 }
 
+/// Whether the id is that of a person's external MCP client, which has no chat, as the daemon's `isExternalActor` reads
+/// it.
+func isExternalActor(_ id: String) -> Bool { id.hasPrefix("external-") }
+
 /// The views a person picked from, what each id is spelled as, and how `#Name` in a reply is found. Mirrors the
 /// desktop's `projectReferables` and the shared composer's matchers, so both clients offer and send the same.
 enum ChatReferables {
@@ -207,11 +211,15 @@ enum ChatReferables {
         return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
     }
 
-    /// The view and node a chip opens: a view as itself, a node on its canvas, and a text as the canvas it is on.
+    /// The view and node a chip opens: a view as itself, a node on its canvas, a later chat of a design as that design,
+    /// and a text as the canvas it is on.
     static func destination(_ id: String, views: [StoredView]) -> (viewID: String, nodeID: String)? {
         if views.contains(where: { $0.id == id }) { return (id, id) }
+        for case .design(let view) in views where (view.chats ?? []).contains(where: { $0["id"]?.stringValue == id }) {
+            return (view.id, view.id)
+        }
         for case .canvas(let view) in views {
-            if view.nodes.contains(where: { $0.id == id }) { return (view.id, id) }
+            if let node = view.nodes.first(where: { holdsChat($0, id) }) { return (view.id, node.id) }
             if view.texts.contains(where: { $0.id == id }) { return (view.id, view.id) }
         }
         // A drawing or diagram node stands for its view, which a sidebar may not list but the project holds.

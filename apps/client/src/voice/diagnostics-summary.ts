@@ -1,4 +1,4 @@
-import type { ActionDomain } from '@ruimte/actions';
+import { median } from '@ruimte/telemetry';
 import type { VoiceSessionRecord } from '@/voice/diagnostics';
 
 interface VoiceLatency {
@@ -15,7 +15,6 @@ interface VoiceCount {
 }
 
 interface VoiceDiagnosticsSummary {
-    sessions: number;
     requests: number;
     answered: number;
     calls: number;
@@ -35,24 +34,14 @@ interface VoiceDiagnosticsSummary {
         severalShare: number | null;
     };
     latency: { response: VoiceLatency; call: VoiceLatency; answer: VoiceLatency };
-    latest: { domains: ActionDomain[]; toolCount: number; toolBytes: number } | null;
-}
-
-export function median(values: readonly number[]): number | null {
-    if (values.length === 0) {
-        return null;
-    }
-    const sorted = values.toSorted((left, right) => left - right);
-    const middle = Math.floor(sorted.length / 2);
-    return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
 function latencyOf(values: readonly number[]): VoiceLatency {
-    return {
-        count: values.length,
-        medianMs: median(values),
-        slowestMs: values.length === 0 ? null : Math.max(...values)
-    };
+    if (values.length === 0) {
+        return { count: 0, medianMs: null, slowestMs: null };
+    }
+
+    return { count: values.length, medianMs: median(values), slowestMs: Math.max(...values) };
 }
 
 function shareOf(count: number, total: number): number | null {
@@ -65,20 +54,18 @@ function countsOf(names: readonly string[], total: number): VoiceCount[] {
         counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     return [...counts]
-        .map(([name, count]) => ({ name, count, share: total === 0 ? 0 : count / total }))
+        .map(([name, count]) => ({ name, count, share: count / total }))
         .toSorted((left, right) => right.count - left.count || left.name.localeCompare(right.name));
 }
 
-export function summarizeVoiceSessions(sessions: readonly VoiceSessionRecord[]): VoiceDiagnosticsSummary {
-    const requests = sessions.flatMap((session) => session.requests);
+export function summarizeVoiceSession({ requests }: VoiceSessionRecord): VoiceDiagnosticsSummary {
     const calls = requests.flatMap((request) => request.calls);
     const finished = calls.filter((call) => call.result !== null);
     const notOk = finished.filter((call) => call.result !== 'ok');
     const failed = notOk.filter((call) => call.result !== 'needs_confirmation');
     const resolves = finished.flatMap((call) => (call.target ? [call.target] : []));
-    const latest = sessions.at(-1);
+
     return {
-        sessions: sessions.length,
         requests: requests.length,
         answered: requests.filter((request) => request.status === 'answered').length,
         calls: calls.length,
@@ -105,7 +92,6 @@ export function summarizeVoiceSessions(sessions: readonly VoiceSessionRecord[]):
             response: latencyOf(requests.flatMap((request) => request.responses.map((response) => response.durationMs))),
             call: latencyOf(finished.flatMap((call) => (call.durationMs === null ? [] : [call.durationMs]))),
             answer: latencyOf(requests.flatMap((request) => (request.status === 'answered' && request.totalMs !== null ? [request.totalMs] : [])))
-        },
-        latest: latest ? { domains: latest.domains, toolCount: latest.toolCount, toolBytes: latest.toolBytes } : null
+        }
     };
 }

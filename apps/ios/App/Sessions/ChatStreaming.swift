@@ -7,11 +7,6 @@ enum ChatReveal {
         return min(Double(target), position + max(gap * (1 - exp(-elapsed / 0.25)), elapsed * (finished ? 120 : 40)))
     }
 
-    static func boundary(_ text: String, position: Int, finished: Bool) -> String {
-        let characters = Array(text)
-        return String(characters.prefix(boundaryCount(characters, position: position, finished: finished)))
-    }
-
     static func boundaryCount(_ characters: [Character], position: Int, finished: Bool) -> Int {
         let end = min(characters.count, max(0, position))
         if finished && end == characters.count { return end }
@@ -96,7 +91,6 @@ struct ChatStreamingMessage: View {
             }
             var previous = Date.now
             while !Task.isCancelled {
-                if scenePhase != .active { return }
                 let now = Date.now
                 position = ChatReveal.advance(
                     position, target: characters.count, elapsed: now.timeIntervalSince(previous), finished: !live)

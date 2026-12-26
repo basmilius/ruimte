@@ -1,8 +1,8 @@
 import type { EditorIndentation } from '@adecore/editor';
-import { absoluteOf } from '@ruimte/contracts';
+import { absoluteOf, isPathBelow, relativeTo } from '@ruimte/contracts';
 import type { FsReadResult } from '@ruimte/contracts';
 import { escapeRegExp } from '@/find/escape-regexp';
-import { dirnameOf, isUnderFolder } from '@/paths/file-path';
+import { dirnameOf } from '@/paths/file-path';
 import { orNull } from '@/transport-api/transport';
 
 export const DEFAULT_INDENTATION: EditorIndentation = { tabSize: 4, insertSpaces: true };
@@ -120,6 +120,15 @@ export function globToRegExp(glob: string): RegExp {
     return new RegExp(`^${source}$`);
 }
 
+/* A glob that makes no pattern, such as one with the range `[z-a]`, matches nothing, so its section is skipped. */
+function matchesGlob(glob: string, path: string): boolean {
+    try {
+        return globToRegExp(glob).test(path);
+    } catch {
+        return false;
+    }
+}
+
 function escapeSet(text: string): string {
     return text.replace(/[\]\\^]/g, '\\$&');
 }
@@ -146,10 +155,6 @@ function numberRange(from: number, to: number): string {
         return '-?\\d+';
     }
     return Array.from({ length: high - low + 1 }, (_, i) => String(low + i)).join('|');
-}
-
-function relativeTo(dir: string, path: string): string | null {
-    return isUnderFolder(path, dir) ? path.slice(dir.length + 1).replace(/\\/g, '/') : null;
 }
 
 function sizeOf(value: string | undefined): number | undefined {
@@ -185,12 +190,12 @@ function resolveProperties(files: readonly EditorConfigFile[], path: string): Re
     const rootAt = files.findIndex((file) => file.config.root);
     const applicable = rootAt === -1 ? files : files.slice(0, rootAt + 1);
     for (const file of [...applicable].reverse()) {
-        const relative = relativeTo(file.dir, path);
-        if (relative === null) {
+        if (!isPathBelow(file.dir, path)) {
             continue;
         }
+        const relative = relativeTo(file.dir, path);
         for (const section of file.config.sections) {
-            if (globToRegExp(section.glob).test(relative)) {
+            if (matchesGlob(section.glob, relative)) {
                 Object.assign(properties, section.properties);
             }
         }
@@ -200,12 +205,12 @@ function resolveProperties(files: readonly EditorConfigFile[], path: string): Re
 
 /* The folders a file's `.editorconfig` files can be in, nearest first, up to the project folder it is in or, outside one, the file's own. */
 export function editorConfigDirs(path: string, roots: readonly string[]): string[] {
-    const root = roots.filter((candidate) => isUnderFolder(path, candidate)).sort((left, right) => right.length - left.length)[0];
+    const root = roots.filter((candidate) => isPathBelow(candidate, path)).sort((left, right) => right.length - left.length)[0];
     const dirs: string[] = [];
     let dir = dirnameOf(path);
     while (dirs.length < 64) {
         dirs.push(dir);
-        if (root === undefined || dir === root || !isUnderFolder(dir, root)) {
+        if (root === undefined || dir === root || !isPathBelow(root, dir)) {
             break;
         }
         dir = dirnameOf(dir);

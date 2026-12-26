@@ -144,11 +144,14 @@ enum ProjectListLogic {
         var actions: [ProjectRowAction] = []
         if isView && kind != "unknown" { actions += [.rename, .icon, .settings] }
         if kind == "chat" && canFork { actions.append(.fork) }
-        if kind == "chat" || kind == "terminal" { actions.append(.snooze) }
+        if canSnooze(item) { actions.append(.snooze) }
         if kind == "chat" && status == .running { actions.append(.stopTurn) }
         if isView { actions.append(.delete) }
         return actions
     }
+
+    /// Only what asks for a person itself. A canvas asks through its nodes, each with a snooze of its own.
+    static func canSnooze(_ item: ProjectItem) -> Bool { item.kind == "chat" || item.kind == "terminal" }
 
     /// A view the list leaves out, as `isUnlistedView` in `packages/contracts` has it: a chat an extension draws or
     /// nobody wrote in yet, and a hidden chat or canvas (an inline edit, or the canvas another machine draws its nodes

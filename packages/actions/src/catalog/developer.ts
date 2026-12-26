@@ -4,6 +4,7 @@ import {
     TEMPLATE_LANGUAGES,
     TEMPLATE_LIMITS,
     TEMPLATE_PLACES,
+    TemplateKindSchema,
     LaunchConfigEntrySchema,
     LaunchConfigKindSchema,
     LaunchStateSchema,
@@ -27,6 +28,7 @@ import {
     GitResolveAiResultSchema,
     GitResolveResultSchema,
     GitStatusSchema,
+    WorktreeMergeStrategySchema,
     WorktreeSchema
 } from '@ruimte/contracts';
 import { z } from 'zod';
@@ -42,6 +44,7 @@ import {
     languageColumn,
     languageSpan,
     languageType,
+    languageDiagnostic,
     languageHead,
     DATABASE_QUERY_ROWS,
     DATABASE_QUERY_MAX_ROWS,
@@ -81,8 +84,6 @@ export const DEVELOPER_ACTIONS = {
         title: 'Cancel an operation',
         description:
             'Stops an operation of your own that still runs: a git run, or the turns an agent or team start set going. Nothing is rolled back; each line says what is left.',
-        agentDescription:
-            'Stops the turns an agent or team you started is working on. The chats stay, the task you gave a stopped chat is cancelled without waking you, a terminal agent is left running, and nothing is rolled back; each line says what is left.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -463,8 +464,6 @@ export const DEVELOPER_ACTIONS = {
         title: 'List worktrees',
         description:
             'Lists the worktrees of the project repository: the branch, the path, the nodes working in it, the branch it was made from and the work it holds.',
-        agentDescription:
-            'Lists the worktrees of every repository: branch, path, nodes, from, changed, new, commits, and the repository when there are several',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -490,7 +489,6 @@ export const DEVELOPER_ACTIONS = {
     'worktree.diff': {
         title: 'Read what a worktree changed',
         description: 'Reads what a worktree changed since the branch it was made from, uncommitted and new files included',
-        agentDescription: 'Prints what a worktree changed since the branch it was made from, uncommitted and new files included',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -527,7 +525,6 @@ export const DEVELOPER_ACTIONS = {
         title: 'Merge a worktree',
         description:
             'Merges a worktree into the branch it was made from after confirmation, committing its uncommitted files first. Conflicts stop it halfway for the user to resolve in the app; the worktree stays.',
-        agentDescription: 'Merges the worktree of an agent you opened into the branch it was made from; the worktree and its branch stay',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -557,7 +554,7 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             branch: z.string(),
             into: z.string().nullable(),
-            strategy: z.enum(['merge', 'squash', 'rebase']),
+            strategy: WorktreeMergeStrategySchema,
             summary: z.string(),
             // What only the client's merge answers; the daemon's own merge refuses a conflict instead.
             output: z.string().optional(),
@@ -610,7 +607,6 @@ export const DEVELOPER_ACTIONS = {
     'launch.list': {
         title: 'List launches',
         description: 'Lists the launches of the project with what runs of each on this machine and whether a person approved it here.',
-        agentDescription: 'Lists the launches of the project: id, name, kind, state, approved, port, url',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -771,9 +767,6 @@ export const DEVELOPER_ACTIONS = {
         domain: 'developer',
         actors: AGENT,
         input: z.object({
-            delivery: SecretDeliverySchema.nullish().describe(
-                'launch binds the value to a variable of a launch; file writes it to a private file. Without it, launch when `launch` is given'
-            ),
             launch: launchName.nullish(),
             variable: z
                 .string()
@@ -969,15 +962,7 @@ export const DEVELOPER_ACTIONS = {
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
-            diagnostics: z.array(
-                languageSpan.extend({
-                    severity: z.enum(['error', 'warning', 'information', 'hint']),
-                    server: z.string(),
-                    source: z.string().nullable(),
-                    code: z.string().nullable(),
-                    message: z.string()
-                })
-            )
+            diagnostics: z.array(languageDiagnostic)
         })
     },
     'language.hover': {
@@ -1043,15 +1028,7 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             servers: z.array(z.object({ kind: z.string(), process: z.string() })),
             files: z.number().int(),
-            diagnostics: z.array(
-                languageSpan.extend({
-                    severity: z.enum(['error', 'warning', 'information', 'hint']),
-                    server: z.string(),
-                    source: z.string().nullable(),
-                    code: z.string().nullable(),
-                    message: z.string()
-                })
-            ),
+            diagnostics: z.array(languageDiagnostic),
             truncated: z.boolean(),
             withheld: z.number().int(),
             pulled: z.boolean().optional().describe('False while no whole-project pull ran yet, which only a person starts')
@@ -1108,7 +1085,7 @@ export const DEVELOPER_ACTIONS = {
             templates: z.array(
                 z.object({
                     id: z.string(),
-                    kind: z.enum(['live', 'postfix']),
+                    kind: TemplateKindSchema,
                     key: z.string(),
                     languages: z.array(z.string()),
                     source: z.enum(['built-in', 'personal', 'project']),
@@ -1126,7 +1103,7 @@ export const DEVELOPER_ACTIONS = {
         domain: 'developer',
         actors: AGENT,
         input: z.object({
-            kind: z.enum(['live', 'postfix']).describe('A live template expands on Tab after its key; a postfix template wraps the expression before a dot'),
+            kind: TemplateKindSchema.describe('A live template expands on Tab after its key; a postfix template wraps the expression before a dot'),
             key: z
                 .string()
                 .min(1)
@@ -1145,6 +1122,6 @@ export const DEVELOPER_ACTIONS = {
             places: z.array(z.enum(TEMPLATE_PLACES)).nullish().describe('Where a live template applies; code without it'),
             expression: z.enum(['any', 'statement']).nullish().describe('What a postfix template wraps; any without it')
         }),
-        output: z.object({ id: z.string(), kind: z.enum(['live', 'postfix']), key: z.string() })
+        output: z.object({ id: z.string(), kind: TemplateKindSchema, key: z.string() })
     }
 } as const;

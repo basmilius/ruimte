@@ -6,8 +6,8 @@ import type { IceServer } from '@ruimte/pulsar';
  * machine is on, or none. The rest of the daemon never learns which it is.
  */
 export interface Relay {
-    /* Announces where this daemon listens. */
-    publish(local: { host: string; port: number }): Promise<void>;
+    /* Announces the machine's key, by which a client finds it. */
+    publish(): Promise<void>;
     stop(): Promise<void>;
     readonly isReady?: boolean;
     /* The ICE servers the relay handed out for a direct connection, TURN credentials included; none when it has none. */

@@ -1,21 +1,18 @@
-import { canvas, nodeColorValue, useLocale, useNodes } from '@ruimte/extension/client';
-import { Tooltip } from '@ruimte/extension/ui';
+import { nodeColorValue, useNodes } from '@ruimte/extension/client';
 import { useEffect, useRef, useState } from 'react';
-import { petLabel, usePrefersStill } from '../figure-support';
+import { usePrefersStill } from '../figure-support';
 import { KID_HEIGHT, KID_PAINT_WIDTH, KID_WIDTH, kidId } from '../kids';
 import type { PetLook } from '../paint';
 import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
 import { useDeparting } from '../teleport';
 import { onPetTick } from '../ticker';
-import { PET_HIT_HEIGHT, PET_HIT_TOP, petNodeKey } from './placement';
+import { PetButton } from './PetButton';
+import { petNodeKey } from './placement';
 import { FIGURE, groundOf, Roam, type Obstacle } from './roam';
 import { useNodePet } from './use-node-pet';
 
-function boxOf(element: Element | null | undefined, layer: DOMRect, ledge: boolean): Obstacle | null {
-    if (element === null || element === undefined) {
-        return null;
-    }
+function boxOf(element: Element, layer: DOMRect, ledge: boolean): Obstacle | null {
     const rect = element.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) {
         return null;
@@ -45,7 +42,7 @@ function obstaclesAround(layer: HTMLElement): Obstacle[] {
         .map((floor) => {
             const ledge = floor.getAttribute('data-canvas-floor') === 'ledge';
             // A dock that hides on its own fades out, and while it is gone a pet does not stand on air.
-            const shown = !ledge || (floor instanceof HTMLElement && Number.parseFloat(getComputedStyle(floor).opacity) > 0.5);
+            const shown = !ledge || Number.parseFloat(getComputedStyle(floor).opacity) > 0.5;
             return shown ? boxOf(floor, box, ledge) : null;
         })
         .filter((obstacle) => obstacle !== null);
@@ -99,7 +96,6 @@ function RoamingKid({
 
 /* One pet along the bottom, placed on each beat by the layer's `Roam`, which this tells its mood, with the kids of its sub-agents behind it. */
 function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPets: ReadonlySet<string>; roam: Roam; onElement: OnElement; gone: boolean }) {
-    const { t } = useLocale();
     const { kids, shown, beam, pet, look } = useNodePet(id, ownPets, !gone);
     const mood = pet?.mood ?? null;
     const present = mood !== null;
@@ -126,9 +122,7 @@ function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPet
         return null;
     }
 
-    const label = petLabel(t, home, pet.mood);
     const accent = home.color === null ? undefined : nodeColorValue(home.color);
-    const leaving = beam === 'out';
 
     return (
         <>
@@ -149,7 +143,6 @@ function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPet
             ))}
             <div
                 ref={(element) => onElement(id, element)}
-                data-pet-roaming={id}
                 className="absolute bottom-0 left-0"
                 // Out of sight until the layer has placed it, so it never shows in the corner first.
                 style={{ width: PET_PAINT_WIDTH, height: PET_HEIGHT, visibility: 'hidden' }}
@@ -159,25 +152,7 @@ function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPet
                     <PetFigure look={look} mood={pet.mood} crowded={false} accent={accent} walking={() => roam.spot(id)?.walking === true} beam={beam} />
                 </div>
                 {/* A pet on its way out is only a picture: it leads nowhere any more. */}
-                {!leaving && (
-                    <Tooltip label={label}>
-                        <button
-                            type="button"
-                            data-pet={id}
-                            data-pet-mood={pet.mood}
-                            aria-label={label}
-                            className="pointer-events-auto absolute left-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                            style={{ top: PET_HIT_TOP, width: PET_WIDTH, height: PET_HIT_HEIGHT }}
-                            // Drawn over the canvas, which would read a press on a pet as the start of a box or a pan.
-                            onPointerDown={(event) => event.stopPropagation()}
-                            onDoubleClick={(event) => event.stopPropagation()}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                canvas.reveal({ id });
-                            }}
-                        />
-                    </Tooltip>
-                )}
+                {beam !== 'out' && <PetButton node={home} mood={pet.mood} />}
             </div>
         </>
     );

@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { isCanvasView, type RoutineEntry } from '@ruimte/contracts';
+import { isShownCanvasView, type RoutineEntry } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { createNodeAction } from '@/action-port/person-actions';
 import { showView } from '@/project/views';
@@ -47,7 +47,7 @@ export function setRoutinePaused(endpointId: string, entry: RoutineEntry, paused
 
 function routineCanvasId(): string | null {
     const { views, activeViewId } = useDocument.getState();
-    const canvases = views.filter((view) => isCanvasView(view) && view.hidden !== true);
+    const canvases = views.filter(isShownCanvasView);
     return (canvases.find((view) => view.id === activeViewId) ?? canvases[0])?.id ?? null;
 }
 

@@ -68,7 +68,8 @@ final class MobileWorkspace {
                 .sessionListChanged,
                 raw: { [weak self] _ in
                     guard let self, !heldCommands.isEmpty else { return }
-                    Task { await self.refreshHeldCommands() }
+                    // The cards that show stay as they are when the list does not come, and the next change asks again.
+                    Task { try? await self.refreshHeldCommands() }
                 }),
         ],
         read: { [weak self] in await self?.open() })
@@ -109,6 +110,8 @@ final class MobileWorkspace {
     }
     /// Whether edits wait on this phone for the machine to be back.
     var hasUnsavedEdits: Bool { ready && pendingSave && !saving && conflict == nil && problem == nil }
+    /// Whether `problem` may go away by saving again; without an edit on its way it is about something else.
+    var canSaveAgain: Bool { pendingSave || saving }
     var storageKey: String { "ruimte.ios.workspace.\(session.machine.id).\(projectID)" }
 
     /// `summary` is the project's row where it was picked, so its page has its title and kind before it opens.
@@ -390,7 +393,7 @@ final class MobileWorkspace {
         while deletionsAreSaved, let next = endings.first(where: { failures[$0, default: 0] < 2 }) {
             // The machine's version may have brought it back, and then it keeps running.
             if item(next.id) == nil {
-                if next.kind == .chat { session.forgetChat(next.id) }
+                if next.kind == .chat { session.removeChat(next.id) }
                 do {
                     try await SessionEnding.end(next, client: client)
                 } catch {
@@ -476,7 +479,7 @@ final class MobileWorkspace {
     var artworkSource: ViewArtworkSource { ViewArtworkSource(session: session, projectID: projectID) }
 
     /// Whether the machine takes an image for a view; one from before view images keeps only the symbol.
-    var takesViewImages: Bool { (client as? MachineFeatures)?.answers(.projectSetViewImage) == true }
+    var takesViewImages: Bool { client.machineAnswers(.projectSetViewImage) }
 
     /// Gives a view an image (`{ mime, base64 }`) or takes it away (`.null`), against the rev this copy last saved.
     /// The machine writes the document itself, so what this copy still holds goes out first, and the change comes
@@ -537,14 +540,33 @@ final class MobileWorkspace {
 
     /// The view the project remembers as open while `id` shows. A node opens on its own, and the project remembers the
     /// canvas it stands on; any other item is its own.
-    func rememberedView(opening id: String) -> String {
-        views.first { $0.list("nodes").contains { $0.stableID == id } }?.stableID ?? id
+    func rememberedView(opening id: String) -> String { canvas(holding: id)?.stableID ?? id }
+
+    func canvas(holding nodeID: String) -> JSONValue? {
+        views.first { $0.list("nodes").contains { $0.stableID == nodeID } }
     }
 
-    /// Waits for an item the machine wrote to reach this copy of the project. An item that never comes is the case
-    /// the five seconds are for.
+    /// Names an item as a person typed it: a view by its name, a node on a canvas by its title. An empty name changes
+    /// nothing.
+    func rename(_ id: String, to typed: String) async {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        func naming(_ key: String) -> (JSONValue) -> JSONValue {
+            { $0.setting(key, .string(name)).setting("titleSource", .string("user")) }
+        }
+        if views.contains(where: { $0.stableID == id }) {
+            await updateView(id, change: naming("name"))
+        } else if let canvas = canvas(holding: id) {
+            await updateView(canvas.stableID) { CanvasEditing.changing($0, id: id, naming("title")) }
+        }
+    }
+
+    /// Waits for an item to reach this copy of the project. The machine announces a save to every client but the one
+    /// that sent it, so an item another copy on this phone added is only here after the project is read again. An item
+    /// that never comes is the case the five seconds are for.
     func arrival(of id: String) async -> Bool {
-        await waitUntil(timeout: .seconds(5)) { [self] in item(id) != nil }
+        if ready, item(id) == nil { Task { _ = await mergeNewerRevision() } }
+        return await waitUntil(timeout: .seconds(5)) { [self] in item(id) != nil }
     }
 
     func ensureSession(_ item: ProjectItem) async throws {
@@ -558,10 +580,9 @@ final class MobileWorkspace {
         guard kind == "chat" || kind == "terminal" else { return }
         if kind == "chat", session.hasLiveChat(id) { return }
         let metadata = raw["node"] ?? raw
-        let cwd = metadata.text("cwd")
-        let resolved = cwd.hasPrefix("/") || cwd.hasPrefix("~") ? cwd : (cwd.isEmpty ? folder : folder + "/" + cwd)
         var payload: [String: JSONValue] = [
-            kind == "chat" ? "chatId" : "sessionId": .string(id), "cwd": .string(resolved),
+            kind == "chat" ? "chatId" : "sessionId": .string(id),
+            "cwd": .string(MachinePath.resolve(metadata.text("cwd"), in: folder)),
         ]
         if kind == "terminal" {
             payload["cols"] = .number(100)
@@ -582,7 +603,8 @@ final class MobileWorkspace {
             if kind == "terminal" { heldCommands[id] = info["heldCommand"]?.stringValue }
         } catch let error as MachineClientError where kind == "terminal" && error.code == .sessionExists {
             // The existing shell is shared with the desktop and keeps its current dimensions.
-            await refreshHeldCommands(including: id)
+            // Without the list nobody would know the shell holds a command, so its failure is this one's.
+            try await refreshHeldCommands(including: id)
         }
     }
 
@@ -596,8 +618,8 @@ final class MobileWorkspace {
 
     /// Another client may have approved a command, or a shell started elsewhere may hold one. Only the session list
     /// knows.
-    private func refreshHeldCommands(including id: String? = nil) async {
-        guard let result = try? await client.request(.sessionList) else { return }
+    private func refreshHeldCommands(including id: String? = nil) async throws {
+        let result = try await client.request(.sessionList)
         let held = Dictionary(
             result.list("sessions").compactMap { session in
                 session["heldCommand"]?.stringValue.map { (session.text("sessionId"), $0) }

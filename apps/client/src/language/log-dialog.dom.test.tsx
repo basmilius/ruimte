@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { LanguageServerStatus } from '@ruimte/contracts';
+import { useToasts } from '@/state/toasts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { LogDialog } from './ServerParts';
 import { LanguageStatusTracker } from './status';
@@ -10,10 +12,6 @@ const STATUS: LanguageServerStatus = { server: 'typescript', state: 'ready', ver
 let machine: FakeMachine;
 let tracker: LanguageStatusTracker;
 let page: Mounted;
-
-function option(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) => row.textContent?.includes(name)) ?? null;
-}
 
 beforeEach(async () => {
     machine = new FakeMachine();
@@ -40,11 +38,23 @@ describe('the log of a language server', () => {
         await until(() => machine.requests('language.log').length > reads);
     });
 
+    test('says a log that could not be read, and does not call it empty', async () => {
+        await until(() => document.body.textContent?.includes('[info] starting') === true);
+        machine.answer('language.log', () => {
+            throw new Error('The project is closed.');
+        });
+
+        await clickOn(document.querySelector('button[aria-label="Refresh"]'));
+        await until(() => useToasts.getState().toasts.some((toast) => toast.title === 'Could not reach the language server: The project is closed.'));
+
+        expect(document.body.textContent).not.toContain('Nothing logged yet');
+    });
+
     test('switches the trace of the server from the header', async () => {
         await until(() => document.querySelector('button[aria-label="Trace"]') !== null);
         await clickOn(document.querySelector('button[aria-label="Trace"]'));
-        await until(() => option('Verbose') !== null);
-        await clickOn(option('Verbose'));
+        await until(() => menuItem('Verbose', 'option') !== null);
+        await clickOn(menuItem('Verbose', 'option'));
 
         expect(machine.requests('language.trace')).toEqual([{ projectId: 'project-atlas', server: 'typescript', value: 'verbose' }]);
     });

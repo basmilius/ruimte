@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { useProvidersStore } from '@adecore/agents-react/state';
-import { isApplePlatform } from '@adecore/ui';
 import { appCommands } from '@/palette/app-commands';
 import { useAppShortcuts } from '@/shell/app-shortcuts';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
+import { useContributions } from '@/state/extension-registry';
 import { useUi } from '@/state/ui';
 import { DEFAULT_KEYS, UNBOUND_KEY_ROWS } from '@/surface/default-keys';
 import { isShortcutRecording, removeOverrideOf } from '@/surface/shortcut-overrides';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../../testing/dom';
 import { buttonWithText, everything } from '../../../testing/dom-helpers';
 import { KeyboardPane } from './KeyboardPane';
 
-const apple = isApplePlatform();
-const MOD = apple ? { metaKey: true } : { ctrlKey: true };
 const ALL_ROWS = Object.keys(DEFAULT_KEYS) as (keyof typeof DEFAULT_KEYS)[];
 
 let page: Mounted;
@@ -118,7 +116,7 @@ describe('rebinding in the Keyboard pane', () => {
     test('the palette prints a key a row has now', async () => {
         await record('Settings', 'y', { ...MOD, altKey: true });
 
-        expect(appCommands().find((command) => command.id === 'settings')?.shortcut).toMatchObject({ key: 'Y', alt: true });
+        expect(appCommands(useContributions.getState()).find((command) => command.id === 'settings')?.shortcut).toMatchObject({ key: 'Y', alt: true });
     });
 
     test('a recorded key runs nothing while it is recorded', async () => {

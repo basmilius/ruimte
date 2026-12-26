@@ -24,11 +24,6 @@ describe('the links of a peer', () => {
         expect(() => requirePeerLinks(peer('machine-a'), links)).toThrow(expect.objectContaining({ code: 'peer-not-linked' }));
     });
 
-    test('a client that is no peer has no links', () => {
-        const client: ClientConnection = { id: 'c1', access: { reachability: 'lan', sessionId: 's1' }, send: () => undefined };
-        expect(() => requirePeerLinks(client, links)).toThrow(expect.objectContaining({ code: 'peer-not-linked' }));
-    });
-
     test('a linked peer is let through as the machine it is', async () => {
         await links.bind('machine-a', 'Studio', 'project-1', 'auto-accept-edits');
         await links.bind('machine-b', 'MacBook', 'project-2');

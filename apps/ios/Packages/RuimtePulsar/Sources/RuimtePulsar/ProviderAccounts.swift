@@ -13,13 +13,11 @@ public struct ProviderAccountEntry: Sendable, Equatable, Identifiable {
     public let order: Int?
     /// `ProviderAccountState` as the machine last saw it; nil before the machine described the account.
     public let state: String?
-    /// Where the account's conversations are written; nil when the machine does not say.
-    public let transcripts: String?
     public let message: String?
 
     public init(
         id: String, kind: String, label: String? = nil, color: String? = nil, enabled: Bool = true,
-        order: Int? = nil, state: String? = nil, transcripts: String? = nil, message: String? = nil
+        order: Int? = nil, state: String? = nil, message: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -28,7 +26,6 @@ public struct ProviderAccountEntry: Sendable, Equatable, Identifiable {
         self.enabled = enabled
         self.order = order
         self.state = state
-        self.transcripts = transcripts
         self.message = message
     }
 
@@ -65,7 +62,7 @@ public struct ProviderAccountList: Sendable, Equatable {
             return ProviderAccountEntry(
                 id: id, kind: account.kind, label: account.label, color: account.color,
                 enabled: account.enabled ?? true, order: account.order.map { Int($0) },
-                state: status?.state.rawValue, transcripts: status?.transcripts, message: status?.message)
+                state: status?.state.rawValue, message: status?.message)
         }
         var kinds: [String] = []
         for entry in parsed where !kinds.contains(entry.kind) {
@@ -80,7 +77,7 @@ public struct ProviderAccountList: Sendable, Equatable {
 
     /// The order the machine keeps the accounts of one CLI in, as `orderedAccountIds` does: the placed ones by their
     /// place, then the CLI's default account, then the rest by id. The first one that is on is where a new chat starts.
-    public static func ordered(_ accounts: [ProviderAccountEntry]) -> [ProviderAccountEntry] {
+    private static func ordered(_ accounts: [ProviderAccountEntry]) -> [ProviderAccountEntry] {
         accounts.sorted { first, second in
             switch (first.order, second.order) {
             case (let one?, let other?) where one != other: return one < other
@@ -93,11 +90,6 @@ public struct ProviderAccountList: Sendable, Equatable {
         }
     }
 
-    /// The account a chat of this CLI that names none starts under on a machine that keeps an order.
-    public func startingAccount(of kind: String) -> ProviderAccountEntry? {
-        accounts(of: kind).first(where: \.enabled)
-    }
-
     /// Whether a person has a choice of account for this CLI, which is when a chat names its account.
     public func hasChoice(_ kind: String) -> Bool { accounts(of: kind).filter(\.enabled).count >= 2 }
 
@@ -105,18 +97,6 @@ public struct ProviderAccountList: Sendable, Equatable {
     public func offered(_ kind: String, current: String?) -> [ProviderAccountEntry] {
         let current = current ?? kind
         return accounts(of: kind).filter { $0.enabled || $0.id == current }
-    }
-
-    /// Whether a chat of one account can go on under another, the way the machine decides it: the same account, or two
-    /// of the chat's CLI that write their conversations to one folder. A machine that does not say where answers no,
-    /// so the person forks instead of being refused.
-    public func canContinue(_ kind: String, from: String?, to: String?) -> Bool {
-        let fromID = from ?? kind
-        let toID = to ?? kind
-        if fromID == toID { return true }
-        let folder = { (id: String) in entries.first { $0.id == id && $0.kind == kind }?.transcripts }
-        guard let source = folder(fromID), !source.isEmpty else { return false }
-        return source == folder(toID)
     }
 
     /// Whether a chat holds a conversation, as `holdsConversation` in `@adecore/agent-contracts` says. Not its turns:

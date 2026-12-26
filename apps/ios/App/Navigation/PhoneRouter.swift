@@ -27,7 +27,8 @@ struct RoutineFilter: Hashable {
     }
 }
 
-/// A page pushed over the tabs. Each one covers the tab bar, which leaves and returns with the push and the pop.
+/// A page pushed over the tabs. Each one covers the tab bar, which leaves and returns with the push and the pop, except
+/// a project, which keeps it under its list of views.
 enum PhoneRoute: Hashable {
     case project(WorkspaceNavigation)
     case view(ProjectViewTarget)

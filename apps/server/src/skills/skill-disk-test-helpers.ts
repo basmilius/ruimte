@@ -8,6 +8,8 @@ import type { SkillDisk, SkillFiles } from './skill-disk.ts';
 export class MemorySkillDisk implements SkillDisk {
     readonly files = new Map<string, string>();
     readonly failing = new Set<'replaceFolder' | 'writeText' | 'remove'>();
+    /* The folders that throw when read, by their whole path. */
+    readonly unreadable = new Set<string>();
 
     /* The files of one folder by their path inside it, as `readFolder` answers them. */
     folder(path: string): Record<string, string> {
@@ -19,6 +21,10 @@ export class MemorySkillDisk implements SkillDisk {
     }
 
     async readFolder(path: string): Promise<SkillFiles | null> {
+        if (this.unreadable.has(join(path))) {
+            throw new Error(`${path} cannot be read on this disk`);
+        }
+
         const files = this.folder(path);
 
         return Object.keys(files).length === 0 ? null : files;

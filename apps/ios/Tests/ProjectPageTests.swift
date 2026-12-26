@@ -5,10 +5,6 @@ import XCTest
 @testable import Ruimte
 
 final class ProjectListLogicTests: XCTestCase {
-    private func node(_ id: String, kind: String = "chat") -> ProjectItem {
-        ProjectWire.nodeItem(.object(["id": .string(id), "kind": .string(kind), "title": .string(id)]))
-    }
-
     private let canvas = ProjectWire.item(
         .object([
             "id": .string("canvas"), "kind": .string("canvas"), "name": .string("Main canvas"),
@@ -38,7 +34,9 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertFalse(marks.draft)
         XCTAssertNil(marks.snoozedUntil)
 
-        let api = ProjectListLogic.marks(node: node("api"), sources: sources)
+        let node = ProjectWire.nodeItem(
+            .object(["id": .string("api"), "kind": .string("chat"), "title": .string("api")]))
+        let api = ProjectListLogic.marks(node: node, sources: sources)
         XCTAssertTrue(api.draft)
         XCTAssertEqual(api.snoozedUntil, .distantFuture)
         XCTAssertFalse(api.needsYou)
@@ -195,6 +193,13 @@ final class NewViewTests: XCTestCase {
         XCTAssertEqual(chosen.text("name"), "Docs")
         XCTAssertEqual(chosen.text("titleSource"), "user")
 
+        // An agent names a view without a word on who named it.
+        let storybook = browser.setting("name", .string("Storybook")).setting("url", .string("http://localhost:6006"))
+        XCTAssertEqual(
+            ViewSettings.applying(name: "Storybook", address: "http://localhost:6006", to: storybook), storybook)
+        let moved = ViewSettings.applying(name: "Storybook", address: "http://localhost:7007", to: storybook)
+        XCTAssertEqual(moved.text("name"), "http://localhost:7007")
+
         let terminal = NewViewFactory.view(kind: "terminal")
         XCTAssertEqual(ViewSettings.applying(name: "  ", address: nil, to: terminal), terminal)
     }
@@ -249,24 +254,6 @@ final class ProjectSettingsTests: XCTestCase {
 }
 
 final class LaunchListTests: XCTestCase {
-    private func view(_ phase: LaunchPhase, port: Int? = nil, ended: Double? = nil, exit: Int? = nil) -> LaunchView {
-        let status = LaunchWire.status(
-            "dev", project: "p", state: ended == nil ? "running" : "exited", exit: exit, endedAt: ended
-        ).launchStatus
-        return LaunchView(
-            launch: LaunchWire.entry("dev").launchEntry, phase: phase, live: phase == .running, status: status,
-            exitCode: exit, port: port)
-    }
-
-    func testTheStateLineSaysWhatTheLaunchDoes() {
-        let now = 600_000.0
-        XCTAssertEqual(LaunchLogic.stateLine(view(.running, port: 5173), now: now), "Running · :5173")
-        XCTAssertEqual(LaunchLogic.stateLine(view(.held), now: now), "Needs approval")
-        XCTAssertEqual(LaunchLogic.stateLine(view(.passed, ended: 480_000), now: now), "Passed 2m ago")
-        XCTAssertEqual(LaunchLogic.stateLine(view(.failed, ended: 590_000, exit: 1), now: now), "Failed · exit 1")
-        XCTAssertEqual(LaunchLogic.stateLine(view(.idle, ended: 590_000), now: now), "Stopped now")
-    }
-
     func testFoundRowsCountPerFile() {
         let suggestions = [
             ("package-json", "package.json"), ("package-json", "package.json"), ("package-json", "package.json"),

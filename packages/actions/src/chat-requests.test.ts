@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
-import { CHAT_REQUEST_LIMITS, type ChatRequestApproval, type ChatRequestSummary } from '@ruimte/contracts';
-import { approvalConfirmation, MAX_SPOKEN_COMMAND, spokenApproval, waitingRequestsOf } from './chat-requests.ts';
+import {
+    CHAT_REQUEST_LIMITS,
+    VoiceActivityConfirmationSchema,
+    type ChatQuestion,
+    type ChatRequestApproval,
+    type ChatRequestSummary,
+    type FromMachine
+} from '@ruimte/contracts';
+import { answerConfirmation, approvalConfirmation, cardAnswerConfirmation, MAX_SPOKEN_COMMAND, spokenApproval, waitingRequestsOf } from './chat-requests.ts';
 
 function approval(fields: Partial<ChatRequestApproval>): ChatRequestSummary {
     return {
@@ -36,6 +43,21 @@ describe('an approval by voice', () => {
         }
     });
 
+    test('the longest command, reason and description fit the card of a phone uncut', () => {
+        const command = 'x'.repeat(MAX_SPOKEN_COMMAND);
+        const reason = 'r'.repeat(CHAT_REQUEST_LIMITS.description);
+        const description = 'd'.repeat(CHAT_REQUEST_LIMITS.description);
+        const confirmation = approvalConfirmation('Builder', 'r1', [approval({ command, reason, description })], 'allow')!;
+
+        expect(confirmation.consequences).toEqual([
+            `Runs: ${command}`,
+            `It asks because: ${reason}`,
+            `The agent describes it as: ${description}`,
+            expect.any(String)
+        ]);
+        expect(VoiceActivityConfirmationSchema.safeParse({ token: 't', ...confirmation }).success).toBe(true);
+    });
+
     test('a change of one file is allowed by its name; more files, or a tool whose input is not shown whole, are not', () => {
         const whole = (fields: Partial<ChatRequestApproval>) => spokenApproval(approval(fields).approval!).whole;
         const outside = { path: 'linked/a.md', diff: '+a', reason: "linked/a.md leads to /etc/a.md, which lies outside this chat's folders." };
@@ -62,5 +84,35 @@ describe('an approval by voice', () => {
             questions: [],
             approvals: []
         });
+    });
+});
+
+describe('an answer by voice', () => {
+    const LAST_LINE = 'The agent goes on with it; an answer cannot be taken back.';
+
+    function confirmationOf(texts: readonly string[], answer: string, confirm = cardAnswerConfirmation) {
+        const questions: FromMachine<ChatQuestion>[] = texts.map((question, i) => ({ id: `q${i}`, header: '', question, choices: [], multiSelect: false }));
+
+        return confirm('Builder', questions, new Map(questions.map(({ id }) => [id, answer])));
+    }
+
+    test('fits the card of a phone with every question, every answer and the warning', () => {
+        const five = Array.from({ length: 5 }, (_, i) => `Question ${i}?`);
+
+        for (const texts of [five, ['why '.repeat(125).trim()], Array.from({ length: 4 }, () => 'which one '.repeat(30).trim())]) {
+            const confirmation = confirmationOf(texts, 'Postgres');
+            const said = confirmation.consequences.slice(0, -1).join(' ').replaceAll('\n', ' ');
+
+            expect(VoiceActivityConfirmationSchema.safeParse({ token: 't', ...confirmation }).success).toBe(true);
+            expect(said).toBe(texts.map((text) => `${text} Answer: “Postgres”.`).join(' '));
+            expect(confirmation.consequences.at(-1)).toBe(LAST_LINE);
+        }
+    });
+
+    test('is refused where the card cannot hold it whole, and asked line by line without a card', () => {
+        const texts = Array.from({ length: 4 }, () => 'w'.repeat(CHAT_REQUEST_LIMITS.question));
+
+        expect(refusalOf(() => confirmationOf(texts, 'Postgres'))).toBe('answer-too-long');
+        expect(confirmationOf(texts, 'Postgres', answerConfirmation).consequences).toEqual([...texts.map((text) => `${text} Answer: “Postgres”.`), LAST_LINE]);
     });
 });

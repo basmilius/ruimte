@@ -2,11 +2,8 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { AttachmentStore } from '@adecore/agents/chat';
 import type { ChatAttachment } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
+import { asLocal, OPTIONS } from '../testing/local-requests.ts';
 import { ATTACHMENTS_PATH, handleAttachmentRequest } from './attachment-route.ts';
-
-// What the desktop app on this machine presents; a loopback address alone gets nothing.
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
 
 let root: string;
 let store: AttachmentStore;
@@ -20,16 +17,9 @@ async function lookup(chatId: string, id: string): Promise<ChatAttachment | null
     return [png, zip].find((attachment) => attachment.id === id) ?? null;
 }
 
-function ask(chatId: string, id: string, remote = '127.0.0.1', init?: RequestInit): Promise<Response> {
+function ask(chatId: string, id: string): Promise<Response> {
     const url = new URL(`http://127.0.0.1:4210${ATTACHMENTS_PATH}/${encodeURIComponent(chatId)}/${id}`);
-    return handleAttachmentRequest(new Request(url, asLocal(init)), url, remote, OPTIONS, lookup);
-}
-// Every request below carries the local secret unless a test says otherwise, the way the desktop app's does.
-function asLocal(init?: RequestInit): RequestInit {
-    return {
-        ...init,
-        headers: { authorization: `Bearer ${LOCAL_SECRET}`, ...(init?.headers as Record<string, string>) }
-    };
+    return handleAttachmentRequest(new Request(url, asLocal()), url, '127.0.0.1', OPTIONS, lookup);
 }
 
 const newHome = tempHomes('ruimte-attach-route-');
@@ -116,6 +106,10 @@ describe('the attachment route', () => {
     test('a request without a credential gets nothing, also from a tunnel on this machine', async () => {
         const bare = new URL(`http://127.0.0.1:4210${ATTACHMENTS_PATH}/node-1/${png.id}`);
         expect((await handleAttachmentRequest(new Request(bare), bare, '127.0.0.1', OPTIONS, lookup)).status).toBe(401);
+    });
+
+    test('answers 404 for an id with a malformed percent escape', async () => {
+        expect((await ask('node-1', '%')).status).toBe(404);
     });
 
     test('answers 404 for a path that names no attachment', async () => {

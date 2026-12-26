@@ -44,7 +44,7 @@ export function serveExtensionLoads(): void {
     });
 }
 
-/* What a pack writes under `folder`: the API comes from the page, and the module registers when it runs, or later through `later`. */
+/* What a pack writes under `folder`: the API comes from the page, and the module registers when it runs. */
 export function writeExtension(folder: string, id: string, module: string): InstalledClientExtension {
     const base = join(folder, id);
 
@@ -58,4 +58,13 @@ export function writeExtension(folder: string, id: string, module: string): Inst
         hasClient: true,
         dev: false
     };
+}
+
+/* An extension whose module registers one command, `hello`, as it runs. */
+export function writeHelloExtension(folder: string, id: string): InstalledClientExtension {
+    return writeExtension(
+        folder,
+        id,
+        `globalThis.__ruimteExtension.for('${id}').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n`
+    );
 }

@@ -1,7 +1,7 @@
 import {
     dueTimesBetween,
-    freeSlug,
     isDeclined,
+    isoWeekdayOf,
     isScheduled,
     wallTimeOf,
     zonedTime,
@@ -29,8 +29,6 @@ interface AgendaDay {
     end: number;
     /* `YYYY-MM-DD` in the machine's time zone. */
     date: string;
-    /* ISO: 1 is Monday. */
-    weekday: number;
 }
 
 export interface AgendaWeek {
@@ -55,9 +53,8 @@ function pad(value: number): string {
 
 function isoWeekNumber(year: number, month: number, day: number): number {
     const date = new Date(Date.UTC(year, month - 1, day));
-    const weekday = ((date.getUTCDay() + 6) % 7) + 1;
     // The Thursday of a week decides its year.
-    date.setUTCDate(date.getUTCDate() + 4 - weekday);
+    date.setUTCDate(date.getUTCDate() + 4 - isoWeekdayOf(year, month, day));
     const firstOfYear = Date.UTC(date.getUTCFullYear(), 0, 1);
     return Math.ceil(((date.getTime() - firstOfYear) / DAY_MS + 1) / 7);
 }
@@ -75,8 +72,7 @@ export function weekOf(now: number, timeZone: string, offset: number): AgendaWee
         return {
             start: zonedTime(year, month, day, 0, 0, timeZone),
             end: zonedTime(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), 0, 0, timeZone),
-            date: `${year}-${pad(month)}-${pad(day)}`,
-            weekday: index + 1
+            date: `${year}-${pad(month)}-${pad(day)}`
         };
     });
     return {
@@ -220,8 +216,4 @@ export function runsWaiting(entries: readonly RoutineEntry[]): Array<{ entry: Ro
     return entries
         .flatMap((entry) => entry.runs.filter((run) => run.state === 'needs-you').map((run) => ({ entry, run })))
         .sort((left, right) => right.run.at - left.run.at);
-}
-
-export function freshRoutineId(title: string, taken: ReadonlySet<string>): string {
-    return freeSlug(title, 'routine', taken);
 }

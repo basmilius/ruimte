@@ -35,7 +35,7 @@ export function LaunchApprovalDialog({ ask }: { ask: CardAsk | null }) {
 
 function Question({ ask, open }: { ask: CardAsk; open: boolean }) {
     const { t } = useTranslation('prompts');
-    const cards = useLaunchApprovals((state) => state.approvals[ask.owner.endpointId]);
+    const cards = useLaunchApprovals((state) => state.proposals[ask.owner.endpointId]);
     const approval = cards?.find((candidate) => candidate.requestId === ask.requestId);
     const [last, setLast] = useState(approval);
     const step = useAsyncAction();

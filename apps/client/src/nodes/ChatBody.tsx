@@ -47,14 +47,14 @@ export function ChatBody({
     onCanvas = false,
     workflowsBeside = false,
     visible = true,
-    accessories
+    accessories = false
 }: {
     id: string;
     focused: boolean;
     onCanvas?: boolean;
     workflowsBeside?: boolean;
     visible?: boolean;
-    accessories?: { title: string | undefined };
+    accessories?: boolean;
 }) {
     useMountCount('chat');
     const { t } = useTranslation('canvas');
@@ -119,6 +119,7 @@ export function ChatBody({
 
     // The chat is gone on the machine until it opened again on the other CLI, so a send or another switch meanwhile waits for that.
     const retarget = (provider: AgentKind, selection: ModelSelection): Promise<void> => {
+        setFailure(null);
         const changed = switched.current.then(() => perform('chat.setProvider', { chatId: id, provider, model: null, selection })).then(() => undefined);
         switched.current = changed.catch((e: unknown) => setFailure(messageOf(e, t('chat.retargetFailed'))));
         return changed;
@@ -129,6 +130,8 @@ export function ChatBody({
      * out or lost its link may have arrived, so it is no refusal and the composer does not offer it again.
      */
     const send = (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
+        // Cleared as the send starts and not once it went through, which would take away the failure of a switch it waits for.
+        setFailure(null);
         const host = readNodeHost(id);
         const title = deriveNodeTitle(text);
         // The prompt that opens a chat names it, once, until the CLI's own name for the session
@@ -193,7 +196,7 @@ export function ChatBody({
                                     composer={
                                         composer && (
                                             <div className="relative">
-                                                {accessories !== undefined && <ChatViewAccessory id={id} />}
+                                                {accessories && <ChatViewAccessory id={id} />}
                                                 <SlotRow
                                                     place="composer"
                                                     words

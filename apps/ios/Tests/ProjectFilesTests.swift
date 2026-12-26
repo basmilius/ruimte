@@ -1,5 +1,4 @@
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -50,6 +49,20 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertEqual(GitFileMarks([checkout]).mark(path: "/w/a.ts", directory: false), "A")
     }
 
+    func testTheChangesOfAFileInASubmoduleAreAskedOfTheSubmodule() {
+        let checkouts = [
+            GitCheckout(path: "/work/app", label: "app", kind: .root),
+            GitCheckout(path: "/work/app/vendor/lib", label: "vendor/lib", kind: .submodule),
+        ]
+        let nested = GitDiffTarget(file: "/work/app/vendor/lib/a.ts", in: checkouts)
+        XCTAssertEqual(nested?.cwd, "/work/app/vendor/lib")
+        XCTAssertEqual(nested?.path, "a.ts")
+        let beside = GitDiffTarget(file: "/work/app/vendor/library.ts", in: checkouts)
+        XCTAssertEqual(beside?.cwd, "/work/app")
+        XCTAssertEqual(beside?.path, "vendor/library.ts")
+        XCTAssertNil(GitDiffTarget(file: "/work/other/a.ts", in: checkouts))
+    }
+
     func testTheDiffMarksAddedChangedAndRemovedLinesByTheirNumberInTheFile() {
         let diff = """
             diff --git a/pool.ts b/pool.ts
@@ -88,8 +101,44 @@ final class ProjectFilesTests: XCTestCase {
         XCTAssertEqual(marks, [1: .deleted])
     }
 
+    func testAFileWithWindowsLineEndingsHasOneColoredRowPerLine() {
+        let text = "one\r\ntwo\r\n\r\nfour"
+        XCTAssertEqual(FileLinesView.lines(text), ["one", "two", "", "four"])
+        XCTAssertEqual(
+            FileLinesView.split(AttributedString(text)).map { String($0.characters) }, ["one", "two", "", "four"])
+        XCTAssertEqual(
+            FileLinesView.split(AttributedString("one\ntwo")).map { String($0.characters) }, ["one", "two"])
+    }
+
+    func testADiffOfAFileWithWindowsLineEndingsMarksTheSameLines() {
+        XCTAssertEqual(FileLineChanges.parse("@@ -1,3 +1,3 @@\n a\r\n-b\r\n+B\r\n c\r\n"), [2: .modified])
+        XCTAssertEqual(FileLineChanges.parse("@@ -1,2 +1,1 @@\n keep\r\n-gone\r\n"), [1: .deleted])
+    }
+
+    func testTheFilesOfAWindowsMachineCarryTheirMarksAndMentions() async {
+        XCTAssertEqual(FilesMention.relative(folder: "C:\\proj", path: "C:\\proj\\src\\a.ts"), "src/a.ts")
+        XCTAssertNil(FilesMention.relative(folder: "C:\\proj", path: "C:\\project\\a.ts"))
+
+        let checkout = GitCheckout(
+            path: "C:\\proj", label: "proj", kind: .root,
+            status: GitWire.status([
+                "root": .string("C:\\proj"),
+                "files": .array([change("src/a.ts", "unstaged", "M"), change("assets/", "untracked", "?")]),
+            ]))
+        let marks = GitFileMarks([checkout])
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\src\\a.ts", directory: false), "M")
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\src", directory: true), "M")
+        XCTAssertEqual(marks.mark(path: "C:\\proj\\assets\\hero.png", directory: false), "A")
+        XCTAssertNil(marks.mark(path: "C:\\proj", directory: true))
+        XCTAssertEqual(GitDiffTarget(file: "C:\\proj\\src\\a.ts", in: [checkout])?.path, "src/a.ts")
+
+        let machine = ScriptedMachine.files()
+        await FileChangeMarksModel().load(client: machine, path: "C:\\proj\\src\\a.ts")
+        XCTAssertEqual(machine.sent.first?.payload["cwd"], .string("C:\\proj\\src"))
+    }
+
     func testAFileOpenedFromTheProjectReadsItsChangesAgainstTheLastCommit() async {
-        let machine = FilesMachine()
+        let machine = ScriptedMachine.files()
         let model = FileChangeMarksModel()
         await model.load(client: machine, path: "/work/app/src/pool.ts")
         XCTAssertEqual(model.change(at: 2), .modified)
@@ -162,7 +211,7 @@ final class ProjectFilesTests: XCTestCase {
     }
 
     func testFindInFilesSendsTheQueryWithItsOptions() async {
-        let machine = FilesMachine()
+        let machine = ScriptedMachine.files()
         let model = FileGrepModel(cwd: "/work/app")
         model.query = "  backoff "
         model.wholeWord = true
@@ -181,7 +230,7 @@ final class ProjectFilesTests: XCTestCase {
     }
 
     func testAnEditIsWrittenOverTheVersionItWasReadAt() async {
-        let machine = FilesMachine()
+        let machine = ScriptedMachine.files()
         let edit = FileEditModel()
         edit.begin(text: "one", mtime: 1000)
         edit.text = "two"
@@ -195,11 +244,10 @@ final class ProjectFilesTests: XCTestCase {
     }
 
     func testTextTypedWhileSavingStaysAnUnsavedEdit() async {
-        let machine = FilesMachine()
         let edit = FileEditModel()
+        let machine = ScriptedMachine.files(whileWriting: { edit.text = "three" })
         edit.begin(text: "one", mtime: 1000)
         edit.text = "two"
-        machine.whileWriting = { edit.text = "three" }
         let saved = await edit.save(client: machine, path: "/work/app/a.ts")
         XCTAssertTrue(saved)
         XCTAssertEqual(machine.sent.first { $0.type == .fsWrite }?.payload["text"], .string("two"))
@@ -210,8 +258,8 @@ final class ProjectFilesTests: XCTestCase {
     }
 
     func testAFileThatMovedRefusesTheEditAndKeepsIt() async {
-        let machine = FilesMachine()
-        machine.stale = true
+        let machine = ScriptedMachine.files()
+        machine.refusals[.fsWrite] = "stale"
         let edit = FileEditModel()
         edit.begin(text: "one", mtime: 1000)
         edit.text = "two"
@@ -223,55 +271,41 @@ final class ProjectFilesTests: XCTestCase {
     }
 }
 
-@MainActor private final class FilesMachine: MachineRequesting {
-    var sent: [(type: WireRequest, payload: JSONValue)] = []
-    var stale = false
-    /// Runs while `fs.write` is unanswered, as a person typing during the save.
-    var whileWriting: (() -> Void)?
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        switch type {
-        case .gitStatus:
-            return GitWire.json(
-                GitWire.status([
-                    "root": .string("/work/app"),
-                    "files": .array([
-                        .object([
-                            "path": .string("src/pool.ts"), "state": .string("unstaged"), "status": .string("M"),
-                            "added": .number(1), "deleted": .number(1), "binary": .bool(false),
+extension ScriptedMachine {
+    /// `/work/app` with one edited and one new file. `whileWriting` runs while `fs.write` is unanswered, as a person
+    /// typing during the save.
+    fileprivate static func files(whileWriting: @escaping () -> Void = {}) -> ScriptedMachine {
+        ScriptedMachine([
+            .gitStatus: { _ in
+                GitWire.json(
+                    GitWire.status([
+                        "root": .string("/work/app"),
+                        "files": .array([
+                            GitWire.file("src/pool.ts", "unstaged"), GitWire.file("src/List.tsx", "untracked"),
                         ]),
+                    ]))
+            },
+            .gitDiff: { _ in
+                .object([
+                    "path": .string("src/pool.ts"), "diff": .string("@@ -1,2 +1,2 @@\n a\n-b\n+B\n"),
+                    "added": .number(1), "deleted": .number(1), "binary": .bool(false),
+                ])
+            },
+            .fsGrep: { _ in
+                .object([
+                    "matches": .array([
                         .object([
-                            "path": .string("src/List.tsx"), "state": .string("untracked"), "status": .string("?"),
-                            "added": .number(0), "deleted": .number(0), "binary": .bool(false),
-                        ]),
+                            "path": .string("a.ts"), "line": .number(1), "column": .number(0), "length": .number(7),
+                            "text": .string("backoff"), "before": .array([]), "after": .array([]),
+                        ])
                     ]),
-                ]))
-        case .gitDiff:
-            return .object([
-                "path": .string("src/pool.ts"), "diff": .string("@@ -1,2 +1,2 @@\n a\n-b\n+B\n"), "added": .number(1),
-                "deleted": .number(1), "binary": .bool(false),
-            ])
-        case .fsGrep:
-            return .object([
-                "matches": .array([
-                    .object([
-                        "path": .string("a.ts"), "line": .number(1), "column": .number(0), "length": .number(7),
-                        "text": .string("backoff"), "before": .array([]), "after": .array([]),
-                    ])
-                ]),
-                "files": .number(1), "truncated": .bool(false),
-            ])
-        case .fsWrite:
-            if stale {
-                throw MachineClientError.server(code: "stale", message: "That file changed on disk since it was read")
-            }
-            whileWriting?()
-            return .object(["size": .number(3), "mtime": .number(2000)])
-        default:
-            return .object([:])
-        }
+                    "files": .number(1), "truncated": .bool(false),
+                ])
+            },
+            .fsWrite: { _ in
+                whileWriting()
+                return .object(["size": .number(3), "mtime": .number(2000)])
+            },
+        ])
     }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

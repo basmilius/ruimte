@@ -1,6 +1,5 @@
 import type { CanvasNodeKind, ProjectView } from '@ruimte/contracts';
 import { browserRegistry } from '@/clients/browser/registry';
-import { sessionNodesOf } from '@/clients/project/project-sessions';
 import { watchNodes, type NodeExit } from '@/clients/terminal/lifecycle-watch';
 import { forgetScreen } from '@/clients/terminal/registry';
 import { useChatTextSizes } from '@/state/chat-text-size';
@@ -43,16 +42,13 @@ export function startSessionLifecycle(): () => void {
  * nothing shows again before the project opens, which loads it anew.
  */
 export function forgetProjectSessions(endpointId: string, views: readonly ProjectView[]): void {
-    for (const node of sessionNodesOf(views)) {
+    for (const node of views.flatMap(nodeRefsOfView)) {
+        const machine = endpointOfNode(node, endpointId);
+
         if (node.kind === 'terminal') {
-            forgetScreen(endpointId, node.id);
-        }
-    }
-    for (const view of views) {
-        for (const node of nodeRefsOfView(view)) {
-            if (node.kind === 'browser') {
-                browserRegistry.destroy(endpointKey(endpointOfNode(node, endpointId), node.id));
-            }
+            forgetScreen(machine, node.id);
+        } else if (node.kind === 'browser') {
+            browserRegistry.destroy(endpointKey(machine, node.id));
         }
     }
 }

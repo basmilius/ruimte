@@ -77,8 +77,11 @@ export interface RemoteMirrorHost {
     links(projectId: string): Promise<RemoteLink[]>;
     transportOf(machineId: string): Requester | null;
     /* A machine now shows nodes of this window; its right to work in this one may need renewing. */
-    renewPeer?(machineId: string): Promise<void>;
+    renewPeer(machineId: string): Promise<void>;
 }
+
+/* How one machine is let go of: its copy ended, or only the hold given back. */
+type Departure = (transport: Requester, projectId: string) => Promise<void>;
 
 /*
  * Keeps the copy of this project's remote nodes that each other machine holds, and lets go of that
@@ -95,13 +98,15 @@ export class RemoteMirror {
     private queued = false;
     private holds = 0;
     private flushing: Promise<void> = Promise.resolve();
+    /* One stay in the project. Closing or leaving puts its departure here, for a send that is still out to run once it lands. */
+    private stay: { departure: Departure | null } = { departure: null };
     private off: (() => void) | null = null;
 
     constructor(host: RemoteMirrorHost) {
         this.host = host;
     }
 
-    start(): () => void {
+    start(): void {
         this.off?.();
         const stop = this.host.subscribe(() => this.schedule());
         this.schedule();
@@ -112,7 +117,6 @@ export class RemoteMirror {
             }
             this.watching.clear();
         };
-        return this.off;
     }
 
     dispose(): void {
@@ -129,7 +133,7 @@ export class RemoteMirror {
         queueMicrotask(() => {
             this.queued = false;
             this.flushing = fireAndForget(
-                'flushing.then',
+                'flush',
                 this.flushing.then(() => this.flush())
             );
         });
@@ -172,21 +176,20 @@ export class RemoteMirror {
         this.resend(machine);
     }
 
-    async settled(): Promise<void> {
-        do {
-            // After the microtask that starts the queued send, which was queued before this turn.
-            await Promise.resolve();
-            await this.flushing;
-        } while (this.queued);
-    }
-
     /*
      * The project is closed here: every machine that holds a copy ends this machine's nodes there and lets go of the project.
      * The project itself stays open there, since its own canvases and sessions are not this window's to end.
      */
     async close(): Promise<void> {
-        await Promise.all(this.eachHeld((transport, link) => this.letGo(transport, link.remoteProjectId)));
+        const letGo: Departure = (transport, projectId) => this.letGo(transport, projectId);
+        this.depart(letGo);
+        await Promise.all([...this.eachHeld(letGo), this.flushing]);
         this.sent.clear();
+    }
+
+    private depart(departure: Departure): void {
+        this.stay.departure = departure;
+        this.stay = { departure: null };
     }
 
     private async letGo(transport: Requester, projectId: string): Promise<void> {
@@ -196,14 +199,14 @@ export class RemoteMirror {
 
     /* The project is left or the window goes: the holds go, and the projects stay open there. */
     release(): void {
+        const giveBack: Departure = (transport, projectId) => fireAndForget('project.release', transport.request('project.release', { projectId }));
+        this.depart(giveBack);
         // On their way is all a page that is leaving can ask for.
-        void Promise.all(
-            this.eachHeld((transport, link) => fireAndForget('project.release', transport.request('project.release', { projectId: link.remoteProjectId })))
-        );
+        void Promise.all(this.eachHeld(giveBack));
         this.sent.clear();
     }
 
-    private eachHeld<T>(run: (transport: Requester, link: RemoteLink) => Promise<T>): Promise<T>[] {
+    private eachHeld(run: Departure): Promise<void>[] {
         const links = this.links?.byMachine;
         if (links === undefined) {
             return [];
@@ -211,7 +214,7 @@ export class RemoteMirror {
         return [...this.sent.keys()].flatMap((machine) => {
             const link = links.get(machine);
             const transport = this.host.transportOf(machine);
-            return link === undefined || transport === null || transport.status !== 'open' ? [] : [run(transport, link)];
+            return link === undefined || transport === null || transport.status !== 'open' ? [] : [run(transport, link.remoteProjectId)];
         });
     }
 
@@ -251,6 +254,8 @@ export class RemoteMirror {
             this.sent.clear();
             return;
         }
+        const { stay } = this;
+        const departure = (): Departure | null => stay.departure;
         const wanted = remoteMirrorsOf(this.host.views(), this.host.nodesOf, this.host.selfId());
         for (const machine of new Set([...wanted.keys(), ...this.sent.keys()])) {
             const mirror = wanted.get(machine) ?? EMPTY;
@@ -263,6 +268,9 @@ export class RemoteMirror {
                 continue;
             }
             const link = await this.linkOf(projectId, machine);
+            if (departure() !== null) {
+                return;
+            }
             if (link === undefined || transport === null || transport.status !== 'open') {
                 continue;
             }
@@ -273,10 +281,16 @@ export class RemoteMirror {
                     nodes: mirror.nodes,
                     edges: mirror.edges
                 });
+                const letGo = departure();
+                if (letGo !== null) {
+                    // The machine took the nodes after the project went, when nothing knew yet that it held them.
+                    await letGo(transport, link.remoteProjectId);
+                    return;
+                }
                 this.sent.set(machine, signature);
                 markUnlinked(machine, false);
                 if (mirror.nodes.length > 0) {
-                    void fireAndForget('host.renewPeer', this.host.renewPeer?.(machine));
+                    void fireAndForget('host.renewPeer', this.host.renewPeer(machine));
                 }
             } catch (e) {
                 // Not marked as sent, so the next change or the link coming back sends it again.

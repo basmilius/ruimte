@@ -23,7 +23,6 @@ export interface ProvidersBundle {
     providers: ProviderRegistry;
     // The provider list again, to every client, when an agent reported something new about itself.
     feed: ProviderFeed;
-    modelCatalogs: ModelCatalogFeed;
     integrations: AgentIntegrations;
     accounts: ProviderAccountsService;
     // The agents of the ACP registry a person installed, each a provider of its own.
@@ -138,7 +137,6 @@ export async function wireProviders(
         claudeApi,
         providers,
         feed: new ProviderFeed(providers),
-        modelCatalogs,
         integrations,
         accounts,
         registryAgents,

@@ -1,5 +1,5 @@
 import type { Deps } from './deps.ts';
-import type { Env } from './env.ts';
+import type { ConfiguredEnv } from './env.ts';
 import { upstreamPathAllowed } from './grant.ts';
 import { failure } from './http.ts';
 import { rewriteDocument } from './rewrite.ts';
@@ -20,8 +20,8 @@ function cacheKey(path: string, query: readonly (readonly [string, string])[]): 
     return new Request(`https://cache.maps.invalid/${path}?${new URLSearchParams(sorted as [string, string][]).toString()}`);
 }
 
-export interface Resource {
-    /* The upstream path, which `upstreamPathAllowed` has already passed (or the fixed path of the style). */
+interface Resource {
+    /* The upstream path, which `fetchMapResource` checks unless it is the fixed path of the style. */
     path: string;
     query: readonly (readonly [string, string])[];
 }
@@ -73,12 +73,9 @@ async function keep(deps: Deps, request: Request, response: Response): Promise<v
  * Cache-Control allows. A JSON body is rewritten so that it names this service only, and checked for the key
  * after that; a body of a type this service does not know is not passed on at all.
  */
-export async function fetchMapResource(deps: Deps, env: Env, resource: Resource, trusted = false): Promise<Response> {
+export async function fetchMapResource(deps: Deps, env: ConfiguredEnv, resource: Resource, trusted = false): Promise<Response> {
     const key = env.TOMTOM_API_KEY;
-    const secret = env.MAP_TICKET_SECRET;
-    if (!key || !secret) {
-        return failure('maps-unconfigured', 'The maps service is not configured yet');
-    }
+
     if (!trusted && !upstreamPathAllowed(resource.path)) {
         return failure('not-found', 'No such map resource');
     }
@@ -125,7 +122,7 @@ export async function fetchMapResource(deps: Deps, env: Env, resource: Resource,
     if (kind === 'json') {
         let text: string;
         try {
-            text = JSON.stringify(await rewriteDocument(JSON.parse(await upstream.text()), secret, key, env.PUBLIC_ORIGIN));
+            text = JSON.stringify(await rewriteDocument(JSON.parse(await upstream.text()), env.MAP_TICKET_SECRET, key, env.PUBLIC_ORIGIN));
         } catch {
             warnUpstream('unreadable body', trusted);
             return failure('upstream', 'The map provider sent a body this service cannot read');

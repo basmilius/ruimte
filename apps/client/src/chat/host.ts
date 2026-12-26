@@ -11,7 +11,6 @@ import { askBeforeStoppingSubagents, askBeforeStoppingTask } from '@/agents/end-
 import { FEATURED_ACCENTS, NODE_ACCENTS, accentLabel, type AccentId } from '@/canvas-model/accents';
 import { providerCommandDialog } from '@/chat/dialog-state';
 import DiffSyntaxWorker from '@/chat/diff-syntax.worker?worker';
-import { searchFiles } from '@/chat/file-search';
 import { openLogin } from '@/chat/login';
 import { useMachinePlatform } from '@/chat/machine-platform';
 import { openForkDialog } from '@/chat/open-fork';
@@ -22,14 +21,14 @@ import { useMapSource } from '@/chat/use-map-source';
 import { visualHostFor } from '@/chat/visuals';
 import { codeHighlighter } from '@/code-highlighter';
 import { CODE_THEMES } from '@/code-themes';
-import { desktop } from '@/desktop/bridge';
+import { desktop, openInSystemBrowser } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
 import { renderEmptyThread, renderMessageActions, renderToolActions, renderToolResult, useExpandingCommands } from '@/extensions/chat-seams';
 import { renderCodeFence } from '@/extensions/code-fences';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { isScratchProject, useProject } from '@/state/project';
@@ -222,15 +221,12 @@ export const CHAT_HOST: ChatHostLayer = {
             };
         },
         query: async (endpointId, payload) => requireTransport(endpointId).request('ui.query', payload),
-        sendChoice: async (endpointId, payload) => {
-            if (endpointId !== currentEndpointId()) {
-                throw new Error(i18next.t('chat:offline'));
-            }
+        sendChoice: async (_endpointId, payload) => {
             const result = await perform('chat.uiChoice', payload);
             return result.queued ? 'queued' : 'sent';
         }
     },
-    searchFiles,
+    searchFiles: async (endpointId, cwd, query, limit) => (await machineTransport(endpointId).request('fs.search', { cwd, query, limit })).files,
     attachments: {
         useUrl: useAttachmentUrl,
         read: async (endpointId, chatId, attachmentId) => {
@@ -271,7 +267,7 @@ export const CHAT_HOST: ChatHostLayer = {
             }
         }
     },
-    visuals: visualHostFor(window.location.origin, desktop, (url) => void window.open(url, '_blank', 'noopener,noreferrer')),
+    visuals: visualHostFor(window.location.origin, openInSystemBrowser),
     code: {
         useMode: () => useTheme((s) => s.resolved),
         useThemes: useCodeThemes,
@@ -299,7 +295,7 @@ export const CHAT_HOST: ChatHostLayer = {
     useProjectLook,
     fork: openForkDialog,
     openSettings: (section) => useUi.getState().setSettings({ open: true, section }),
-    useMachineLabel: (endpointId) => useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? null),
+    useMachineLabel: (endpointId) => useEndpointLabel(endpointId),
     // A shell of its own over the settings, so it works with no project open; the command waits for the person's Enter.
     runProviderCommand: (endpointId, kind, command) => providerCommandDialog.set({ endpointId, kind, command }),
     useMachinePlatform,
@@ -313,7 +309,6 @@ export const CHAT_HOST: ChatHostLayer = {
         const accounts = useDocument((s) => s.accounts);
         return endpointId === currentEndpointId() ? accounts : null;
     },
-    // A chat on screen belongs to the project the window shows, and the Chats project shows none of its folders.
     // A chat of the Chats project is a conversation of its own, so it opens the way one does.
     useWelcome: () => useProject((s) => isScratchProject(s.current)),
     commandLooks: RUIMTE_COMMAND_LOOKS,

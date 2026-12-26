@@ -7,7 +7,7 @@ const SEARCH_FROM = 8;
 
 interface ZoneFieldProps {
     zones: readonly TunnelNamed[];
-    /* The id of the zone picked; falls back to the first one while none is. */
+    /* The id of the zone shown; empty while the account has none. */
     zone: string;
     label: string;
     disabled?: boolean;
@@ -18,7 +18,6 @@ interface ZoneFieldProps {
 /* Where a hostname goes: a label, or a full hostname inside the zone, in front of a zone from the list. */
 export function ZoneField({ zones, zone, label, disabled, onZone, onLabel }: ZoneFieldProps) {
     const { t } = useTranslation('settings');
-    const picked = zones.find((entry) => entry.id === zone) ?? zones[0];
 
     return (
         <div className="flex min-w-0 items-center gap-1.5">
@@ -33,7 +32,7 @@ export function ZoneField({ zones, zone, label, disabled, onZone, onLabel }: Zon
             <Select
                 label={t('tunnels.add.zone')}
                 variant="outlined"
-                value={picked?.id ?? ''}
+                value={zone}
                 placeholder={t('tunnels.add.pickZone')}
                 items={zones.map((entry) => ({ value: entry.id, label: `.${entry.name}` }))}
                 searchable={SEARCH_FROM}

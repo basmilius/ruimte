@@ -71,6 +71,14 @@ enum ProjectSettingsLogic {
         }
         return nil
     }
+
+    /// The picture picked from the photos as a machine takes it; nil when it does not load or `iconImage` cannot use it.
+    @MainActor static func iconPayload(_ item: PhotosPickerItem) async -> JSONValue? {
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = iconImage(data) else {
+            return nil
+        }
+        return .object(["mime": .string(image.mime), "base64": .string(image.base64)])
+    }
 }
 
 /// A project's name, color and mark, its launches and Close project. The worktree a project is bound to and its
@@ -282,13 +290,11 @@ struct ProjectSettingsPage: View {
 
     private func upload(_ item: PhotosPickerItem) async {
         photo = nil
-        guard let data = try? await item.loadTransferable(type: Data.self),
-            let image = ProjectSettingsLogic.iconImage(data)
-        else {
+        guard let image = await ProjectSettingsLogic.iconPayload(item) else {
             problem = String(localized: "Could not use this image. Pick a smaller one.")
             return
         }
-        await uploadImage(.object(["mime": .string(image.mime), "base64": .string(image.base64)]))
+        await uploadImage(image)
     }
 
     private func uploadImage(_ image: JSONValue?) async {

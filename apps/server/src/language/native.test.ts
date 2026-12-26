@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { beforeEach, describe, expect, it } from 'bun:test';
+import { mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { sha256, tarGz, zip } from '../disk/test-archives.ts';
+import type { FileDownload } from '../disk/download.ts';
+import { sha256 } from '../disk/hash.ts';
+import { tarGz, zip } from '../disk/test-archives.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import luaDescriptor from './lua-native-release.json' with { type: 'json' };
 import markdownDescriptor from './markdown-native-release.json' with { type: 'json' };
 import {
@@ -15,10 +17,7 @@ import {
     nativeStubsOf,
     phpLanguageServerCheckout,
     pinnedRelease,
-    readNativeCheckout,
-    readSqlCheckout,
     sqlLanguageServerCheckout,
-    type Download,
     type NativeAsset,
     type NativeRelease
 } from './native.ts';
@@ -26,14 +25,12 @@ import descriptor from './php-native-release.json' with { type: 'json' };
 import sqlDescriptor from './sql-native-release.json' with { type: 'json' };
 import tomlDescriptor from './toml-native-release.json' with { type: 'json' };
 
+const newHome = tempHomes('ruimte-native-');
+
 let folder = '';
 
 beforeEach(async () => {
-    folder = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-native-')));
-});
-
-afterEach(async () => {
-    await rm(folder, { recursive: true, force: true });
+    folder = await realpath(await newHome());
 });
 
 const COMMIT = 'a'.repeat(40);
@@ -58,7 +55,7 @@ async function sqlCheckoutAt(path: string, version = '0.1.4'): Promise<void> {
 }
 
 /* A download that answers from memory, by address. */
-function serving(files: Record<string, Uint8Array>, requested: string[] = []): Download {
+function serving(files: Record<string, Uint8Array>, requested: string[] = []): FileDownload {
     return async (url, destination) => {
         requested.push(url);
         const bytes = files[url];
@@ -72,15 +69,14 @@ function serving(files: Record<string, Uint8Array>, requested: string[] = []): D
 describe('native checkout', () => {
     it('reads the version and the stubs commit from the sources of the server', async () => {
         await checkoutAt(folder);
-        expect(readNativeCheckout(folder)).toEqual({ folder, version: '0.3.1', stubsCommit: COMMIT });
         expect(phpLanguageServerCheckout(false, folder)).toEqual({ folder, version: '0.3.1', stubsCommit: COMMIT });
         expect(phpLanguageServerCheckout(true, folder)).toBeNull();
     });
 
     it('is nothing for a folder that is not the checkout', async () => {
-        expect(readNativeCheckout(folder)).toBeNull();
+        expect(phpLanguageServerCheckout(false, folder)).toBeNull();
         await writeFile(join(folder, 'Cargo.toml'), '[workspace.package]\nversion = "1.0.0"\n');
-        expect(readNativeCheckout(folder)).toBeNull();
+        expect(phpLanguageServerCheckout(false, folder)).toBeNull();
     });
 
     it('finds the standalone sibling from Ruimte sources independently of the working directory', async () => {
@@ -162,10 +158,10 @@ describe('native checkout', () => {
 describe('the SQL checkout', () => {
     it('reads its version from the workspace, and knows it by the program its native source names', async () => {
         await sqlCheckoutAt(folder);
-        expect(readSqlCheckout(folder)).toEqual({ folder, version: '0.1.4' });
+        expect(sqlLanguageServerCheckout(false, folder)).toEqual({ folder, version: '0.1.4' });
         await checkoutAt(join(folder, 'php'));
-        expect(readSqlCheckout(join(folder, 'php'))).toBeNull();
-        expect(readNativeCheckout(folder)).toBeNull();
+        expect(sqlLanguageServerCheckout(false, join(folder, 'php'))).toBeNull();
+        expect(phpLanguageServerCheckout(false, folder)).toBeNull();
     });
 
     it('is found in its own folder beside Ruimte, where the PHP one is not', async () => {
@@ -238,21 +234,20 @@ describe('native policy', () => {
     });
 
     it.each([
-        ['markdown', markdownDescriptor, '2026-02-08', 'https://github.com/artempyanykh/marksman/releases/download/2026-02-08/', 'raw'],
-        ['toml', tomlDescriptor, '0.10.0', 'https://github.com/tamasfe/taplo/releases/download/0.10.0/', 'gz'],
-        ['lua', luaDescriptor, '3.19.2', 'https://github.com/LuaLS/lua-language-server/releases/download/3.19.2/', 'archive']
+        ['markdown', markdownDescriptor, 'artempyanykh/marksman', 'raw'],
+        ['toml', tomlDescriptor, 'tamasfe/taplo', 'gz'],
+        ['lua', luaDescriptor, 'LuaLS/lua-language-server', 'archive']
     ] as const)(
         'pins the release of %s for every platform it ships, by checksum alone and with no checkout to build from',
-        (kind, release, version, base, format) => {
-            expect(release.version).toBe(version);
+        (kind, release, repository, format) => {
             expect(Object.keys(release.assets).sort()).toEqual(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']);
             for (const [target, asset] of Object.entries(release.assets)) {
                 const [platform, arch] = target.split('-');
                 const plan = new NativePolicy({ checkouts: {}, platform: platform as NodeJS.Platform, arch }).plan(kind, folder);
-                expect(plan).toMatchObject({ source: 'release', version, printsVersion: false, asset });
+                expect(plan).toMatchObject({ source: 'release', version: release.version, printsVersion: false, asset });
                 expect(format === 'archive' ? ['tar.gz', 'zip'] : [format]).toContain(asset.format);
                 expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
-                expect(asset.url).toStartWith(base);
+                expect(asset.url).toStartWith(`https://github.com/${repository}/releases/download/${release.version}/`);
                 expect(asset.executable.endsWith(platform === 'win32' ? `${nativeProgramOf(kind)}.exe` : nativeProgramOf(kind))).toBe(true);
             }
         }

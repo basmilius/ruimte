@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { ChatItemSchema, activeSubagents, notResumedNote, taskIdOfRow, toolFileEdit, type ChatItem } from '@adecore/agent-contracts';
-import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
-import { adecore, adecoreDependency, adecorePackageRoot, compactFixture, pickBy, seeded } from './adecore-port.ts';
+import { packageDirectory, writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
+import { adecore, adecoreDependency, compactFixture, pickBy, seeded } from './adecore-port.ts';
 
 /*
  * The cases the phone's chat is held to, with the answer the desktop's chat logic in `@adecore/agents-react` gives:
@@ -23,7 +23,7 @@ interface Options {
     forkedTurns?: Set<string>;
 }
 
-const root = adecorePackageRoot('@adecore/agents-react');
+const root = packageDirectory('@adecore/agents-react', resolve(import.meta.dir, '../../../apps/client/package.json'));
 const chatLogic = `${root}/dist/chat/logic`;
 
 const { default: i18next } = await adecoreDependency<{ default: { init(options: unknown): Promise<unknown> } }>('i18next', '@adecore/agents-react');
@@ -31,9 +31,10 @@ const { default: agentChat } = await adecore<{ default: Record<string, unknown> 
 
 await i18next.init({ lng: 'en', fallbackLng: 'en', ns: ['agent-chat'], resources: { en: { 'agent-chat': agentChat } }, interpolation: { escapeValue: false } });
 
-const derive = await adecore<{
+const timelineLogic = await adecore<{
     deriveTimelineRows(items: ChatItem[], options: Options): TimelineRow[];
     summarizeGroup(tools: ChatItem[]): string;
+    summarizeTurn(tools: ChatItem[]): string[];
 }>(`${chatLogic}/timeline.js`);
 
 let clock = 1000;
@@ -583,10 +584,7 @@ function projectRow(row: TimelineRow): Record<string, unknown> {
     });
 
     switch (row.kind) {
-        case 'work-group':
-            return { kind: row.kind, id: swiftId, tools: (row.tools as { id: string }[]).map((entry) => entry.id), summary: row.summary };
         case 'turn-fold':
-            return { kind: row.kind, id: swiftId, label: row.label, work: row.work };
         case 'turn-start':
             return { kind: row.kind, id: swiftId, label: row.label };
         case 'subagent':
@@ -600,7 +598,7 @@ function projectRow(row: TimelineRow): Record<string, unknown> {
 
 const timeline = timelineCases.map((entry) => {
     const items = entry.items.map((item) => ChatItemSchema.parse(item));
-    const rows = derive.deriveTimelineRows(items, {
+    const rows = timelineLogic.deriveTimelineRows(items, {
         expandedGroups: new Set(),
         expandedTurns: new Set(entry.expandedTurns ?? []),
         expandedSubagents: new Set(),
@@ -619,17 +617,13 @@ const timeline = timelineCases.map((entry) => {
 });
 
 const catalogModule = await adecore<{
-    TOOL_CATALOG: Record<
-        string,
-        { icon: { displayName?: string }; summary: string[]; grouped: boolean; changesFiles: boolean; readsImage: boolean; shell: boolean }
-    >;
+    TOOL_CATALOG: Record<string, { summary: string[] }>;
 }>(`${chatLogic}/tool-catalog.js`);
 const toolsModule = await adecore<{
     toolSummary(name: string, input: unknown): string;
     toolSummaryIsPath(name: string, input: unknown): boolean;
     isFileChange(name: string): boolean;
 }>(`${chatLogic}/tools.js`);
-const timelineLogic = await adecore<{ summarizeTurn(tools: ChatItem[]): string[]; summarizeGroup(tools: ChatItem[]): string }>(`${chatLogic}/timeline.js`);
 const iconModule = await adecore<{ toolIcon(name: string): { props: { icon: { displayName?: string } } } }>(`${root}/dist/chat/ui/icons.js`);
 
 function kebab(name: string): string {
@@ -640,17 +634,14 @@ const catalogNames = Object.keys(catalogModule.TOOL_CATALOG);
 const otherNames = ['ImageGeneration', 'Change', 'mcp__server__tool', 'mcp__ruimte__view_list', 'Unknown', ''];
 
 const toolTable = [...catalogNames, ...otherNames].map((name) => {
-    const entry = catalogModule.TOOL_CATALOG[name];
-    const icon = (iconModule.toolIcon(name) as { props: { icon: { displayName?: string } } }).props.icon.displayName ?? '';
+    const icon = iconModule.toolIcon(name).props.icon.displayName ?? '';
 
     return {
         name,
         icon: kebab(icon),
-        known: entry !== undefined,
-        summary: entry?.summary ?? null,
-        grouped: entry?.grouped ?? false,
-        changesFiles: toolsModule.isFileChange(name),
-        shell: entry?.shell ?? false
+        // No Swift test reads the keys. They are here so that `check:swift` fails when they change, since ChatPresentation.swift keeps a copy.
+        summary: catalogModule.TOOL_CATALOG[name]?.summary ?? null,
+        changesFiles: toolsModule.isFileChange(name)
     };
 });
 
@@ -745,16 +736,13 @@ groupRuns.push(
 );
 
 const groupSeed = seeded(99);
+const pickGroup = pickBy(groupSeed);
 
 for (let index = 0; index < 120; index += 1) {
     const length = Math.floor(groupSeed() * 8) + 1;
     groupRuns.push(
         Array.from({ length }, () =>
-            groupTool(
-                groupNames[Math.floor(groupSeed() * groupNames.length)]!,
-                groupSeed() < 0.2 ? 'error' : 'done',
-                groupSeed() < 0.5 ? { file_path: `f${Math.floor(groupSeed() * 3)}.ts` } : {}
-            )
+            groupTool(pickGroup(groupNames), groupSeed() < 0.2 ? 'error' : 'done', groupSeed() < 0.5 ? { file_path: `f${Math.floor(groupSeed() * 3)}.ts` } : {})
         )
     );
 }
@@ -960,6 +948,7 @@ const titles = [
 
 const flyoutThreads: Fields[][] = [];
 const flyoutRandom = seeded(31);
+const pickFlyout = pickBy(flyoutRandom);
 
 for (let index = 0; index < 80; index += 1) {
     const items: Fields[] = [];
@@ -974,7 +963,7 @@ for (let index = 0; index < 80; index += 1) {
         } else if (roll < 0.9) {
             items.push(
                 agent(id, turnId, {
-                    status: ['running', 'done', 'failed'][Math.floor(flyoutRandom() * 3)],
+                    status: pickFlyout(['running', 'done', 'failed']),
                     finishedAt: flyoutRandom() < 0.3 ? null : 1000 + Math.floor(flyoutRandom() * 400)
                 })
             );
@@ -1015,6 +1004,7 @@ function workflowAgent(index: number, status: string, extra: Fields = {}): Field
 }
 
 const workflowRandom = seeded(5);
+const pickWorkflow = pickBy(workflowRandom);
 const workflowCases: Fields[] = [
     { name: 'flow', phases: [], agents: [] },
     {
@@ -1044,7 +1034,7 @@ const workflowCases: Fields[] = [
 
 for (let index = 0; index < 40; index += 1) {
     const agents = Array.from({ length: Math.floor(workflowRandom() * 6) }, (_, position) =>
-        workflowAgent(position, ['running', 'done', 'failed'][Math.floor(workflowRandom() * 3)]!, {
+        workflowAgent(position, pickWorkflow(['running', 'done', 'failed']), {
             phaseIndex: workflowRandom() < 0.2 ? null : Math.floor(workflowRandom() * 3),
             startedAt: workflowRandom() < 0.3 ? null : 1000 + position,
             durationMs: workflowRandom() < 0.3 ? null : Math.floor(workflowRandom() * 4_000_000),

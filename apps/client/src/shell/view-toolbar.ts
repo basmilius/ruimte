@@ -1,16 +1,18 @@
 import { RUNTIME_MODES } from '@adecore/agents-react/chat';
 import { useChatRow } from '@adecore/agents-react/state';
 import type { ProjectViewKind, RuntimeMode } from '@ruimte/contracts';
+import { useNodeComputerSession } from '@/computer/indicator';
 import { useDictation } from '@/dictation/controller';
 import { useHasPlans } from '@/plan/plans';
+import { useEndpointId } from '@/state/current-endpoint';
 import { isFileTab } from '@/state/files';
 import { isLooseView, type CellView } from '@/surface/cell-view';
 import { useNodeHost, type NodeHost } from '@/surface/nodes/node-host';
 import { useSessionPortControl } from '@/terminal/session-port-controls';
 
-export const KINDS_WITH_TOOLBAR = new Set<ProjectViewKind>(['browser', 'device', 'terminal', 'file', 'diagram', 'chat', 'artifact', 'design']);
+const KINDS_WITH_TOOLBAR = new Set<ProjectViewKind>(['browser', 'device', 'terminal', 'file', 'diagram', 'chat', 'artifact', 'design']);
 
-export function chatIdOf(view: CellView | null): string {
+function chatIdOf(view: CellView | null): string {
     return view?.kind === 'chat' || view?.kind === 'design' ? view.id : '';
 }
 
@@ -29,6 +31,7 @@ export function useHasViewToolbar(view: CellView | null): boolean {
     const forked = useIsFork(view);
     const planned = useHasPlans(chatIdOf(view));
     const ports = useSessionPortControl(view?.kind === 'terminal' ? view.id : '');
+    const operating = useOperatesComputer(view);
     // A file's controls are portaled into the bar; a database or an artifact tab draws its own toolbar in the body.
     if (isLooseView(view)) {
         return isFileTab(view.tab);
@@ -37,9 +40,9 @@ export function useHasViewToolbar(view: CellView | null): boolean {
         return false;
     }
     if (view.kind === 'chat') {
-        return forked || planned;
+        return forked || planned || operating;
     }
-    return view.kind !== 'terminal' || dictationEnabled || ports !== null || modeOf(host) !== undefined;
+    return view.kind !== 'terminal' || dictationEnabled || operating || ports !== null || modeOf(host) !== undefined;
 }
 
 /* The kinds whose controls start right after the name. The rest sit at the right of the bar, where a
@@ -53,6 +56,13 @@ export function useViewToolbarLeads(view: CellView | null): boolean {
     return has && view !== null && !isLooseView(view) && LEADING_TOOLBAR_KINDS.has(view.kind);
 }
 
-export function useIsFork(view: CellView | null): boolean {
+/* Whether the agent of this chat or terminal operates the machine right now. */
+function useOperatesComputer(view: CellView | null): boolean {
+    const endpointId = useEndpointId();
+
+    return useNodeComputerSession(endpointId, view?.kind === 'terminal' ? view.id : chatIdOf(view)) !== null;
+}
+
+function useIsFork(view: CellView | null): boolean {
     return useChatRow(chatIdOf(view), (row) => row?.info.forkOf !== undefined);
 }

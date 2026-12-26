@@ -47,10 +47,6 @@ export class ReachChecker {
         this.options = options;
     }
 
-    get latest(): ReachCheck | null {
-        return this.last;
-    }
-
     /* A fresh check; one that is already running is the answer for everyone who asks meanwhile. */
     check(): Promise<ReachCheck> {
         this.running ??= this.run().finally(() => {
@@ -67,13 +63,24 @@ export class ReachChecker {
         return this.last;
     }
 
-    /* The broker took this machine and answered for its ICE servers; a check right after the last one is skipped. */
+    /*
+     * The broker took this machine and answered for its ICE servers. A check right after the last one is skipped, unless
+     * that one ran before the broker did so. A check that is still running may have, which it tells once it is done.
+     */
     brokerSettled(): void {
-        const now = this.now();
-        if (this.running !== null || (this.last !== null && now - this.last.checkedAt < AUTOMATIC_GAP_MS && this.network() === this.lastNetwork)) {
+        if (this.running !== null) {
+            const again = (): void => this.brokerSettled();
+            void this.running.then(again, again);
+            return;
+        }
+        if (this.last !== null && this.sawBroker(this.last) && this.now() - this.last.checkedAt < AUTOMATIC_GAP_MS && this.network() === this.lastNetwork) {
             return;
         }
         void this.check().catch((e: unknown) => (this.options.log ?? console).warn('Checking whether other devices reach this machine failed:', e));
+    }
+
+    private sawBroker({ facts }: ReachCheck): boolean {
+        return facts.broker.connected && facts.granted === this.options.granted();
     }
 
     private async run(): Promise<ReachCheck> {

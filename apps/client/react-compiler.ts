@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { PluginOptions } from 'babel-plugin-react-compiler';
+import { escapeRegExp } from './src/find/escape-regexp.ts';
 
 /*
  * Which modules the React Compiler takes, for the Vite build and the tests alike: the client's own
@@ -29,18 +30,14 @@ const ADECORE_SOURCES = new RegExp(
     String.raw`[\\/](?:adecore[\\/]packages|node_modules[\\/]@adecore)[\\/](?:${REACT_COMPILED_PACKAGES.map((name) => name.slice('@adecore/'.length)).join('|')})[\\/]src[\\/].*\.tsx?(?:$|\?)`
 );
 
-const CLIENT_SOURCES = new RegExp(`^${escaped(fileURLToPath(new URL('./src/', import.meta.url)))}.*\\.tsx?(?:$|\\?)`);
+const CLIENT_SOURCES = new RegExp(`^${escapeRegExp(fileURLToPath(new URL('./src/', import.meta.url)))}.*\\.tsx?(?:$|\\?)`);
 
 // A built-in is the client's own code, wherever its folder sits.
-const BUILT_IN_SOURCES = new RegExp(`^${escaped(fileURLToPath(new URL('../../extensions/', import.meta.url)))}.*\\.tsx?(?:$|\\?)`);
+const BUILT_IN_SOURCES = new RegExp(`^${escapeRegExp(fileURLToPath(new URL('../../extensions/', import.meta.url)))}.*\\.tsx?(?:$|\\?)`);
 
 export const REACT_COMPILED = [CLIENT_SOURCES, BUILT_IN_SOURCES, ADECORE_SOURCES];
 
 export const REACT_COMPILER_LEFT_OUT = [/\.test\.tsx?(?:$|\?)/, /[\\/]src[\\/]worker[\\/]/];
-
-function escaped(path: string): string {
-    return path.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-}
 
 export function compiledByReactCompiler(path: string): boolean {
     return REACT_COMPILED.some((pattern) => pattern.test(path)) && !REACT_COMPILER_LEFT_OUT.some((pattern) => pattern.test(path));

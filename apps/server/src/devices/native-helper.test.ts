@@ -3,98 +3,105 @@ import { concatBytes } from './device-test-helpers.ts';
 import { DEVICE_HELPER_MAGIC, DeviceHelperDecoder, encodeDeviceHelperMessage } from './helper-protocol.ts';
 import { runDeviceHelper, type DeviceNativeAddon } from './native-helper.ts';
 
+type FrameSink = (data: Uint8Array, width: number, height: number, flags: number) => Promise<void>;
+
+/* An addon that notes every native call; `start` is what the capture does once it runs. */
+function fakeAddon(calls: unknown[][], start: (frame: FrameSink) => Promise<void>): DeviceNativeAddon {
+    return {
+        SimHID: class {
+            constructor(deviceId: string, duoHidPath: string) {
+                calls.push(['hid', deviceId, duoHidPath]);
+            }
+
+            async touch(...arguments_: unknown[]): Promise<void> {
+                calls.push(['touch', ...arguments_]);
+            }
+
+            async multiTouch(...arguments_: unknown[]): Promise<void> {
+                calls.push(['multiTouch', ...arguments_]);
+            }
+
+            async scroll(...arguments_: unknown[]): Promise<void> {
+                calls.push(['scroll', ...arguments_]);
+            }
+
+            async button(button: string): Promise<void> {
+                calls.push(['button', button]);
+            }
+
+            async orientation(orientation: number): Promise<boolean> {
+                calls.push(['orientation', orientation]);
+                return true;
+            }
+
+            async key(type: 'down' | 'up', usage: number): Promise<void> {
+                calls.push(['key', type, usage]);
+            }
+
+            async buttonHid(...arguments_: unknown[]): Promise<void> {
+                calls.push(['buttonHid', ...arguments_]);
+            }
+
+            async memoryWarning(): Promise<void> {
+                calls.push(['memoryWarning']);
+            }
+
+            async softwareKeyboard(): Promise<void> {
+                calls.push(['softwareKeyboard']);
+            }
+
+            async isFoldable(): Promise<boolean> {
+                return false;
+            }
+
+            async pose(...arguments_: unknown[]): Promise<boolean> {
+                calls.push(['pose', ...arguments_]);
+                return true;
+            }
+
+            async hinge(degrees: number): Promise<boolean> {
+                calls.push(['hinge', degrees]);
+                return true;
+            }
+
+            async close(): Promise<void> {
+                calls.push(['close']);
+            }
+        },
+        SimCapture: class {
+            private frame: FrameSink | null = null;
+
+            constructor(deviceId: string) {
+                calls.push(['capture', deviceId]);
+            }
+
+            async subscribe(codec: number, frame: FrameSink): Promise<() => void> {
+                calls.push(['subscribe', codec]);
+                this.frame = frame;
+                return () => calls.push(['unsubscribe']);
+            }
+
+            async start(): Promise<void> {
+                calls.push(['start']);
+                await start(this.frame!);
+            }
+
+            async stop(): Promise<void> {
+                calls.push(['stop']);
+            }
+
+            async setPreferredScreenSize(width: number, height: number): Promise<void> {
+                calls.push(['setPreferredScreenSize', width, height]);
+            }
+        }
+    } satisfies DeviceNativeAddon;
+}
+
 describe('runDeviceHelper', () => {
     test('streams MJPEG frames and translates protocol input into native HID calls', async () => {
         const calls: unknown[][] = [];
         const output: Uint8Array[] = [];
-        const addon = {
-            SimHID: class {
-                constructor(deviceId: string, duoHidPath: string) {
-                    calls.push(['hid', deviceId, duoHidPath]);
-                }
-
-                async touch(...arguments_: unknown[]): Promise<void> {
-                    calls.push(['touch', ...arguments_]);
-                }
-
-                async multiTouch(...arguments_: unknown[]): Promise<void> {
-                    calls.push(['multiTouch', ...arguments_]);
-                }
-
-                async scroll(...arguments_: unknown[]): Promise<void> {
-                    calls.push(['scroll', ...arguments_]);
-                }
-
-                async button(button: string): Promise<void> {
-                    calls.push(['button', button]);
-                }
-
-                async orientation(orientation: number): Promise<boolean> {
-                    calls.push(['orientation', orientation]);
-                    return true;
-                }
-
-                async key(type: 'down' | 'up', usage: number): Promise<void> {
-                    calls.push(['key', type, usage]);
-                }
-
-                async buttonHid(...arguments_: unknown[]): Promise<void> {
-                    calls.push(['buttonHid', ...arguments_]);
-                }
-
-                async memoryWarning(): Promise<void> {
-                    calls.push(['memoryWarning']);
-                }
-
-                async softwareKeyboard(): Promise<void> {
-                    calls.push(['softwareKeyboard']);
-                }
-
-                async isFoldable(): Promise<boolean> {
-                    return false;
-                }
-
-                async pose(...arguments_: unknown[]): Promise<boolean> {
-                    calls.push(['pose', ...arguments_]);
-                    return true;
-                }
-
-                async hinge(degrees: number): Promise<boolean> {
-                    calls.push(['hinge', degrees]);
-                    return true;
-                }
-
-                async close(): Promise<void> {
-                    calls.push(['close']);
-                }
-            },
-            SimCapture: class {
-                private frame: ((data: Uint8Array, width: number, height: number, flags: number) => Promise<void>) | null = null;
-
-                constructor(deviceId: string) {
-                    calls.push(['capture', deviceId]);
-                }
-
-                async subscribe(codec: number, frame: (data: Uint8Array, width: number, height: number, flags: number) => Promise<void>): Promise<() => void> {
-                    calls.push(['subscribe', codec]);
-                    this.frame = frame;
-                    return () => calls.push(['unsubscribe']);
-                }
-
-                async start(): Promise<void> {
-                    calls.push(['start']);
-                    await this.frame?.(new Uint8Array([0xff, 0xd8, 0xff]), 1179, 2556, 0);
-                }
-
-                async stop(): Promise<void> {
-                    calls.push(['stop']);
-                }
-
-                async setPreferredScreenSize(width: number, height: number): Promise<void> {
-                    calls.push(['setPreferredScreenSize', width, height]);
-                }
-            }
-        } satisfies DeviceNativeAddon;
+        const addon = fakeAddon(calls, (frame) => frame(new Uint8Array([0xff, 0xd8, 0xff]), 1179, 2556, 0));
         const input = new ReadableStream<Uint8Array>({
             start(controller) {
                 controller.enqueue(
@@ -154,56 +161,9 @@ describe('runDeviceHelper', () => {
 
     test('reports native startup failures over the binary protocol', async () => {
         const output: Uint8Array[] = [];
-        const addon = {
-            SimHID: class {
-                async touch(): Promise<void> {}
-
-                async multiTouch(): Promise<void> {}
-
-                async scroll(): Promise<void> {}
-
-                async button(): Promise<void> {}
-
-                async orientation(): Promise<boolean> {
-                    return true;
-                }
-
-                async key(): Promise<void> {}
-
-                async buttonHid(): Promise<void> {}
-
-                async memoryWarning(): Promise<void> {}
-
-                async softwareKeyboard(): Promise<void> {}
-
-                async isFoldable(): Promise<boolean> {
-                    return false;
-                }
-
-                async pose(): Promise<boolean> {
-                    return true;
-                }
-
-                async hinge(): Promise<boolean> {
-                    return true;
-                }
-
-                async close(): Promise<void> {}
-            },
-            SimCapture: class {
-                async subscribe(): Promise<() => void> {
-                    return () => undefined;
-                }
-
-                async start(): Promise<void> {
-                    throw new Error('CoreSimulator capture unavailable');
-                }
-
-                async stop(): Promise<void> {}
-
-                async setPreferredScreenSize(): Promise<void> {}
-            }
-        } satisfies DeviceNativeAddon;
+        const addon = fakeAddon([], async () => {
+            throw new Error('CoreSimulator capture unavailable');
+        });
 
         expect(
             await runDeviceHelper('phone-1', {

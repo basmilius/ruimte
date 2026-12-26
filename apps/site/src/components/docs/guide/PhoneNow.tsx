@@ -1,18 +1,17 @@
 'use client';
 
-import { CircleCheck, Clock, Folders, Hand, Inbox, type LucideIcon, MessageSquarePlus, Search, Server } from 'lucide-react';
+import { CalendarClock, CircleCheck, Folders, Hand, Inbox, type LucideIcon, MessageSquarePlus, Search, Server } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ClaudeMark, StatusDot } from '../../app/canvas.tsx';
 import { AppIcon } from '../../AppIcon.tsx';
 import { Stage } from '../../film/Stage.tsx';
 
-/* `Navigation/PhoneHome.swift`: the five tabs and their Lucide icons. */
+/* `Navigation/PhoneHome.swift`: the tabs in the bar and their Lucide icons. */
 const TABS: readonly { readonly label: string; readonly icon: LucideIcon }[] = [
-    { label: 'Now', icon: Inbox },
+    { label: 'Inbox', icon: Inbox },
     { label: 'Projects', icon: Folders },
-    { label: 'Routines', icon: Clock },
-    { label: 'Machines', icon: Server },
-    { label: 'Search', icon: Search }
+    { label: 'Routines', icon: CalendarClock },
+    { label: 'Machines', icon: Server }
 ];
 
 const WORKING = [
@@ -21,7 +20,7 @@ const WORKING = [
 ] as const;
 
 /*
- * The iPhone app: Now (`Now/NowPage.swift`) with a waiting chat answered on its card (`NowCard.swift`),
+ * The iPhone app: the Inbox (`Now/InboxPage.swift`) with a waiting chat answered on its card (`NowCard.swift`),
  * and beside it the lock screen with the notification of that chat.
  */
 export function PhoneNow() {
@@ -29,12 +28,12 @@ export function PhoneNow() {
         <Stage
             width={960}
             height={620}
-            label="Two iPhones. One shows Now: under Needs you, the chat Saved carts asks to run bun test, with Deny and Allow on its card; under Working, two chats on other machines; the five tabs at the bottom. The other shows the lock screen with a notification from Ruimte: Saved carts, Run bun test."
+            label="Two iPhones. One shows the Inbox: under Needs you, the chat Saved carts asks to run bun test, with Deny and Allow on its card; under Working, two chats on other machines; the five tabs at the bottom. The other shows the lock screen with a notification from Ruimte: Saved carts, Run bun test."
         >
             <div className="absolute inset-0 flex items-center justify-center gap-16">
                 <Phone>
                     <div className="flex items-end justify-between px-5 pt-3 pb-2">
-                        <span className="text-[30px] leading-9 font-bold text-text">Now</span>
+                        <span className="text-[30px] leading-9 font-bold text-text">Inbox</span>
                         <MessageSquarePlus size={20} strokeWidth={1.75} className="mb-1.5 text-accent" />
                     </div>
                     <div className="flex min-h-0 grow flex-col gap-2 overflow-hidden px-4">
@@ -79,10 +78,10 @@ export function PhoneNow() {
                     {/* The search tab has the `search` role, which iOS draws as a round button of its own beside the bar. */}
                     <div className="mx-2 my-3 flex shrink-0 items-center gap-2">
                         <div className="flex min-w-0 grow items-center rounded-full border border-border bg-surface-raised px-1 py-1.5">
-                            {TABS.slice(0, 4).map(({ label, icon: Icon }) => (
+                            {TABS.map(({ label, icon: Icon }) => (
                                 <span
                                     key={label}
-                                    className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 text-xs ${label === 'Now' ? 'text-accent' : 'text-text-muted'}`}
+                                    className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 text-xs ${label === 'Inbox' ? 'text-accent' : 'text-text-muted'}`}
                                 >
                                     <Icon size={18} strokeWidth={1.75} />
                                     {label}

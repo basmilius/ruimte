@@ -2,6 +2,7 @@ import { ButtonGroup, EmptyState, IconButton, messageOf, ScrollArea } from '@ade
 import { formatBytes, formatNumber } from '@adecore/ui/format';
 import type { FsReadBinary } from '@ruimte/contracts';
 import clsx from 'clsx';
+import i18next from 'i18next';
 import { Box, Cuboid, Grid3x3, Pause, Play, RotateCcw, Spotlight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -65,7 +66,8 @@ export function ModelFile({ source, name, read }: { source: FileSource; name: st
                 }
                 viewer = new ModelViewer(host);
                 viewerRef.current = viewer;
-                return viewer.load(bytes, read.mime, t('file.model.nestedRoot'));
+                // Not through `t`, which is a new function after a language change and would build the viewer again.
+                return viewer.load(bytes, read.mime, i18next.t('panels:file.model.nestedRoot'));
             })
             .then(
                 (model) => {
@@ -88,7 +90,7 @@ export function ModelFile({ source, name, read }: { source: FileSource; name: st
                 viewerRef.current = null;
             }
         };
-    }, [key, endpointId, locator, read.mime, t]);
+    }, [key, endpointId, locator, read.mime]);
 
     useViewerSetting(viewerRef, ready, 'setWireframe', wireframe);
     useViewerSetting(viewerRef, ready, 'setGrid', grid);
@@ -99,9 +101,6 @@ export function ModelFile({ source, name, read }: { source: FileSource; name: st
     const overlay = (): ReactNode => {
         if (phase.kind === 'loading') {
             return <EmptyState busy>{t('file.reading', { name })}</EmptyState>;
-        }
-        if (phase.kind === 'ready') {
-            return null;
         }
         return (
             <EmptyState className="select-text" icon={Box} action={path === null ? undefined : <RevealButton path={path} />}>

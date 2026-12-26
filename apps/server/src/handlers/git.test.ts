@@ -3,8 +3,9 @@ import { CodedError } from '@adecore/agents';
 import { ANSWER_TIMEOUT_MS, type ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { GitError } from '../git/run.ts';
+import { settle } from '../testing/settle.ts';
 import { gitArea } from './git.ts';
-import { gitDepsWith, HOME_WITHOUT_STATE } from './test-helpers.ts';
+import { gitDepsWith, HOME_WITHOUT_STATE, OWNER } from './test-helpers.ts';
 
 test('git.suggestMessage asks the machine text model with the request hint, so a refusal reaches the client before any CLI runs', async () => {
     const asked: (string | undefined)[] = [];
@@ -41,9 +42,7 @@ test('a status git does not finish in time is answered with why, before the clie
         const watch = dispatcher.handle(client, JSON.stringify({ id: 'watch', type: 'git.watch', payload: { cwd: '/repo', status: true } }));
 
         // The limit starts once the folder is judged, a few turns of the event loop in.
-        for (let i = 0; i < 20; i++) {
-            await Promise.resolve();
-        }
+        await settle();
 
         jest.advanceTimersByTime(ANSWER_TIMEOUT_MS);
         await Promise.all([status, watch]);
@@ -87,6 +86,13 @@ test('git.workingAgents answers who works in the checkouts, and refuses a path i
     expect(replies[0]).toMatchObject({ ok: true, result: { agents: [{ nodeId: 'chat-lexer', title: 'Lexer' }] } });
     expect(replies[1]).toMatchObject({ ok: false, error: { code: 'machine-state' } });
     expect(asked).toEqual([['/repo']]);
+});
+
+test('a bundle that cannot be removed when its client goes ends in no rejection, which would end the daemon', async () => {
+    const bundles = { letGo: () => Promise.reject(new Error('EBUSY')) };
+    const area = gitArea(gitDepsWith({ bundles: bundles as never }));
+
+    expect(await area.closed?.('phone', OWNER)).toBeUndefined();
 });
 
 test('git.worktree-list counts only the worktrees at the paths it names, and every one for a client that names none', async () => {

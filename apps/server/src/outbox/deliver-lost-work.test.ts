@@ -1,70 +1,35 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fakeClaude, ManualClock } from '@adecore/agents/testing';
-import type { ChatTurnItem, ProjectContent } from '@ruimte/contracts';
-import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks } from '../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import type { ChatTurnItem } from '@ruimte/contracts';
+import type { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 
 const CHAT = 'chat-watcher';
 const LEAD = 'chat-lead';
 const WATCH = { id: 'b1', kind: 'shell' as const, description: 'Watch CI', command: 'gh run watch 42 --exit-status', startedAt: 1 };
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: CHAT, kind: 'chat', title: 'Watcher', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: LEAD, kind: 'chat', title: 'Lead', x: 600, y: 0, w: 560, h: 640, provider: 'claude' }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: CHAT, kind: 'chat', title: 'Watcher', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: LEAD, kind: 'chat', title: 'Lead', x: 600, y: 0, w: 560, h: 640, provider: 'claude' }
+]);
 
 let root: string;
+let home: string;
 let folder: string;
 let store: ProjectStore;
 let projectId: string;
 let running: TestDaemon[];
 
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-deliver-lost-work-'));
-    folder = join(root, 'repo');
-    await mkdir(folder, { recursive: true });
-    store = new ProjectStore(join(root, 'home'), projectLinks(), projectOverlays(join(root, 'home')));
-
-    const opened = await store.openProject({ folder });
-
-    projectId = opened.summary.projectId;
-    await store.save(projectId, opened.document.rev, content());
-    store.release(projectId);
+    ({ root, home, folder, store, projectId } = await releasedProject('ruimte-deliver-lost-work-', CONTENT));
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 async function boot(): Promise<TestDaemon> {
-    const daemon = await bootTestDaemon({ home: join(root, 'home'), store, clock: new ManualClock(), claudeCli: fakeClaude });
+    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), claudeCli: fakeClaude });
     running.push(daemon);
 
     return daemon;

@@ -41,7 +41,7 @@ struct ConnectionScreen: View {
                         }
                         if runtime.providers.isEmpty {
                             Text("No sign-in options are available.").foregroundStyle(MobileStyle.muted)
-                            Button("Retry") { Task { await runtime.start() } }
+                            Button("Retry") { Task { await runtime.retryProviders() } }
                         }
                         if runtime.signingIn {
                             MobileLoadingRow(String(localized: "Signing in"))
@@ -115,7 +115,7 @@ struct ConnectionScreen: View {
                 }
             }
             .navigationTitle("Ruimte")
-            .background(WindowReader { window = $0 }.frame(width: 0, height: 0))
+            .background(PresentationWindow { window = $0 }.frame(width: 0, height: 0))
             .task { await runtime.start() }
             .onChange(of: phase, initial: true) { previous, current in
                 if previous == .background && current != .background { probe.foregrounded() }
@@ -129,23 +129,6 @@ struct ConnectionScreen: View {
                 runtime.relayOnly = false
                 runtime.connections.setScene(sceneID, foreground: false)
             }
-        }
-    }
-}
-
-private struct WindowReader: UIViewRepresentable {
-    let found: (UIWindow?) -> Void
-    func makeUIView(context: Context) -> WindowView {
-        let view = WindowView()
-        view.found = found
-        return view
-    }
-    func updateUIView(_ view: WindowView, context: Context) { view.found = found }
-    final class WindowView: UIView {
-        var found: ((UIWindow?) -> Void)?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            found?(window)
         }
     }
 }

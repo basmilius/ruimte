@@ -5,7 +5,7 @@ import { TerminalPane } from '@/settings/panes/TerminalPane';
 import { useSettings } from '@/state/settings';
 import { useTheme } from '@/state/theme';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
-import { buttonWithText } from '../../../testing/dom-helpers';
+import { buttonWithText, menuItem } from '../../../testing/dom-helpers';
 
 let page: Mounted;
 
@@ -28,7 +28,7 @@ describe('Settings > fonts', () => {
         await until(() => buttonWithText('Same as Editor') !== null);
         await clickOn(buttonWithText('Same as Editor'));
         await until(() => document.querySelector('[role="option"]') !== null);
-        await clickOn([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent?.includes('Fira Code')) ?? null);
+        await clickOn(menuItem('Fira Code', 'option'));
         expect(useSettings.getState().terminalFont).toBe('fira');
         expect(useSettings.getState().font).toBe('system');
     });

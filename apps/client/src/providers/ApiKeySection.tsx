@@ -1,7 +1,15 @@
 import { useProvidersStore } from '@adecore/agents-react/state';
 import { Button, Input, Segmented, Switch, messageOf } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
-import type { ClaudeApiSettings, ClaudeApiStatus, NanoGptSettings, NanoGptStatus } from '@ruimte/contracts';
+import {
+    MAX_OUTPUT_TOKENS_RANGE,
+    NANOGPT_ROUNDS_RANGE,
+    NANOGPT_RUNS_RANGE,
+    type ClaudeApiSettings,
+    type ClaudeApiStatus,
+    type NanoGptSettings,
+    type NanoGptStatus
+} from '@ruimte/contracts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SettingsSection } from '@/machines/SettingsSection';
@@ -14,12 +22,6 @@ type ClaudeApiWindow = NonNullable<ClaudeApiSettings['contextWindow']>;
 
 const CONTEXT_WINDOWS: readonly ClaudeApiWindow[] = ['200k', '1m'];
 
-interface RunSettings {
-    readonly autoContinue: boolean;
-    readonly roundsPerRun: number;
-    readonly runs: number;
-}
-
 interface KeyStatus<Settings> {
     readonly configured: boolean;
     readonly models: number;
@@ -29,18 +31,16 @@ interface KeyStatus<Settings> {
 /* An empty key disconnects, no key fetches the models again, and settings alone fetch nothing. */
 interface KeyPayload<Settings> {
     readonly apiKey?: string;
-    readonly settings?: Partial<RunSettings> | Partial<Settings>;
+    readonly settings?: Partial<Settings>;
 }
 
-interface ApiKeySectionProps<Settings extends RunSettings> {
+interface ApiKeySectionProps<Settings> {
     readonly endpointId: string;
     readonly title: string;
     readonly words: 'providers.nanogpt' | 'providers.claudeApi';
     status(link: Transport): Promise<KeyStatus<Settings>>;
     configure(link: Transport, payload: KeyPayload<Settings>): Promise<KeyStatus<Settings>>;
-    extraRows?(settings: Settings, change: (next: Partial<Settings>) => void): ReactNode;
-    // False for a provider whose CLI cuts its own runs, so the rounds a plain API counts mean nothing there.
-    readonly runRows?: boolean;
+    settingsRows(settings: Settings, change: (next: Partial<Settings>) => void): ReactNode;
     readonly children?: ReactNode;
 }
 
@@ -49,16 +49,7 @@ interface ApiKeySectionProps<Settings extends RunSettings> {
  * back: the field stays empty and the status only says whether one is saved. Mounted per machine (`key`), so
  * another machine starts from an empty field.
  */
-function ApiKeySection<Settings extends RunSettings>({
-    endpointId,
-    title,
-    words,
-    status: read,
-    configure: write,
-    extraRows,
-    runRows = true,
-    children
-}: ApiKeySectionProps<Settings>) {
+function ApiKeySection<Settings>({ endpointId, title, words, status: read, configure: write, settingsRows, children }: ApiKeySectionProps<Settings>) {
     const { t } = useTranslation('settings');
     const [apiKey, setApiKey] = useState('');
     const [status, setStatus] = useState<KeyStatus<Settings> | null>(null);
@@ -80,9 +71,9 @@ function ApiKeySection<Settings extends RunSettings>({
                     setStatus(value);
                 }
             },
-            () => {
+            (cause: unknown) => {
                 if (active) {
-                    setError(t(`${words}.unavailable`));
+                    setError(messageOf(cause));
                 }
             }
         );
@@ -90,7 +81,7 @@ function ApiKeySection<Settings extends RunSettings>({
         return () => {
             active = false;
         };
-    }, [endpointId, read, words, t]);
+    }, [endpointId, read]);
 
     const configure = async (payload: KeyPayload<Settings>): Promise<void> => {
         const link = transportFor(endpointId);
@@ -114,7 +105,7 @@ function ApiKeySection<Settings extends RunSettings>({
     };
 
     // Settings alone change no model, so the provider list stays as it is.
-    const change = async (settings: KeyPayload<Settings>['settings']): Promise<void> => {
+    const change = async (settings: Partial<Settings>): Promise<void> => {
         const link = transportFor(endpointId);
 
         if (!link) {
@@ -174,12 +165,7 @@ function ApiKeySection<Settings extends RunSettings>({
                 }
             />
             {children}
-            {settings !== undefined && (
-                <>
-                    {runRows && <RunRows settings={settings} words={words} change={(next) => void change(next)} />}
-                    {extraRows?.(settings, (next) => void change(next))}
-                </>
-            )}
+            {settings !== undefined && settingsRows(settings, (next) => void change(next))}
             {error !== '' && (
                 <p role="alert" className="px-3 pb-3 break-words text-status-error">
                     {error}
@@ -189,49 +175,45 @@ function ApiKeySection<Settings extends RunSettings>({
     );
 }
 
-function RunRows({
-    settings,
-    words,
-    change
-}: {
-    settings: RunSettings;
-    words: ApiKeySectionProps<RunSettings>['words'];
-    change(next: Partial<RunSettings>): void;
-}) {
+function RunRows({ settings, change }: { settings: NanoGptSettings; change(next: Partial<NanoGptSettings>): void }) {
     const { t } = useTranslation('settings');
 
     return (
         <>
             <SettingsRow
-                label={t(`${words}.continue.label`)}
-                description={t(`${words}.continue.description`)}
+                label={t('providers.nanogpt.continue.label')}
+                description={t('providers.nanogpt.continue.description')}
                 control={
-                    <Switch checked={settings.autoContinue} onCheckedChange={(autoContinue) => change({ autoContinue })} label={t(`${words}.continue.label`)} />
+                    <Switch
+                        checked={settings.autoContinue}
+                        onCheckedChange={(autoContinue) => change({ autoContinue })}
+                        label={t('providers.nanogpt.continue.label')}
+                    />
                 }
             />
             <SettingsRow
-                label={t(`${words}.rounds.label`)}
-                description={t(`${words}.rounds.description`)}
+                label={t('providers.nanogpt.rounds.label')}
+                description={t('providers.nanogpt.rounds.description')}
                 control={
                     <CountField
                         value={settings.roundsPerRun}
-                        min={5}
-                        max={200}
-                        label={t(`${words}.rounds.label`)}
+                        min={NANOGPT_ROUNDS_RANGE.min}
+                        max={NANOGPT_ROUNDS_RANGE.max}
+                        label={t('providers.nanogpt.rounds.label')}
                         disabled={false}
                         onCommit={(roundsPerRun) => change({ roundsPerRun })}
                     />
                 }
             />
             <SettingsRow
-                label={t(`${words}.runs.label`)}
-                description={t(`${words}.runs.description`)}
+                label={t('providers.nanogpt.runs.label')}
+                description={t('providers.nanogpt.runs.description')}
                 control={
                     <CountField
                         value={settings.runs}
-                        min={1}
-                        max={20}
-                        label={t(`${words}.runs.label`)}
+                        min={NANOGPT_RUNS_RANGE.min}
+                        max={NANOGPT_RUNS_RANGE.max}
+                        label={t('providers.nanogpt.runs.label')}
                         disabled={!settings.autoContinue}
                         onCommit={(runs) => change({ runs })}
                     />
@@ -258,9 +240,19 @@ function configureClaudeApi(link: Transport, payload: KeyPayload<ClaudeApiSettin
 }
 
 export function NanoGptSection({ endpointId }: { endpointId: string }) {
-    return <ApiKeySection endpointId={endpointId} title="NanoGPT" words="providers.nanogpt" status={nanoGptStatus} configure={configureNanoGpt} />;
+    return (
+        <ApiKeySection
+            endpointId={endpointId}
+            title="NanoGPT"
+            words="providers.nanogpt"
+            status={nanoGptStatus}
+            configure={configureNanoGpt}
+            settingsRows={(settings, change) => <RunRows settings={settings} change={change} />}
+        />
+    );
 }
 
+/* No run rows, though its settings carry them: Claude Code cuts its own runs, so the rounds a plain API counts mean nothing here. */
 export function ClaudeApiSection({ endpointId }: { endpointId: string }) {
     const { t } = useTranslation('settings');
     const row = useProvidersStore((s) => s.byScope[endpointId]);
@@ -273,8 +265,7 @@ export function ClaudeApiSection({ endpointId }: { endpointId: string }) {
             words="providers.claudeApi"
             status={claudeApiStatus}
             configure={configureClaudeApi}
-            runRows={false}
-            extraRows={(settings, change) => (
+            settingsRows={(settings, change) => (
                 <>
                     <SettingsRow
                         label={t('providers.claudeApi.window.label')}
@@ -294,8 +285,8 @@ export function ClaudeApiSection({ endpointId }: { endpointId: string }) {
                         control={
                             <CountField
                                 value={settings.maxOutputTokens}
-                                min={1024}
-                                max={128000}
+                                min={MAX_OUTPUT_TOKENS_RANGE.min}
+                                max={MAX_OUTPUT_TOKENS_RANGE.max}
                                 label={t('providers.claudeApi.tokens.label')}
                                 disabled={false}
                                 onCommit={(maxOutputTokens) => change({ maxOutputTokens })}

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { workingTreeFiles } from './working-tree-files.ts';
 
 /*
- * A module is a workspace plus the first folder under its `src` (or the file, for a file directly in it). The
- * untangle branch took the cycles between modules to zero, type-only imports included, and this keeps them there.
+ * A module is a workspace plus the first folder under its `src` (or the file, for a file directly in it). No cycle
+ * between modules may exist, type-only imports included.
  */
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SKIPPED = /\.test\.tsx?$|\.d\.ts$|\/testing\/|test-helpers|\.stories\./;
@@ -18,24 +19,24 @@ export interface Workspace {
     readonly exports?: Readonly<Record<string, string>>;
 }
 
-export interface ImportSite {
+interface ImportSite {
     readonly file: string;
     readonly line: number;
     readonly specifier: string;
 }
 
-export interface Hop {
+interface Hop {
     readonly from: string;
     readonly to: string;
     readonly site: ImportSite;
 }
 
-export interface ModuleCycle {
+interface ModuleCycle {
     readonly modules: string[];
     readonly hops: Hop[];
 }
 
-export function isCheckedSource(path: string): boolean {
+function isCheckedSource(path: string): boolean {
     return /\.tsx?$/.test(path) && !SKIPPED.test(path);
 }
 
@@ -132,7 +133,7 @@ export function moduleEdges(sources: ReadonlyMap<string, string>, workspaces: re
             }
         }
 
-        return normalized.endsWith('.js') ? resolveFile(normalized.slice(0, -3)) : undefined;
+        return undefined;
     };
 
     const resolveImport = (file: string, specifier: string): string | undefined => {
@@ -140,8 +141,8 @@ export function moduleEdges(sources: ReadonlyMap<string, string>, workspaces: re
             return resolveFile(posix.join(posix.dirname(file), specifier));
         }
 
-        // A built-in extension's `@/` and the client's `@extensions/` are left out: the client reaches its built-ins
-        // through one door (`extensions/built-in.ts`) and they read the client back, by design.
+        // The client's `@extensions/` resolves to nothing here: it reaches its built-ins through one door
+        // (`extensions/built-in.ts`).
         if (specifier.startsWith('@/')) {
             return resolveFile(posix.join(workspaceOf(file)?.directory ?? '', 'src', specifier.slice(2)));
         }
@@ -299,31 +300,12 @@ export function describeCycles(cycles: readonly ModuleCycle[]): string {
     return [`${cycles.length} module ${cycles.length === 1 ? 'cycle' : 'cycles'}:`, ...blocks].join('\n\n');
 }
 
-function trackedFiles(): string[] {
-    const listed = Bun.spawnSync(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.ts', '*.tsx', '*package.json'], {
-        cwd: ROOT
-    });
-
-    if (listed.exitCode !== 0) {
-        throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-    }
-
-    return [...new Set(listed.stdout.toString().split('\0'))].filter((path) => path !== '');
-}
-
 if (import.meta.main) {
     const sources = new Map<string, string>();
     const workspaces: Workspace[] = [];
 
-    for (const path of trackedFiles()) {
-        let text: string;
-
-        try {
-            text = readFileSync(join(ROOT, path), 'utf8');
-        } catch {
-            // Deleted in the working tree but still in the index.
-            continue;
-        }
+    for (const path of workingTreeFiles(ROOT, '*.ts', '*.tsx', '*package.json')) {
+        const text = readFileSync(join(ROOT, path), 'utf8');
 
         if (posix.basename(path) !== 'package.json') {
             sources.set(path, text);

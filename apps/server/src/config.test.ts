@@ -76,6 +76,12 @@ describe('parseServerArgs', () => {
         expect(() => parseServerArgs(['--lan-port', 'door'], {})).toThrow('Invalid --lan-port');
     });
 
+    test('the listener for external clients listens twenty ports above the daemon, and lets the system pick where the door took that port', () => {
+        expect(parseServerArgs([], {}).externalPort).toBe(4230);
+        expect(parseServerArgs(['--lan-port', '4230'], {})).toMatchObject({ lanPort: 4230, externalPort: 0 });
+        expect(() => parseServerArgs(['--lan-port', '4230', '--external-port', '4230'], {})).toThrow('Invalid --external-port: 4230');
+    });
+
     test('no broker flag leaves it to the machine, and the flag or the environment forces one', () => {
         expect(parseServerArgs([], {})).toMatchObject({ broker: null, brokerAdvertise: null });
         // An unset compose variable arrives as an empty string, which says nothing either.

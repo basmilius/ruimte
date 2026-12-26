@@ -56,7 +56,7 @@ export const DEFAULT_STYLE: DrawingStyle = {
     noteColor: 'yellow'
 };
 
-export const HISTORY_LIMIT = 100;
+const HISTORY_LIMIT = 100;
 
 /* Where a duplicate lands, and how far an arrow key moves a selection. */
 export const DUPLICATE_OFFSET = 16;
@@ -95,7 +95,7 @@ export interface DrawingState extends CameraSlice, SavedFileSetters<DrawingDocum
     select(ids: string[], additive?: boolean): void;
     selectAll(): void;
     clearSelection(): void;
-    /* A box only ever adds, since dragging one across what is selected must not clear it. */
+    /* `additive` is shift: the box then only adds, since dragging one across what is selected must not clear it. */
     selectInRect(rect: Rect, additive?: boolean): void;
 
     setTool(tool: DrawingTool): void;
@@ -128,10 +128,6 @@ export interface DrawingState extends CameraSlice, SavedFileSetters<DrawingDocum
 
     /* What the incoming document replaces, keeping the camera, the tool and what still exists. */
     applyDocument(document: DrawingDocument): void;
-}
-
-export function boundsOf(elements: readonly DrawingElement[]): Rect | null {
-    return boundsOfElements(elements);
 }
 
 function remember(state: DrawingState): Pick<DrawingState, 'past' | 'future'> {
@@ -193,8 +189,8 @@ export function withStyle(element: DrawingElement, patch: Partial<DrawingStyle>)
 export function createDrawingStore(): StoreApi<DrawingState> {
     return createStore<DrawingState>((set, get) => ({
         ...createCameraSlice<DrawingState>(set, get, {
-            boundsOfAll: (state) => boundsOf(state.elements),
-            boundsOfSelection: (state) => boundsOf(state.elements.filter((element) => state.selection.includes(element.id)))
+            boundsOfAll: (state) => boundsOfElements(state.elements),
+            boundsOfSelection: (state) => boundsOfElements(state.elements.filter((element) => state.selection.includes(element.id)))
         }),
 
         viewId: null,
@@ -339,15 +335,24 @@ export function createDrawingStore(): StoreApi<DrawingState> {
         updateText(id, text) {
             const state = get();
             const element = state.elements.find((candidate) => candidate.id === id);
-            if (!element || !isWritten(element) || element.text === text) {
+            if (!element || !isWritten(element)) {
                 return;
             }
             // An empty text takes itself off the drawing; an empty note is still a sheet of paper.
             const gone = text.trim() === '' && element.kind === 'text';
+            if (element.text === text && !gone) {
+                return;
+            }
             const elements = gone
                 ? state.elements.filter((candidate) => candidate.id !== id)
                 : state.elements.map((candidate) => (candidate.id === id ? { ...candidate, text } : candidate));
-            set({ selection: gone ? [] : state.selection, ...changed(state, elements) });
+            // A text is placed empty, so its first words belong to the step that placed it, or an undo would leave it there unseen.
+            const placed = element.kind === 'text' && element.text === '' && state.past.at(-1)?.every((candidate) => candidate.id !== id) === true;
+            set({
+                selection: gone ? [] : state.selection,
+                ...changed(state, elements, !placed),
+                ...(placed && gone ? { past: state.past.slice(0, -1) } : {})
+            });
         },
 
         beginErase() {

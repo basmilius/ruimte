@@ -24,15 +24,18 @@ import { ClientSinks } from '../client-sinks.ts';
 import { PairedWriteRaced, PairedWriteStuck, recoverPaired, writePaired, type PairedFile } from '../projects/paired-write.ts';
 import {
     PROJECT_FILE,
-    parseVersioned,
-    readJsonDocument,
+    inPersonalOrder,
+    rawOf,
+    readSides,
     restOf,
-    tooNewMessage,
+    sidePathsIn,
+    takeMovedFiles,
+    versionedParser,
     watchOutsideEdits,
     writeGitignoreIfMissing,
-    type JsonDocumentParse,
     closeLoaded,
-    type JsonDocumentRead
+    type JsonDocumentRead,
+    type TwoSidedFile
 } from '../projects/project-files.ts';
 import type { ProjectWriteIO } from '../projects/project-write.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
@@ -71,32 +74,18 @@ const SHARED_KEYS = ['version', 'connections'];
 
 const PRIVATE_KEYS = ['version', 'rev', 'connections', 'order'];
 
-function sharedPathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, DATABASES_FILE);
-}
-
-function privatePathIn(folder: string): string {
-    return join(folder, PROJECT_DIR, PRIVATE_DIR, DATABASES_FILE);
-}
-
 function pendingPathIn(folder: string): string {
     return join(folder, PROJECT_DIR, PRIVATE_DIR, PENDING_FILE);
 }
 
-function parseWith<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }) {
-    return (text: string): JsonDocumentParse<T> => {
-        const versioned = parseVersioned(text, DATABASES_VERSION);
-        if (versioned.kind !== 'value') {
-            return versioned;
-        }
-        const parsed = schema.safeParse(versioned.value);
-        return parsed.success ? { kind: 'ok', document: parsed.data } : { kind: 'unreadable' };
-    };
-}
-
-const parseShared = parseWith<DatabasesSharedFile>(DatabasesSharedFileSchema);
-
-const parsePrivate = parseWith<DatabasesPrivateFile>(DatabasesPrivateFileSchema);
+const DATABASE_SIDES: TwoSidedFile<DatabasesSharedFile, DatabasesPrivateFile> = {
+    file: DATABASES_FILE,
+    noun: 'connections file',
+    version: DATABASES_VERSION,
+    parseShared: versionedParser<DatabasesSharedFile>(DatabasesSharedFileSchema, DATABASES_VERSION),
+    parsePrivate: versionedParser<DatabasesPrivateFile>(DatabasesPrivateFileSchema, DATABASES_VERSION),
+    refusal: (message) => new DatabaseConnectionError('connections-invalid', message)
+};
 
 /* The top level indented and every connection on a line of its own, so adding one is one line in a diff. */
 function serialize(file: Record<string, unknown>): string {
@@ -115,10 +104,6 @@ function serialize(file: Record<string, unknown>): string {
 
 function connectionsOf(entries: readonly DatabaseFileEntry[]): DatabaseConnectionEntry[] {
     return entries.flatMap((entry) => ('connection' in entry ? [entry.connection] : []));
-}
-
-function rawOf(entries: readonly DatabaseFileEntry[]): unknown[] {
-    return entries.flatMap((entry) => ('raw' in entry ? [entry.raw] : []));
 }
 
 /*
@@ -239,14 +224,15 @@ export class DatabaseConnectionStore {
             };
             const sharedText = serialize(sharedFile);
             const privateText = serialize(privateFile);
+            const paths = sidePathsIn(state.folder, DATABASES_FILE);
             const files: PairedFile[] = [];
             // A project that never shared a connection gets no file for git to see.
             const writesShared = sharedText !== state.sharedText && (state.sharedText !== '' || sharedFile.connections.length > 0);
             if (writesShared) {
-                files.push({ path: sharedPathIn(state.folder), before: state.sharedText || null, after: sharedText });
+                files.push({ path: paths.shared, before: state.sharedText || null, after: sharedText });
             }
             // Last, since it carries the rev: a recovery that finds it written knows the whole save landed.
-            files.push({ path: privatePathIn(state.folder), before: state.privateText || null, after: privateText });
+            files.push({ path: paths.own, before: state.privateText || null, after: privateText });
             await writeGitignoreIfMissing(join(state.folder, PROJECT_DIR, PROJECT_FILE));
             try {
                 await writePaired(pendingPathIn(state.folder), files, this.io);
@@ -283,7 +269,7 @@ export class DatabaseConnectionStore {
 
     private async recover(folder: string): Promise<void> {
         try {
-            await recoverPaired(pendingPathIn(folder), { root: folder, paths: [sharedPathIn(folder), privatePathIn(folder)] }, this.io);
+            await recoverPaired(pendingPathIn(folder), { root: folder, paths: Object.values(sidePathsIn(folder, DATABASES_FILE)) }, this.io);
         } catch (e) {
             if (e instanceof PairedWriteStuck) {
                 throw new DatabaseConnectionError('connections-invalid', e.message);
@@ -312,7 +298,7 @@ export class DatabaseConnectionStore {
             return known;
         }
         await this.recover(folder);
-        const state = await readState(folder, true);
+        const state = await readState(folder, 'unless-conflicted');
         this.loaded.set(projectId, state);
         this.watch(projectId, state);
         return state;
@@ -320,24 +306,13 @@ export class DatabaseConnectionStore {
 
     /* Takes in a write the watcher has not reported yet. A file that does not parse is left for its next event. */
     private async takeOutsideEdits(projectId: string, state: LoadedConnections): Promise<'none' | 'taken' | 'unreadable'> {
-        const [shared, own] = await readBothFiles(state.folder, false);
+        const [shared, own] = await readSides(state.folder, DATABASE_SIDES, { setAside: false });
         if (shared.kind === 'unreadable' || own.kind === 'unreadable') {
             return 'unreadable';
         }
-        const sharedMoved = textOf(shared) !== state.sharedText;
-        const privateMoved = textOf(own) !== state.privateText;
-        if (!sharedMoved && !privateMoved) {
+        if (!takeMovedFiles(state, shared, own, takeShared, takePrivate)) {
             return 'none';
         }
-        const rev = state.rev;
-        if (sharedMoved) {
-            takeShared(state, shared);
-        }
-        if (privateMoved) {
-            takePrivate(state, own);
-        }
-        // A pull changes only the shared file, and a save against the rev from before it would write over it.
-        state.rev = Math.max(state.rev, rev + 1);
         this.emitChanged(projectId, documentOf(state));
         return 'taken';
     }
@@ -378,7 +353,9 @@ function emptyState(folder: string): LoadedConnections {
  * prompt, and held to what the MCP route counts: a file with no connections, or one from a newer Ruimte, shows no tool.
  */
 export function hasDatabaseConnections(folder: string): boolean {
-    return holdsConnections(sharedPathIn(folder), DatabasesSharedFileSchema) || holdsConnections(privatePathIn(folder), DatabasesPrivateFileSchema);
+    const paths = sidePathsIn(folder, DATABASES_FILE);
+
+    return holdsConnections(paths.shared, DatabasesSharedFileSchema) || holdsConnections(paths.own, DatabasesPrivateFileSchema);
 }
 
 function holdsConnections(path: string, schema: typeof DatabasesSharedFileSchema | typeof DatabasesPrivateFileSchema): boolean {
@@ -399,32 +376,16 @@ function holdsConnections(path: string, schema: typeof DatabasesSharedFileSchema
     }
 }
 
-/* A file from a newer Ruimte is refused and left as it is, never set aside: a later release reads it. */
-async function readConnectionsFile<T>(path: string, parse: (text: string) => JsonDocumentParse<T>, setAside: boolean): Promise<JsonDocumentRead<T>> {
-    const read = await readJsonDocument(path, parse, { setAside });
-    if (read.kind === 'too-new') {
-        throw new DatabaseConnectionError('connections-invalid', tooNewMessage('connections file', read.version, DATABASES_VERSION));
-    }
-    if (read.kind === 'corrupt') {
-        console.warn(`Set aside a database connections file that would not parse: ${read.setAside}`);
-    }
-    return read;
-}
-
-function readBothFiles(folder: string, setAside: boolean): Promise<[JsonDocumentRead<DatabasesSharedFile>, JsonDocumentRead<DatabasesPrivateFile>]> {
-    return Promise.all([readConnectionsFile(sharedPathIn(folder), parseShared, setAside), readConnectionsFile(privatePathIn(folder), parsePrivate, setAside)]);
-}
-
-async function readState(folder: string, setAside: boolean): Promise<LoadedConnections> {
+async function readState(folder: string, setAside: false | 'unless-conflicted'): Promise<LoadedConnections> {
     const state = emptyState(folder);
-    const [shared, own] = await readBothFiles(folder, setAside);
+    const [shared, own] = await readSides(folder, DATABASE_SIDES, { setAside });
+    // Taken for empty, it would tell an agent that the project has no connections.
+    if (shared.kind === 'unreadable' || own.kind === 'unreadable') {
+        throw new DatabaseConnectionError('connections-invalid', 'The connections of this project could not be read: a connections file does not parse');
+    }
     takeShared(state, shared);
     takePrivate(state, own);
     return state;
-}
-
-function textOf<T>(read: JsonDocumentRead<T>): string {
-    return read.kind === 'ok' ? read.text : '';
 }
 
 function takeShared(state: LoadedConnections, read: JsonDocumentRead<DatabasesSharedFile>): void {
@@ -456,24 +417,15 @@ function takePrivate(state: LoadedConnections, read: JsonDocumentRead<DatabasesP
 
 /* The connections of both files in the order of the panel; one the order does not name goes after, shared first. */
 function documentOf(state: LoadedConnections): DatabaseConnections {
-    const seen = new Set<string>();
     const all = [
         ...connectionsOf(state.shared).map((connection) => ({ ...connection, shared: true })),
         ...connectionsOf(state.own).map((connection) => ({ ...connection, shared: false }))
-    ].filter((connection) => {
-        if (seen.has(connection.id)) {
-            return false;
-        }
-        seen.add(connection.id);
-        return true;
-    });
-    const rank = new Map(state.order.map((id, index) => [id, index]));
-    const rankOf = (id: string): number => rank.get(id) ?? state.order.length;
-    // A stable sort, so the connections the order does not name keep their place among themselves.
-    return { rev: state.rev, connections: all.sort((a, b) => rankOf(a.id) - rankOf(b.id)) };
+    ];
+
+    return { rev: state.rev, connections: inPersonalOrder(all, state.order) };
 }
 
-export function problemIn(folder: string, connections: readonly DatabaseConnection[]): DatabaseConnectionError | null {
+function problemIn(folder: string, connections: readonly DatabaseConnection[]): DatabaseConnectionError | null {
     const ids = new Set<string>();
     for (const connection of connections) {
         if (ids.has(connection.id)) {

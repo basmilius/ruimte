@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { REQUEST_SCHEMAS, type RequestType, type VoicePreferences } from '@ruimte/contracts';
 import type { OpenAiCredentialStatus } from '@ruimte/desktop-bridge';
 import { act } from 'react';
+import { desktop } from '@/desktop/bridge';
 import { useSettings } from '@/state/settings';
+import { TransportError } from '@/transport-api/transport';
+import { useVoice } from '@/voice/state';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { buttonWithText, everything, installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
 import { voicePreferencesForStart } from './machine-preferences';
@@ -27,12 +30,15 @@ async function choose(label: string, option: string): Promise<void> {
     await clickOn([...document.querySelectorAll('[role="option"]')].find((element) => element.textContent?.startsWith(option)) ?? null);
 }
 
-async function open(answers: readonly RequestType[] | null = null): Promise<void> {
+async function open(
+    answers: readonly RequestType[] | null = null,
+    readStored: () => { preferences: VoicePreferences | null } = () => ({ preferences: stored })
+): Promise<void> {
     machine = new FakeMachine();
     if (answers !== null) {
         machine.answersOnly(answers);
     }
-    machine.answer('voice.preferences', () => ({ preferences: stored }));
+    machine.answer('voice.preferences', readStored);
     machine.answer('voice.setPreferences', (payload) => {
         stored = payload;
         return { preferences: payload };
@@ -103,6 +109,28 @@ describe('Settings > Voice, language and voice of the machine', () => {
         expect(await voicePreferencesForStart()).toEqual({ language: 'ja', voice: 'cedar', speechEagerness: 'low' });
     });
 
+    test('nothing can be picked before the machine said what it stores, and a failed read is asked again', async () => {
+        stored = { language: 'ja', voice: 'cedar' };
+        let reachable = false;
+        await open(null, () => {
+            if (!reachable) {
+                throw new TransportError('timeout', 'The machine did not answer.');
+            }
+
+            return { preferences: stored };
+        });
+        await until(() => everything().includes('The machine did not answer.'));
+        expect(trigger('Conversation voice')!.hasAttribute('disabled')).toBe(true);
+        expect(trigger('Reply speed')!.hasAttribute('disabled')).toBe(true);
+
+        reachable = true;
+        await clickOn(buttonWithText('Try again'));
+        await until(() => trigger('Conversation language')?.textContent?.includes('日本語') === true);
+        await choose('Reply speed', 'Patient');
+        await until(() => machine.requests('voice.setPreferences').length === 1);
+        expect(machine.requests('voice.setPreferences')).toEqual([{ language: 'ja', voice: 'cedar', speechEagerness: 'low' }]);
+    });
+
     test('a machine from before the reply speed leaves only that to this app', async () => {
         stored = { language: 'ja', voice: 'cedar' };
         await open();
@@ -137,5 +165,29 @@ describe('Settings > Voice, the API key', () => {
         await clickOn(trigger('Remove API key'));
 
         expect(removals).toBe(1);
+    });
+
+    test('a saved key replaces the failure to read the one before it', async () => {
+        await open();
+        await page.unmount();
+        installDesktop({
+            machine: machineBridge('local'),
+            openAi: {
+                ...desktop()!.openAi!,
+                credentialStatus: async () => {
+                    throw new Error('The key could not be read.');
+                }
+            }
+        });
+        useVoice.setState({ credential: null });
+        page = mount();
+        await page.render(<VoicePane />);
+        await until(() => everything().includes('The key could not be read.'));
+
+        await typeInto(document.querySelector<HTMLInputElement>('#openai-api-key')!, 'sk-test');
+        await clickOn(buttonWithText('Save'));
+
+        await until(() => everything().includes('Configured'));
+        expect(everything()).not.toContain('The key could not be read.');
     });
 });

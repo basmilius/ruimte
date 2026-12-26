@@ -68,7 +68,6 @@ export interface Machine {
  * The stores are the window's own (`defaultWorkspaceStores`); a workspace only brings the clients.
  */
 export interface Workspace {
-    /* Replaced rather than patched when the row learns its daemon's id, so React sees the move. */
     connection: Connection;
 }
 
@@ -225,8 +224,7 @@ function activeMachine(): Machine {
  */
 function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: ProjectSummary) => void): Connection {
     const transport = machineOn(endpoint).transport;
-    /* Asked again on every save. A row that learns its daemon's id renames the connection under the same clients. */
-    const endpointId = (): string => connection.endpointId;
+    const endpointId = (): string => endpoint.id;
     // Asked for rather than held: the machine's clients go when its row is forgotten, while this connection stays.
     const machine = (): Machine => machineOn(endpointById(connection.endpointId) ?? endpoint);
     const selfId = (): string => endpointById(connection.endpointId)?.daemonId ?? connection.endpointId;
@@ -426,7 +424,11 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
             dropClients(connection);
             return;
         }
-        if (windowWorkspace()?.connection !== connection) {
+        const shown = windowWorkspace()?.connection;
+        if (shown && shown !== connection && shown.endpointId === connection.endpointId && !disposed.has(shown)) {
+            // An earlier open on the same machine took the window meanwhile, so the rows are that project's.
+            dropClients(connection);
+        } else if (shown !== connection) {
             disposeConnection(connection);
         }
         throw e;
@@ -449,6 +451,13 @@ export async function leaveWorkspace(): Promise<void> {
     disposeConnection(workspace.connection);
 }
 
+/* False for a window without a project, and for one that still shows the project it left. */
+export function workspaceIsLive(): boolean {
+    const workspace = windowWorkspace();
+
+    return workspace !== null && !disposed.has(workspace.connection);
+}
+
 /* The start screen, with nothing of the workspace left: no clients, no hold, empty stores, and no project this window keeps from another. */
 export function showStart(): void {
     const workspace = windowWorkspace();
@@ -456,7 +465,7 @@ export function showStart(): void {
         disposeConnection(workspace.connection);
     }
     stores.document.getState().load(null, null);
-    panelsPort.load(null, undefined);
+    panelsPort.load(undefined);
     stores.project.getState().setCurrent(null, 0, null);
     stores.project.getState().setSwitching(false);
     useWindow.getState().show({ kind: 'start' });
@@ -507,8 +516,6 @@ function workspaceClient<T extends object>(pick: (connection: Connection) => T):
     });
 }
 
-export const sessionClient = forwarding(() => activeMachine().sessions);
-export const chatClient = forwarding(() => activeMachine().chats);
 export const projectClient = workspaceClient((connection) => connection.projects);
 export const drawingClient = workspaceClient((connection) => connection.drawings);
 export const diagramClient = workspaceClient((connection) => connection.diagrams);
@@ -529,7 +536,7 @@ export function deviceClientFor(endpointId: string): DeviceClient | null {
     return machineFor(endpointId)?.devices ?? null;
 }
 
-/* A machine this client no longer knows under that id (forgotten, or a row that moved onto its daemon id) keeps no clients. */
+/* A machine whose row is gone keeps no clients. */
 function prune(): void {
     const known = new Set(useEndpoints.getState().endpoints.map((endpoint) => endpoint.id));
     for (const endpointId of [...machines.keys()]) {
@@ -547,48 +554,11 @@ export function dropMachine(endpointId: string): void {
     machine?.dispose();
 }
 
-function moveKey<V>(map: WeakMap<Connection, V>, from: Connection, to: Connection): void {
-    const value = map.get(from);
-    if (value !== undefined) {
-        map.delete(from);
-        map.set(to, value);
-    }
-}
-
-/*
- * A row that learned the id of its daemon is the same machine under another name. The transport and
- * the link stayed put, so the workspace keeps its clients and only its name for the machine moves.
- */
-function followRekey(): void {
-    const workspace = windowWorkspace();
-    if (!workspace || endpointById(workspace.connection.endpointId)) {
-        return;
-    }
-    const { connection } = workspace;
-    const activeId = useEndpoints.getState().activeId;
-    if (machineTransport(activeId) !== connection.transport) {
-        return;
-    }
-    // The clients ask the old object for its name, so it moves first; the copy keeps its getters and is what React sees change.
-    connection.endpointId = activeId;
-    const renamed = Object.create(Object.getPrototypeOf(connection) as object, Object.getOwnPropertyDescriptors(connection)) as Connection;
-    moveKey(connectionHolds, connection, renamed);
-    moveKey(connectionMirrors, connection, renamed);
-    stores.project.setState({ currentEndpointId: activeId });
-    useWindow.getState().show({ kind: 'workspace', workspace: { connection: renamed } });
-    // The shell knows the project by the machine's name for it, which just moved.
-    const projectId = stores.project.getState().current?.projectId;
-    if (projectId) {
-        void claimWindow({ endpointId: activeId, projectId });
-    }
-}
-
 /* The active machine's clients exist from the first frame. The attention, the plans and the sessions of that machine hang on them. */
 export function startConnections(): () => void {
     activeMachine();
     const offEndpoints = useEndpoints.subscribe((state, before) => {
         if (state.endpoints !== before.endpoints) {
-            followRekey();
             prune();
         }
         if (state.activeId !== before.activeId) {

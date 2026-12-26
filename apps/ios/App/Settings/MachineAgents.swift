@@ -5,7 +5,7 @@ import SwiftUI
 
 /// A switch of the machine that `endpoint.setIdentity` takes beside the name and icon. The case is the field's name, and
 /// reading it through `keyPath` keeps a renamed field from building.
-enum EndpointSwitch: String {
+enum EndpointSwitch: String, CaseIterable {
     case resumeAtReset, agentsDeleteAnyView, reachOpenProjects, visualReplies
 
     var keyPath: KeyPath<EndpointInfo, Bool?> {
@@ -56,15 +56,23 @@ enum EndpointSwitch: String {
         guard !state.busy else { return }
         await state.read(loaded: !agents.isEmpty) { stillTheLatest in
             let providers = try await AgentCatalog.load(client)
-            let accounts = try? await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
-            let endpoint = try? await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            var accounts = snapshot
+            var endpoint: EndpointInfo?
+            var failure: (any Error)?
+            do {
+                accounts = try await client.request(.accountsList).decoded(as: AccountsSnapshot.self)
+            } catch { failure = error }
+            do {
+                endpoint = try await client.request(.endpointInfo).decoded(as: EndpointInfo.self)
+            } catch { failure = failure ?? error }
             let computer = try? await client.request(.computerStatus)
             try stillTheLatest()
             self.providers = providers
             snapshot = accounts
             agents = Self.agents(providers: providers, accounts: accounts)
-            self.endpoint = endpoint
+            if let endpoint { self.endpoint = endpoint }
             self.computer = computer?["present"] == .bool(true) ? computer : nil
+            if let failure { throw failure }
         }
     }
 
@@ -132,8 +140,8 @@ enum EndpointSwitch: String {
     }
 }
 
-/// The installed CLIs of a machine, each opening its accounts, then the defaults of the chats this phone starts and
-/// Computer Use. Accounts are only read here.
+/// The installed CLIs of a machine, each opening its accounts, then the defaults of the chats this phone starts, and
+/// the switches and Computer Use of the machine itself. Accounts are only read here.
 struct MachineAgentsPage: View {
     let session: SharedMachineSession
     @State private var model: MachineAgentsModel
@@ -150,7 +158,7 @@ struct MachineAgentsPage: View {
             if !model.state.loading || !model.agents.isEmpty {
                 installed
                 defaults
-                computerUse
+                onThisMachine
             }
         }
         .navigationTitle("Agents")
@@ -211,27 +219,6 @@ struct MachineAgentsPage: View {
             ForEach(model.agents.filter { $0.chat && !$0.models.isEmpty }) { agent in
                 modelPicker(agent)
             }
-            if model.endpoint?.resumeAtReset != nil {
-                Toggle("Chats resume after a limit", isOn: endpointBinding(.resumeAtReset))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.agentsDeleteAnyView != nil {
-                Toggle("Agents may delete any view or node", isOn: endpointBinding(.agentsDeleteAnyView))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.reachOpenProjects != nil {
-                Toggle("Agents may reach all open projects", isOn: endpointBinding(.reachOpenProjects))
-                    .disabled(model.state.busy)
-            }
-            if model.endpoint?.visualReplies != nil {
-                Toggle(isOn: endpointBinding(.visualReplies)) {
-                    Text("Visual replies")
-                    Text(
-                        "Agents may show a chart, table or mockup above a reply. Off, they answer in text. Existing visuals stay."
-                    )
-                }
-                .disabled(model.state.busy)
-            }
         } header: {
             MobileSectionTitle("Defaults")
         } footer: {
@@ -265,19 +252,52 @@ struct MachineAgentsPage: View {
             set: { value in Task { await model.set(setting, value) } })
     }
 
-    @ViewBuilder private var computerUse: some View {
-        if let computer = model.computer {
+    private var hasSwitches: Bool {
+        EndpointSwitch.allCases.contains { model.endpoint?[keyPath: $0.keyPath] != nil }
+    }
+
+    @ViewBuilder private var onThisMachine: some View {
+        if hasSwitches || model.computer != nil {
             Section {
-                LabeledContent {
-                    Text(computerState(computer))
-                } label: {
-                    Label(String(localized: "Computer Use"), lucideIcon: "mouse-pointer-2")
+                switches
+                if let computer = model.computer {
+                    LabeledContent {
+                        Text(computerState(computer))
+                    } label: {
+                        Label(String(localized: "Computer Use"), lucideIcon: "mouse-pointer-2")
+                    }
                 }
             } header: {
                 MobileSectionTitle("On this machine")
             } footer: {
-                Text("Turn on Computer Use and let an agent into an app on the machine itself.")
+                if model.computer != nil {
+                    Text("Turn on Computer Use and let an agent into an app on the machine itself.")
+                }
             }
+        }
+    }
+
+    @ViewBuilder private var switches: some View {
+        if model.endpoint?.resumeAtReset != nil {
+            Toggle("Chats resume after a limit", isOn: endpointBinding(.resumeAtReset))
+                .disabled(model.state.busy)
+        }
+        if model.endpoint?.agentsDeleteAnyView != nil {
+            Toggle("Agents may delete any view or node", isOn: endpointBinding(.agentsDeleteAnyView))
+                .disabled(model.state.busy)
+        }
+        if model.endpoint?.reachOpenProjects != nil {
+            Toggle("Agents may reach all open projects", isOn: endpointBinding(.reachOpenProjects))
+                .disabled(model.state.busy)
+        }
+        if model.endpoint?.visualReplies != nil {
+            Toggle(isOn: endpointBinding(.visualReplies)) {
+                Text("Visual replies")
+                Text(
+                    "Agents may show a chart, table or mockup above a reply. Off, they answer in text. Existing visuals stay."
+                )
+            }
+            .disabled(model.state.busy)
         }
     }
 

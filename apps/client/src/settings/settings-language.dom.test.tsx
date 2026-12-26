@@ -4,19 +4,22 @@ import { act } from 'react';
 import { forgetMemoizedWords } from '@/compiler-runtime';
 import { chooseLanguage } from '@/i18n/index';
 import { startSharedStorage } from '@/shared-storage';
+import type { LanguageChoice } from '@/state/languages';
 import { SETTINGS_STORAGE_KEY, useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
+import { fakeStorageTarget } from '../../testing/storage-target';
 
 const MAIN = emptyCanvas();
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-let language: string;
+let language: LanguageChoice;
 let documentLanguage: string;
 
 function dialogText(): string {
@@ -64,12 +67,8 @@ describe('Settings navigation and language', () => {
     });
 
     test('follows a language another window picked', async () => {
-        const listeners = new Set<(event: StorageEvent) => void>();
-        const otherWindows = {
-            addEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.add(listener),
-            removeEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.delete(listener)
-        };
-        const stop = startSharedStorage(otherWindows as unknown as Window);
+        const otherWindows = fakeStorageTarget();
+        const stop = startSharedStorage(otherWindows.target);
         await act(async () => useUi.getState().setSettings({ open: true, section: 'general' }));
         await until(() => dialogText().includes('Keyboard'));
 
@@ -77,7 +76,7 @@ describe('Settings navigation and language', () => {
             await act(async () => {
                 const stored = JSON.parse(localStorage.getItem(SETTINGS_STORAGE_KEY) ?? '{}') as Record<string, unknown>;
                 localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ ...stored, language: 'nl' }));
-                listeners.forEach((listener) => listener({ key: SETTINGS_STORAGE_KEY } as StorageEvent));
+                otherWindows.write(SETTINGS_STORAGE_KEY);
             });
             await until(() => dialogText().includes('Toetsenbord'));
             expect(dialogText()).not.toContain('Appearance');
@@ -90,10 +89,7 @@ describe('Settings navigation and language', () => {
         await act(async () => useUi.getState().setSettings({ open: true, section: 'general' }));
         await until(() => document.querySelector('[data-settings-row="general.language"]') !== null);
         const field = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
-        await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'zoom out');
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(field, 'zoom out');
         const result = [...document.querySelectorAll('[role="dialog"] li button')].find((button) => button.textContent?.includes('Zoom out'));
         await clickOn(result ?? null);
         await until(() => [...document.querySelectorAll('[data-settings-row]')].some((row) => row.textContent?.includes('Zoom out')));

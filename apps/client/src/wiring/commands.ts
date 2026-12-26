@@ -102,6 +102,6 @@ export function installCommands(): void {
     registerMenuExtras(...AGENT_MENU_EXTRAS, ...CANVAS_MENU_EXTRAS, ...CHAT_MENU_EXTRAS, ...LAUNCH_MENU_EXTRAS, ...VIEW_MENU_EXTRAS);
     registerGenerated(...AGENT_GENERATED, ...CANVAS_GENERATED, ...CHAT_GENERATED, ...LAUNCH_GENERATED, ...VIEW_GENERATED);
     registerBehaviors(WINDOW_BEHAVIORS);
-    // Offered on the start screen too, as main did; what they run loads on first use.
+    // Offered on the start screen too; what they run loads on first use.
     registerBehaviors(MEASURE_BEHAVIORS);
 }

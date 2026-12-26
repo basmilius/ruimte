@@ -6,7 +6,6 @@ export const PLANS_ACTIONS = {
     'plan.list': {
         title: 'List plans',
         description: 'Lists every plan of an AI Chat, oldest first.',
-        agentDescription: 'Lists every plan of this chat, oldest first.',
         effect: 'read',
         domain: 'plans',
         actors: PERSON_VOICE_AND_AGENT,
@@ -16,7 +15,6 @@ export const PLANS_ACTIONS = {
     'plan.read': {
         title: 'Read a plan',
         description: 'Reads the newest plan of an AI Chat, or the one named, with every item and its id.',
-        agentDescription: 'Prints the newest plan of this chat as text, with every id in brackets; after a compaction this is how you find the ids again.',
         effect: 'read',
         domain: 'plans',
         actors: PERSON_VOICE_AND_AGENT,
@@ -46,7 +44,6 @@ export const PLANS_ACTIONS = {
         title: 'Set plan steps',
         description:
             'Sets the state of one or more steps of a plan, such as done when the user ticks it off. A step only the user checks, or one the agent checks until the user unlocks it, is refused.',
-        agentDescription: 'Sets the state of one or more steps in one rev; with next the step you move on to becomes active in the same rev.',
         effect: 'shared',
         domain: 'plans',
         actors: PERSON_VOICE_AND_AGENT,
@@ -64,7 +61,6 @@ export const PLANS_ACTIONS = {
     'plan.addNote': {
         title: 'Note a plan step',
         description: 'Writes the note of a step; an empty text clears it.',
-        agentDescription: 'Writes the note of a step, also one a person set; an empty text clears it.',
         effect: 'shared',
         domain: 'plans',
         actors: PERSON_VOICE_AND_AGENT,

@@ -13,7 +13,7 @@ export interface KeyPair {
 
 export function generateKeyPair(): KeyPair {
     const pair = generateKeyPairSync('ed25519');
-    const jwk = pair.publicKey.export({ format: 'jwk' }) as { x?: string };
+    const jwk = pair.publicKey.export({ format: 'jwk' });
     return {
         publicKey: jwk.x ?? '',
         privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()

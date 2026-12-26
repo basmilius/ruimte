@@ -7,7 +7,7 @@ pathIgnorePatterns = ["**/*.integration.test.ts", "**/*.dom.test.tsx", "**/*.col
 # without every test file initializing it first. The dedupe preload goes first and by path,
 # since the root has no copy of the library under the isolated install.
 # No React Compiler here: a unit test renders once, to static markup, where its memoizing cannot
-# show, and Babel in every isolated test file made the run many times slower. The DOM run
+# show, and compiling every component with Babel would only slow the run. The DOM run
 # (`dom.bunfig.toml`) tests the compiled client.
 # Neither run has the client's action registry or the workspace's wiring from the start: a test that needs
 # them imports `apps/client/testing/client-actions.ts` or calls `installWorkspaceRegistries`, as the workspace's chunk does.

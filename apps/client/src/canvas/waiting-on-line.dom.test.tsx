@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
-import type { ChatInfo, ProjectCanvasView, Task } from '@ruimte/contracts';
+import type { ChatInfo, ProjectCanvasView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { useTasks } from '@/state/tasks';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
+import { taskOf } from '../../testing/task';
 
 const MAIN: ProjectCanvasView = {
     kind: 'canvas',
@@ -19,19 +21,7 @@ const MAIN: ProjectCanvasView = {
     layouts: []
 };
 
-const TASK: Task = {
-    id: 'task-changelog',
-    projectId: 'project',
-    parentId: 'lead',
-    childId: 'helper',
-    title: 'Draft the changelog',
-    prompt: 'Draft the changelog',
-    status: 'open',
-    result: null,
-    createdAt: 1,
-    settledAt: null,
-    wake: 'pending'
-};
+const TASK = taskOf('task-changelog', { title: 'Draft the changelog' });
 
 const SHELL = { id: 'b1', kind: 'shell' as const, description: 'Run the tests', command: 'bun test', startedAt: 1 };
 const MONITOR = { id: 'b2', kind: 'monitor' as const, description: 'Watch CI', command: null, startedAt: 2 };
@@ -44,7 +34,7 @@ function header(): string {
 
 /* A chat between turns as its machine reports it, with what the test adds. */
 async function setChat(id: string, patch: Partial<ChatInfo> = {}): Promise<void> {
-    const key = `${useEndpoints.getState().activeId}:${id}`;
+    const key = endpointKey(useEndpoints.getState().activeId, id);
 
     await act(async () => {
         useChats.setState((state) => ({

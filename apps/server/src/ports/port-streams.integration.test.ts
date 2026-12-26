@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createServer, type Server, type Socket } from 'node:net';
 import { PORT_CHUNK_BYTES, PORT_WINDOW_BYTES } from '@ruimte/contracts';
+import { waitFor } from '../sessions/test-helpers.ts';
 import { connectLoopback } from './port-connect.ts';
 import { PortStreams } from './port-streams.ts';
 import { fakeClient, FakeTimers, testAccess } from './port-test-helpers.ts';
@@ -28,12 +29,6 @@ function streamsFor(): PortStreams {
     return new PortStreams({ allowed: access.allowed, deniedPorts: access.deniedPorts, connect: connectLoopback, timers: new FakeTimers() });
 }
 
-async function until(done: () => boolean): Promise<void> {
-    for (let i = 0; i < 2000 && !done(); i += 1) {
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-}
-
 describe('a stream through the real connector', () => {
     test('writes to a service on 127.0.0.1 and hears its answer, then its end', async () => {
         const port = await listen('127.0.0.1', (socket) => {
@@ -46,7 +41,7 @@ describe('a stream through the real connector', () => {
 
         expect(await streams.write(client, 'stream-01', 0, Buffer.from('hello'))).toEqual({ flushed: 5 });
 
-        await until(() => client.frames.some((frame) => 'event' in frame && frame.event === 'port.end'));
+        await waitFor(() => client.frames.some((frame) => 'event' in frame && frame.event === 'port.end'), 'the end of the stream');
 
         const text = client.frames
             .flatMap((frame) =>
@@ -65,7 +60,7 @@ describe('a stream through the real connector', () => {
 
         await expect(streams.open(client, 'stream-01', port, '127.0.0.1')).rejects.toMatchObject({ code: 'port-unreachable' });
         await streams.open(client, 'stream-02', port, '::1');
-        await until(() => client.frames.some((frame) => 'event' in frame && frame.event === 'port.end'));
+        await waitFor(() => client.frames.some((frame) => 'event' in frame && frame.event === 'port.end'), 'the end of the stream');
 
         expect(client.frames.some((frame) => 'event' in frame && frame.event === 'port.data')).toBe(true);
     });

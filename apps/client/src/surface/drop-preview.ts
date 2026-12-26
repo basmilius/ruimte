@@ -1,8 +1,9 @@
 import { sameDropPreview, type DropPreviewShape } from '@adecore/ui';
+import { createListeners } from '@/listeners';
 
 /*
  * The one preview of where a dragged view would land, for the whole grid. A cell says where the
- * pointer is and the preview, drawn once above the parked pages (`shell/DropPreview.tsx`), moves to it.
+ * pointer is and the preview, drawn once above the parked pages (`surface/DropPreview.tsx`), moves to it.
  * There is one pointer, so there is one drag and one preview: module state, like `dragging()`.
  */
 interface DropPreviewState {
@@ -23,13 +24,13 @@ const HIDDEN: DropPreviewState = { shape: null, shown: false, morph: false };
 
 let state: DropPreviewState = HIDDEN;
 let pending: ReturnType<typeof setTimeout> | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
+
+export const subscribeDropPreview = listeners.subscribe;
 
 function set(next: DropPreviewState): void {
     state = next;
-    for (const listener of [...listeners]) {
-        listener();
-    }
+    listeners.notify();
 }
 
 function cancelHide(): void {
@@ -37,13 +38,6 @@ function cancelHide(): void {
         clearTimeout(pending);
         pending = null;
     }
-}
-
-export function subscribeDropPreview(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-        listeners.delete(listener);
-    };
 }
 
 export function dropPreview(): DropPreviewState {

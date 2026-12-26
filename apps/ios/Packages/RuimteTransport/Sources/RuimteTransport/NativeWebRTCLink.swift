@@ -15,7 +15,7 @@ import RuimtePulsar
     private let events: LinkEvents
     private let connectionID: String
     private let startedAt = ProcessInfo.processInfo.systemUptime
-    private let scheduler: any TransportScheduling
+    private let scheduler = TaskTransportScheduler()
     private var signaling: SignalingRace?
     private var signalingRoute: SignalingRoute?
     private var peer: RTCPeerConnection?
@@ -48,7 +48,6 @@ import RuimtePulsar
     public init(
         signaling: MachineSignaling, iceServers: [JSONValue], relayOnly: Bool = false, onCellular: Bool = false,
         access: (() async throws -> JSONValue)? = nil,
-        scheduler: any TransportScheduling = TaskTransportScheduler(),
         events: LinkEvents, lanFailed: @escaping () -> Void = {}
     ) throws {
         machineID = signaling.machineID
@@ -59,7 +58,6 @@ import RuimtePulsar
         self.relayOnly = relayOnly
         self.access = access
         self.events = events
-        self.scheduler = scheduler
         connectionID = try Base64URL.randomToken(bytes: 16)
         super.init()
         incoming = DirectFrameInbox(

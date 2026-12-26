@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
+import { act } from 'react';
+import { useDevices } from '@/clients/devices/state';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { answerDevices, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { buttonWithText, dialogTitled, menuItem } from '../../testing/dom-helpers';
+import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
 const TARGET = { backendId: 'simctl', platform: 'ios', deviceId: FAKE_SIMULATOR.deviceId };
 
 let machine: FakeMachine;
@@ -13,16 +16,8 @@ let devices: FakeDevices;
 let workspace: FakeWorkspace;
 let page: Mounted;
 
-function menuRow(label: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent?.trim() === label) ?? null;
-}
-
 function eraseDialog(): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog.textContent?.includes('Erase iPhone 18 Pro?')) ?? null;
-}
-
-function dialogButton(label: string): HTMLElement | null {
-    return [...(eraseDialog()?.querySelectorAll<HTMLElement>('button') ?? [])].find((button) => button.textContent?.trim() === label) ?? null;
+    return dialogTitled('Erase iPhone 18 Pro?');
 }
 
 function lifecycle(): string[] {
@@ -53,8 +48,8 @@ afterEach(async () => {
 describe('restarting and erasing a device', () => {
     test('restarts a device by shutting it down and starting it again', async () => {
         await openMore();
-        await until(() => menuRow('Restart') !== null);
-        await clickOn(menuRow('Restart'));
+        await until(() => menuItem('Restart') !== null);
+        await clickOn(menuItem('Restart'));
         await until(() => lifecycle().length === 2);
 
         expect(lifecycle()).toEqual(['device.shutdown', 'device.boot']);
@@ -62,18 +57,29 @@ describe('restarting and erasing a device', () => {
 
     test('asks before it erases, then shuts the device down, erases it and starts it again', async () => {
         await openMore();
-        await until(() => menuRow('Erase…') !== null);
-        await clickOn(menuRow('Erase…'));
+        await until(() => menuItem('Erase…') !== null);
+        await clickOn(menuItem('Erase…'));
         await until(() => eraseDialog() !== null);
 
         expect(eraseDialog()!.textContent).toContain('Deletes every app, its data and the settings on iPhone 18 Pro');
         expect(lifecycle()).toEqual([]);
 
-        await clickOn(dialogButton('Erase'));
+        await clickOn(buttonWithText('Erase', eraseDialog()!));
         await until(() => lifecycle().length === 3);
 
         expect(lifecycle()).toEqual(['device.shutdown', 'erase', 'device.boot']);
         expect(machine.requests('device.action')).toEqual([{ ...TARGET, action: 'erase' }] as never);
         await until(() => eraseDialog() === null);
+    });
+
+    test('says why nothing is erased when this client no longer knows the machine', async () => {
+        await act(async () => useDevices.getState().askErase({ endpointId: 'gone', device: FAKE_SIMULATOR }));
+        await until(() => eraseDialog() !== null);
+
+        await clickOn(buttonWithText('Erase', eraseDialog()!));
+        await until(() => eraseDialog()?.textContent?.includes('This machine is not known here') === true);
+
+        expect(lifecycle()).toEqual([]);
+        await act(async () => useDevices.getState().askErase(null));
     });
 });

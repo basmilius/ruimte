@@ -3,45 +3,16 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import type { ProjectCanvasView, ProjectContent, ProjectDocument, ProjectSummaryEvent, ServerFrame } from '@ruimte/contracts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
+import type { ProjectCanvasView, ProjectContent, ProjectDocument, ProjectSummaryEvent } from '@ruimte/contracts';
+import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener, type OpenConnection } from '../connection.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { InlineChatHost } from '../projects/inline-chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import type { ClientChannel } from '../wire.ts';
 import { projectArea } from './project.ts';
-import { askOnce } from './test-helpers.ts';
-
-class FakeChannel implements ClientChannel {
-    readonly frames: ServerFrame[] = [];
-    private readonly closeListeners: Array<() => void> = [];
-
-    send(data: string): number {
-        this.frames.push(JSON.parse(data) as ServerFrame);
-        return data.length;
-    }
-
-    bufferedAmount(): number {
-        return 0;
-    }
-
-    close(): void {}
-
-    onClose(listener: () => void): void {
-        this.closeListeners.push(listener);
-    }
-
-    drop(): void {
-        for (const listener of this.closeListeners) {
-            listener();
-        }
-    }
-
-    onDrain(): void {}
-}
+import { askOnce, OWNER } from './test-helpers.ts';
 
 /* A machine where no inline chat is started or ended, so a test that never asks for one fails when it does. */
 const NO_INLINE_CHATS: InlineChatHost = {
@@ -74,7 +45,7 @@ function twoClients(inline: InlineChatHost = NO_INLINE_CHATS) {
     const socket = new FakeChannel();
     const direct = new FakeChannel();
     return {
-        a: { channel: socket, connection: open(socket, { reachability: 'loopback', sessionId: null }) },
+        a: { channel: socket, connection: open(socket, OWNER) },
         b: { channel: direct, connection: open(direct, { reachability: 'lan', sessionId: 'paired-1' }) }
     };
 }
@@ -212,23 +183,28 @@ describe('an inline chat', () => {
     });
 });
 
+/* Holds every open of a project back until the answer is called. */
+function holdOpen(): () => void {
+    const { promise: landed, resolve: land } = Promise.withResolvers<void>();
+    const openProject = store.openProject.bind(store);
+
+    store.openProject = async (payload) => {
+        await landed;
+        return openProject(payload);
+    };
+
+    return land;
+}
+
 describe('a client that goes while a project opens', () => {
     test('is not left holding the project once the open lands', async () => {
         const clients = twoClients();
         const opened = await request<{ summary: { projectId: string } }>(clients.b, 'project.open', { folder });
         const projectId = opened.summary.projectId;
-        let land = (): void => undefined;
-        const landed = new Promise<void>((resolve) => {
-            land = resolve;
-        });
-        const openProject = store.openProject.bind(store);
-        store.openProject = async (payload) => {
-            await landed;
-            return openProject(payload);
-        };
+        const land = holdOpen();
 
         const reply = request(clients.a, 'project.open', { projectId });
-        clients.a.channel.drop();
+        clients.a.channel.fireClose();
         land();
         await reply;
 
@@ -237,18 +213,10 @@ describe('a client that goes while a project opens', () => {
 
     test('leaves the project loaded for nobody', async () => {
         const clients = twoClients();
-        let land = (): void => undefined;
-        const landed = new Promise<void>((resolve) => {
-            land = resolve;
-        });
-        const openProject = store.openProject.bind(store);
-        store.openProject = async (payload) => {
-            await landed;
-            return openProject(payload);
-        };
+        const land = holdOpen();
 
         const reply = request(clients.a, 'project.open', { folder });
-        clients.a.channel.drop();
+        clients.a.channel.fireClose();
         land();
         await reply;
 

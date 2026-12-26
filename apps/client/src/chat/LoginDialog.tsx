@@ -19,7 +19,7 @@ function closeLogin(): void {
 }
 
 export function LoginDialog() {
-    const request = loginDialog.useRequest((request) => request);
+    const request = loginDialog.useRequest();
 
     return (
         <CliTerminalDialog request={request} keyOf={(shown) => `${shown.endpointId}:${shown.accountId}`} close={closeLogin}>

@@ -66,7 +66,7 @@ for (const [entry, target, name] of [
 
 const table: string[][] = [];
 
-for (const rtt of values.rtt!.split(',')) {
+for (const rtt of values.rtt.split(',')) {
     const sitePort = await freePort();
     const seenPort = await freePort();
     const machine = Bun.spawn(['bun', join(here, 'machine.ts'), '--rtt', rtt, '--map', `${seenPort}:${sitePort}`], { stdout: 'pipe', stderr: 'inherit' });
@@ -85,8 +85,8 @@ for (const rtt of values.rtt!.split(',')) {
             MACHINE_URL: `ws://127.0.0.1:${port}`,
             RESULT_FILE: resultFile,
             HARNESS_DIR: out,
-            RUNS: values.runs!,
-            BIG_MB: values.mb!,
+            RUNS: values.runs,
+            BIG_MB: values.mb,
             SITE_PORT: String(sitePort),
             SEEN_PORT: String(seenPort)
         },

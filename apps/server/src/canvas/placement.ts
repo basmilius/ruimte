@@ -1,36 +1,15 @@
-import { ARRANGE_LAYOUTS } from '@ruimte/actions';
+import type { Rect } from '@adecore/utils/geometry';
 import {
-    arrangeRects,
     containerIds,
     GROUP_HEADER,
     GROUP_PADDING,
-    gridColumns,
     groupMemberIds,
     groupRect,
     PLACEMENT_GAP,
-    spreadRects,
+    rectBeside,
+    rectsWithin,
     type ProjectNode
 } from '@ruimte/contracts';
-
-export interface Rect {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-function overlaps(a: Rect, b: Rect): boolean {
-    return a.x < b.x + b.w + PLACEMENT_GAP && b.x < a.x + a.w + PLACEMENT_GAP && a.y < b.y + b.h + PLACEMENT_GAP && b.y < a.y + a.h + PLACEMENT_GAP;
-}
-
-/* Right of the anchor, top edges level, whatever is there already: the caller named the anchor. */
-export function placeBeside(anchor: Rect, size: { w: number; h: number }): Rect {
-    return {
-        x: Math.round(anchor.x + anchor.w + PLACEMENT_GAP),
-        y: Math.round(anchor.y),
-        ...size
-    };
-}
 
 /*
  * Where a node lands without an anchor that was asked for. Next to the caller it walks right past
@@ -39,13 +18,14 @@ export function placeBeside(anchor: Rect, size: { w: number; h: number }): Rect 
  */
 export function placeFree(existing: readonly Rect[], size: { w: number; h: number }, caller: Rect | null): Rect {
     if (caller) {
-        const spot = { ...placeBeside(caller, size) };
+        const spot = rectBeside(caller, size, 'right');
         for (;;) {
-            const blocking = existing.filter((rect) => overlaps(spot, rect));
+            const blocking = existing.filter((rect) => rectsWithin(spot, rect, PLACEMENT_GAP));
             if (blocking.length === 0) {
                 return spot;
             }
-            spot.x = Math.round(Math.max(...blocking.map((rect) => rect.x + rect.w)) + PLACEMENT_GAP);
+            // Up, since a fractional edge rounded down leaves the spot blocked by the same frame.
+            spot.x = Math.ceil(Math.max(...blocking.map((rect) => rect.x + rect.w)) + PLACEMENT_GAP);
         }
     }
     if (existing.length === 0) {
@@ -57,10 +37,6 @@ export function placeFree(existing: readonly Rect[], size: { w: number; h: numbe
         ...size
     };
 }
-
-// The layouts are the catalog's, since `node.arrange` takes one as input; the arithmetic lives in contracts for the client's group arrange.
-export { ARRANGE_LAYOUTS, arrangeRects, gridColumns, PLACEMENT_GAP, spreadRects };
-export type ArrangeLayout = (typeof ARRANGE_LAYOUTS)[number];
 
 /* What placing inside a group needs to know about it, so a frame that is not a node yet also fits. */
 type GroupFrame = Pick<ProjectNode, 'x' | 'y' | 'w' | 'h' | 'collapsed' | 'expandedHeight'>;
@@ -98,18 +74,19 @@ export function placeInGroup(group: GroupFrame, members: readonly Rect[], size: 
     const right = rect.x + rect.w - GROUP_PADDING;
     const spot = { x: left, y: Math.round(rect.y + GROUP_HEADER + GROUP_PADDING), ...size };
     for (;;) {
-        const blocking = members.filter((member) => overlaps(spot, member));
+        const blocking = members.filter((member) => rectsWithin(spot, member, PLACEMENT_GAP));
         if (blocking.length === 0) {
             break;
         }
-        const beside = Math.round(Math.max(...blocking.map((member) => member.x + member.w)) + PLACEMENT_GAP);
+        // Up, for the reason `placeFree` rounds up.
+        const beside = Math.ceil(Math.max(...blocking.map((member) => member.x + member.w)) + PLACEMENT_GAP);
         if (beside + size.w <= right) {
             spot.x = beside;
             continue;
         }
         // Past the right edge, so a row of its own under everything that was in the way; y only ever grows.
         spot.x = left;
-        spot.y = Math.round(Math.max(...blocking.map((member) => member.y + member.h)) + PLACEMENT_GAP);
+        spot.y = Math.ceil(Math.max(...blocking.map((member) => member.y + member.h)) + PLACEMENT_GAP);
     }
     return {
         rect: spot,

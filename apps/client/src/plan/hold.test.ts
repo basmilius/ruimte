@@ -1,35 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import { Hold, type Schedule } from '@/plan/hold';
-
-function manualClock() {
-    let now = 0;
-    const timers = new Map<number, { at: number; callback: () => void }>();
-    let nextId = 0;
-    const schedule: Schedule = (callback, ms) => {
-        const id = nextId++;
-        timers.set(id, { at: now + ms, callback });
-        return () => {
-            timers.delete(id);
-        };
-    };
-    const advance = (ms: number): void => {
-        now += ms;
-        for (const [id, timer] of [...timers].sort((a, b) => a[1].at - b[1].at)) {
-            if (timer.at <= now) {
-                timers.delete(id);
-                timer.callback();
-            }
-        }
-    };
-    return { schedule, advance, pending: () => timers.size };
-}
+import { Hold } from '@/plan/hold';
+import { ManualTimers } from '../../testing/manual-timers';
 
 const HOLD_MS = 1500;
 
 function setup() {
-    const clock = manualClock();
-    const hold = new Hold<string>(HOLD_MS, (a, b) => a === b, clock.schedule);
+    const clock = new ManualTimers();
     let changes = 0;
+
+    const hold = new Hold<string>(
+        HOLD_MS,
+        (a, b) => a === b,
+        (callback, ms) => {
+            const timer = clock.set(callback, ms);
+
+            return () => clock.clear(timer);
+        }
+    );
+
     hold.subscribe(() => changes++);
     return { clock, hold, changes: () => changes };
 }
@@ -39,9 +27,9 @@ describe('a held value', () => {
         const { clock, hold, changes } = setup();
         hold.set('fix');
         hold.set(null);
-        clock.advance(HOLD_MS - 1);
+        clock.tick(HOLD_MS - 1);
         expect(hold.get()).toBe('fix');
-        clock.advance(1);
+        clock.tick(1);
         expect(hold.get()).toBeNull();
         expect(changes()).toBe(2);
     });
@@ -50,22 +38,22 @@ describe('a held value', () => {
         const { clock, hold, changes } = setup();
         hold.set('fix');
         hold.set(null);
-        clock.advance(800);
+        clock.tick(800);
         hold.set('test');
         expect(hold.get()).toBe('test');
-        clock.advance(HOLD_MS * 2);
+        clock.tick(HOLD_MS * 2);
         expect(hold.get()).toBe('test');
         expect(changes()).toBe(2);
-        expect(clock.pending()).toBe(0);
+        expect(clock.size).toBe(0);
     });
 
     test('repeated absence does not push the release further out', () => {
         const { clock, hold } = setup();
         hold.set('fix');
         hold.set(null);
-        clock.advance(1000);
+        clock.tick(1000);
         hold.set(null);
-        clock.advance(500);
+        clock.tick(500);
         expect(hold.get()).toBeNull();
     });
 
@@ -80,7 +68,7 @@ describe('a held value', () => {
     test('nothing to hold schedules nothing', () => {
         const { clock, hold } = setup();
         hold.set(null);
-        expect(clock.pending()).toBe(0);
+        expect(clock.size).toBe(0);
     });
 
     test('dispose drops a pending release', () => {
@@ -88,8 +76,8 @@ describe('a held value', () => {
         hold.set('fix');
         hold.set(null);
         hold.dispose();
-        clock.advance(HOLD_MS);
+        clock.tick(HOLD_MS);
         expect(hold.get()).toBe('fix');
-        expect(clock.pending()).toBe(0);
+        expect(clock.size).toBe(0);
     });
 });

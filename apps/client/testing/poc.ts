@@ -9,7 +9,7 @@ import * as ui from '@/extensions/host/extension-ui';
  */
 export async function loadPoc(name: string): Promise<LoadedExtension> {
     const manifest: ExtensionManifest = { id: `poc.${name}`, name: `POC ${name}`, version: '0.1.0', api: 1, permissions: {} };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [] };
     const client = clientApiFor(extension);
 
     await mock.module('@ruimte/extension/client', () => client);

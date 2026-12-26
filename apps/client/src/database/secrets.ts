@@ -18,7 +18,7 @@ export function secretKeyOf(endpointId: string, projectId: string, connectionId:
 }
 
 /* The password a connection carries, or null for none: an empty field is no password. */
-export function passwordOf(connection: DatabaseConnection): string | null {
+function passwordOf(connection: DatabaseConnection): string | null {
     const password = connection.config.password;
     return typeof password === 'string' && password !== '' ? password : null;
 }
@@ -224,10 +224,6 @@ export function databaseSecretStore(bridge: DesktopBridge | null = desktop()): D
     return {
         read: (key) => secrets.read(key),
         write: (key, secret) => secrets.write(key, secret),
-        persistence: async () => {
-            // A shell from before it could say keeps them in the keychain wherever the system lets it.
-            const persistent = (await secrets.persistent?.()) ?? true;
-            return persistent ? 'kept' : 'app';
-        }
+        persistence: async () => ((await secrets.persistent()) ? 'kept' : 'app')
     };
 }

@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { EMPTY_DOCUMENT, launchViews, type LaunchView } from '@/launches/model';
 import { useEndpointId } from '@/state/current-endpoint';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { dropEndpoint, endpointKey, isOfEndpoint } from '@/state/keys';
+import { dropEndpoint, endpointKey } from '@/state/keys';
 import { hasLocalMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useTransport } from '@/workspace/context';
@@ -71,8 +71,7 @@ export const useLaunches = create<LaunchesState>((set, get) => ({
         set({ dialog });
     },
     forget(endpointId) {
-        const documents = Object.fromEntries(Object.entries(get().documents).filter(([key]) => !isOfEndpoint(key, endpointId)));
-        set({ documents, statuses: dropEndpoint(get().statuses, endpointId) });
+        set({ documents: dropEndpoint(get().documents, endpointId), statuses: dropEndpoint(get().statuses, endpointId) });
     }
 }));
 

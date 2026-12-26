@@ -17,28 +17,33 @@ enum GitPatch {
         var result: [GitPatchLine] = []
         var old = 0
         var new = 0
-        var seenHunk = false
-        for raw in diff.components(separatedBy: "\n") {
+        var inHunk = false
+        let body = diff.hasSuffix("\n") ? String(diff.dropLast()) : diff
+        for raw in body.components(separatedBy: "\n") {
             if raw.hasPrefix("@@") {
                 let numbers = raw.split(separator: " ").dropFirst().prefix(2).map {
                     Int($0.dropFirst().split(separator: ",").first ?? "") ?? 0
                 }
                 let start = numbers.count > 1 ? numbers[1] : 0
-                let gap = seenHunk ? max(0, start - new) : nil
+                let gap = inHunk ? max(0, start - new) : nil
                 old = numbers.first ?? 0
                 new = start
-                seenHunk = true
+                inHunk = true
                 result.append(GitPatchLine(kind: .hunk, text: raw, gap: gap))
-            } else if raw.hasPrefix("+++") || raw.hasPrefix("---") || raw.hasPrefix("diff ") || raw.hasPrefix("index ")
-            {
+            } else if raw.hasPrefix("diff ") || !inHunk {
+                // `---` and `+++` name the file only here; in a hunk they are changes to a line of `--` or `++`.
+                inHunk = false
                 result.append(GitPatchLine(kind: .meta, text: raw))
+            } else if raw.hasPrefix("\\") {
+                // "\ No newline at end of file" is git's note, not a line of the file.
+                continue
             } else if raw.hasPrefix("+") {
                 result.append(GitPatchLine(kind: .added, text: String(raw.dropFirst()), new: new))
                 new += 1
             } else if raw.hasPrefix("-") {
                 result.append(GitPatchLine(kind: .removed, text: String(raw.dropFirst()), old: old))
                 old += 1
-            } else if !raw.isEmpty || old > 0 {
+            } else {
                 result.append(GitPatchLine(kind: .context, text: String(raw.dropFirst()), old: old, new: new))
                 old += 1
                 new += 1
@@ -141,7 +146,7 @@ struct GitPatchView: View {
                 Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.muted)
                     .frame(width: Self.numberWidth, alignment: .trailing)
                 Text(line.text.isEmpty ? " " : line.text)
-                    .foregroundStyle(line.kind == .hunk ? MobileStyle.muted : MobileStyle.text)
+                    .foregroundStyle(MobileStyle.text)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: widest, maxWidth: .infinity, alignment: .leading)
             }
@@ -156,7 +161,6 @@ struct GitPatchView: View {
         switch kind {
         case .added: MobileStyle.positive.opacity(0.2)
         case .removed: MobileStyle.statusError.opacity(0.2)
-        case .hunk: MobileStyle.fill
         default: .clear
         }
     }

@@ -32,6 +32,23 @@ export interface AgentSources {
     endpointId: string;
 }
 
+/* What each source holds of one agent alone. */
+export interface AgentParts {
+    session: SessionsByKey[string] | undefined;
+    chat: ChatStatuses[string] | undefined;
+    snooze: Snoozes[string] | undefined;
+    endpointId: string;
+}
+
+export function sourcesOf(key: string, { session, chat, snooze, endpointId }: AgentParts): AgentSources {
+    return {
+        sessions: session === undefined ? {} : { [key]: session },
+        chats: chat === undefined ? {} : { [key]: chat },
+        snoozes: snooze === undefined ? {} : { [key]: snooze },
+        endpointId
+    };
+}
+
 /* A node, or a chat or terminal open as a view of its own, which carries only its id, kind and what it was started with. */
 export type AgentTarget = StatusOf & Partial<Pick<CanvasNode, 'provider' | 'account' | 'cwd'>>;
 

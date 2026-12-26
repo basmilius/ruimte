@@ -9,7 +9,8 @@ export interface TcpListener {
 }
 
 export interface ListenerProbe {
-    read(pids: number[], signal: AbortSignal, port?: number): Promise<TcpListener[]>;
+    /* Every listener on the machine, or on one port of it, whoever owns it. */
+    read(signal: AbortSignal, port?: number): Promise<TcpListener[]>;
 }
 
 // lsof's field output avoids process names, spaces and localized column headings.
@@ -82,10 +83,7 @@ export function parseListeners(output: string): TcpListener[] {
 }
 
 export class DarwinListenerProbe implements ListenerProbe {
-    async read(pids: number[], signal: AbortSignal, port?: number): Promise<TcpListener[]> {
-        if (pids.length === 0 || pids.length > 2048) {
-            throw new Error('Listener scan exceeds its process budget');
-        }
+    async read(signal: AbortSignal, port?: number): Promise<TcpListener[]> {
         const output = await new Promise<string>((resolve, reject) => {
             execFile(
                 '/usr/sbin/lsof',

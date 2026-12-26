@@ -121,9 +121,14 @@ export function cameraCenteredOn(rect: Rect, viewport: { w: number; h: number },
     return cameraOfView({ center: centerOf(rect), zoom }, viewport);
 }
 
-/* The camera the way it is stored: the world point in the middle of the viewport, so a cell of another size keeps that point in front. */
+/* The world point in the middle of the viewport. */
+export function centerWorld({ camera, viewport }: { camera: Camera; viewport: { w: number; h: number } }): Point {
+    return toWorld(camera, { x: viewport.w / 2, y: viewport.h / 2 });
+}
+
+/* The camera the way it is stored: by the world point in the middle, so a cell of another size keeps that point in front. */
 export function viewCameraOf(camera: Camera, viewport: { w: number; h: number }): ViewCamera | null {
-    return isMeasured(viewport) ? { center: toWorld(camera, { x: viewport.w / 2, y: viewport.h / 2 }), zoom: camera.zoom } : null;
+    return isMeasured(viewport) ? { center: centerWorld({ camera, viewport }), zoom: camera.zoom } : null;
 }
 
 export function cameraOfView(view: ViewCamera, viewport: { w: number; h: number }): Camera | null {

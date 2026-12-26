@@ -1,9 +1,10 @@
-import { Icon, Kbd, KEY_SHORTCUTS, Tooltip } from '@adecore/ui';
+import { Icon, Kbd, KEY_SHORTCUTS, messageOf } from '@adecore/ui';
 import { MessageSquare } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { externalMatching, groupByChat, openChatHit, resumeExternal, useChatSearch, useExternalSessions } from '@/palette/palette-chats';
 import type { PaletteContext, PaletteGroup, PaletteModeView } from '@/palette/palette-entries';
-import { ChatGroupLabel, ChatItem, ExternalLabel, type ChatRow } from '@/palette/PaletteChatResults';
+import { ChatGroupLabel, ChatItem, ExternalLabel, FooterFailures, type ChatRow } from '@/palette/PaletteChatResults';
+import { agentName } from '@/processes/format';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
@@ -15,13 +16,15 @@ export function usePaletteChats(context: PaletteContext, enabled: boolean): Pale
     const currentEndpointId = useProject((s) => s.currentEndpointId);
     const chatSearch = useChatSearch(enabled && open ? currentProjectId : null, enabled ? query : '');
     const externalAll = useExternalSessions(enabled && open ? currentProjectId : null);
+    const externalFailures =
+        externalAll.failure !== null ? [externalAll.failure] : externalAll.failed.map((failed) => `${agentName(failed.provider)}: ${failed.reason}`);
     const external = enabled ? externalMatching(externalAll.sessions, query) : [];
 
     const runChatRow = (row: ChatRow): void => {
         close();
         if (row.session !== undefined) {
             resumeExternal(row.session).catch((e: unknown) =>
-                useToasts.getState().show({ kind: 'error', title: t('palette.resumeFailed'), description: e instanceof Error ? e.message : undefined })
+                useToasts.getState().show({ kind: 'error', title: t('palette.resumeFailed'), description: messageOf(e) })
             );
             return;
         }
@@ -73,23 +76,14 @@ export function usePaletteChats(context: PaletteContext, enabled: boolean): Pale
                               })}
                         {chatSearch.cancelled && <span>{` · ${t('palette.chatSearchCancelled')}`}</span>}
                         {chatSearch.failed.length > 0 && (
-                            <>
-                                {' · '}
-                                <Tooltip
-                                    label={
-                                        <span className="flex flex-col gap-0.5">
-                                            {chatSearch.failed.map((failed) => (
-                                                <span
-                                                    key={failed.chatId}
-                                                >{`${failed.title === '' ? t('palette.untitledChat') : failed.title}: ${failed.reason}`}</span>
-                                            ))}
-                                        </span>
-                                    }
-                                >
-                                    <span className="text-status-error">{t('palette.chatSearchFailed', { count: chatSearch.failed.length })}</span>
-                                </Tooltip>
-                            </>
+                            <FooterFailures
+                                label={t('palette.chatSearchFailed', { count: chatSearch.failed.length })}
+                                reasons={chatSearch.failed.map(
+                                    (failed) => `${failed.title === '' ? t('palette.untitledChat') : failed.title}: ${failed.reason}`
+                                )}
+                            />
                         )}
+                        {externalFailures.length > 0 && <FooterFailures label={t('palette.externalFailed')} reasons={externalFailures} />}
                     </span>
                 )}
                 <span className="grow" />

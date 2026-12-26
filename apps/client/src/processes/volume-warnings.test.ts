@@ -4,6 +4,7 @@ import { receiveWarnings } from '@/processes/volume-warnings';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useProcessWarnings } from '@/state/processes';
 import { useToasts } from '@/state/toasts';
+import { memoryStorage } from '../../testing/memory-storage';
 
 const GB = 1024 ** 3;
 
@@ -23,11 +24,7 @@ function toasts() {
 
 beforeEach(() => {
     storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
-    const values = new Map<string, string>();
-    Object.defineProperty(globalThis, 'localStorage', {
-        configurable: true,
-        value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) }
-    });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memoryStorage() });
 });
 
 afterEach(() => {

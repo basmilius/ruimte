@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
-import { VOICE_TOOL_ACTIONS, voiceToolDefinitions } from '@ruimte/actions';
+import { ACTION_DOMAINS, VOICE_TOOL_ACTIONS, voiceToolsFor } from '@ruimte/actions';
 import type { ProjectDocument, ProjectNode } from '@ruimte/contracts';
 import { VOICE_ACTION_CALL } from '@/action-port/perform';
 import { defaultCanvases } from '@/state/canvas';
@@ -38,7 +38,7 @@ function canvasNode(id: string, title: string, kind: ProjectNode['kind'], x: num
 
 /* A strict tool call carries every field of its tool, null where the action has no use for it. */
 function toolArgs(tool: string, fields: Record<string, unknown>): string {
-    const definition = voiceToolDefinitions().find((candidate) => candidate.name === tool)!;
+    const definition = voiceToolsFor(ACTION_DOMAINS).find((candidate) => candidate.name === tool)!;
     const nulls = Object.fromEntries(Object.keys(definition.parameters.properties).map((field) => [field, null]));
     return JSON.stringify({ ...nulls, ...fields });
 }
@@ -68,8 +68,8 @@ afterEach(() => {
 
 describe('Voice domain tools', () => {
     test('every tool action has a client handler Voice may run', () => {
-        const handled = clientActions.catalog(VOICE_ACTION_CALL).map((entry) => entry.name);
-        expect([...VOICE_TOOL_ACTIONS.values()].flat().sort()).toEqual([...handled].sort());
+        const handled = clientActions.namesFor(VOICE_ACTION_CALL.actor.kind);
+        expect([...VOICE_TOOL_ACTIONS.values()].flat().sort()).toEqual(handled.sort());
     });
 
     test('refuses an action its tool does not reach', async () => {
@@ -85,6 +85,15 @@ describe('Voice domain tools', () => {
         expect(result.clearedChatKey).toBeUndefined();
         const cancelled = await executeVoiceTool('control_action', JSON.stringify({ action: 'cancel', confirmation_token: result.output.confirmation_token }));
         expect(cancelled.output.ok).toBe(false);
+    });
+
+    test('an undo the canvas moved on from is refused, and says why', async () => {
+        const added = await run('manage_canvas', { action: 'node.create', viewId: 'main', kind: 'note', title: 'Todo' });
+        expect(added.output).toMatchObject({ ok: true });
+        defaultCanvases.of('main').getState().addNode('terminal', { x: 900, y: 0 }, { title: 'CLI' });
+
+        await expect(added.action!.undo!()).rejects.toThrow('The canvas changed after this action');
+        expect(Object.values(defaultCanvases.of('main').getState().nodes)).toHaveLength(2);
     });
 
     test('reports unsupported terminal history for a resolved agent', async () => {

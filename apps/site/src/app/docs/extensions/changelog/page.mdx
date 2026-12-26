@@ -6,6 +6,16 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, answers that say when nothing happened (December 2026)
+
+- `canvas.link` answers `not-found` for a node that is not on that canvas, and `refused` for a node to itself or a line to or from a folded one. It used to answer ok without drawing a line. Two nodes that are linked already still answer ok.
+- `canvas.remove` answers `not-found` without asking the person when none of the nodes is on the canvas in front. Otherwise it counts and removes only the ones that are.
+- `database.connections` answers `unavailable` when the list could not be read. It used to answer an empty list, which now only means there are no connections.
+- Writing `undefined` through `useStorage` or `storage.set` clears the key on this computer, as it already did on the machine.
+- The test host answers `canvas.link` and `canvas.remove` the same way.
+- In the test host, finding or pressing something by its text takes an exact text or label first, and otherwise the first match. It used to take the last button with that text.
+- An extension that shows an error for every answer without `ok` can now show one for these calls. A test that presses one of several buttons with the same text may need a more exact text.
+
 ## 1, preview, an export menu, a progress toast and a saved file shown (December 2026)
 
 - The `exportMenu` slot is the export menu in the dock of an open drawing or diagram, below Ruimte's own exports. It gets the view as its `target`, and is left out while the view is empty.

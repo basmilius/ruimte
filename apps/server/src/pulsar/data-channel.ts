@@ -30,7 +30,6 @@ import type { ClientChannel } from '../wire.ts';
 
 /* What the adapter needs of a DataChannel. werift's is one; a test hands in a fake with the same few members. */
 export interface RawDataChannel {
-    readonly label: string;
     readonly readyState: 'connecting' | 'open' | 'closing' | 'closed';
     readonly bufferedAmount: number;
     bufferedAmountLowThreshold: number;
@@ -43,9 +42,6 @@ export interface RawDataChannel {
 
 export function fromWerift(channel: RTCDataChannel): RawDataChannel {
     return {
-        get label() {
-            return channel.label;
-        },
         get readyState() {
             return channel.readyState;
         },
@@ -80,7 +76,6 @@ export const AUTHENTICATED_FRAME_CHARS = 16 * 1024 * 1024;
 
 /* A DataChannel as a client's channel, with the frames it receives handed to whoever reads them right now. */
 export interface DirectChannel extends ClientChannel {
-    readonly label: string;
     readonly isOpen: boolean;
     /* Replaces whoever read frames before, with the largest frame the new reader accepts. */
     receiveWith(listener: (frame: string) => void, maxChars: number): void;
@@ -90,7 +85,6 @@ export interface DirectChannel extends ClientChannel {
     deflate(mode?: DirectCompression): void;
     /* Accepts stateless deflated inbound frames without deflating outbound frames (for older peers offering only `deflate-raw`). */
     acceptDeflated(): void;
-    readonly deflating: boolean;
     readonly compression: DirectCompression | null;
 }
 
@@ -127,7 +121,7 @@ export function streamWindowOf(frame: string): string | null {
  * that sends faster than this side inflates would otherwise fill memory without ever being refused.
  */
 export const INBOUND_BACKLOG_FRAMES = 4_096;
-export const INBOUND_BACKLOG_BYTES = 2 * DIRECT_DEFLATE_MAX_BYTES;
+const INBOUND_BACKLOG_BYTES = 2 * DIRECT_DEFLATE_MAX_BYTES;
 
 /* One raw DEFLATE stream for the life of a channel: frames after each other share its 32 KiB window. The channel asks for one batch at a time. */
 class ZlibStreamDeflater {
@@ -162,7 +156,7 @@ class ZlibStreamDeflater {
                         )
                     );
                 } catch (e) {
-                    reject(e instanceof Error ? e : new Error(String(e)));
+                    reject(e);
                 }
             });
         });
@@ -649,14 +643,8 @@ export function directChannel(
     });
 
     return {
-        get label() {
-            return raw.label;
-        },
         get isOpen() {
             return !closed && raw.readyState === 'open';
-        },
-        get deflating() {
-            return compression !== null;
         },
         get compression() {
             return compression;

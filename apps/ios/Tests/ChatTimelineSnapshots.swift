@@ -47,7 +47,8 @@ import UIKit
     }
 
     @Test(.enabled(if: folder != nil)) func mermaidFences() async throws {
-        let reply = "The connection goes through three steps:\n\n"
+        let reply =
+            "The connection goes through three steps:\n\n"
             + Self.diagrams.map { "```mermaid\n\($0)\n```" }.joined(separator: "\n\nAnd then:\n\n")
         let keys = Self.diagrams.map { MermaidLayout.Key(source: $0, font: MermaidFont(size: 15)) }
         for dark in [false, true] {
@@ -58,18 +59,8 @@ import UIKit
         }
     }
 
-    private static func compiled(
-        _ id: String, _ type: String, _ props: [String: JSONValue] = [:], _ children: [JSONValue] = []
-    ) -> JSONValue {
-        .object([
-            "id": .string(id), "type": .string(type), "props": .object(props), "expressions": .object([:]),
-            "bindings": .object([:]), "children": .array(children), "complete": .bool(true),
-            "start": .number(0), "end": .number(1), "fallback": .string(""),
-        ])
-    }
-
     private static func text(_ id: String, _ words: String) -> JSONValue {
-        compiled(id, "$text", ["text": .string(words)])
+        UiWire.node(id, "$text", ["text": .string(words)])
     }
 
     private static func block(_ id: String, _ nodes: [JSONValue]) -> JSONValue {
@@ -84,55 +75,71 @@ import UIKit
         block(
             "release",
             [
-                compiled(
+                UiWire.node(
                     "s", "Summary", ["tone": .string("success"), "badge": .string("3 of 4 checks passed")],
                     [text("s1", "Release 0.24 is ready to tag")]),
-                compiled(
+                UiWire.node(
                     "c", "Callout", ["tone": .string("warning"), "title": .string("One check is flaky")],
                     [text("c1", "The Linux shard timed out once on the packaged daemon.")]),
-                compiled(
+                UiWire.node(
                     "steps", "Steps", [:],
                     [
-                        compiled("st1", "Step", ["state": .string("done"), "detail": .string("2m 10s")], [text("t1", "Typecheck")]),
-                        compiled("st2", "Step", ["state": .string("running")], [text("t2", "Unit tests on two shards")]),
-                        compiled("st3", "Step", ["state": .string("pending")], [text("t3", "Packaged daemon")]),
+                        UiWire.node(
+                            "st1", "Step", ["state": .string("done"), "detail": .string("2m 10s")],
+                            [text("t1", "Typecheck")]),
+                        UiWire.node(
+                            "st2", "Step", ["state": .string("running")], [text("t2", "Unit tests on two shards")]),
+                        UiWire.node("st3", "Step", ["state": .string("pending")], [text("t3", "Packaged daemon")]),
                     ]),
-                compiled(
+                UiWire.node(
                     "choices", "Choices", [:],
                     [
-                        compiled("ch1", "Choice", ["primary": .bool(true), "context": .string("Tag v0.24.0 now")], [text("l1", "Tag the release")]),
-                        compiled("ch2", "Choice", ["context": .string("Run the shard again first")], [text("l2", "Wait")]),
+                        UiWire.node(
+                            "ch1", "Choice", ["primary": .bool(true), "context": .string("Tag v0.24.0 now")],
+                            [text("l1", "Tag the release")]),
+                        UiWire.node(
+                            "ch2", "Choice", ["context": .string("Run the shard again first")], [text("l2", "Wait")]),
                     ]),
             ]),
         block(
             "numbers",
             [
-                compiled(
+                UiWire.node(
                     "stats", "Stats", [:],
                     [
-                        compiled("a", "Stat", ["label": .string("Tests"), "value": .number(4812), "previous": .number(4700)]),
-                        compiled("b", "Stat", ["label": .string("Duration"), "value": .number(312), "unit": .string("s")]),
+                        UiWire.node(
+                            "a", "Stat", ["label": .string("Tests"), "value": .number(4812), "previous": .number(4700)]),
+                        UiWire.node(
+                            "b", "Stat", ["label": .string("Duration"), "value": .number(312), "unit": .string("s")]),
                     ]),
-                compiled(
+                UiWire.node(
                     "timeline", "Timeline", [:],
                     [
-                        compiled("e1", "Event", ["at": .string("2026-10-26T09:12:00Z"), "tone": .string("info"), "detail": .string("main")], [text("e1t", "Pushed")]),
-                        compiled("e2", "Event", ["at": .string("2026-10-26T09:30:00Z"), "tone": .string("success")], [text("e2t", "CI green")]),
+                        UiWire.node(
+                            "e1", "Event",
+                            [
+                                "at": .string("2026-10-26T09:12:00Z"), "tone": .string("info"),
+                                "detail": .string("main"),
+                            ], [text("e1t", "Pushed")]),
+                        UiWire.node(
+                            "e2", "Event", ["at": .string("2026-10-26T09:30:00Z"), "tone": .string("success")],
+                            [text("e2t", "CI green")]),
                     ]),
-                compiled(
+                UiWire.node(
                     "sections", "Sections", [:],
                     [
-                        compiled(
+                        UiWire.node(
                             "sec", "Section", ["title": .string("What changed")],
                             [
                                 text("sx", "Two fixes and one feature."),
-                                compiled(
+                                UiWire.node(
                                     "list", "EntityList", [:],
                                     [
-                                        compiled("en1", "Entry", ["label": .string("Commits")], [text("en1t", "14")]),
-                                        compiled("en2", "Entry", ["label": .string("Authors")], [text("en2t", "2")]),
+                                        UiWire.node(
+                                            "en1", "Entry", ["label": .string("Commits")], [text("en1t", "14")]),
+                                        UiWire.node("en2", "Entry", ["label": .string("Authors")], [text("en2t", "2")]),
                                     ]),
-                            ]),
+                            ])
                     ]),
             ]),
     ]
@@ -158,7 +165,8 @@ import UIKit
                 .padding(.horizontal, 20)
                 .environment(\.uiBandBleed, 20)
             }
-            try await Self.render(view, name: "ui-blocks-\(dark ? "dark" : "light")", dark: dark, size: CGSize(width: 402, height: 1400))
+            try await Self.render(
+                view, name: "ui-blocks-\(dark ? "dark" : "light")", dark: dark, size: CGSize(width: 402, height: 1400))
         }
     }
 
@@ -166,28 +174,15 @@ import UIKit
         _ view: some View, name: String, dark: Bool, size: CGSize = CGSize(width: 402, height: 874),
         until ready: () -> Bool = { true }
     ) async throws {
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
-        window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = dark ? .dark : .light
-        window.rootViewController = UIHostingController(
-            rootView: view.background(MobileStyle.surface).tint(MobileStyle.accent))
-        window.isHidden = false
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let host = UIHostingController(rootView: view.background(MobileStyle.surface).tint(MobileStyle.accent))
+        host.overrideUserInterfaceStyle = dark ? .dark : .light
+        let window = UIWindow.showing(host, size: size)
+        defer { window.close() }
         for _ in 0..<100 where !ready() {
             try await Task.sleep(for: .milliseconds(50))
         }
         // The web views of the drawings load their pages once the layout settled.
         try await Task.sleep(for: .milliseconds(1_200))
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
+        try window.save(to: Self.folder, name: name)
     }
 }

@@ -13,12 +13,13 @@ import { askDaemonWork, handVoiceKey, homeHolderElsewhere, proveDaemon, stopDaem
 const SECRET = 'the-local-secret';
 
 interface Asked {
+    method: string;
     path: string;
     authorization: string | null;
 }
 
-/* Whatever holds the port: it answers the proof as `prove` says and the work to anyone who asks. */
-function holder(prove: (nonce: string) => Promise<string | null>) {
+/* Whatever holds the port: it answers the proof as `prove` says and the rest as `answer` does, else the work to anyone who asks. */
+function holder(prove: (nonce: string) => Promise<string | null>, answer?: (path: string) => Response) {
     const asked: Asked[] = [];
     const handed: string[] = [];
     const daemon: DaemonPort = {
@@ -27,11 +28,14 @@ function holder(prove: (nonce: string) => Promise<string | null>) {
         nonce: () => 'a-fresh-nonce-for-every-ask',
         fetch: async (url, init) => {
             const path = new URL(url).pathname;
-            asked.push({ path, authorization: new Headers(init.headers).get('authorization') });
+            asked.push({ method: init.method ?? 'GET', path, authorization: new Headers(init.headers).get('authorization') });
             if (path === MACHINE_PROOF_PATH) {
                 const { nonce } = MachineProofRequestSchema.parse(JSON.parse(String(init.body)));
                 const proof = await prove(nonce);
                 return proof === null ? new Response('Not found', { status: 404 }) : Response.json({ proof });
+            }
+            if (answer !== undefined) {
+                return answer(path);
             }
             if (path === MACHINE_WORK_PATH) {
                 return Response.json({ terminals: 1, agents: 2 });
@@ -86,55 +90,39 @@ describe('proveDaemon', () => {
 });
 
 describe('stopDaemonGently', () => {
-    const provenPort = (answer: (path: string) => Response): { daemon: DaemonPort; asked: string[] } => {
-        const asked: string[] = [];
-        const daemon: DaemonPort = {
-            port: 4210,
-            readSecret: async () => SECRET,
-            nonce: () => 'a-fresh-nonce-for-every-ask',
-            fetch: async (url, init) => {
-                const path = new URL(url).pathname;
-                if (path === MACHINE_PROOF_PATH) {
-                    const { nonce } = MachineProofRequestSchema.parse(JSON.parse(String(init.body)));
-                    return Response.json({ proof: await localProofOf(SECRET, 4210, nonce) });
-                }
-                asked.push(`${init.method ?? 'GET'} ${path}`);
-                return answer(path);
-            }
-        };
-        return { daemon, asked };
-    };
+    const provenHolder = (answer: (path: string) => Response) => holder((nonce) => localProofOf(SECRET, 4210, nonce), answer);
+    const times = (asked: Asked[], method: string, path: string): number => asked.filter((entry) => entry.method === method && entry.path === path).length;
 
     test('asks once and waits until the port stops answering', async () => {
         let healthy = 2;
-        const { daemon, asked } = provenPort((path) => {
+        const { daemon, asked } = provenHolder((path) => {
             if (path === MACHINE_HEALTH_PATH && healthy-- === 0) {
                 throw new Error('refused');
             }
             return new Response(null, { status: path === MACHINE_SHUTDOWN_PATH ? 202 : 200 });
         });
         expect(await stopDaemonGently(daemon, async () => undefined)).toBe(true);
-        expect(asked.filter((line) => line === `POST ${MACHINE_SHUTDOWN_PATH}`)).toHaveLength(1);
-        expect(asked.filter((line) => line === `GET ${MACHINE_HEALTH_PATH}`)).toHaveLength(3);
+        expect(times(asked, 'POST', MACHINE_SHUTDOWN_PATH)).toBe(1);
+        expect(times(asked, 'GET', MACHINE_HEALTH_PATH)).toBe(3);
     });
 
     test('leaves a daemon without the request, and one that stays up, to the hard stop', async () => {
-        const unknown = provenPort(() => new Response('Not found', { status: 404 }));
+        const unknown = provenHolder(() => new Response('Not found', { status: 404 }));
         expect(await stopDaemonGently(unknown.daemon, async () => undefined)).toBe(false);
-        expect(unknown.asked).toEqual([`POST ${MACHINE_SHUTDOWN_PATH}`]);
-        const busy = provenPort(() => new Response(null, { status: 202 }));
+        expect(unknown.asked.map(({ method, path }) => `${method} ${path}`)).toEqual([`POST ${MACHINE_PROOF_PATH}`, `POST ${MACHINE_SHUTDOWN_PATH}`]);
+        const busy = provenHolder(() => new Response(null, { status: 202 }));
         expect(await stopDaemonGently(busy.daemon, async () => undefined, 3)).toBe(false);
     });
 
     test('leaves a daemon that accepted the stop and then hangs to the hard stop within a few tries', async () => {
-        const { daemon, asked } = provenPort((path) => {
+        const { daemon, asked } = provenHolder((path) => {
             if (path === MACHINE_HEALTH_PATH) {
                 throw new DOMException('timed out', 'TimeoutError');
             }
             return new Response(null, { status: 202 });
         });
         expect(await stopDaemonGently(daemon, async () => undefined)).toBe(false);
-        expect(asked.filter((line) => line === `GET ${MACHINE_HEALTH_PATH}`)).toHaveLength(5);
+        expect(times(asked, 'GET', MACHINE_HEALTH_PATH)).toBe(5);
     });
 });
 
@@ -149,7 +137,7 @@ describe('askDaemonWork', () => {
     test('a daemon that proved the secret is asked with it', async () => {
         const { daemon, asked } = holder((nonce) => localProofOf(SECRET, 4210, nonce));
         expect(await askDaemonWork(daemon)).toEqual({ terminals: 1, agents: 2 });
-        expect(asked.at(-1)).toEqual({ path: MACHINE_WORK_PATH, authorization: `Bearer ${SECRET}` });
+        expect(asked.at(-1)).toEqual({ method: 'GET', path: MACHINE_WORK_PATH, authorization: `Bearer ${SECRET}` });
     });
 });
 
@@ -164,7 +152,7 @@ describe('handVoiceKey', () => {
     test('a daemon that proved the secret takes the key with it', async () => {
         const { daemon, asked, handed } = holder((nonce) => localProofOf(SECRET, 4210, nonce));
         expect(await handVoiceKey(daemon, 'sk-test')).toBe(true);
-        expect(asked.at(-1)).toEqual({ path: MACHINE_VOICE_KEY_PATH, authorization: `Bearer ${SECRET}` });
+        expect(asked.at(-1)).toEqual({ method: 'POST', path: MACHINE_VOICE_KEY_PATH, authorization: `Bearer ${SECRET}` });
         expect(handed).toEqual(['sk-test']);
     });
 });

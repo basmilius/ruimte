@@ -96,7 +96,7 @@ function mergeFields<T extends object>(
     theirs: T,
     groups: FieldGroups,
     keepMine: (field: string) => boolean,
-    sets: ReadonlySet<string> = new Set()
+    sets: ReadonlySet<string>
 ): FieldsMerge<T> {
     const was = base as Record<string, unknown>;
     const here = mine as Record<string, unknown>;
@@ -192,10 +192,6 @@ function mergeElements<T extends { id: string }>(
     return { ok: true, elements, put, removed };
 }
 
-function sameOrder(left: readonly string[], right: readonly string[]): boolean {
-    return left.length === right.length && left.every((id, index) => id === right[index]);
-}
-
 /*
  * The stacking order of the merged nodes. When only the other side moved the nodes both sides have,
  * those take its order in the places they already hold here; otherwise this client's order stands.
@@ -210,8 +206,8 @@ function stackingOf(base: readonly ProjectNode[], mine: readonly ProjectNode[], 
     const baseOrder = base.filter(shared).map((node) => node.id);
     const theirOrder = theirs.filter(shared).map((node) => node.id);
     if (
-        sameOrder(theirOrder, baseOrder) ||
-        !sameOrder(
+        same(theirOrder, baseOrder) ||
+        !same(
             mine.filter(shared).map((node) => node.id),
             baseOrder
         )
@@ -308,7 +304,7 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
     }
 
     const order = stacked.map((node) => node.id);
-    const moved = !sameOrder(
+    const moved = !same(
         order,
         mine.nodes.map((node) => node.id)
     );
@@ -355,8 +351,8 @@ function fieldsOf(view: ProjectView, keys: readonly string[]): Record<string, un
 }
 
 function withoutLabels(view: ProjectView): Record<string, unknown> {
-    const { name: _name, titleSource: _titleSource, icon: _icon, iconImage: _iconImage, empty: _empty, ...rest } = view as Record<string, unknown>;
-    return rest;
+    const labels = VIEW_LABELS.flat();
+    return Object.fromEntries(Object.entries(view).filter(([key]) => !labels.includes(key)));
 }
 
 /*
@@ -504,9 +500,9 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
     const baseOrder = idsOf(base.views, shared);
     const mineOrder = idsOf(mine.views, shared);
     const theirOrder = idsOf(theirs.views, shared);
-    const movedHere = !sameOrder(mineOrder, baseOrder);
-    const movedThere = !sameOrder(theirOrder, baseOrder);
-    if (movedHere && movedThere && !sameOrder(mineOrder, theirOrder)) {
+    const movedHere = !same(mineOrder, baseOrder);
+    const movedThere = !same(theirOrder, baseOrder);
+    if (movedHere && movedThere && !same(mineOrder, theirOrder)) {
         return refuse('the views were put in another order both here and there');
     }
     const fresh = new Map(added.map((view) => [view.id, view]));

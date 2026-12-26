@@ -8,12 +8,13 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument, viewOfNode } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
 import { seenNodeIds } from '@/state/in-sight';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
-import { projectSoundKey, soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
+import { soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
 import { nodesOfView, projectNodes } from '@/state/view-nodes';
 import { auxWindowId } from '@/state/window-target';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
@@ -78,7 +79,7 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
 
 /* The sound an event makes in the project of a node, or null for none. */
 function soundOf(event: SoundEvent, { project }: AnnouncedNode): SoundChoice | null {
-    return soundFor(useSettings.getState(), event, project === null ? null : projectSoundKey(project.endpointId, project.projectId));
+    return soundFor(useSettings.getState(), event, project === null ? null : endpointKey(project.endpointId, project.projectId));
 }
 
 /* What a turn that stopped is announced as. The daemon tells a phone the same three apart (`push/service.ts`). */
@@ -301,9 +302,13 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
             pending.set(key, { timer, ready: false, sound: soundOf('question', node) });
         }
 
-        for (const key of pending.keys()) {
+        for (const key of previous.keys()) {
             if (!current.has(key)) {
                 cancelPending(key);
+                stopped.get(key)?.close();
+                stopped.delete(key);
+                // The entry stays, so a node that comes back in the same wait is not announced twice.
+                shown.get(key)?.close();
             }
         }
 

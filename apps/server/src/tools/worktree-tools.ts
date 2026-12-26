@@ -1,5 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
+import { hookLines } from '../actions/worktree-actions.ts';
 import { ANSWER_WAKES_NOTE, field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { TAIL_INPUT, defineToolkit } from './tool.ts';
@@ -45,12 +46,12 @@ const worktreeDiff = defineActionTool('worktree', {
     input: z.object({ branch: branchInput('worktree_diff'), repo: REPO_INPUT, tail: TAIL_INPUT, stat: z.boolean().optional().describe('One line per file') }),
     async run(input, call) {
         const diff = await runAction(call, 'worktree.diff', { branch: input.branch, repo: input.repo ?? null });
-        const since = diff.from ?? 'the base branch';
+        const unchanged = `${input.branch} changed nothing since ${diff.from ?? 'the base branch'}`;
 
         if (input.stat === true) {
             return orNote(
                 diff.files.map((file) => `file\t${field(file.path)}\t${file.added}\t${file.deleted}`),
-                `${input.branch} changed nothing since ${since}`
+                unchanged
             );
         }
 
@@ -58,11 +59,7 @@ const worktreeDiff = defineActionTool('worktree', {
             file.diff === '' ? [`# ${file.path}: ${file.omitted === 'binary' ? 'binary' : 'too large to show'}`] : file.diff.replace(/\n$/, '').split('\n')
         );
 
-        if (lines.length === 0) {
-            return [`note\t${input.branch} changed nothing since ${since}`];
-        }
-
-        return input.tail === undefined ? lines : lines.slice(-input.tail);
+        return orNote(input.tail === undefined ? lines : lines.slice(-input.tail), unchanged);
     }
 });
 
@@ -91,7 +88,7 @@ const worktreeMerge = defineActionTool('worktree', {
             return [
                 `proposal\t${merged.waiting.proposalId}\twaiting`,
                 `summary\t${field(merged.summary)}`,
-                ...merged.waiting.hooks.map((hook) => ['hook', field(hook.name), hook.events.join(','), field(hook.command ?? '-')].join('\t')),
+                ...hookLines(merged.waiting.hooks),
                 ANSWER_WAKES_NOTE
             ];
         }

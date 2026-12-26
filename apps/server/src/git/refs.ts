@@ -5,8 +5,8 @@ import { nativePath } from './native-path.ts';
 import { FIELD, GitError, git, toplevel, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
 
-// A branch menu nobody scrolls past this; the field on top of it is what finds the rest.
-const MAX_REFS = 200;
+// A branch menu nobody scrolls past this. Counted per kind, so many local branches never push every remote one out.
+const MAX_REFS_PER_KIND = 200;
 
 const REF_FORMAT = `%(refname:short)${FIELD}%(committerdate:unix)${FIELD}%(HEAD)${FIELD}%(objectname)${FIELD}%(refname)`;
 
@@ -101,11 +101,7 @@ function worktreeBranches(entries: readonly Listed[]): Map<string, string> {
     return new Map(entries.flatMap((entry) => (entry.branch === null ? [] : [[entry.branch, entry.path] as const])));
 }
 
-export function parseWorktreeBranches(output: string): Map<string, string> {
-    return worktreeBranches(parseWorktreeList(output));
-}
-
-/* One line per ref: its short name, the date of its tip, `*` for the one HEAD is on and its commit. */
+/* One line per ref, in `REF_FORMAT`. */
 export function parseRefs(output: string, kind: GitRef['kind'], worktrees: Map<string, string>, base: string | null): GitRef[] {
     const refs: GitRef[] = [];
     for (const line of output.split('\n')) {
@@ -114,18 +110,18 @@ export function parseRefs(output: string, kind: GitRef['kind'], worktrees: Map<s
         }
         const [name = '', at = '', head = '', commit = '', fullName = ''] = line.split(FIELD);
         // Git's own pointer at the remote's default branch is a symbolic ref, not a branch to check out. Newer git shortens it to the remote's bare name.
-        if (name === '' || name.endsWith('/HEAD') || (kind === 'remote' && fullName.endsWith('/HEAD'))) {
+        if (kind === 'remote' && fullName.endsWith('/HEAD')) {
             continue;
         }
         const worktree = worktrees.get(name);
         refs.push({
             name,
             kind,
-            ...(fullName === '' ? {} : { fullName }),
+            fullName,
             current: head === '*',
             isDefault: name === base,
             ...(worktree ? { worktree } : {}),
-            ...(commit === '' ? {} : { commit }),
+            commit,
             at: Number.parseInt(at, 10) || 0
         });
     }
@@ -162,10 +158,11 @@ export async function listRefs(cwd: string): Promise<GitRefsResult> {
         resolveBase(top)
     ]);
     const branches = worktreeBranches(await withOperationBranches(parseWorktreeList(worktrees ?? '')));
-    const refs = [...parseRefs(locals ?? '', 'local', branches, base), ...parseRefs(remotes ?? '', 'remote', new Map(), base)];
+    const local = parseRefs(locals ?? '', 'local', branches, base);
+    const remote = parseRefs(remotes ?? '', 'remote', new Map(), base);
     return {
-        refs: refs.slice(0, MAX_REFS),
-        current: refs.find((ref) => ref.current)?.name ?? null,
+        refs: [...local.slice(0, MAX_REFS_PER_KIND), ...remote.slice(0, MAX_REFS_PER_KIND)],
+        current: local.find((ref) => ref.current)?.name ?? null,
         stashes: parseStashes(stashes ?? '')
     };
 }

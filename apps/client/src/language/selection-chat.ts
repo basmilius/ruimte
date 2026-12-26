@@ -1,6 +1,6 @@
 import type { EditorRange } from '@adecore/editor';
 import { shikiLanguageOf, type EditorLanguage } from '@adecore/editor-react';
-import type { Problem } from '@adecore/editor-react/models';
+import { inlineRangeOf, lineSpanOf, type Problem } from '@adecore/editor-react/models';
 import { fileUriToPath } from '@adecore/lsp';
 import { storedPathOf, type AgentKind } from '@ruimte/contracts';
 import i18next from 'i18next';
@@ -56,7 +56,7 @@ export class SelectionChatFeature {
     /* A new chat with this agent about one problem: its lines and what the server said. */
     askAboutProblem(problem: Problem, provider: AgentKind): void {
         const { diagnostic } = problem;
-        const offer = this.offerFor(diagnostic.range);
+        const offer = this.offerFor(this.wholeLines(diagnostic.range));
         const code = diagnostic.code === undefined ? '' : ` (${diagnostic.source === undefined ? '' : `${diagnostic.source} `}${diagnostic.code})`;
         const message = i18next.t('chat:selection.problem', { message: `${diagnostic.message}${code}` });
         void startLinkedChatOrTell({ ...offer, block: `${offer.block}\n\n${message}` }, provider);
@@ -64,13 +64,16 @@ export class SelectionChatFeature {
 
     /* The selection, or the whole line under the caret while nothing is selected. */
     private range(): EditorRange {
-        const { editor } = this.language;
-        const selection = editor.getSelection();
-        if (selection.start.line !== selection.end.line || selection.start.character !== selection.end.character) {
-            return selection;
-        }
-        const { line } = selection.start;
-        return { start: { line, character: 0 }, end: { line, character: editor.getText().split('\n')[line]?.length ?? 0 } };
+        return inlineRangeOf(this.language.editor.getSelection(), (line) => this.lineLength(line));
+    }
+
+    private wholeLines(range: EditorRange): EditorRange {
+        const last = lineSpanOf(range).endLine - 1;
+        return { start: { line: range.start.line, character: 0 }, end: { line: last, character: this.lineLength(last) } };
+    }
+
+    private lineLength(line: number): number {
+        return this.language.editor.getText().split('\n')[line]?.length ?? 0;
     }
 
     private offerFor(range: EditorRange): SelectionOffer {
@@ -78,10 +81,7 @@ export class SelectionChatFeature {
         const absolute = fileUriToPath(uri) ?? uri;
         const path = storedPathOf(useProject.getState().current?.folder ?? null, absolute);
         const text = editor.textInRange(range);
-        // A selection that ends at the start of a line did not take that line.
-        const endsOnBreak = range.end.character === 0 && range.end.line > range.start.line;
-        const startLine = range.start.line + 1;
-        const endLine = endsOnBreak ? range.end.line : range.end.line + 1;
+        const { startLine, endLine } = lineSpanOf(range);
         const language = PLAIN_IDS.has(languageId) ? null : shikiLanguageOf(languageId);
         return {
             block: selectionBlock(lineRangeLabel(path, startLine, endLine), text, language),

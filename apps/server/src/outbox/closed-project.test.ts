@@ -2,36 +2,20 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ProjectContent } from '@ruimte/contracts';
 import { sayAndSettle } from '../chat/lead-chat-test-helpers.ts';
 import { routineOpener } from '../opener.ts';
 import { documentPathInFolder } from '../projects/project-files.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
 import { bootTestDaemon, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 
 // The manual clock starts at 1 000 000 ms, so the fake is told a reset ten minutes on, in seconds.
 const RESET_AT = 1_600_000;
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [
-                    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'chat-child', kind: 'chat', title: 'Child', x: 600, y: 0, w: 560, h: 640, provider: 'claude' }
-                ],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([
+    { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
+    { id: 'chat-child', kind: 'chat', title: 'Child', x: 600, y: 0, w: 560, h: 640, provider: 'claude' }
+]);
 
 let root: string;
 let folder: string;
@@ -41,7 +25,7 @@ let clock: ManualClock;
 let daemon: TestDaemon;
 
 beforeEach(async () => {
-    const released = await releasedProject('ruimte-closed-project-', content());
+    const released = await releasedProject('ruimte-closed-project-', CONTENT);
     ({ root, folder, store, projectId } = released);
     clock = new ManualClock();
     daemon = await bootTestDaemon({ home: released.home, store, clock, machine: { resumeAtReset: true } });
@@ -96,7 +80,7 @@ async function finishTaskOf(parentId: string, inProject = projectId): Promise<st
 /* A second checkout of the repository, open with the first one's shared canvas while the first is closed, as a person has to do it. */
 async function secondCheckout(): Promise<{ folder: string; projectId: string }> {
     const opened = await store.openProject({ projectId });
-    await store.save(projectId, opened.document.rev, content(), ['main']);
+    await store.save(projectId, opened.document.rev, CONTENT, ['main']);
 
     const other = join(root, 'repo-2');
     await mkdir(join(other, '.ruimte'), { recursive: true });

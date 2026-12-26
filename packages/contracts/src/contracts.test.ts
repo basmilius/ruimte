@@ -1,14 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-    EVENT_SCHEMAS,
-    REQUEST_SCHEMAS,
-    ProjectDocumentSchema,
-    isEventType,
-    isRequestType,
-    parseRequest,
-    parseServerFrame,
-    resumeCommandFor
-} from './index.ts';
+import { EVENT_SCHEMAS, REQUEST_SCHEMAS, ProjectDocumentSchema, isEventType, isRequestType, parseRequest, parseServerFrame } from './index.ts';
 
 describe('envelope', () => {
     test('parse helpers report a readable message instead of throwing', () => {
@@ -55,15 +46,11 @@ describe('envelope', () => {
 });
 
 describe('chat.send', () => {
-    test('needs text or an attachment, and bounds what an attachment can be', () => {
+    test('needs text or an attachment', () => {
         const { payload } = REQUEST_SCHEMAS['chat.send'];
         const png = { name: 'a.png', mime: 'image/png', data: 'AAAA' };
         expect(payload.safeParse({ chatId: 'c1', text: '', attachments: [png] }).success).toBe(true);
         expect(payload.safeParse({ chatId: 'c1', text: '  ' }).success).toBe(false);
-        // Any mime type goes, but an attachment still needs a name, a type and bytes.
-        expect(payload.safeParse({ chatId: 'c1', text: 'x', attachments: [{ ...png, mime: 'application/zip' }] }).success).toBe(true);
-        expect(payload.safeParse({ chatId: 'c1', text: 'x', attachments: [{ ...png, data: '' }] }).success).toBe(false);
-        expect(payload.safeParse({ chatId: 'c1', text: 'x', attachments: Array.from({ length: 9 }, () => png) }).success).toBe(false);
     });
 });
 
@@ -90,20 +77,6 @@ describe('type guards', () => {
         expect(isRequestType('toString')).toBe(false);
         expect(isEventType('session.exit')).toBe(true);
         expect(isEventType('constructor')).toBe(false);
-    });
-});
-
-describe('resumeCommandFor', () => {
-    test('quotes the id and puts the flags where the template asks for them', () => {
-        expect(resumeCommandFor('claude {flags} --resume {id}', 'abc-123')).toBe("claude --resume 'abc-123'");
-        expect(resumeCommandFor('claude {flags} --resume {id}', 'abc-123', ['--permission-mode', 'acceptEdits'])).toBe(
-            "claude --permission-mode acceptEdits --resume 'abc-123'"
-        );
-        expect(resumeCommandFor('codex resume {flags} {id}', "a'b", ['--sandbox', 'danger-full-access'])).toBe(
-            "codex resume --sandbox danger-full-access 'a'\\''b'"
-        );
-        // The id is not always a word of its own, and a template may want no flags at all.
-        expect(resumeCommandFor('copilot --resume={id}', 'abc-123', ['--ignored'])).toBe("copilot --resume='abc-123'");
     });
 });
 

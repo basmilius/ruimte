@@ -2,15 +2,12 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// A session waiting on a person, as a card of its own, on Now and for a routine run on Scheduled. A chat's oldest
-/// request is answered on the card; its header opens the chat, as does every card without a request it can answer here.
+/// A session or routine run waiting on a person, as a card of its own, in the Inbox and the Needs you sheet. A chat's
+/// oldest request is answered on the card; its header opens the chat, as does every card without a request it can
+/// answer here.
 struct NowCard: View {
     let now: NowModel
     let entry: ProjectViewEntry
-    /// Where it stands and how long it waits, or for a routine run, when it was due.
-    let subtitle: String
-    let connected: Bool
-    let task: AgentTask?
     /// A question shows Open beside its choices and a field for an answer of its own under them, in place of Other…,
     /// as the Needs you sheet answers it.
     var answerField = false
@@ -27,13 +24,14 @@ struct NowCard: View {
         Binding(get: { now.answers.drafts[key] ?? NowRequestDraft() }, set: { now.answers.drafts[key] = $0 })
     }
     private var sending: Bool { now.answers.sending.contains(key) }
+    private var connected: Bool { now.connected(entry.target.machineID) }
     private var enabled: Bool { connected && !sending }
 
     /// Its project, and a waiting child agent where that is what waits.
     static func subtitle(_ entry: ProjectViewEntry) -> String {
-        guard entry.status != .needsYou, entry.waitingChild?.reason == .person else { return entry.place }
+        guard entry.status != .needsYou, entry.waitingChild?.reason == .person else { return entry.projectName }
         let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person")
-        return "\(entry.place) · \(child)"
+        return "\(entry.projectName) · \(child)"
     }
 
     /// Which sub-agent waits, by the title of the task it was given, where the card stands for its parent.
@@ -46,14 +44,14 @@ struct NowCard: View {
     var body: some View {
         MobileRequestCard(
             symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
-            title: entry.title, subtitle: subtitle, account: now.account(of: entry),
+            title: entry.title, subtitle: Self.subtitle(entry), account: now.account(of: entry),
             time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
             highlighted: highlighted,
             openHint: entry.kind == "chat"
                 ? String(localized: "Opens the chat") : String(localized: "Opens the terminal"),
             open: open
         ) {
-            if let task { TaskMark(task: task) }
+            if let task = now.task(for: entry.target) { TaskMark(task: task) }
         } content: {
             if let line = Self.childLine(entry) {
                 Label(line, lucideIcon: "bot").font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
@@ -67,14 +65,7 @@ struct NowCard: View {
                     Text("\(entry.requests.count - 1) more requests wait")
                         .font(.caption).foregroundStyle(MobileStyle.muted)
                 }
-                if let problem = now.answers.problems[key] {
-                    Text(problem).font(.caption).foregroundStyle(MobileStyle.statusError)
-                        .accessibilityLabel("Could not send. \(problem)")
-                }
-                if !connected {
-                    Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
-                        .foregroundStyle(MobileStyle.muted)
-                }
+                MobileRequestProblem(error: now.answers.problems[key], connected: connected, font: .caption)
             } else {
                 MobileRequestHeadline(
                     text: entry.kind == "chat"
@@ -123,7 +114,7 @@ struct NowCard: View {
             MobileRequestHeadline(text: question.text)
             if answerField && !question.multiSelect {
                 HStack(alignment: .top, spacing: MobileSpacing.small) {
-                    MobileFlow {
+                    UiFlowLayout(spacing: MobileSpacing.small) {
                         ForEach(question.choices, id: \.label) { choice in
                             MobileChoiceButton(label: choice.label, hint: choice.description) {
                                 guard let answers = draft.wrappedValue.answer(question, choice: choice.label) else {
@@ -144,7 +135,7 @@ struct NowCard: View {
                     send { await now.answer(entry, request, with: answers) }
                 }
             } else {
-                MobileFlow {
+                UiFlowLayout(spacing: MobileSpacing.small) {
                     ForEach(question.choices, id: \.label) { choice in
                         MobileChoiceButton(
                             label: choice.label,
@@ -239,7 +230,25 @@ struct NowCard: View {
     }
 }
 
-/// The snooze choices with the moment each one ends, and a way to end a snooze that stands.
+/// The snooze choices as menu items, each with the moment it ends.
+struct SnoozeChoices: View {
+    let snooze: (Date) -> Void
+
+    var body: some View {
+        let now = Date.now
+        ForEach(SnoozeChoice.allCases) { choice in
+            let until = choice.until(from: now)
+            Button {
+                snooze(until)
+            } label: {
+                Text(choice.title)
+                Text(SnoozeChoice.moment(until, from: now))
+            }
+        }
+    }
+}
+
+/// The snooze choices, and a way to end a snooze that stands.
 struct SnoozeMenu: View {
     let until: Date?
     let snooze: (Date) -> Void
@@ -247,16 +256,7 @@ struct SnoozeMenu: View {
 
     var body: some View {
         Menu {
-            let now = Date.now
-            ForEach(SnoozeChoice.allCases) { choice in
-                let date = choice.until(from: now)
-                Button {
-                    snooze(date)
-                } label: {
-                    Text(choice.title)
-                    Text(SnoozeChoice.moment(date, from: now))
-                }
-            }
+            SnoozeChoices(snooze: snooze)
             if until != nil {
                 Divider()
                 Button(String(localized: "End snooze"), lucideIcon: "alarm-clock-off", action: wake)

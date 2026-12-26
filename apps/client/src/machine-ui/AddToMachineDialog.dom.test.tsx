@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { GitIgnoredFilesResult } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type GitIgnoredFilesResult, type RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { addToMachineDialog, remoteNodeDialog } from '@/machine-ui/dialogs';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { dialog } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { projectSummary } from '../../testing/project-fixtures';
@@ -29,10 +31,6 @@ let disconnectThere: () => void;
 let page: Mounted;
 let remoteUrl: string | undefined;
 let cloneFails: boolean;
-
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
-}
 
 function text(): string {
     return dialog()?.textContent ?? '';
@@ -63,15 +61,7 @@ beforeEach(async () => {
     });
     there.answer('project.open', ({ folder }) => ({ summary: projectSummary('atlas-b', 'atlas', folder ?? '') }) as never);
     there.answer('fs.create', () => ({ size: 1, mtime: 1 }) as never);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [] }, { activeViewId: null, views: {} });
     page = mount();
@@ -132,6 +122,45 @@ describe('adding a project to another machine', () => {
         await clickOn(button('Try again'));
         await until(() => text().includes('Choose which to copy'));
         expect(there.requests('git.clone')).toHaveLength(2);
+    });
+
+    test('Escape leaves the dialog of a running clone open, and Cancel stops the clone there', async () => {
+        const reply = Promise.withResolvers<{ path: string; output: string }>();
+        there.answer('git.clone', () => reply.promise);
+        await act(async () => addToMachineDialog.set({ machineId: REMOTE }));
+        await chooseFolder();
+        await until(() => button('Clone')?.disabled === false);
+        await clickOn(button('Clone'));
+        await until(() => there.requests('git.clone').length === 1);
+
+        await pressKey(dialog()!, 'Escape');
+        expect(addToMachineDialog.get()).not.toBeNull();
+
+        await clickOn(button('Cancel'));
+        expect(there.requests('git.cancel')).toEqual([{ actionId: there.requests('git.clone')[0]!.actionId! }]);
+        await act(async () => reply.reject(new Error('The clone was canceled.')));
+        await until(() => text().includes('The clone was canceled.'));
+
+        await pressKey(dialog()!, 'Escape');
+        expect(addToMachineDialog.get()).toBeNull();
+    });
+
+    test('a Windows machine gets the clone in its own way of writing a path', async () => {
+        there.answer('fs.browse', () => ({ parentPath: 'C:\\Users\\b', entries: [] }) as never);
+        await act(async () => addToMachineDialog.set({ machineId: REMOTE }));
+        await until(() => button('Choose…')?.disabled === false);
+        await clickOn(button('Choose…'));
+        await until(() => button('Use this folder')?.disabled === false);
+        await clickOn(button('Use this folder'));
+        await until(() => text().includes('Clones into C:\\Users\\b\\atlas'));
+    });
+
+    test('a project on a machine that cannot list its ignored files says only that', async () => {
+        await act(async () => here.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'git.ignoredFiles')));
+        await act(async () => addToMachineDialog.set({ machineId: REMOTE }));
+        await until(() => text().includes('cannot list its ignored files'));
+        expect(here.requests('git.ignoredFiles')).toEqual([]);
+        expect(text()).not.toContain('Reading');
     });
 
     test('a repository without a remote has nothing to clone from', async () => {

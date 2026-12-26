@@ -3,9 +3,11 @@ import { FileTree } from '@adecore/ui';
 import type { GitStatus, GitStatusEntry } from '@pierre/trees';
 import { absoluteOf, isPathBelow, relativeTo, type FsEntry, type GitFile } from '@ruimte/contracts';
 
-/* A directory whose children have not arrived yet gets one child nobody sees, so the row keeps its
-   chevron. The rule that hides it is in `FilesPanel`. */
+/* A directory whose children have not arrived yet gets one child nobody sees, so the row keeps its chevron. */
 export const LOADING_NAME = '.ruimte-loading';
+
+/* The CSS that hides that child, which every tree of `buildTreeInput` needs. */
+export const LOADING_CSS = `[data-item-path$="/${LOADING_NAME}"] { display: none !important; }`;
 
 /* What the daemon answered per directory, keyed by the directory's absolute path. */
 export type EntryCache = ReadonlyMap<string, readonly FsEntry[]>;
@@ -114,10 +116,7 @@ export function treeGitStatus(status: string): GitStatus {
  * What git says about the checkout, in the rows the tree marks. Paths come from the repository root and
  * the tree counts from the open folder, so a change above the folder has no row and is left out.
  */
-export function gitStatusEntries(folder: string, root: string | null, files: readonly GitFile[]): GitStatusEntry[] {
-    if (root === null) {
-        return [];
-    }
+export function gitStatusEntries(folder: string, root: string, files: readonly GitFile[]): GitStatusEntry[] {
     const entries: GitStatusEntry[] = [];
     for (const file of files) {
         const absolute = absoluteOf(root, file.path);

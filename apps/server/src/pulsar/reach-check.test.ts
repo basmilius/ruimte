@@ -34,7 +34,7 @@ describe('the reach check', () => {
         const check = await reach.check();
         expect(state.probed).toEqual(['stun:turn.example.com:3478', 'turn:turn.example.com:3478']);
         expect(check).toMatchObject({ checkedAt: 1_000, cause: 'ok', severity: 'ok' });
-        expect(reach.latest).toBe(check);
+        expect(await reach.current()).toBe(check);
     });
 
     test('a check asked while one runs is that same check', async () => {
@@ -61,8 +61,30 @@ describe('the reach check', () => {
         expect(state.probed).toEqual([]);
         state.now += 1;
         reach.brokerSettled();
-        await reach.check();
         expect(state.probed.length).toBeGreaterThan(0);
+    });
+
+    test('a broker that settles right after a check that missed it is checked again', async () => {
+        const { reach, state } = checker();
+        state.connected = false;
+        await reach.check();
+        state.connected = true;
+        reach.brokerSettled();
+        expect(state.probed).not.toEqual([]);
+        expect((await reach.check()).cause).toBe('ok');
+    });
+
+    test('a broker that settles while a check runs without it is checked once that is done', async () => {
+        const tunnel = Promise.withResolvers<string | null>();
+        const { reach, state } = checker({ tunnel: () => tunnel.promise });
+        state.connected = false;
+        const first = reach.check();
+        state.connected = true;
+        reach.brokerSettled();
+        tunnel.resolve(null);
+        expect((await first).cause).toBe('broker-unreachable');
+        expect(state.probed).not.toEqual([]);
+        expect((await reach.check()).cause).toBe('ok');
     });
 
     test('a refusal is logged with what each server answered, and without the credentials', async () => {

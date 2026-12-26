@@ -49,7 +49,7 @@ enum WatchRoute: Hashable {
     case request(String)
     /// What VoiceOver and AssistiveTouch get in place of the hold.
     case confirm(String)
-    case reply(WatchTarget)
+    case reply(WatchAgent)
     case compose(WatchTarget, String)
     #if DEBUG
         case timings
@@ -59,22 +59,18 @@ enum WatchRoute: Hashable {
 /// Where words go: the question of a request, or a chat.
 enum WatchTarget: Hashable {
     case question(id: String, title: String)
-    case chat(machineID: String, chatID: String, title: String, provider: String?)
+    case chat(WatchAgent)
 
     var title: String {
         switch self {
-        case .question(_, let title), .chat(_, _, let title, _): title
+        case .question(_, let title): title
+        case .chat(let agent): agent.title
         }
     }
 
-    init(_ agent: WatchAgent, chatID: String) {
-        self = .chat(machineID: agent.machineID, chatID: chatID, title: agent.title, provider: agent.provider)
-    }
-
     var agent: WatchAgent? {
-        guard case .chat(let machineID, let chatID, let title, let provider) = self else { return nil }
-        return WatchAgent(
-            machineID: machineID, nodeID: chatID, title: title, project: "", provider: provider, chatID: chatID)
+        guard case .chat(let agent) = self else { return nil }
+        return agent
     }
 }
 

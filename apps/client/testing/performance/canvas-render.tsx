@@ -20,6 +20,7 @@ import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../chat-info';
 import { layOut } from '../dom';
+import { pointerEvent } from '../dom-helpers';
 import { FakeMachine } from '../fake-machine';
 import { claudeProvider } from '../fake-provider';
 import { openFakeWorkspace } from '../fake-workspace';
@@ -401,10 +402,6 @@ async function openBench(fixture: Fixture): Promise<Bench> {
     };
 }
 
-function pointer(type: string, x: number, y: number): PointerEvent {
-    return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
-}
-
 /* What a person did, the frame it is drawn in and the timers due by then: a pan and an editor that got the keyboard wait for their frame. */
 async function step(input: () => void): Promise<void> {
     await act(async () => {
@@ -446,16 +443,16 @@ async function panAndZoom(bench: Bench): Promise<void> {
 async function dragNode(bench: Bench): Promise<void> {
     const header = bench.host.querySelector<HTMLElement>(`[data-node-id="${TARGET_ID}"] [data-node-header]`)!;
     const from = { ...bench.store.getState().nodes[TARGET_ID]! };
-    await step(() => header.dispatchEvent(pointer('pointerdown', 100, 100)));
+    await step(() => header.dispatchEvent(pointerEvent('pointerdown', 100, 100)));
     for (let frame = 1; frame <= FRAMES; frame++) {
         const away = Math.min(frame, FRAMES - frame);
-        await step(() => bench.surface.dispatchEvent(pointer('pointermove', 100 + away * 16 * CAMERA.zoom, 100 + away * 8 * CAMERA.zoom)));
+        await step(() => bench.surface.dispatchEvent(pointerEvent('pointermove', 100 + away * 16 * CAMERA.zoom, 100 + away * 8 * CAMERA.zoom)));
         const state = bench.store.getState();
         if (!state.gesturing || state.nodes[TARGET_ID]!.x !== from.x + away * 16) {
             throw new Error('The pointer did not drag the node');
         }
     }
-    await step(() => bench.surface.dispatchEvent(pointer('pointerup', 100, 100)));
+    await step(() => bench.surface.dispatchEvent(pointerEvent('pointerup', 100, 100)));
     await settle();
     await act(async () => bench.store.getState().clearSelection());
 }
@@ -469,8 +466,8 @@ async function clickNodes(bench: Bench, ids: readonly string[]): Promise<void> {
             throw new Error(`No body to click in ${id}`);
         }
         await step(() => {
-            body.dispatchEvent(pointer('pointerdown', 100, 100));
-            body.dispatchEvent(pointer('pointerup', 100, 100));
+            body.dispatchEvent(pointerEvent('pointerdown', 100, 100));
+            body.dispatchEvent(pointerEvent('pointerup', 100, 100));
         });
         if (bench.store.getState().selection.join() !== id) {
             throw new Error(`The click did not select ${id}`);

@@ -1,39 +1,22 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatEvent, ProjectProposal } from '@ruimte/contracts';
-import { ManualTimers } from '../computer/computer-test-helpers.ts';
-import type { SessionEvent } from '../wire.ts';
+import { cardFakes, chatEvent, type CardFakes } from '../testing/card-fakes.ts';
 import { ProjectProposals, PROPOSAL_CARD_MS, type ProposalAsk } from './project-proposals.ts';
 
 const ask: ProposalAsk = { chatId: 'chat-1', name: 'Vinyl shelf', folder: '/work/vinyl-shelf', reason: 'The notes became a codebase' };
 
-let timers: ManualTimers;
-let holds: Map<string, Set<string>>;
+let timers: CardFakes['timers'];
+let heldKeys: CardFakes['heldKeys'];
 let published: ProjectProposal[][];
-let woken: Array<{ chatId: string; text: string; label: string }>;
+let woken: CardFakes['woken'];
 let proposals: ProjectProposals;
 
-function heldKeys(chatId: string): string[] {
-    return [...(holds.get(chatId) ?? [])];
-}
-
-function chatEvent(chatId: string, event: ChatEvent): SessionEvent {
-    return { event: 'chat.event', payload: { chatId, event } } as SessionEvent;
-}
-
 beforeEach(() => {
-    timers = new ManualTimers();
-    holds = new Map();
+    const fakes = cardFakes();
+
+    ({ timers, woken, heldKeys } = fakes);
     published = [];
-    woken = [];
-    proposals = new ProjectProposals({
-        chats: {
-            hold: (chatId, key) => holds.set(chatId, new Set([...(holds.get(chatId) ?? []), key])),
-            release: (chatId, key) => holds.get(chatId)?.delete(key)
-        },
-        answered: (chatId, wake) => woken.push({ chatId, ...wake }),
-        now: () => timers.now,
-        timers
-    });
+    proposals = new ProjectProposals(fakes.ports);
     proposals.subscribe('client', (event) => {
         if (event.event === 'chat.proposals') {
             published.push(event.payload.proposals);

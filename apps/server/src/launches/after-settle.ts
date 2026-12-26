@@ -5,46 +5,26 @@ import { isWithin } from '@adecore/utils/path';
 import { chatActivity, type ChatItem, type ChatTurnItem, type LaunchStatus } from '@ruimte/contracts';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
-import { JsonFileStore } from '../json-file-store.ts';
 import type { OutboxWork, RunAfterSettleEntry } from '../outbox/outbox.ts';
 import type { LaunchRunner, WorktreeRun } from './runner.ts';
-import type { LaunchStore, ResolvedLaunch, WorktreeTaskChoices } from './store.ts';
+import type { LaunchStore, ResolvedLaunch } from './store.ts';
+import { WorktreeChoicesSchema, WorktreeChoiceStore } from './worktree-choices.ts';
 
 const FileSchema = z.object({
     // The task each project runs after a worktree chat settles, and when a person chose it.
-    choices: z.record(z.string(), z.object({ launchId: z.string().min(1), chosenAt: z.number() })),
+    choices: WorktreeChoicesSchema,
     // The last settled turn each chat ran its project's task for, so neither an event nor a restart runs it twice.
     handled: z.record(z.string(), z.object({ projectId: z.string().min(1), turnId: z.string().min(1) }))
 });
-type AfterSettleFile = z.infer<typeof FileSchema>;
 
 /*
  * What a person chose to run after a worktree chat settles, and what already ran. Under `$RUIMTE_HOME`
  * and never in a project file: an agent with a shell can rewrite `project.json`, and only a person's
  * choice here makes the daemon start anything.
  */
-export class AfterSettleStore implements WorktreeTaskChoices {
-    private readonly store: JsonFileStore<AfterSettleFile>;
-    private readonly now: () => number;
-    private readonly file: AfterSettleFile;
-
-    constructor(options: { path?: string; now?: () => number } = {}) {
-        this.store = new JsonFileStore(options.path, FileSchema, 'no launch runs after a chat settles until a person chooses one again');
-        this.now = options.now ?? Date.now;
-        this.file = this.store.read() ?? { choices: {}, handled: {} };
-    }
-
-    choiceOf(projectId: string): { launchId: string; chosenAt: number } | null {
-        return this.file.choices[projectId] ?? null;
-    }
-
-    async choose(projectId: string, launchId: string | null): Promise<void> {
-        if (launchId === null) {
-            delete this.file.choices[projectId];
-        } else {
-            this.file.choices[projectId] = { launchId, chosenAt: this.now() };
-        }
-        this.save();
+export class AfterSettleStore extends WorktreeChoiceStore<z.infer<typeof FileSchema>> {
+    constructor(options: { path: string; now?: () => number }) {
+        super(options, FileSchema, { choices: {}, handled: {} }, 'no launch runs after a chat settles until a person chooses one again');
     }
 
     handledTurn(chatId: string): string | null {
@@ -65,10 +45,6 @@ export class AfterSettleStore implements WorktreeTaskChoices {
         if (leaving.length > 0) {
             this.save();
         }
-    }
-
-    private save(): void {
-        this.store.write(this.file);
     }
 }
 

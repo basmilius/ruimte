@@ -35,9 +35,8 @@ describe('quick look', () => {
         const shell = recordingShell();
         const quickLook = new QuickLook(shell);
         quickLook.toggle('/work/a.png');
-        expect(quickLook.open).toBe(true);
+        expect(shell.calls).toEqual(['show /work/a.png']);
         quickLook.toggle('/work/a.png');
-        expect(quickLook.open).toBe(false);
         expect(shell.calls).toEqual(['show /work/a.png', 'close']);
     });
 
@@ -74,7 +73,7 @@ describe('quick look', () => {
         quickLook.toggle('/elsewhere/a.png');
         await Promise.resolve();
         await Promise.resolve();
-        expect(quickLook.open).toBe(false);
+        expect(quickLook.close()).toBe(false);
     });
 
     test('a refusal of an earlier file does not close the one shown after it', async () => {
@@ -83,7 +82,7 @@ describe('quick look', () => {
         quickLook.follow('/work/b.pdf');
         await Promise.resolve();
         await Promise.resolve();
-        expect(quickLook.open).toBe(true);
+        expect(quickLook.close()).toBe(true);
     });
 });
 

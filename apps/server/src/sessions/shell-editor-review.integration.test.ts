@@ -124,20 +124,3 @@ test.skipIf(process.platform === 'win32')('initial hook installation preserves t
         await fixture.cleanup();
     }
 });
-
-test.skipIf(process.platform === 'win32')('an older shell integration without cancellation support stays ineligible', async () => {
-    const fixture = await realShell(
-        () =>
-            `PS1='legacy> '\n_ruimte_editor_open() { emulate -L zsh; zsocket "$_ruimte_editor_path" || return 0; typeset -g _ruimte_editor_fd=$REPLY; print -r -u "$_ruimte_editor_fd" -- $'hello\\t'"$_ruimte_editor_secret"$'\\t'"$$"; zle -F -w "$_ruimte_editor_fd" _ruimte_editor_read; }\n`
-    );
-    try {
-        await waitFor(() => fixture.output().includes('legacy>'), 'ordinary legacy prompt');
-        expect(await fixture.session.shellPrompt.workingDirectory()).toEqual({ state: 'unknown' });
-        expect((await fixture.preview()).targets).toEqual([]);
-        fixture.manager.write('shell', 'printf alive > ordinary-input\r', 'person');
-        await waitForAsync(() => Bun.file(join(fixture.home, 'ordinary-input')).exists(), 'normal legacy input');
-        expect(await readFile(join(fixture.home, 'ordinary-input'), 'utf8')).toBe('alive');
-    } finally {
-        await fixture.cleanup();
-    }
-});

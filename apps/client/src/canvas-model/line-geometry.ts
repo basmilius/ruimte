@@ -1,3 +1,4 @@
+import { rectFromPoints } from '@adecore/utils/geometry';
 import type { ProjectCanvasLine } from '@ruimte/contracts';
 import { snapPoint, snapToGrid, type Point, type Rect } from '@/canvas-model/math';
 
@@ -5,7 +6,7 @@ type LineEnds = Pick<ProjectCanvasLine, 'x' | 'y' | 'endX' | 'endY'>;
 export const LINE_GRID = 4;
 
 export function lineBounds(line: LineEnds): Rect {
-    return { x: Math.min(line.x, line.endX), y: Math.min(line.y, line.endY), w: Math.abs(line.endX - line.x), h: Math.abs(line.endY - line.y) };
+    return rectFromPoints(line, { x: line.endX, y: line.endY });
 }
 
 export function snapLine<T extends LineEnds>(line: T): T {
@@ -35,9 +36,14 @@ export function lineDash(line: Pick<ProjectCanvasLine, 'strokeWidth' | 'strokeSt
           : undefined;
 }
 
+/* How far an arrowhead reaches back along its line. */
+export function lineArrowSize(width: number): number {
+    return 8 + width * 2;
+}
+
 export function lineArrow(at: Point, from: Point, width: number): string {
     const angle = Math.atan2(at.y - from.y, at.x - from.x);
-    const size = 8 + width * 2;
+    const size = lineArrowSize(width);
     const back = { x: at.x - Math.cos(angle) * size, y: at.y - Math.sin(angle) * size };
     const side = { x: Math.sin(angle) * size * 0.45, y: -Math.cos(angle) * size * 0.45 };
     return `M${back.x + side.x},${back.y + side.y} L${at.x},${at.y} L${back.x - side.x},${back.y - side.y}`;

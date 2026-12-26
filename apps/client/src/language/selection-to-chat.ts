@@ -32,7 +32,7 @@ export interface SelectionOffer {
 }
 
 /* A fence one backtick longer than any run in the text, so the text can never close its own block. */
-export function fenceOf(text: string): string {
+function fenceOf(text: string): string {
     const longest = (text.match(/`+/g) ?? []).reduce((most, run) => Math.max(most, run.length), 0);
     return '`'.repeat(Math.max(3, longest + 1));
 }
@@ -53,7 +53,7 @@ export function selectionBlock(heading: string, text: string, language: string |
  * Puts a block in a chat's prompt, below what was typed, and brings that chat into view. It is never
  * sent: the person reads it and presses Enter. The blank line after the block is where they type.
  */
-export function sendToChat(chatId: string, block: string): void {
+function sendToChat(chatId: string, block: string): void {
     offerDraft(chatId, `${block}\n\n`);
     focusChat(chatId);
 }

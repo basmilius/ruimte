@@ -53,9 +53,10 @@ export async function selectAssistAgent(
     agent?: EditorAssistAgent | null,
     wording: AssistWording = EDITOR_WORDING
 ): Promise<AssistSelection> {
+    const chosen = agent ?? null;
     const installed = await registry.current();
     const snapshot = accounts.snapshot();
-    const order = agent === undefined || agent === null ? EDITOR_ASSIST_PROVIDERS : [agent.provider];
+    const order = chosen === null ? EDITOR_ASSIST_PROVIDERS : [chosen.provider];
 
     for (const kind of order) {
         if (!installed.some((provider) => provider.kind === kind && provider.installed)) {
@@ -68,7 +69,7 @@ export async function selectAssistAgent(
                 account.enabled !== false &&
                 !snapshot.statuses.some((status) => status.id === id && status.state !== 'ready' && status.state !== 'checking')
         );
-        const account = agent === undefined || agent === null ? (available.find(([id]) => id === kind)?.[0] ?? available[0]?.[0]) : (agent.account ?? kind);
+        const account = chosen === null ? (available.find(([id]) => id === kind)?.[0] ?? available[0]?.[0]) : (chosen.account ?? kind);
 
         if (account === undefined || !available.some(([id]) => id === account)) {
             continue;
@@ -81,12 +82,10 @@ export async function selectAssistAgent(
         }
 
         const model =
-            agent?.model === undefined || agent.model === null
-                ? cheapestEditorModel(provider.catalog.list(), prices)
-                : provider.catalog.resolveModel(agent.model);
+            chosen === null || chosen.model === null ? cheapestEditorModel(provider.catalog.list(), prices) : provider.catalog.resolveModel(chosen.model);
 
         if (model === null) {
-            if (agent !== undefined && agent !== null) {
+            if (chosen !== null) {
                 throw new CodedError('unavailable', wording.chosenUnavailable);
             }
 
@@ -96,5 +95,5 @@ export async function selectAssistAgent(
         return { provider, model, account };
     }
 
-    throw new CodedError('unavailable', agent === undefined || agent === null ? wording.noneAvailable : wording.chosenUnavailable);
+    throw new CodedError('unavailable', chosen === null ? wording.noneAvailable : wording.chosenUnavailable);
 }

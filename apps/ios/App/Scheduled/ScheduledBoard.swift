@@ -105,17 +105,6 @@ extension RoutineRun: Identifiable {
         }
     }
 
-    var icon: String {
-        switch state {
-        case .skipped: "skip-forward"
-        case .starting, .running: "circle-dot"
-        case .needsYou: "hand"
-        case .limit: "gauge"
-        case .done: "circle-check"
-        case .failed: "circle-x"
-        }
-    }
-
     func words(now: Date = .now) -> String {
         switch state {
         case .skipped:
@@ -215,6 +204,22 @@ extension RoutineEntry {
     /// The run that waits on a person, which keeps every next time from starting until it is answered.
     var waitingRun: RoutineRun? { runs.first { $0.state == .needsYou } }
     var isHeld: Bool { pausedAt != nil || !approved || isDeclined }
+
+    /// Today and tomorrow by name, the days after by weekday, and from a week off by date, since a weekday alone
+    /// reads as the coming one.
+    static func nextWords(_ date: Date, now: Date, calendar: Calendar = .current, in locale: FormatLocale = .current)
+        -> String
+    {
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)
+        ).day
+        switch days {
+        case 0: return String(localized: "Today \(Format.clock(date, in: locale))", comment: "%@ is a time")
+        case 1: return String(localized: "Tomorrow \(Format.clock(date, in: locale))", comment: "%@ is a time")
+        case 2, 3, 4, 5, 6: return Format.weekdayClock(date, in: locale)
+        default: return Format.dayClock(date, in: locale)
+        }
+    }
 }
 
 struct RoutineTarget: Hashable {
@@ -238,7 +243,7 @@ enum ScheduledRoute: Hashable {
 struct ScheduledMachineInput: Equatable {
     let machineID: String
     let machineName: String
-    /// Nil while it was never reached on this link, false for a machine older than routines.
+    /// Nil until its list was read once, false for a machine older than routines.
     let answers: Bool?
     let entries: [RoutineEntry]
 }
@@ -263,17 +268,20 @@ struct ScheduledWait: Equatable, Identifiable {
 }
 
 /// The Scheduled tab's groups across every machine: what waits on you, what is still due today, what runs before
-/// tomorrow noon, what comes later, and what stands still.
+/// tomorrow noon, what comes later, what stands still, and what has no next time, such as a once that ran.
 struct ScheduledBoard: Equatable {
     var needsYou: [ScheduledWait] = []
     var today: [ScheduledItem] = []
     var overnight: [ScheduledItem] = []
     var later: [ScheduledItem] = []
     var held: [ScheduledItem] = []
+    var ended: [ScheduledItem] = []
     var outdated: [String] = []
     var answered = false
 
-    var isEmpty: Bool { needsYou.isEmpty && today.isEmpty && overnight.isEmpty && later.isEmpty && held.isEmpty }
+    var isEmpty: Bool {
+        needsYou.isEmpty && today.isEmpty && overnight.isEmpty && later.isEmpty && held.isEmpty && ended.isEmpty
+    }
 
     static func build(_ inputs: [ScheduledMachineInput], now: Date, calendar: Calendar = .current) -> ScheduledBoard {
         var board = ScheduledBoard()
@@ -298,6 +306,8 @@ struct ScheduledBoard: Equatable {
                     } else {
                         board.later.append(item)
                     }
+                } else {
+                    board.ended.append(item)
                 }
             }
         }
@@ -305,7 +315,11 @@ struct ScheduledBoard: Equatable {
         for keyPath in [\ScheduledBoard.today, \.overnight, \.later] {
             board[keyPath: keyPath].sort { ($0.entry.nextDate ?? now) < ($1.entry.nextDate ?? now) }
         }
-        board.held.sort { $0.entry.title.localizedStandardCompare($1.entry.title) == .orderedAscending }
+        for keyPath in [\ScheduledBoard.held, \.ended] {
+            board[keyPath: keyPath].sort {
+                $0.entry.title.localizedStandardCompare($1.entry.title) == .orderedAscending
+            }
+        }
         return board
     }
 }

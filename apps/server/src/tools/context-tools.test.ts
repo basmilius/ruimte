@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { CodedError } from '@adecore/agents';
 import type { ActionResult } from '@ruimte/actions';
 import { serverActionCall } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { type AgentHost } from '../agent-calls/host.ts';
-import { projectReach, reachedPlace } from '../agent-calls/reach.ts';
+import { reachedPlace } from '../agent-calls/reach.ts';
+import { ContextRefusal } from '../context/context-store.ts';
 import { agentHostFixture, type CanvasFixture } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
@@ -96,6 +96,18 @@ describe('reading what a # points at in another form', () => {
         expect(orders).toContain('filter: total > 10');
         expect(orders).toContain('database_query {"connection":"shop-1","schema":"shop","sql":"SELECT * FROM `orders` WHERE total > 10 LIMIT 50"}');
         expect(textOf(await read('chat-1', { sourceId: 'far' }))).toContain('connection: elsewhere-1 (not on this machine)');
+
+        // Connections that cannot be listed are not a connection that is absent, and the view still says what it shows.
+        const unreadable: AgentHost = {
+            ...fx.host(),
+            databases: {
+                list: () => Promise.reject(new CodedError('connections-invalid', 'A newer Ruimte wrote this file'))
+            } as Partial<AgentHost['databases']> as AgentHost['databases']
+        };
+        const unread = textOf(await read('chat-1', { sourceId: 'orders' }, unreadable));
+        expect(unread).toContain('connection: shop-1 (could not be read)');
+        expect(unread).toContain('table: orders');
+        expect(unread).toEndWith('cannot be read either: A newer Ruimte wrote this file');
     });
 
     test('an image is drawn through the preview into the chat, and only a chat has a folder for it', async () => {
@@ -107,6 +119,8 @@ describe('reading what a # points at in another form', () => {
             ...fx.host(),
             visuals: {
                 enabled: () => false,
+                writeSource: () => Promise.reject(new Error('nothing is written')),
+                measure: async () => undefined,
                 publish: () => Promise.reject(new Error('nothing is shown')),
                 list: async () => [],
                 remove: async () => [],
@@ -124,47 +138,30 @@ describe('reading what a # points at in another form', () => {
     });
 });
 
+test('a tab in a linked title adds no column', async () => {
+    const host: AgentHost = {
+        ...fx.host(),
+        context: {
+            ...fx.host().context!,
+            list: () => [{ id: 'note-1', kind: 'text', title: 'Plan\twith a tab' }],
+            answer: () => Promise.reject(new ContextRefusal('unknown-source', 'gone is not linked to this session'))
+        }
+    };
+
+    expect((await fx.invoke('context_list', {}, 'chat', host)).lines).toEqual(['note-1\ttext\tPlan with a tab\t-\t-']);
+    expect((await fx.invoke('context_read', { id: 'gone' }, 'chat', host)).lines).toContain('note-1\ttext\tPlan with a tab');
+});
+
 describe('reaching another open project', () => {
-    let other: string;
     let otherId: string;
-    let reachOn: boolean;
 
     beforeEach(async () => {
-        reachOn = true;
-        other = join(fx.root, 'other');
-        await mkdir(other);
-        const opened = await fx.store.openProject({ folder: other });
-        otherId = opened.summary.projectId;
-        await fx.store.save(otherId, opened.document.rev, {
-            name: 'other',
-            color: '#654321',
-            views: [
-                {
-                    kind: 'canvas',
-                    id: 'work',
-                    name: 'Work',
-                    nodes: [{ id: 'note-b', kind: 'note', title: 'Their plan', x: 0, y: 0, w: 320, h: 240, body: 'ship it' }],
-                    texts: [],
-                    edges: [],
-                    layouts: []
-                },
-                { kind: 'chat', id: 'chat-b', name: 'Their chat', node: {} }
-            ]
-        });
-        fx.store.hold('client-1', otherId);
-        fx.store.letGo('client-1', otherId);
+        otherId = (await fx.openOther()).projectId;
     });
-
-    function reaching(): AgentHost {
-        return {
-            ...fx.host(),
-            reach: projectReach(fx.store, () => reachOn)
-        };
-    }
 
     test('read project reads any node of the other project without a line, and nothing outside it', async () => {
         const reader: AgentHost = {
-            ...reaching(),
+            ...fx.reaching(),
             context: {
                 ...fx.host().context!,
                 answerSource: async (_target, source, _tail, _subagent, project) => ({ text: `${source.id} in ${project}` })

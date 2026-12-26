@@ -1,4 +1,5 @@
 import { isDesignPage, isPathBelow, type FsEntry } from '@ruimte/contracts';
+import type { Point } from '@/canvas-model/math';
 import { TransportError } from '@/transport-api/transport';
 
 export type DesignRead = { kind: 'listed'; entries: FsEntry[] } | { kind: 'missing' } | { kind: 'failed'; reason: string };
@@ -8,7 +9,7 @@ export type DesignRead = { kind: 'listed'; entries: FsEntry[] } | { kind: 'missi
  * last read failed. A failed read leaves the entries as they were, so a refresh that failed never turns
  * the pages shown into an empty design.
  */
-interface DesignListing {
+export interface DesignListing {
     entries: FsEntry[] | null;
     problem: string | null;
 }
@@ -52,12 +53,16 @@ export function scopedListingAfter(before: ScopedListing | null, scope: string, 
     return { scope, listing: listingAfter(listingOf(before, scope) ?? { entries: null, problem: null }, read) };
 }
 
+export function byPageName(one: string, other: string): number {
+    return one.localeCompare(other, undefined, { numeric: true, sensitivity: 'base' });
+}
+
 /* The pages of a design: the HTML files right in its folder that are pages (`isDesignPage`), by name, as the tabs above the stage show them. */
 export function designFiles(entries: readonly FsEntry[]): string[] {
     return entries
         .filter((entry) => entry.kind === 'file' && isDesignPage(entry.name))
         .map((entry) => entry.name)
-        .sort((one, other) => one.localeCompare(other, undefined, { numeric: true, sensitivity: 'base' }));
+        .sort(byPageName);
 }
 
 /* The pages of a design the most recently changed first, the order its cards stand in on a canvas; a tie keeps the order of their names. */
@@ -131,7 +136,6 @@ export function arrangePages(before: readonly string[] | null, pages: readonly s
     return [...pages.filter((page) => !before.includes(page)), ...before.filter((page) => pages.includes(page))];
 }
 
-export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; width: number; height: number };
 
 const STROKES_MARGIN = 24;

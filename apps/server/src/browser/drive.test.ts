@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { BrowserDriveAction, BrowserInfo, BrowserPageState } from '@ruimte/contracts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { BrowserDriver, type DriveOutcome } from './drive.ts';
 
 let home: string;
@@ -57,8 +57,10 @@ function driverOf(): BrowserDriver {
     );
 }
 
+const newHome = tempHomes('ruimte-drive-');
+
 beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), 'ruimte-drive-'));
+    home = await newHome();
     ownPage = null;
     driven = [];
     asked = [];
@@ -66,9 +68,8 @@ beforeEach(async () => {
     answer = null;
 });
 
-afterEach(async () => {
+afterEach(() => {
     setSystemTime();
-    await rm(home, { recursive: true, force: true });
 });
 
 describe('BrowserDriver', () => {

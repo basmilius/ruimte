@@ -4,12 +4,15 @@ import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { contribute } from '@/state/extension-registry';
 import { useFiles } from '@/state/files';
-import { useServers } from '@/state/server';
+import { serverInfoOf, useServers } from '@/state/server';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { turnOver } from '../../testing/settle';
 
 let page: Mounted;
 let workspace: FakeWorkspace | null = null;
@@ -219,23 +222,16 @@ describe('the command palette keeps the keyboard in its field', () => {
 });
 
 function addMachine(id: string, label: string): void {
-    useEndpoints.getState().add({
-        id,
-        label,
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(id, label));
 }
 
 describe('browsing the folders of a machine', () => {
     const FOLDERS: Record<string, string[]> = { '~/': ['alpha', 'beta', 'gamma'], '~/gamma/': ['x', 'y', 'z'] };
+    let machine: FakeMachine;
     let disconnect: () => void;
 
     beforeEach(async () => {
-        const machine = new FakeMachine();
+        machine = new FakeMachine();
         machine.answer('fs.browse', ({ partialPath }) => ({
             parentPath: partialPath,
             exists: true,
@@ -265,6 +261,44 @@ describe('browsing the folders of a machine', () => {
         await until(() => labels().join() === '..,x,y,z');
         expect(field()!.value).toBe('~/gamma/');
         expectFieldHoldsTheKeys(rows()[0]!);
+    });
+
+    test('a listing that lands after a person went back leaves them where they are', async () => {
+        const answers: (() => void)[] = [];
+        machine.answer(
+            'fs.browse',
+            ({ partialPath }) =>
+                new Promise((resolve) => {
+                    answers.push(() => resolve({ parentPath: partialPath, exists: true, entries: [] }));
+                })
+        );
+        await pressKey(field()!, 'Enter');
+        await until(() => answers.length === 1);
+        await type('');
+        await pressKey(field()!, 'Backspace');
+        await until(() => !labels().includes('alpha'));
+        const after = labels();
+        await act(async () => answers[0]!());
+
+        expect(field()!.value).toBe('');
+        expect(labels()).toEqual(after);
+    });
+
+    test('a path typed while picking a file stays a file search', async () => {
+        await act(async () => useUi.getState().openFilePicker({ kind: 'view' }));
+        await until(() => field()!.placeholder === 'Pick a file from this folder');
+        await type('/work/atlas/src/a.ts');
+
+        expect(document.body.textContent).not.toContain('Create and open');
+        expect(labels()).toEqual([]);
+        expect(machine.requests('fs.browse').some((request) => request.partialPath.startsWith('/work'))).toBe(false);
+
+        const asked = machine.requests('fs.browse').length;
+        await type('');
+        await act(async () => turnOver());
+
+        expect(machine.requests('fs.browse')).toHaveLength(asked);
+        expect(field()!.value).toBe('');
     });
 });
 
@@ -323,7 +357,7 @@ describe('browsing the folders of a Windows machine', () => {
     });
 
     const keepStartFolder = (startFolder: string): void =>
-        useServers.getState().setIdentity('machine-w', { label: 'Office PC', nameSource: 'default', icon: null, agentsDeleteAnyView: false, startFolder });
+        useServers.getState().setEndpoint('machine-w', { ...serverInfoOf('machine-w'), label: 'Office PC', startFolder });
 
     test('browsing opens in the start folder of the machine', async () => {
         keepStartFolder('D:\\Work');
@@ -497,5 +531,44 @@ describe('a line number after a file name', () => {
         await until(() => useFiles.getState().revealLine !== null);
 
         expect(useFiles.getState().revealLine).toMatchObject({ key: '/work/atlas/src/main.tsx', line: 42, column: 7 });
+    });
+});
+
+describe('a search the machine refuses', () => {
+    const footer = (): string => document.querySelector('[role="dialog"]')?.textContent ?? '';
+
+    test('says why while a file is picked, instead of that no file matches', async () => {
+        const machine = new FakeMachine();
+        machine.answer('fs.search', () => {
+            throw new TransportError('unreadable', 'The folder could not be read');
+        });
+        workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+        await openPalette(
+            () => useUi.getState().openFilePicker({ kind: 'view' }),
+            () => true
+        );
+        await type('main');
+        await until(() => footer().includes('The folder could not be read'));
+
+        expect(footer()).not.toContain('No file in this folder matches');
+    });
+
+    test('says that sessions from outside the app could not be listed, for one agent and for all of them', async () => {
+        const machine = new FakeMachine();
+        machine.answer('chat.external', () => ({ sessions: [], failed: [{ provider: 'codex', reason: 'No access' }] }));
+        workspace = await openFakeWorkspace(machine, { views: [] } as never, { activeViewId: null, views: {} });
+        await openPalette(
+            () => useUi.getState().openChatSearch(),
+            () => true
+        );
+        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
+
+        await act(async () => useUi.getState().setPaletteOpen(false));
+        await until(() => field() === null);
+        machine.answer('chat.external', () => {
+            throw new TransportError('not-open', 'Open this project first');
+        });
+        await act(async () => useUi.getState().openChatSearch());
+        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
     });
 });

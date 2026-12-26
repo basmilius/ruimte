@@ -15,6 +15,7 @@ struct ChatForkSheet: View {
     @State private var shape: ChatForkShape = .node
     /// Nil while the machine is asked; a machine that cannot say offers no worktree.
     @State private var folder: JSONValue?
+    @State private var folderProblem: String?
     @State private var inWorktree = true
     @State private var branch: String?
     @State private var filesAfterTurn = true
@@ -87,6 +88,9 @@ struct ChatForkSheet: View {
                     folderRows
                 }
                 PageNote(text: notes)
+                if let folderProblem {
+                    SessionErrorBanner(message: folderProblem) { Task { await askFolder() } }.pageListLoose()
+                }
                 if let refusal {
                     PageNote(text: refusal + ".")
                 }
@@ -216,6 +220,12 @@ struct ChatForkSheet: View {
     }
 
     private var folderNote: String {
+        if folderProblem != nil {
+            let place = String(localized: "Could not read the folder, so the fork works in the same folder.")
+            let files = String(
+                localized: "The files stay as they are now. The agent knows they changed after this turn.")
+            return point?.last == false ? "\(place) \(files)" : place
+        }
         if !repository {
             return point?.last == false
                 ? String(
@@ -287,11 +297,14 @@ struct ChatForkSheet: View {
     }
 
     private func askFolder() async {
+        folder = nil
+        folderProblem = nil
         do {
             folder = try await model.client.request(
                 .chatForkInfo, payload: .object(["chatId": .string(model.chatID), "turnId": .string(turnID)]))
         } catch is CancellationError {
         } catch {
+            folderProblem = error.localizedDescription
             folder = .object(["repository": .bool(false), "branches": .array([]), "filesAfterTurn": .bool(false)])
         }
     }

@@ -34,8 +34,8 @@ function errorCode(error: unknown): string | undefined {
 function linkOrSpecial(error: unknown): boolean {
     const code = errorCode(error);
 
-    // O_NOFOLLOW answers ELOOP on macOS and Linux and EMLINK on FreeBSD for a resolved path that became a link.
-    return code === 'ELOOP' || code === 'EMLINK' || code === 'ENXIO';
+    // O_NOFOLLOW answers ELOOP for a resolved path that became a link.
+    return code === 'ELOOP' || code === 'ENXIO';
 }
 
 /* A file the shell may not read, or one that went between the dialog and the read: the person's to fix, no failure of the shell. */

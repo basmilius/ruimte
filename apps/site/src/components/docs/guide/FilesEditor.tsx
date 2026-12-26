@@ -34,7 +34,7 @@ const LINES = [
     {
         code: (
             <>
-                {' '}
+                {'    '}
                 <K>return</K> cart.savedAt + DAYS_30;
             </>
         )
@@ -51,7 +51,7 @@ const LINES = [
     {
         code: (
             <>
-                {' '}
+                {'    '}
                 <K>const</K> cart = <K>await</K> db.carts.<F>find</F>(userId);
             </>
         )
@@ -59,7 +59,7 @@ const LINES = [
     {
         code: (
             <>
-                {' '}
+                {'    '}
                 <K>return</K> cart && <F>expiresAt</F>(cart) {'>'} Date.<F>now</F>() ? cart : <K>null</K>;
             </>
         )

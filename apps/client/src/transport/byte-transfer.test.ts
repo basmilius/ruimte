@@ -195,7 +195,7 @@ describe('readResource', () => {
                     return payload.offset === 0 ? { ...piece, size: 100 } : piece;
                 },
                 RESOURCE,
-                { chunkBytes: 1_000, restarts: 0 }
+                { chunkBytes: 1_000 }
             )
         ).rejects.toThrow('The file changed while it was loading');
     });
@@ -210,7 +210,7 @@ describe('readResource', () => {
                         return payload.offset === 0 ? piece : { ...piece, ...changed };
                     },
                     RESOURCE,
-                    { chunkBytes: 1_000, restarts: 0 }
+                    { chunkBytes: 1_000 }
                 )
             ).rejects.toThrow('The file changed while it was loading');
         }

@@ -4,6 +4,7 @@ import type {
     CaptureAim,
     CaptureProblem,
     CaptureRecorder,
+    CaptureWarning,
     FinishedCapture,
     RecordingSettings,
     RecordingState,
@@ -15,7 +16,7 @@ import type {
  * A recorder, sources and output that only remember what they were asked, so the controls are tested
  * without a stream, a worker or the shell. A test moves the recording itself (`begin`, `finish`).
  */
-export class FakeRecorder implements CaptureRecorder {
+class FakeRecorder implements CaptureRecorder {
     starts: { aim: CaptureAim; label: string; open: SourceOpener; settings: RecordingSettings }[] = [];
     retries = 0;
     discarded = 0;
@@ -35,13 +36,19 @@ export class FakeRecorder implements CaptureRecorder {
             throw this.startError;
         }
 
-        this.set({ phase: 'starting', aim, label, startedAt: null, size: null, fps: settings.fps, repeatedFrames: 0, problem: null });
+        this.set({ phase: 'starting', aim, label, startedAt: null });
     }
 
     /* The first usable frame came. */
     begin(startedAt: number): void {
         if (this.state !== null) {
             this.set({ ...this.state, phase: 'recording', startedAt });
+        }
+    }
+
+    warn(warning: CaptureWarning): void {
+        if (this.state !== null) {
+            this.set({ ...this.state, warning });
         }
     }
 
@@ -82,9 +89,8 @@ export class FakeRecorder implements CaptureRecorder {
 
     /* A recording that ended on its own, such as its node closing, and was saved, or lost with `saved` null. */
     endOnItsOwn(saved: SavedCapture | null, problem: CaptureProblem | null): void {
-        const label = this.state?.label ?? '';
         this.set(null);
-        this.emit({ label, saved, problem, repeatedFrames: 0 });
+        this.emit({ saved, problem });
     }
 
     private emit(finished: FinishedCapture): void {
@@ -102,14 +108,13 @@ export class FakeRecorder implements CaptureRecorder {
         const saved = this.nextSave;
 
         if (saved === null) {
-            this.set({ ...this.state, phase: 'unsaved', problem: 'Downloads is full.' });
+            this.set({ ...this.state, phase: 'unsaved' });
 
             return null;
         }
 
-        const label = this.state.label;
         this.set(null);
-        this.emit({ label, saved, problem: null, repeatedFrames: 0 });
+        this.emit({ saved, problem: null });
 
         return saved;
     }
@@ -142,15 +147,6 @@ function aimKey(aim: CaptureAim): string {
 export function fakeCapture(): FakeCapture {
     const recorder = new FakeRecorder();
 
-    const fake: FakeCapture = {
-        services: null as unknown as CaptureServices,
-        recorder,
-        under: () => ({ kind: 'window' }),
-        rects: new Map([['window', new DOMRect(0, 0, 1280, 800)]]),
-        screenshots: [],
-        screenshotSaved: { path: '/Users/person/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
-    };
-
     let lastAim: CaptureAim = { kind: 'window' };
 
     const sources: CaptureSources = {
@@ -175,7 +171,14 @@ export function fakeCapture(): FakeCapture {
         }
     };
 
-    fake.services = { recorder, sources, output };
+    const fake: FakeCapture = {
+        services: { recorder, sources, output },
+        recorder,
+        under: () => ({ kind: 'window' }),
+        rects: new Map([['window', new DOMRect(0, 0, 1280, 800)]]),
+        screenshots: [],
+        screenshotSaved: { path: '/Users/person/Downloads/Ruimte 2026-12-17 at 14.03.22.png', copied: true }
+    };
 
     return fake;
 }

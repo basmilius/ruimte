@@ -6,7 +6,7 @@ import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
-import { projectNodes } from '@/state/view-nodes';
+import { nodesOfRow, projectNodes } from '@/state/view-nodes';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { auxWindowId } from '@/state/window-target';
 
@@ -77,7 +77,7 @@ function shownNodes(): AnnouncedNode[] {
 
 function sidebarNodes(rows: readonly ProjectSidebarView[]): { id: string; title: string; kind: 'chat' | 'terminal'; viewId: string }[] {
     return rows.flatMap((row) =>
-        [...row.nodes, ...(row.self === null ? [] : [row.self])].flatMap(({ id, title, kind, chats = [] }) =>
+        nodesOfRow(row).flatMap(({ id, title, kind, chats = [] }) =>
             kind === 'chat' || kind === 'terminal' ? [id, ...chats].map((session) => ({ id: session, title, kind, viewId: row.id })) : []
         )
     );

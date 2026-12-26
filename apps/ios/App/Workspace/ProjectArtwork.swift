@@ -19,13 +19,8 @@ struct ProjectArtwork: View {
                 project: project, dark: colorScheme == .dark),
             inset: inset
         ) {
-            if case .lucide(let icon) = project.icon {
-                LucideIcon(name: icon.value, size: (size * 0.55).rounded())
-                    .foregroundStyle(MobileStyle.accent)
-            } else {
-                Text(String(project.name.prefix(1)).uppercased())
-                    .font(.system(size: (size * 0.48).rounded(), weight: .semibold)).foregroundStyle(MobileStyle.accent)
-            }
+            Text(String(project.name.prefix(1)).uppercased())
+                .font(.system(size: (size * 0.48).rounded(), weight: .semibold)).foregroundStyle(MobileStyle.accent)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -95,10 +90,6 @@ struct ViewArtworkReference: Hashable, Sendable {
 /// Now and search.
 struct ViewArtworkSessions {
     let session: @MainActor (String) -> SharedMachineSession?
-
-    init(session: @escaping @MainActor (String) -> SharedMachineSession?) {
-        self.session = session
-    }
 
     init(runtime: AppRuntime) {
         session = { [weak runtime] machineID in runtime?.session(machineID: machineID) }

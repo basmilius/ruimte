@@ -2,20 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
 import type { LaunchConfigEntry } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
-import { TransportError, type Transport } from '@/transport-api/transport';
+import { TransportError } from '@/transport-api/transport';
+import { FakeMachine } from '../../testing/fake-machine';
 import { launchActions } from './launch-actions';
 
 const web = { id: 'web', name: 'Web', kind: 'service', command: 'bun dev', shared: true } as unknown as LaunchConfigEntry;
 
-function fake(answer: (payload: unknown) => unknown) {
-    const sent: { type: string; payload: unknown }[] = [];
-    const transport = {
-        request: async (type: string, payload: unknown) => {
-            sent.push({ type, payload });
-            return answer(payload);
-        }
-    } as unknown as Transport;
-    return { registry: new ActionRegistry<void>(launchActions({ transport: () => transport })), sent };
+function fake(answer: () => { rev: number }) {
+    const machine = new FakeMachine();
+    machine.answer('launches.save', answer);
+    return { registry: new ActionRegistry<void>(launchActions({ transport: () => machine })), sent: machine.sent };
 }
 
 describe('launch actions', () => {

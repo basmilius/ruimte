@@ -780,10 +780,6 @@
                 "label": "Beelden per seconde",
                 "description": "60 toont beweging zoals die ging. 24 en 30 geven kleinere bestanden."
             },
-            "pointer": {
-                "label": "Aanwijzer tonen",
-                "description": "Tekent de muisaanwijzer in een opname."
-            },
             "scale": {
                 "label": "Formaat",
                 "description": "Schermpixels zijn zo scherp als je scherm. Standaard geeft kleinere bestanden, die zachter ogen op een scherm met hoge resolutie.",
@@ -923,6 +919,7 @@
             "line": "Lijn (6)",
             "freehand": "Vrije hand (7)",
             "text": "Tekst (8)",
+            "note": "Memo (9)",
             "eraser": "Gum (0)",
             "keepTool": "Gereedschap houden na tekenen",
             "lock": "Selectie vergrendelen of ontgrendelen",
@@ -1010,7 +1007,6 @@
         },
         "unavailable": {
             "dev": "De dev-app draait altijd een eigen machine en stopt die als hij afsluit.",
-            "windows": "Nog niet beschikbaar op Windows, dus deze machine stopt als Ruimte afsluit.",
             "appimage": "Niet beschikbaar in de AppImage. Installeer het deb- of rpm-pakket om deze machine te laten draaien.",
             "commandLine": "Deze machine draait als dienst, ingesteld met `npx ruimte service install`. Verwijder hem met `npx ruimte service uninstall`."
         },
@@ -1194,6 +1190,7 @@
             "mcp": "Externe MCP",
             "address": "Op deze machine op",
             "notListening": "Draait niet. Misschien gebruikt een andere app de poort.",
+            "loadFailed": "Kon de clients niet laden.",
             "create": "Nieuwe bearer",
             "client": "Client",
             "kind": "Soort",
@@ -1231,7 +1228,8 @@
             "where": "Gebruik hem op {{address}}.",
             "onHostname": "Toestaan via de tunnel",
             "onHostnameWarning": "Wie de sleutel heeft, kan hem dan overal gebruiken.",
-            "failed": "Kon de bearer niet maken."
+            "failed": "Kon de bearer niet maken.",
+            "copyFailed": "Kon de bearer niet kopiëren. Selecteer hem en kopieer hem zelf."
         },
         "grant": {
             "tier": "Bereik",
@@ -1468,6 +1466,7 @@
             "codexRule": "Voor Codex laat dit ook de tool van Ruimte buiten de sandbox draaien. Zonder dit vraagt Codex elke keer om toestemming als het Ruimte gebruikt.",
             "antigravityRule": "Voor Antigravity laat dit ook de tool van Ruimte draaien zonder elke keer om toestemming te vragen.",
             "files": "Ruimte schrijft in:",
+            "filesFailed": "Kon niet lezen in welke bestanden Ruimte schrijft: {{reason}}",
             "allow": "Toestaan",
             "deny": "Niet toestaan",
             "keep": "Behouden",
@@ -1942,7 +1941,6 @@
             "session": "{{origin}} {{date}}, laatst gezien {{ago}}",
             "origin": {
                 "statement": "Ingelogd via een account",
-                "link": "Gekoppeld met een link",
                 "machine": "Een andere machine van je account"
             },
             "silent": {
@@ -1953,7 +1951,6 @@
                 "title": "{{label}} intrekken?",
                 "current": "Dit is het apparaat dat je gebruikt. Het verliest toegang tot deze machine en vergeet die hier.",
                 "statement": "Hij verliest toegang bij de volgende verbinding, en inloggen via een account laat hem er niet meer in.",
-                "link": "Hij verliest toegang bij de volgende verbinding.",
                 "machine": "Hij kan hier geen taken meer geven, ook niet na opnieuw koppelen. Taken die hij startte, lopen door, maar de resultaten bereiken hem niet. Koppel zijn projecten los onder Gekoppelde projecten om ze te stoppen.",
                 "action": "Intrekken"
             }
@@ -2218,7 +2215,6 @@
             "ready_one": "Gekoppeld, {{count}} model inbegrepen.",
             "ready_other": "Gekoppeld, {{count}} modellen inbegrepen.",
             "disconnected": "Geen sleutel opgeslagen op deze machine.",
-            "unavailable": "Deze machine biedt NanoGPT nog niet aan. Werk Ruimte daar bij.",
             "failed": "Kon NanoGPT niet wijzigen op deze machine.",
             "noKey": "Geen sleutel",
             "continue": {
@@ -2251,7 +2247,6 @@
                 "missing": "Niet geïnstalleerd.",
                 "installing": "Installeren…",
                 "installed": "Versie {{version}} is geïnstalleerd.",
-                "failed": "Kon niet installeren.",
                 "unsupported": "De chatserver is niet beschikbaar voor deze machine."
             },
             "searchLabel": "Chatserver van Antigravity",
@@ -2316,7 +2311,6 @@
             "ready_one": "Gekoppeld, {{count}} model beschikbaar.",
             "ready_other": "Gekoppeld, {{count}} modellen beschikbaar.",
             "disconnected": "Geen sleutel opgeslagen op deze machine.",
-            "unavailable": "Deze machine biedt de Claude API nog niet aan. Werk Ruimte daar bij.",
             "failed": "Kon de Claude API niet wijzigen op deze machine.",
             "window": {
                 "label": "Contextvenster",
@@ -2343,6 +2337,7 @@
         "browse": "Store bekijken",
         "store": "Store",
         "search": "Extensies zoeken",
+        "clearSearch": "Zoekopdracht wissen",
         "storeUnavailable": "De store is nu niet beschikbaar.",
         "storeSoon": "De store komt binnenkort",
         "storeSoonBody": "Installeer tot die tijd een extensie die iemand met je deelde via Installeren vanaf schijf.",
@@ -2358,6 +2353,8 @@
         "machineFailed": "{{name}} staat op deze computer, maar het deel voor de machine kon niet worden geïnstalleerd",
         "machineKept": "{{name}} is op deze computer aangepast, maar het deel op de machine bleef zoals het was",
         "installFailed": "{{name}} kon niet worden geïnstalleerd",
+        "changeFailed": "{{name}} kon niet worden aangepast",
+        "removeFailed": "{{name}} kon niet worden verwijderd",
         "fromFileTrust": "Dit pakket komt uit een bestand en de store heeft het niet gecontroleerd. Het draait in Ruimte en kan wat jij kunt, op al je machines.",
         "fromFileUnreadable": "Dit bestand is geen extensiepakket",
         "fromFileUpdates": "Werkt {{name}} bij naar versie {{version}}. Het pakket neemt de data en secrets over die {{name}} bewaarde.",

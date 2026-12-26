@@ -780,10 +780,6 @@
                 "label": "Frames per second",
                 "description": "60 shows motion as it happened. 24 and 30 make smaller files."
             },
-            "pointer": {
-                "label": "Show the pointer",
-                "description": "Draws the mouse pointer into a recording."
-            },
             "scale": {
                 "label": "Size",
                 "description": "Screen pixels are as sharp as your screen. Standard makes smaller files that look softer on a high resolution screen.",
@@ -923,6 +919,7 @@
             "line": "Line (6)",
             "freehand": "Freehand (7)",
             "text": "Text (8)",
+            "note": "Sticky note (9)",
             "eraser": "Eraser (0)",
             "keepTool": "Keep tool after drawing",
             "lock": "Lock or unlock selection",
@@ -1010,7 +1007,6 @@
         },
         "unavailable": {
             "dev": "The dev app always runs a machine of its own and stops it when it quits.",
-            "windows": "Not available on Windows yet, so this machine stops when Ruimte quits.",
             "appimage": "Not available in the AppImage. Install the deb or rpm package to keep this machine running.",
             "commandLine": "This machine runs as a service, set up with `npx ruimte service install`. Remove it with `npx ruimte service uninstall`."
         },
@@ -1194,6 +1190,7 @@
             "mcp": "External MCP",
             "address": "On this machine at",
             "notListening": "Not running. Another app may be using its port.",
+            "loadFailed": "Could not load the clients.",
             "create": "New bearer",
             "client": "Client",
             "kind": "Kind",
@@ -1231,7 +1228,8 @@
             "where": "Use it at {{address}}.",
             "onHostname": "Allow over the tunnel",
             "onHostnameWarning": "Anyone with the key can then use it from anywhere.",
-            "failed": "Could not create the bearer."
+            "failed": "Could not create the bearer.",
+            "copyFailed": "Could not copy the bearer. Select it and copy it yourself."
         },
         "grant": {
             "tier": "Reach",
@@ -1468,6 +1466,7 @@
             "codexRule": "For Codex this also lets Ruimte's tool run outside its sandbox. Without it, Codex asks for approval each time it uses Ruimte.",
             "antigravityRule": "For Antigravity this also lets Ruimte's tool run without asking for approval each time.",
             "files": "Ruimte writes to:",
+            "filesFailed": "Could not read which files Ruimte writes to: {{reason}}",
             "allow": "Allow",
             "deny": "Don't allow",
             "keep": "Keep",
@@ -1942,7 +1941,6 @@
             "session": "{{origin}} {{date}}, last seen {{ago}}",
             "origin": {
                 "statement": "Signed in through an account",
-                "link": "Paired with a link",
                 "machine": "Another machine on your account"
             },
             "silent": {
@@ -1953,7 +1951,6 @@
                 "title": "Revoke {{label}}?",
                 "current": "This is the device you are using. It loses access to this machine and forgets it here.",
                 "statement": "It loses access the next time it connects, and signing in through an account will not let it back in.",
-                "link": "It loses access the next time it connects.",
                 "machine": "It can no longer give tasks here, even when linked again. Tasks it started keep running, but their results never reach it. Unlink its projects under Linked projects to stop them.",
                 "action": "Revoke"
             }
@@ -2218,7 +2215,6 @@
             "ready_one": "Connected, {{count}} model included.",
             "ready_other": "Connected, {{count}} models included.",
             "disconnected": "No key saved on this machine.",
-            "unavailable": "This machine does not offer NanoGPT yet. Update Ruimte on it.",
             "failed": "Could not change NanoGPT on this machine.",
             "noKey": "No key",
             "continue": {
@@ -2251,7 +2247,6 @@
                 "missing": "Not installed.",
                 "installing": "Installing…",
                 "installed": "Version {{version}} is installed.",
-                "failed": "Could not install.",
                 "unsupported": "The chat server is not available for this machine."
             },
             "searchLabel": "Antigravity chat server",
@@ -2316,7 +2311,6 @@
             "ready_one": "Connected, {{count}} model available.",
             "ready_other": "Connected, {{count}} models available.",
             "disconnected": "No key saved on this machine.",
-            "unavailable": "This machine does not offer the Claude API yet. Update Ruimte on it.",
             "failed": "Could not change the Claude API on this machine.",
             "window": {
                 "label": "Context window",
@@ -2343,6 +2337,7 @@
         "browse": "Browse store",
         "store": "Store",
         "search": "Search extensions",
+        "clearSearch": "Clear search",
         "storeUnavailable": "The store is not available right now.",
         "storeSoon": "The store opens soon",
         "storeSoonBody": "Until then, install an extension someone shared with you from Install from disk.",
@@ -2358,6 +2353,8 @@
         "machineFailed": "{{name}} is on this computer, but its part for the machine could not be installed",
         "machineKept": "{{name}} changed on this computer, but its part on the machine stayed as it was",
         "installFailed": "{{name}} could not be installed",
+        "changeFailed": "{{name}} could not be changed",
+        "removeFailed": "{{name}} could not be removed",
         "fromFileTrust": "This pack comes from a file, and the store has not reviewed it. It runs inside Ruimte and can do what you can, on all your machines.",
         "fromFileUnreadable": "This file is not an extension pack",
         "fromFileUpdates": "Updates {{name}} to version {{version}}. It takes over the data and secrets {{name}} stored.",

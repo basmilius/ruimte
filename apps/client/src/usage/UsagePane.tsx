@@ -6,7 +6,7 @@ import { usageDialog } from '@/usage/dialog';
 function openUsage(): void {
     const ui = useUi.getState();
     ui.setSettings({ open: false });
-    usageDialog.open();
+    usageDialog.set(true);
 }
 
 export function UsagePane() {

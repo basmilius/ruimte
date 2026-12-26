@@ -1,16 +1,11 @@
+import { CLOUDFLARED_ASSETS, cloudflaredUrl } from '../src/tunnels/cloudflared-pins.ts';
+
 /*
  * Computes the sha256 of every `cloudflared` build the installer can download, for `src/tunnels/cloudflared-pins.ts`. Run at each
  * bump: `bun apps/server/scripts/cloudflared-pins.ts <version>`. It downloads each asset itself and hashes the bytes it got, so a pin
  * is never copied from the release page. It prints the table; a person pastes it and the version into the pins file.
+ * A build that is new or renamed goes into the pins file first, since the assets are read from there.
  */
-const ASSETS: Record<string, { name: string; archive: 'tgz' | null }> = {
-    'darwin-arm64': { name: 'cloudflared-darwin-arm64.tgz', archive: 'tgz' },
-    'darwin-x64': { name: 'cloudflared-darwin-amd64.tgz', archive: 'tgz' },
-    'linux-x64': { name: 'cloudflared-linux-amd64', archive: null },
-    'linux-arm64': { name: 'cloudflared-linux-arm64', archive: null },
-    'win32-x64': { name: 'cloudflared-windows-amd64.exe', archive: null }
-};
-
 const version = process.argv[2];
 
 if (version === undefined || !/^\d{4}\.\d+\.\d+$/.test(version)) {
@@ -18,9 +13,8 @@ if (version === undefined || !/^\d{4}\.\d+\.\d+$/.test(version)) {
     process.exit(1);
 }
 
-for (const [platform, asset] of Object.entries(ASSETS)) {
-    const url = `https://github.com/cloudflare/cloudflared/releases/download/${version}/${asset.name}`;
-    const response = await fetch(url);
+for (const [platform, asset] of Object.entries(CLOUDFLARED_ASSETS)) {
+    const response = await fetch(cloudflaredUrl(asset, version));
 
     if (!response.ok) {
         console.error(`${asset.name}: answered ${response.status}`);

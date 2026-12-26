@@ -1,6 +1,7 @@
 import type { ServerFrame } from '@ruimte/contracts';
+import type { Timers } from '../timers.ts';
 import type { ClientConnection } from '../wire.ts';
-import type { PortConnect, PortSocket, PortSocketHandlers, PortTimers } from './port-streams.ts';
+import type { PortConnect, PortSocket, PortSocketHandlers } from './port-streams.ts';
 
 export class FakeService implements PortSocket {
     readonly written: Uint8Array[] = [];
@@ -77,11 +78,11 @@ export class FakeNetwork {
     };
 }
 
-export class FakeTimers implements PortTimers {
+export class FakeTimers implements Timers {
     private readonly waiting = new Map<number, { ms: number; fire: () => void }>();
     private next = 1;
 
-    after(ms: number, fire: () => void): () => void {
+    set(fire: () => void, ms: number): () => void {
         const id = this.next++;
         this.waiting.set(id, { ms, fire });
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import type { ProjectNode, ProjectView } from '@ruimte/contracts';
-import { ProjectIndex } from './project-index.ts';
+import { emptyIndex } from './project-file-test-helpers.ts';
 
 function node(id: string, kind: ProjectNode['kind'], extra: Partial<ProjectNode> = {}): ProjectNode {
     return {
@@ -37,7 +37,7 @@ function views(noteBody: string): ProjectView[] {
 
 describe('ProjectIndex', () => {
     test('derives what an agent may read from the document, with file paths resolved against the folder', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', { views: views('ship it') });
         expect(index.sourcesFor('agent')).toEqual([
             { id: 'note', kind: 'text', title: 'Plan', text: 'ship it' },
@@ -48,14 +48,14 @@ describe('ProjectIndex', () => {
     });
 
     test('a linked source carries the flag the person put on it, and a color this version cannot paint is none', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', { views: views('x'), flags: { note: 'red', readme: 'ultraviolet' } });
         expect(index.sourcesFor('agent').map((source) => source.flag)).toEqual(['red', undefined]);
         expect(index.flagsOf('p1')).toEqual({ note: 'red', readme: 'ultraviolet' });
     });
 
     test('shows a node on a canvas and a view of its own, never a hidden chat or an id no project places', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', { views: [...views('x'), { kind: 'chat', id: 'inline-chat', name: 'Inline edit', node: {}, hidden: true }] });
 
         expect(index.shows('agent')).toBe(true);
@@ -67,7 +67,7 @@ describe('ProjectIndex', () => {
     });
 
     test('places a design node and its later chats on its canvas, and its folder follows the canvas being shared', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         const design = node('board', 'design', { title: 'Pricing', path: 'pricing', chats: [{ id: 'board-2', name: 'Dense', node: {} }] });
         const canvas: ProjectView = {
             kind: 'canvas',
@@ -99,7 +99,7 @@ describe('ProjectIndex', () => {
     });
 
     test('names the folder of a chat that works on a design, and none for another chat or a node', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', {
             views: [
                 ...views('x'),
@@ -126,7 +126,7 @@ describe('ProjectIndex', () => {
     });
 
     test('locates a node on its canvas and a session view as a place of its own', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', { views: views('x') });
         index.set('p2', '/other', { views: [{ kind: 'terminal', id: 'other-shell', name: 'Shell', node: {} }] });
         expect(index.locate('agent')).toEqual({ projectId: 'p1', folder: '/repo', standing: 'node', canvasId: 'main' });
@@ -138,7 +138,7 @@ describe('ProjectIndex', () => {
     });
 
     test('hands out the canvas a node stands on, lines and all, and nothing for a view of its own', () => {
-        const index = new ProjectIndex();
+        const index = emptyIndex();
         index.set('p1', '/repo', { views: views('x') });
         expect(index.canvasOf('agent')?.id).toBe('main');
         expect(index.canvasOf('agent')?.edges.map((edge) => edge.id)).toEqual(['e1', 'e2']);

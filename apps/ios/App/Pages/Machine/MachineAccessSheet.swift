@@ -7,8 +7,6 @@ import SwiftUI
 struct MachineClientAccess: Identifiable, Equatable {
     let id: String
     let label: String
-    /// `link` or `statement`; absent means a link.
-    let origin: String
     let createdAt: Date
     let lastSeenAt: Date
     let current: Bool
@@ -18,7 +16,6 @@ struct MachineClientAccess: Identifiable, Equatable {
     init(_ value: JSONValue) {
         id = value.text("id")
         label = value.text("label", fallback: String(localized: "Unnamed device"))
-        origin = value.text("origin", fallback: "link")
         createdAt = Date(timeIntervalSince1970: value.number("createdAt") / 1000)
         lastSeenAt = Date(timeIntervalSince1970: value.number("lastSeenAt") / 1000)
         current = value["current"]?.boolValue == true
@@ -44,13 +41,9 @@ struct MachineClientAccess: Identifiable, Equatable {
     func detail(now: Date = Date()) -> String {
         let since = Format.day(createdAt)
         let seen = Format.ago(milliseconds: now.timeIntervalSince(lastSeenAt) * 1000)
-        return origin == "statement"
-            ? String(
-                localized: "Signed in through an account \(since) · last seen \(seen)",
-                comment: "%1$@ is a date, %2$@ a relative time")
-            : String(
-                localized: "Paired with a link \(since) · last seen \(seen)",
-                comment: "%1$@ is a date, %2$@ a relative time")
+        return String(
+            localized: "Signed in through an account \(since) · last seen \(seen)",
+            comment: "%1$@ is a date, %2$@ a relative time")
     }
 
     var revokeMessage: String {
@@ -58,13 +51,9 @@ struct MachineClientAccess: Identifiable, Equatable {
             return String(
                 localized: "This is the device you are using. It loses access to this machine and forgets it here.")
         }
-        if origin == "statement" {
-            return String(
-                localized:
-                    "It loses access the next time it connects, and signing in through an account will not let it back in."
-            )
-        }
-        return String(localized: "It loses access the next time it connects.")
+        return String(
+            localized:
+                "It loses access the next time it connects, and signing in through an account will not let it back in.")
     }
 }
 
@@ -112,15 +101,9 @@ struct MachineAccessSheet: View {
             MobileForm {
                 MachineClientsSection(session: session)
                 MachineAccessSection(session: session, runtime: runtime, name: name)
-                if let open = session.endpoint.lanDoor {
+                if session.endpoint.lanDoor != nil {
                     MobileSection("Network") {
-                        Toggle(
-                            "Reachable on the local network",
-                            isOn: Binding(
-                                get: { open }, set: { value in Task { await session.endpoint.setLanDoor(value) } })
-                        )
-                        .disabled(
-                            session.endpoint.lanDoorFixed || session.endpoint.savingLanDoor || !session.connected)
+                        MachineLanDoorToggle(session: session) { Text("Reachable on the local network") }
                     } footer: {
                         if session.endpoint.lanDoorFixed {
                             Text("Set when this machine started.")

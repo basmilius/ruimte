@@ -103,7 +103,7 @@ export function CellToolbar({
     const leads = useViewToolbarLeads(view);
     /* A lone cell with nothing to do takes no bar. The wrapper stays, so the body keeps its place
        in the tree and a session inside it survives the bar coming and going. */
-    const bare = !hosted && !closable && !hasViewToolbar;
+    const bare = !closable && !hasViewToolbar;
     const slot = useCellBarSlot();
     const title = useBrowserDisplayTitle(view.id, view.name ?? '', 'titleSource' in view ? view.titleSource : undefined);
     const visibleTitle = view.kind === 'browser' ? title : view.name;

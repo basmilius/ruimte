@@ -4,15 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DIRECT_STREAM_COMPRESSION } from '@ruimte/contracts';
-import {
-    lanDoorMessage,
-    lanDoorUrl,
-    peerStatementMessage,
-    signalMessage,
-    type LanDoorMachineFrame,
-    type PeerStatement,
-    type SignalEnvelope
-} from '@ruimte/pulsar';
+import { lanDoorMessage, lanDoorUrl, signalMessage, type LanDoorMachineFrame, type PeerStatement, type SignalEnvelope } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { classes, Message, methods, parseMessage, RTCPeerConnection } from 'werift';
 import { AuthStore } from '../auth/auth-store.ts';
@@ -20,8 +12,10 @@ import { Handshake } from '../auth/handshake.ts';
 import { generateKeyPair, signMessage } from '../auth/keys.ts';
 import { admitClient } from '../auth/test-admit.ts';
 import { HIGH_WATER_MARK } from '../backpressure.ts';
+import { connectionHostOf } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
 import { Dispatcher } from '../dispatcher.ts';
+import { waitFor } from '../sessions/test-helpers.ts';
 import type { ClientAccess } from '../wire.ts';
 import { authenticateChannel } from './channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
@@ -31,7 +25,7 @@ import { LanDoor } from './lan-door.ts';
 import { DirectPeers } from './peers.ts';
 import { SignalGate } from './signal-gate.ts';
 import { StatementGate } from './statement.ts';
-import { hostWith, signedSignal } from './test-helpers.ts';
+import { keyCredential, signedPeerStatement, signedSignal } from './test-helpers.ts';
 
 /*
  * Both ends of a direct connection in one process, over real ICE, DTLS and SCTP on loopback: the
@@ -42,6 +36,7 @@ import { hostWith, signedSignal } from './test-helpers.ts';
 const DAEMON_ID = 'daemon-direct';
 const LOCAL_SECRET = 'the-local-secret-of-this-home';
 const daemonKey = generateKeyPair();
+const daemon = { id: DAEMON_ID, publicKey: daemonKey.publicKey };
 
 let home: string;
 let store: AuthStore;
@@ -65,7 +60,7 @@ beforeAll(async () => {
         'endpoint.info',
         (_payload, client) => ({ reachability: client.access?.reachability, authenticated: client.access?.sessionId !== null }) as never
     );
-    const openConnection = connectionOpener(hostWith(dispatcher));
+    const openConnection = connectionOpener(connectionHostOf(dispatcher));
     peers = new DirectPeers({
         iceServers: () => [],
         portRange: null,
@@ -112,7 +107,8 @@ beforeAll(async () => {
         gate,
         log: { log: () => undefined, warn: () => undefined }
     });
-    expect(door.start()).toBe(true);
+    door.start();
+    expect(door.port).not.toBeNull();
 });
 
 afterEach(() => {
@@ -129,7 +125,6 @@ afterAll(async () => {
 
 function connect(credential: DirectCredential, signal?: (client: DirectClient, envelope: Parameters<DirectPeers['receive']>[0]) => void): DirectClient {
     const client: DirectClient = new DirectClient({
-        stunServers: [],
         credential,
         timeoutMs: 10_000,
         signal: (envelope) => (signal ? signal(client, envelope) : peers.receive(envelope, (reply) => client.receiveSignal(reply)))
@@ -250,13 +245,7 @@ describe('a direct connection', () => {
 
     test('a paired key passes the handshake and its requests reach the dispatcher', async () => {
         const key = await pairedKey();
-        const client = connect({
-            kind: 'key',
-            publicKey: key.publicKey,
-            privateKey: key.privateKey,
-            daemonId: DAEMON_ID,
-            daemonPublicKey: daemonKey.publicKey
-        });
+        const client = connect(keyCredential(key, daemon));
         const verdict = await client.open();
 
         const opening = logged.find((line) => line.startsWith(`Direct connection ${client.connectionId.slice(0, 8)} opened`));
@@ -265,7 +254,6 @@ describe('a direct connection', () => {
         // Counts and kinds only: an address of either side stays out of the log.
         expect(opening).not.toMatch(/\d+(\.\d+){3}|[\da-f]*:[\da-f]*:/i);
         expect(verdict.ticket).not.toBeNull();
-        expect(client.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.channel.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.access).toEqual({ reachability: 'lan', sessionId: key.sessionId });
         const info = await client.request<{ authenticated: boolean }>('endpoint.info', {});
@@ -288,17 +276,8 @@ describe('a direct connection', () => {
     }, 20_000);
 
     test('a key nobody paired and a wrong secret get nothing', async () => {
-        const stranger = generateKeyPair();
         const count = opened.length;
-        await expect(
-            connect({
-                kind: 'key',
-                publicKey: stranger.publicKey,
-                privateKey: stranger.privateKey,
-                daemonId: DAEMON_ID,
-                daemonPublicKey: daemonKey.publicKey
-            }).open()
-        ).rejects.toThrow(/does not know this device/);
+        await expect(connect(keyCredential(generateKeyPair(), daemon)).open()).rejects.toThrow(/does not know this device/);
         await expect(connect({ kind: 'secret', secret: 'not-the-secret', daemonId: DAEMON_ID }).open()).rejects.toThrow(/not the secret/);
         expect(opened.length).toBe(count);
     }, 40_000);
@@ -331,10 +310,7 @@ describe('a direct connection', () => {
             peak = Math.max(peak, channel.bufferedAmount());
         }
         expect(peak).toBeGreaterThan(HIGH_WATER_MARK);
-        const deadline = Date.now() + 20_000;
-        while (received < sent && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
+        await waitFor(() => received >= sent, 'the whole burst', 20_000);
         expect(received).toBe(sent);
         expect(drained).toBeGreaterThanOrEqual(1);
     }, 40_000);
@@ -352,18 +328,14 @@ describe('a direct connection', () => {
             open: () => undefined
         });
         const offerer = new DirectClient({
-            stunServers: [],
             credential: { kind: 'none' },
             signal: (envelope) => quick.receive({ ...envelope, connectionId }, () => undefined)
         });
         clients.push(offerer);
         void offerer.open().catch(() => undefined);
-        const deadline = Date.now() + 10_000;
-        while (!logged.some((line) => line.includes(connectionId.slice(0, 8)) && line.includes('ended')) && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        expect(logged.find((line) => line.includes(connectionId.slice(0, 8)) && line.includes('ended'))).toMatch(/did not open in time/);
-        expect(quick.size).toBe(0);
+        const ended = () => logged.find((line) => line.includes(connectionId.slice(0, 8)) && line.includes('ended'));
+        await waitFor(() => ended() !== undefined, 'the attempt to end', 10_000);
+        expect(ended()).toMatch(/did not open in time .*\(0 alive\)$/);
     }, 20_000);
 
     test('closing the client ends the attempt on the daemon', async () => {
@@ -376,17 +348,12 @@ describe('a direct connection', () => {
             closed = true;
             clientIce = client.iceState;
         });
-        const before = peers.size;
         client.close();
         // Well inside the 30 s of ICE consent, so only the channel's own close can pass this.
-        const deadline = Date.now() + 5_000;
-        while (!closed && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        expect(closed).toBe(true);
+        await waitFor(() => closed, 'the channel to close', 5_000);
         // The daemon heard it while the client's peer was still up, not by luck in a race with its teardown.
         expect(clientIce).not.toBe('closed');
-        expect(peers.size).toBe(before - 1);
+        expect(logged.some((line) => line.startsWith(`Direct connection ${client.connectionId.slice(0, 8)} ended`))).toBe(true);
     }, 20_000);
 });
 
@@ -426,9 +393,8 @@ async function throughDoor(key: { publicKey: string; privateKey: string }): Prom
     });
     socket.send(JSON.stringify({ type: 'hello', nonce }));
     await proven;
-    client = connect(
-        { kind: 'key', publicKey: key.publicKey, privateKey: key.privateKey, daemonId: DAEMON_ID, daemonPublicKey: daemonKey.publicKey },
-        (_client, envelope: SignalEnvelope) => socket.send(JSON.stringify({ type: 'signal', ...signedSignal(key, daemonKey.publicKey, envelope) }))
+    client = connect(keyCredential(key, daemon), (_client, envelope: SignalEnvelope) =>
+        socket.send(JSON.stringify({ type: 'signal', ...signedSignal(key, daemonKey.publicKey, envelope) }))
     );
     return { client, socket };
 }
@@ -458,9 +424,7 @@ describe('a machine of the account working here as a peer', () => {
 
     function statementFor(peerKey: string, nonce: string): PeerStatement {
         const issuedAt = Date.now();
-        const expiresAt = issuedAt + 600_000;
-        const fields = [DAEMON_ID, daemonKey.publicKey, 'owner', peerKey, 'machine-a', peerMachine.publicKey, nonce, issuedAt, expiresAt] as const;
-        return {
+        return signedPeerStatement(addressBook.privateKey, {
             machineId: DAEMON_ID,
             machinePublicKey: daemonKey.publicKey,
             accountId: 'owner',
@@ -469,9 +433,8 @@ describe('a machine of the account working here as a peer', () => {
             peerMachinePublicKey: peerMachine.publicKey,
             nonce,
             issuedAt,
-            expiresAt,
-            signature: signMessage(addressBook.privateKey, peerStatementMessage(...fields))
-        };
+            expiresAt: issuedAt + 600_000
+        });
     }
 
     // The offer goes through a gate that takes peer statements, signed by the peer key the way a daemon on the other end signs it.
@@ -491,14 +454,7 @@ describe('a machine of the account working here as a peer', () => {
             log: { warn: () => undefined }
         });
         const client: DirectClient = new DirectClient({
-            stunServers: [],
-            credential: {
-                kind: 'key',
-                publicKey: peerKey.publicKey,
-                privateKey: peerKey.privateKey,
-                daemonId: DAEMON_ID,
-                daemonPublicKey: daemonKey.publicKey
-            },
+            credential: keyCredential(peerKey, daemon),
             timeoutMs: 10_000,
             ...(access === null ? {} : { access: { peer: access, label: 'Studio' } }),
             signal: (envelope) => {

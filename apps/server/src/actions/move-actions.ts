@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionHandlers, ActionName } from '@ruimte/actions';
-import { edgeKindCounts, edgeKindOf, isCanvasView, withItemsOnView, type EdgeKindCounts, type ProjectCanvasView } from '@ruimte/contracts';
+import { edgeKindCounts, edgeKindOf, isCanvasView, movedIdsOf, withItemsOnView, type EdgeKindCounts, type ProjectCanvasView } from '@ruimte/contracts';
 import { canvasLines, canvasNamed } from '../canvas/canvases.ts';
 import { isChatView } from '../canvas/chat-view.ts';
 import { nodeLines } from '../canvas/nodes.ts';
@@ -27,11 +27,11 @@ function itemIds(view: ProjectCanvasView): Set<string> {
  * is shared: no tool tells an agent that.
  */
 export const moveActions: ActionHandlers<ServerActionContext> = {
-    'canvas.moveToView': async ({ viewId, ids, targetViewId, newViewName, dropLines }, call) => {
+    'canvas.moveToView': async ({ viewId, ids, targetViewId, dropLines }, call) => {
         const { host, place } = call.context;
         const caller = agentCallOf(call);
 
-        if (targetViewId === null || newViewName !== null) {
+        if (targetViewId === null) {
             throw new ToolRefusal('view-required', 'An agent moves items to a canvas the project has; view_new makes a new one first');
         }
 
@@ -69,7 +69,7 @@ export const moveActions: ActionHandlers<ServerActionContext> = {
             }
 
             const chatView = isChatView(content, caller.caller);
-            const going = new Set([...move.nodeIds, ...move.textIds, ...move.lineIds]);
+            const going = new Set(movedIdsOf(move));
             const mayMove = (item: { id: string }): boolean => mayColor(source, item, caller, chatView);
             // A text and a drawn line stand under the same rule as a node, so a person's own are not an agent's to take.
             const out = [...source.nodes, ...source.texts, ...(source.lines ?? [])].find((item) => going.has(item.id) && !mayMove(item));

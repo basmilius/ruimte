@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { keyOf } from '@adecore/editor-react/testing';
-import { KEYMAP_IDS, type KeymapId } from '@adecore/editor/keymap';
+import { KEYMAP_IDS } from '@adecore/editor/keymap';
 import { matchesShortcut, shortcut, type Shortcut } from '@adecore/ui';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { DEFAULT_KEYS } from '@/surface/default-keys';
@@ -39,7 +39,7 @@ describe('the editor key table', () => {
 
         test(`names, on ${platform}, what holds each key the platform has and Ruimte keeps`, () => {
             for (const id of KEYMAP_IDS) {
-                const taken = KEYMAP[id as KeymapId]?.[apple ? 'takenMac' : 'takenOther'] as { platform: string; by: string } | undefined;
+                const taken = KEYMAP[id]?.[apple ? 'takenMac' : 'takenOther'];
                 if (taken === undefined) {
                     continue;
                 }

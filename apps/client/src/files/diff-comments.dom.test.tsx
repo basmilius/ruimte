@@ -7,7 +7,7 @@ import { useFiles, type FileTabView } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useSettings } from '@/state/settings';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, menuItem } from '../../testing/dom-helpers';
+import { buttonWithText, menuItem, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { useDiffReviews } from './diff-comments';
@@ -81,16 +81,9 @@ async function comment(down: number, label: string, text: string, pane = 0): Pro
     await until(() => buttonWithText('Comment') !== null);
     await clickOn(buttonWithText('Comment'));
     await until(() => card(label) !== null);
-    await type(card(label)!, text);
+    await typeInto(card(label)!, text);
     await clickOn(buttonWithText('Add comment'));
     await until(() => card(label) === null);
-}
-
-async function type(input: HTMLTextAreaElement, text: string): Promise<void> {
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    });
 }
 
 beforeEach(async () => {
@@ -231,7 +224,7 @@ describe('commenting on a diff', () => {
         await until(() => card('cart.ts:3') !== null);
         const typing = card('cart.ts:3')!;
         await act(async () => typing.focus());
-        await type(typing, 'Rename');
+        await typeInto(typing, 'Rename');
         machine.answer('git.diff', () => change('src/cart.ts', patchOf('src/cart.ts', 1, ['above', 'fresh'])));
         await act(async () => machine.emit('git.changed', { cwd: CWD } as never));
         await until(() => card('cart.ts:4') !== null);

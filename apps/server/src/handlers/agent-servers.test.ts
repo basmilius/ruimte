@@ -3,7 +3,7 @@ import type { ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { ClientAccess } from '../wire.ts';
 import { agentServersArea } from './agent-servers.ts';
-import { askOnce } from './test-helpers.ts';
+import { askOnce, GUEST, OWNER } from './test-helpers.ts';
 
 let dispatcher: Dispatcher;
 
@@ -11,9 +11,6 @@ beforeEach(() => {
     dispatcher = new Dispatcher();
     agentServersArea().handlers?.(dispatcher);
 });
-
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
 
 function call(type: string, payload: unknown, access: ClientAccess): Promise<ServerFrame> {
     return askOnce(dispatcher, { id: 'client-1', access }, type, payload);

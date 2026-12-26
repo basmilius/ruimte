@@ -4,9 +4,12 @@ import { act } from 'react';
 import { swapPeerLinker } from '@/clients/project/peer-linker';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { button, phoneCanvas } from '../../testing/device-dom';
+import { serverInfoOf, useServers } from '@/state/server';
+import { phoneCanvas } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { button, buttonWithText } from '../../testing/dom-helpers';
 import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -26,15 +29,7 @@ beforeEach(async () => {
     here = new FakeMachine();
     there = new FakeMachine();
     devices = answerDevices(there);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'Mac Studio',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Mac Studio'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
@@ -75,5 +70,38 @@ describe('a screenshot of a device on another machine', () => {
 
         expect(here.requests('device.importCapture')).toEqual([]);
         expect(useDocument.getState().views.some((view) => view.kind === 'file')).toBe(false);
+    });
+});
+
+describe('picking an app for a device on another machine', () => {
+    test('starts in the home folder of that machine', async () => {
+        there.answer('fs.browse', () => ({ parentPath: '/Users/b', entries: [] }));
+        there.answer('fs.list', ({ path }) => ({
+            path,
+            entries: [{ name: 'Atlas.app', path: `${path}/Atlas.app`, kind: 'directory' as const, size: null, mtime: 1, hidden: false, ignored: false }],
+            truncated: false
+        }));
+
+        await clickOn(buttonWithText('Install app…'));
+        await until(() => buttonWithText('Atlas.app') !== null);
+
+        expect(there.requests('fs.browse')).toEqual([{ partialPath: '~/' }]);
+        expect(there.requests('fs.list')).toEqual([{ path: '/Users/b' }]);
+        await clickOn(button('Up one folder'));
+        await until(() => there.requests('fs.list').length === 2);
+        expect(there.requests('fs.list')[1]).toEqual({ path: '/Users' });
+    });
+
+    test('starts in the home folder once the start folder set for that machine is gone', async () => {
+        await act(async () => useServers.setState({ byEndpoint: { [REMOTE]: { ...serverInfoOf(REMOTE), startFolder: '/Volumes/Work' } } }));
+        there.answer('fs.browse', ({ partialPath }) =>
+            partialPath === '~/' ? { parentPath: '/Users/b', entries: [], exists: true } : { parentPath: '/Volumes/Work', entries: [], exists: false }
+        );
+        there.answer('fs.list', ({ path }) => ({ path, entries: [], truncated: false }));
+
+        await clickOn(buttonWithText('Install app…'));
+        await until(() => there.requests('fs.list').length === 1);
+
+        expect(there.requests('fs.list')).toEqual([{ path: '/Users/b' }]);
     });
 });

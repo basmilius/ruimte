@@ -7,7 +7,6 @@
         "idle": "Ready",
         "connecting": "Connecting…",
         "listening": "Listening",
-        "closing": "Ending…",
         "error": "Needs attention",
         "live": "Live · {{elapsed}}"
     },
@@ -23,18 +22,14 @@
     },
     "actions": {
         "undo": "Undo action",
+        "undoFailed": "Could not undo the action",
         "undoGroup_one": "Undo {{count}} note action",
         "undoGroup_other": "Undo {{count}} note actions",
         "collapse": "Collapse note actions",
         "expand": "Expand note actions",
         "notesAdded_one": "{{count}} note added",
         "notesAdded_other": "{{count}} notes added",
-        "status": {
-            "running": "running",
-            "completed": "done",
-            "undone": "undone",
-            "failed": "failed"
-        }
+        "undone": "undone"
     },
     "conversation": {
         "start": "Start Voice Control",
@@ -66,7 +61,6 @@
         "error": "Dictation stopped",
         "preview": "Live transcript",
         "failed": "Speech to text could not start",
-        "unsupportedLanguage": "Speech to text does not support this language. Choose another in Voice settings.",
         "terminalDraft": "Dictated text to paste",
         "paste": "Paste into terminal",
         "discard": "Discard",
@@ -76,7 +70,8 @@
             "overrun": "Speech recognition could not keep up with the microphone. Try again.",
             "recognition": "Speech recognition stopped with an error. Try again.",
             "unknown": "Dictation stopped. Try again.",
-            "targetChanged": "The text field changed. Dictate again."
+            "targetChanged": "The text field changed. Dictate again.",
+            "unsupportedLanguage": "Speech to text does not support this language. Choose another in Voice settings."
         }
     },
     "activity": {

@@ -6,7 +6,7 @@ import RuimteTransport
 /// What a person did on a notification.
 enum NotificationResponse: Equatable, Sendable {
     case open
-    case decision(NotificationDecision)
+    case decision(ApprovalDecision)
     case reply(String)
 
     /// Nil for a dismissal, a reply without words and an action this app does not know.
@@ -17,7 +17,7 @@ enum NotificationResponse: Equatable, Sendable {
             let text = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !text.isEmpty else { return nil }
             self = .reply(text)
-        } else if let decision = NotificationDecision(actionIdentifier: action) {
+        } else if let decision = ApprovalDecision(actionIdentifier: action) {
             self = .decision(decision)
         } else {
             return nil

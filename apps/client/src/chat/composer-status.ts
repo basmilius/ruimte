@@ -9,6 +9,7 @@ import { useGitCheckouts, useProjectRepos } from '@/controllers/git-repos';
 import { useGitStatus } from '@/controllers/git-watch';
 import { nameOf } from '@/machines/machine-list';
 import { useMachineEntry } from '@/machines/use-machine-entry';
+import { baseName } from '@/project/move-chat-form';
 import { isThisMachine } from '@/state/local-machine';
 import { ChatOnCanvasContext } from '@/surface/nodes/chat-on-canvas';
 
@@ -25,15 +26,6 @@ interface WhereInput {
     machine: string | null;
     onCanvas: boolean;
     t: TFunction<'chat'>;
-}
-
-function lastSegment(path: string): string {
-    return (
-        path
-            .replace(/[\\/]+$/, '')
-            .split(/[\\/]/)
-            .at(-1) ?? path
-    );
 }
 
 /* `resolveBase` names the remote's default branch through `origin`, and a repository without one by the branch itself. */
@@ -92,14 +84,14 @@ export function whereItems({ status, others, machine, onCanvas, t }: WhereInput)
             details: [
                 { icon: GitBranch, label: branch, mono: true },
                 linked
-                    ? { icon: FolderGit2, label: t('where.worktree', { name: lastSegment(root) }), detail: root }
+                    ? { icon: FolderGit2, label: t('where.worktree', { name: baseName(root) }), detail: root }
                     : { icon: Folder, label: t('where.mainCheckout') },
                 ...machineRow
             ]
         });
     } else if (listed.length > 0 && (standsOut(status) || outstanding.length > 0)) {
         // The checkout the CLI works in leads; without one, the first repository that stands out does.
-        const lead = branch !== null && status !== null ? { label: lastSegment(status.root ?? ''), status } : outstanding[0]!;
+        const lead = branch !== null && status !== null ? { label: baseName(status.root ?? ''), status } : outstanding[0]!;
         const counted = outstanding.filter((other) => other !== lead).length;
 
         items.push({

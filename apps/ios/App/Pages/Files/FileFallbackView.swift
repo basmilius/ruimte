@@ -21,7 +21,7 @@ struct FileFallbackView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(name, lucideIcon: FileKinds.icon(name: name, kind: "file"), iconSize: 48)
+            Label(name, lucideIcon: FileKinds.icon(name: name), iconSize: 48)
         } description: {
             Text(verbatim: "\(reason)\n\(mime), \(mobileByteCount(size))")
         } actions: {

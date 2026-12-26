@@ -28,6 +28,27 @@ function watcherOn(platform: NodeJS.Platform): FolderWatcher {
     return watcher;
 }
 
+/* A watcher whose streams each count as started only once a test calls their entry in `starts`. */
+function watcherWithHeldStarts(): { watcher: FolderWatcher; starts: Array<() => unknown> } {
+    const starts: Array<() => unknown> = [];
+    const watcher = new FolderWatcher(
+        'darwin',
+        {
+            watch: fake.watch,
+            schedule(callback, ms) {
+                if (ms === 100) {
+                    starts.push(callback);
+                    return () => undefined;
+                }
+                return fake.schedule(callback, ms);
+            }
+        },
+        100
+    );
+
+    return { watcher, starts };
+}
+
 beforeEach(() => {
     fake = new FakeWatch();
     changes = [];
@@ -117,6 +138,34 @@ describe('FolderWatcher', () => {
     });
 });
 
+test('a watch the platform gave up on is reported once, and the next request opens a new one', async () => {
+    const failures: Array<(error: Error) => void> = [];
+    const shared = new SharedWatch({
+        platform: 'darwin',
+        seams: {
+            schedule: fake.schedule,
+            watch(path, options, listener) {
+                const watcher = fake.watch(path, options, listener);
+
+                return { on: (_event, fail) => failures.push(fail), close: () => watcher.close() };
+            }
+        }
+    });
+    const watcher = new FolderWatcher('darwin', shared, 0);
+    watcher.subscribe('client-1', sink);
+    await watcher.watch('client-1', root);
+
+    failures[0]!(new Error('lost'));
+    expect(changes).toEqual([{ root, paths: [root] }]);
+    expect(fake.openOn(root)).toEqual([]);
+
+    const nested = join(root, 'src');
+    await watcher.watch('client-1', nested);
+    fake.on(nested).emit('a.ts');
+    await fake.settle();
+    expect(changes.at(-1)).toEqual({ root: nested, paths: [nested], changedPaths: [join(nested, 'a.ts')] });
+});
+
 describe('watch startup handoff', () => {
     test('joining a pending watch waits for the same readiness barrier', async () => {
         const watcher = new FolderWatcher('darwin', fake, 100);
@@ -138,21 +187,7 @@ describe('watch startup handoff', () => {
     });
 
     test('a pending child follows its parent barrier and transfers queued changes', async () => {
-        const starts: Array<() => unknown> = [];
-        const watcher = new FolderWatcher(
-            'darwin',
-            {
-                watch: fake.watch,
-                schedule(callback, ms) {
-                    if (ms === 100) {
-                        starts.push(callback);
-                        return () => undefined;
-                    }
-                    return fake.schedule(callback, ms);
-                }
-            },
-            100
-        );
+        const { watcher, starts } = watcherWithHeldStarts();
         watcher.subscribe('client-1', sink);
         try {
             const child = join(root, 'src');
@@ -178,21 +213,7 @@ describe('watch startup handoff', () => {
     });
 
     test('a canceled readiness barrier leaves a replacement registration alone', async () => {
-        const starts: Array<() => unknown> = [];
-        const watcher = new FolderWatcher(
-            'darwin',
-            {
-                watch: fake.watch,
-                schedule(callback, ms) {
-                    if (ms === 100) {
-                        starts.push(callback);
-                        return () => undefined;
-                    }
-                    return fake.schedule(callback, ms);
-                }
-            },
-            100
-        );
+        const { watcher, starts } = watcherWithHeldStarts();
         try {
             const first = watcher.watch('client-1', root);
             watcher.unwatch('client-1', root);

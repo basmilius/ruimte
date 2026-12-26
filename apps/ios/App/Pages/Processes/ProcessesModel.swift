@@ -42,7 +42,7 @@ struct ProcessTableRow: Equatable, Identifiable {
     var pid: Int { Int(process.pid) }
     var cpu: Double { process.cpu ?? -1 }
     var memory: Double { process.memory ?? -1 }
-    var disk: Double { (process.diskRead ?? 0) + (process.diskWrite ?? 0) }
+    var disk: Double { ProcessesText.disk(read: process.diskRead, write: process.diskWrite) ?? -1 }
 
     static func rows(_ groups: [ProcessGroup], titles: [String: String], projectNames: [String: String])
         -> [ProcessTableRow]
@@ -112,7 +112,13 @@ enum ProcessesText {
 
     /// Read and written together, which is what the disk column and its sort mean.
     static func disk(read: Double?, write: Double?) -> Double? {
-        read == nil && write == nil ? nil : (read ?? 0) + (write ?? 0)
+        sum([read, write])
+    }
+
+    /// What could be read of a measure added up; nil when nothing could.
+    static func sum(_ values: [Double?]) -> Double? {
+        let read = values.compactMap(\.self)
+        return read.isEmpty ? nil : read.reduce(0, +)
     }
 
     @MainActor static func alert(_ alert: ProcessAlert, now: Double) -> String {
@@ -194,10 +200,10 @@ enum ProcessesText {
     /// The fine series once it has a line to draw, the coarse day until then. The window is what the x axis spans,
     /// so a fine series that only just started fills from the right.
     static func series(fine: [ProcessPoint], coarse: [ProcessPoint], fineInterval: Double, coarseInterval: Double)
-        -> (points: [ProcessPoint], window: Double, fine: Bool)
+        -> (points: [ProcessPoint], window: Double)
     {
         fine.count >= 2
-            ? (fine, Double(finePoints) * fineInterval, true) : (coarse, Double(coarsePoints) * coarseInterval, false)
+            ? (fine, Double(finePoints) * fineInterval) : (coarse, Double(coarsePoints) * coarseInterval)
     }
 
     /// How many points a subscriber holds, agreed with the daemon: ten minutes at two seconds, a day at five minutes.
@@ -247,7 +253,8 @@ enum ProcessesText {
     private(set) var coarseInterval: Double = 300_000
     var problem: String?
     var opened: Set<String> = []
-    var highlight: ProcessTarget?
+    /// The process the table has selected and the list marks, by its row's id.
+    var picked: String?
     // The read is also the ask for samples, so the machine's answer to it is applied, not a watch held beside it.
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
@@ -257,6 +264,8 @@ enum ProcessesText {
         ],
         connection: { [weak self] available in self?.connected = available },
         read: { [weak self] in await self?.subscribe() })
+    // The machine keeps one ask per connection, which every window on it shares, so only the last page ends it.
+    @ObservationIgnored private var hold: MachineSubscription?
 
     init(client: any MachineRequesting, defaults: UserDefaults = .standard) {
         self.client = client
@@ -266,12 +275,18 @@ enum ProcessesText {
         sort = ["memory", "disk"].contains(stored) ? stored : "cpu"
     }
 
-    func start() { live.start() }
+    func start() {
+        if hold == nil {
+            hold = client.acquireSubscription(LiveWatch(start: .processesSubscribe, stop: .processesUnsubscribe))
+        }
+        live.start()
+    }
 
     func stop() {
         live.stop()
-        let client = client
-        Task { _ = try? await client.request(.processesUnsubscribe) }
+        guard let released = hold else { return }
+        hold = nil
+        Task { await released.release() }
     }
 
     func subscribe() async {
@@ -357,7 +372,7 @@ enum ProcessesText {
             {
                 toggle(group)
             }
-            highlight = target
+            picked = target?.id
         case .resume:
             guard let node = alert.nodeId else { return }
             do {

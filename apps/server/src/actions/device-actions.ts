@@ -1,7 +1,7 @@
 import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
-import type { ActionHandlers } from '@ruimte/actions';
-import { deviceButtons, isCanvasView, type DeviceInfo, type DeviceReference } from '@ruimte/contracts';
+import type { ActionHandlers, ActionInput } from '@ruimte/actions';
+import { deviceButtons, deviceReferenceOf, isCanvasView, type DeviceInfo, type DeviceReference } from '@ruimte/contracts';
 import { field, orNote, type AgentHost } from '../agent-calls/host.ts';
 import { checkDevicePath } from '../agent-calls/project-paths.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
@@ -29,8 +29,15 @@ export function machineDeviceLine(device: Pick<DeviceInfo, 'deviceId' | 'name' |
     return `device\t${device.deviceId}\t${field(device.name)}\t${device.platform}\t${device.kind}\t${field(device.runtime)}\t${device.state}`;
 }
 
-function referenceOf(device: DeviceInfo): DeviceReference {
-    return { platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime };
+async function listedDevice(driver: DeviceDriveHost, deviceId: string): Promise<DeviceInfo> {
+    const devices = await driver.list();
+    const device = devices.find((candidate) => candidate.deviceId === deviceId);
+
+    if (!device) {
+        throw new ToolRefusal('unknown-device', `${deviceId} is not a device of this machine right now`, orNote(devices.map(machineDeviceLine), NO_DEVICES));
+    }
+
+    return device;
 }
 
 /*
@@ -72,14 +79,9 @@ async function targetOf({ host, place }: ServerActionContext, caller: string, id
         return { reference: view.device, device: await driver.find(view.device) };
     }
 
-    const devices = await driver.list();
-    const device = devices.find((candidate) => candidate.deviceId === id);
+    const device = await listedDevice(driver, id);
 
-    if (!device) {
-        throw new ToolRefusal('unknown-device', `${id} is not a device of this machine right now`, orNote(devices.map(machineDeviceLine), NO_DEVICES));
-    }
-
-    return { reference: referenceOf(device), device };
+    return { reference: deviceReferenceOf(device), device };
 }
 
 /* An agent's call takes the device for it; an extension a person installed holds no claim. */
@@ -122,12 +124,7 @@ async function bootedDevice(context: ServerActionContext, caller: string, id: st
 
 /* The device a new device node shows, by the id device list gives it, as the node keeps it. */
 export async function machineDevice(host: AgentHost, deviceId: string): Promise<DeviceReference> {
-    const devices = await driverOf(host).list();
-    const device = devices.find((candidate) => candidate.deviceId === deviceId);
-    if (!device) {
-        throw new ToolRefusal('unknown-device', `${deviceId} is not a device of this machine right now`, orNote(devices.map(machineDeviceLine), NO_DEVICES));
-    }
-    return referenceOf(device);
+    return deviceReferenceOf(await listedDevice(driverOf(host), deviceId));
 }
 
 /* A path an agent hands a device: inside the project folder, one of its worktrees, the caller's own chat folders or the system's temporary ones. */
@@ -136,16 +133,7 @@ function devicePath({ host, place }: ServerActionContext, caller: string, path: 
 }
 
 /* What device set asks for, one action per thing it changes, in the order a person would set them. */
-function setBodies(input: {
-    appearance?: 'light' | 'dark' | null;
-    textSize?: 'small' | 'default' | 'large' | 'extra-large' | null;
-    statusBar?: 'clean' | 'default' | null;
-    battery?: number | null;
-    charging?: boolean | null;
-    latitude?: number | null;
-    longitude?: number | null;
-    clearLocation?: boolean | null;
-}): DeviceActionBody[] {
+function setBodies(input: ActionInput<'device.set'>): DeviceActionBody[] {
     const bodies: DeviceActionBody[] = [];
     if (input.appearance) {
         bodies.push({ action: 'setAppearance', value: input.appearance });

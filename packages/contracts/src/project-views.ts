@@ -156,15 +156,6 @@ export function withViewIcon(views: readonly ProjectView[], id: string, icon: Pr
     return views.map((view) => (view.id === id ? { ...view, icon: icon ?? undefined, iconImage: undefined } : view));
 }
 
-/* The image a view wears over its mark; null takes it away and the mark it kept shows again. */
-export function withViewImage(views: readonly ProjectView[], id: string, image: ViewImage | null): ProjectView[] | null {
-    const current = views.find((view) => view.id === id);
-    if (!current || isDividerView(current) || isUnknownView(current) || sameViewImage(current.iconImage ?? null, image)) {
-        return null;
-    }
-    return views.map((view) => (view.id === id ? { ...view, iconImage: image ?? undefined } : view));
-}
-
 export function sameViewImage(a: ViewImage | null, b: ViewImage | null): boolean {
     if (a === null || b === null) {
         return a === b;
@@ -217,6 +208,9 @@ function copyOfCanvas(view: ProjectCanvasView, name: string, nextId: (prefix: st
     for (const text of view.texts) {
         renamed.set(text.id, nextId('text'));
     }
+    for (const line of view.lines ?? []) {
+        renamed.set(line.id, nextId('line'));
+    }
     const idOf = (id: string): string => renamed.get(id) ?? id;
     const remap = <T>(record: Record<string, T>): Record<string, T> =>
         Object.fromEntries(Object.entries(record).flatMap(([id, value]) => (left.has(id) ? [] : [[idOf(id), value]])));
@@ -225,18 +219,17 @@ function copyOfCanvas(view: ProjectCanvasView, name: string, nextId: (prefix: st
         kind: 'canvas',
         id: nextId('view'),
         name,
-        nodes: nodes.map((node) => ({
-            ...node,
-            id: idOf(node.id),
-            resume: undefined,
-            memberIds: node.memberIds?.filter((id) => !left.has(id)).map(idOf)
-        })),
+        nodes: nodes.map((node) => {
+            const copy = { ...node, id: idOf(node.id), resume: undefined };
+
+            return node.memberIds === undefined || !spellsOutMembers(node) ? copy : withMemberIds(copy, node.memberIds.filter((id) => !left.has(id)).map(idOf));
+        }),
         texts: view.texts.map((text) => ({ ...text, id: idOf(text.id) })),
         edges: view.edges
             .filter((edge) => !left.has(edge.from) && !left.has(edge.to))
             .map((edge) => ({ ...edge, id: nextId('edge'), from: idOf(edge.from), to: idOf(edge.to) })),
         layouts: view.layouts.map((layout) => ({ ...layout, nodes: remap(layout.nodes), texts: remap(layout.texts) })),
-        ...(view.lines ? { lines: view.lines.map((line) => ({ ...line, id: nextId('line') })) } : {})
+        ...(view.lines ? { lines: view.lines.map((line) => ({ ...line, id: idOf(line.id) })) } : {})
     };
 }
 
@@ -249,9 +242,16 @@ export function withoutView(views: readonly ProjectView[], id: string): { views:
     return { views: views.filter((view) => view.id !== id), removed };
 }
 
+const OWN_VIEW_KINDS = ['chat', 'terminal', 'browser', 'device', 'artifact', 'design'] as const satisfies readonly ProjectNode['kind'][];
+
+/* Whether a node of this kind can stand as a view of its own. */
+export function canOpenAsView(kind: string): kind is (typeof OWN_VIEW_KINDS)[number] {
+    return (OWN_VIEW_KINDS as readonly string[]).includes(kind);
+}
+
 /*
- * Keeps the node's id and so its session. Only a chat, terminal, browser, device or artifact can stand
- * on its own; its lines stay behind, since an edge lives on the canvas it was drawn on.
+ * Keeps the node's id and so its session. A design without a folder of its own stays a node. The lines stay
+ * behind, since an edge lives on the canvas it was drawn on.
  */
 export function withNodeAsView(views: readonly ProjectView[], nodeId: string): { views: ProjectView[]; view: ProjectView } | null {
     const source = views.find((view) => isCanvasView(view) && view.nodes.some((node) => node.id === nodeId));
@@ -259,17 +259,11 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         return null;
     }
     const node = source.nodes.find((candidate) => candidate.id === nodeId)!;
-    if (
-        node.kind !== 'chat' &&
-        node.kind !== 'terminal' &&
-        node.kind !== 'browser' &&
-        node.kind !== 'device' &&
-        node.kind !== 'artifact' &&
-        !(node.kind === 'design' && node.path !== undefined && isDesignPath(node.path))
-    ) {
+    if (!canOpenAsView(node.kind) || (node.kind === 'design' && (node.path === undefined || !isDesignPath(node.path)))) {
         return null;
     }
     const extras = extraFieldsOf(node, ProjectNodeSchema);
+    const named = { id: node.id, name: node.title, ...(node.titleSource ? { titleSource: node.titleSource } : {}) };
     let view: ProjectView;
     if (node.kind === 'design') {
         // Raw, so a later chat this version cannot read stays with its design.
@@ -277,20 +271,18 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         view = {
             ...extras,
             kind: 'design',
-            id: node.id,
-            name: node.title,
+            ...named,
             node: standaloneOf(node),
             path: node.path!,
             ...(chats.length > 0 ? { chats } : {})
         };
     } else if (node.kind === 'artifact') {
-        view = { kind: 'artifact', id: node.id, name: node.title, node: { ...extras, ...(node.artifact ? { artifact: node.artifact } : {}) } };
+        view = { kind: 'artifact', ...named, node: { ...extras, ...(node.artifact ? { artifact: node.artifact } : {}) } };
     } else if (node.kind === 'browser') {
         view = {
             ...extras,
             kind: 'browser',
-            id: node.id,
-            name: node.title,
+            ...named,
             url: node.url ?? '',
             ...(node.browserOwner ? { browserOwner: node.browserOwner } : {})
         };
@@ -298,23 +290,12 @@ export function withNodeAsView(views: readonly ProjectView[], nodeId: string): {
         if (!node.device) {
             return null;
         }
-        view = { ...extras, kind: 'device', id: node.id, name: node.title, device: node.device };
+        view = { ...extras, kind: 'device', ...named, device: node.device };
     } else {
         view = {
             kind: node.kind,
-            id: node.id,
-            name: node.title,
-            node: {
-                ...extras,
-                cwd: node.cwd,
-                command: node.command,
-                resume: node.resume,
-                provider: node.provider,
-                account: node.account,
-                providerFixed: node.providerFixed,
-                runtimeMode: node.runtimeMode,
-                accent: node.accent
-            }
+            ...named,
+            node: { ...extras, ...standaloneOf(node) }
         };
     }
     const stripped = withoutNode(source, nodeId);
@@ -370,6 +351,7 @@ export function withViewAsNode(
         id: source.id,
         kind: source.kind,
         title: source.name,
+        ...(source.titleSource ? { titleSource: source.titleSource } : {}),
         ...at,
         ...nodeSizeOf(sizes, source.kind)
     };
@@ -399,6 +381,11 @@ export interface ItemsMove {
     droppedEdges: ProjectEdge[];
     // The one translation every moved item got.
     offset: { x: number; y: number };
+}
+
+/* The items a move took, of every kind a canvas holds besides its edges. */
+export function movedIdsOf({ nodeIds, textIds, lineIds }: Pick<ItemsMove, 'nodeIds' | 'textIds' | 'lineIds'>): string[] {
+    return [...nodeIds, ...textIds, ...lineIds];
 }
 
 /* The kinds a dropped edge is told by: what an agent loses with it differs. A line a newer Ruimte drew with a role this one does not know is `other`. */
@@ -497,7 +484,7 @@ export function contentRect(content: PlacedContent): NodeRect | null {
  * a placement gap apart and top edges level, so nothing lands in or over a frame there. On an empty canvas
  * the items keep their places. Whole grid steps, so items on the grid stay on it.
  */
-export function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
+function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
     const there = contentRect(target);
     const here = contentRect(moving);
 
@@ -589,18 +576,7 @@ export function withItemsOnView(
         return node.kind === 'group' ? withMemberIds(placed, groupMemberIds(node, items)) : placed;
     });
 
-    const stayingNodes = source.nodes
-        .filter((node) => !moving.has(node.id))
-        .map((node) => {
-            if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => moving.has(id))) {
-                return node;
-            }
-
-            return withMemberIds(
-                node,
-                (node.memberIds ?? []).filter((id) => !moving.has(id))
-            );
-        });
+    const stayingNodes = nodesWithout(source.nodes, moving);
 
     const movedTexts = goes.texts.map((text) => ({ ...text, x: text.x + shift.x, y: text.y + shift.y }));
     const movedLines = goes.lines.map((line) => ({ ...line, x: line.x + shift.x, y: line.y + shift.y, endX: line.endX + shift.x, endY: line.endY + shift.y }));
@@ -635,11 +611,27 @@ export function withItemsOnView(
     };
 }
 
+/* The nodes that stay when `gone` leaves, a group no longer naming what left it. */
+function nodesWithout(nodes: readonly ProjectNode[], gone: ReadonlySet<string>): ProjectNode[] {
+    return nodes
+        .filter((node) => !gone.has(node.id))
+        .map((node) => {
+            if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => gone.has(id))) {
+                return node;
+            }
+
+            return withMemberIds(
+                node,
+                (node.memberIds ?? []).filter((id) => !gone.has(id))
+            );
+        });
+}
+
 /* A canvas without one node and without the lines that ran to it: an edge lives on one canvas. */
 function withoutNode(view: ProjectCanvasView, nodeId: string): ProjectCanvasView {
     return {
         ...view,
-        nodes: view.nodes.filter((candidate) => candidate.id !== nodeId),
+        nodes: nodesWithout(view.nodes, new Set([nodeId])),
         edges: view.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId)
     };
 }
@@ -665,10 +657,10 @@ export function sessionNodesOfView(view: ProjectView): ViewSessionNode[] {
     if (!isCanvasView(view)) {
         return [];
     }
-    return view.nodes.flatMap<ViewSessionNode>((node) => {
-        if (isDesignNode(node)) {
-            return nodeChats(node).map((chat) => ({ id: chat.id, kind: 'chat' }));
-        }
-        return isSessionKind(node.kind) ? [{ id: node.id, kind: node.kind }] : [];
-    });
+    return view.nodes.flatMap(sessionNodesOfNode);
+}
+
+/* What keeps running for one node of a canvas: its shell, or each chat it holds. */
+export function sessionNodesOfNode(node: ProjectNode): ViewSessionNode[] {
+    return node.kind === 'terminal' ? [{ id: node.id, kind: 'terminal' }] : nodeChats(node).map((chat) => ({ id: chat.id, kind: 'chat' }));
 }

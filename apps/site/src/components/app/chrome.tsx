@@ -48,7 +48,7 @@ export interface SidebarRow {
     readonly view?: string;
 }
 
-export function RowIcon({ icon: Icon }: { readonly icon: SidebarRow['icon'] }) {
+function RowIcon({ icon: Icon }: { readonly icon: SidebarRow['icon'] }) {
     return <span className="grid size-4 shrink-0 place-items-center">{Icon === 'claude' ? <ClaudeMark /> : <Icon size={14} strokeWidth={1.75} />}</span>;
 }
 
@@ -83,7 +83,7 @@ function atTop(size: number): CSSProperties {
     return { width: size, height: size, margin: `-${size / 2}px 0 0 -${size / 2}px` };
 }
 
-/** `SidebarGlow` in `sidebar/Sidebar.tsx`. */
+/** `sidebar/SidebarGlow.tsx`. */
 function SidebarGlow() {
     return (
         <div aria-hidden className="sidebar-glow">
@@ -175,21 +175,13 @@ export function Sidebar({
  * `shell/TopRow.tsx`: the project, and beside it the title of the view when it is the only one on screen.
  * `trailing` is what the view's bar adds before its close button, such as the `viewToolbar` slot.
  */
-export function TopRow({
-    project = 'acme-web',
-    view,
-    trailing
-}: {
-    readonly project?: string;
-    readonly view?: { readonly icon: SidebarRow['icon']; readonly name: string };
-    readonly trailing?: ReactNode;
-}) {
+export function TopRow({ view, trailing }: { readonly view?: { readonly icon: SidebarRow['icon']; readonly name: string }; readonly trailing?: ReactNode }) {
     return (
         <div className="flex h-[47px] shrink-0 items-center gap-2 border-b border-border bg-surface pr-1.5 pl-2 text-[13px] text-text-muted">
             <span className="flex h-8 items-center gap-2 rounded-md px-2">
                 <Laptop size={14} strokeWidth={1.75} />
                 <ProjectGlyph letter="A" color="#f54900" />
-                <span className="text-[14px] font-medium text-text">{project}</span>
+                <span className="text-[14px] font-medium text-text">acme-web</span>
                 <ChevronDown size={14} strokeWidth={1.75} />
             </span>
             {view && (

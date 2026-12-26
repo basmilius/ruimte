@@ -86,7 +86,7 @@ function bounded(lines: string[]): string[] {
  * decides on it, through `chat.inspect` and `chat.approve`. A question is
  * written for the person, so its text goes.
  */
-function approvalLine(toolName: string, description: string | null | undefined): string {
+export function approvalLine(toolName: string, description: string | null | undefined): string {
     return `approval for ${toolName}${description ? `: ${description}` : ''}`;
 }
 
@@ -102,10 +102,7 @@ function inputDescription(input: unknown): string | null {
 }
 
 /* Only what the caller holds of the thread, in thread order; a chat whose thread is not held says what it waits on through chat.inspect. */
-export function chatWaits(items: readonly FromMachine<ChatItem>[] | undefined): string[] {
-    if (!items) {
-        return [];
-    }
+export function chatWaits(items: readonly FromMachine<ChatItem>[]): string[] {
     return bounded(
         items.flatMap((item) => {
             if (item.kind === 'approval' && item.decision === 'pending') {

@@ -36,7 +36,7 @@ struct ChatComposerPillLook: Equatable {
     /// The wire's label, which a copy of the pill reads.
     var token: String { ChatAttachmentText.token(image: image, n: n) }
 
-    var word: String { image ? String(localized: "Image \(n)") : String(localized: "File \(n)") }
+    var word: String { ChatAttachmentText.word(image: image, n: n) }
 }
 
 /// The removal a person can still take back: the files with their place in the strip, and where their pills stood.
@@ -66,6 +66,11 @@ enum ChatAttachmentText {
     private static let label = try! NSRegularExpression(pattern: #"\[(Image|File) #([1-9][0-9]{0,2})\]"#)
 
     static func token(image: Bool, n: Int) -> String { image ? "[Image #\(n)]" : "[File #\(n)]" }
+
+    /// What a pill reads in place of its label, in the field and in the sent message.
+    static func word(image: Bool, n: Int) -> String {
+        image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
+    }
 
     static func isImage(_ upload: ChatUploadDescriptor) -> Bool { ChatAttachmentLabels.isPicture(upload.mime) }
 
@@ -335,10 +340,8 @@ enum ChatAttachmentText {
                 case .table: block.rows.joined().forEach(read)
                 case .heading: read(block.text)
                 case .paragraph:
-                    // A paragraph that is only a picture draws the picture, not its text.
-                    let trimmed = block.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.hasPrefix("!["), trimmed.hasSuffix(")"), trimmed.contains("](") { continue }
-                    read(block.text)
+                    // A picture is drawn, not its text. Which folder it is read from does not matter here.
+                    for case .text(let text) in MarkdownPiece.split(block.text, cwd: "/") { read(text) }
                 }
             }
         }

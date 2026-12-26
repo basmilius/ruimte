@@ -33,7 +33,7 @@ import { randomToken } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { fireAndForget } from '@/transport-api/transport';
 import { CandidateTurns, hasCandidate, LateCandidates, mergeIceServers, relayedFromStats } from './ice';
-import { inflateRaw } from './inflate';
+import { concatBytes, inflateRaw } from './inflate';
 import type { Link, LinkOpener } from './link-transport';
 import { protocolRefusal } from './protocol';
 import { socketSignaling, type Signal, type Signaling, type SignalingOpener } from './signaling';
@@ -84,7 +84,6 @@ export interface WebRtcLinkOptions {
     /* The line late candidates wait in; the one of this window unless a test brings its own. */
     candidateTurns?: CandidateTurns;
     timeoutMs?: number;
-    gatherMs?: number;
     pingIdleMs?: number;
     pingTimeoutMs?: number;
     pingTickMs?: number;
@@ -98,18 +97,6 @@ function closeReason(reason: string): string {
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-function concatBytes(chunks: Uint8Array[], totalLength: number): Uint8Array<ArrayBuffer> {
-    const combined = new Uint8Array(totalLength);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-        combined.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-
-    return combined;
-}
-
 export async function inflateFrame(deflated: Uint8Array<ArrayBuffer>, maxBytes: number = INFLATED_FRAME_BYTES): Promise<string> {
     const frame = new TextDecoder().decode(await inflateRaw(deflated, maxBytes));
 
@@ -120,7 +107,7 @@ export async function inflateFrame(deflated: Uint8Array<ArrayBuffer>, maxBytes: 
     return frame;
 }
 
-export async function deflateFrame(utf8: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+async function deflateFrame(utf8: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
     const reader = new Blob([utf8]).stream().pipeThrough(new CompressionStream('deflate-raw')).getReader();
     const chunks: Uint8Array[] = [];
     let length = 0;
@@ -203,11 +190,7 @@ export class StreamInflater {
         }
 
         const { frameBytes, rawBytes, deflated } = unpacked;
-        let writeError: unknown = null;
-        const writePromise = this.writer.write(deflated).catch((error: unknown) => {
-            writeError = error;
-            throw error;
-        });
+        const writePromise = this.writer.write(deflated);
         void writePromise.catch(() => undefined);
 
         const chunks: Uint8Array[] = [];
@@ -242,10 +225,6 @@ export class StreamInflater {
             if (settled !== 'written') {
                 throw new Error('A deflated frame grew past the frame limit');
             }
-
-            if (writeError !== null) {
-                throw writeError;
-            }
         } catch (error) {
             this.close();
             throw error;
@@ -259,8 +238,8 @@ export class StreamInflater {
 }
 
 /*
- * Close signaling once the DataChannel opens, then authenticate against its DTLS fingerprints
- * before reporting the link ready. Direct failures stay visible instead of falling back silently.
+ * Authenticates the DataChannel against its DTLS fingerprints, and only then closes signaling and reports
+ * the link open. A direct failure stays visible instead of falling back silently.
  */
 export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
     const gathering = options.gathering ?? { full: false };
@@ -401,29 +380,10 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 typeof CompressionStream === 'function' &&
                 data.length * 3 >= DIRECT_CLIENT_DEFLATE_MIN_BYTES;
 
-            if (!shouldCheckCompress) {
-                if (sendBacklog === 0) {
-                    sendNow(data, null);
-
-                    return;
-                }
-
-                sendBacklog += 1;
-                sent = sent.then(() => {
-                    try {
-                        sendNow(data, null);
-                    } finally {
-                        sendBacklog -= 1;
-                    }
-                });
-
-                return;
-            }
-
-            const utf8 = textEncoder.encode(data);
+            const utf8 = shouldCheckCompress ? textEncoder.encode(data) : null;
 
             // The machine inflates no frame past the upper bound, so a larger one goes as it is.
-            if (utf8.byteLength < DIRECT_CLIENT_DEFLATE_MIN_BYTES || utf8.byteLength > DIRECT_DEFLATE_MAX_BYTES) {
+            if (utf8 === null || utf8.byteLength < DIRECT_CLIENT_DEFLATE_MIN_BYTES || utf8.byteLength > DIRECT_DEFLATE_MAX_BYTES) {
                 if (sendBacklog === 0) {
                     sendNow(data, null);
 
@@ -703,8 +663,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             created.addEventListener('iceconnectionstatechange', askForTurn, { signal: closing.signal });
             created.addEventListener('icegatheringstatechange', askForTurn, { signal: closing.signal });
             await created.setLocalDescription(await created.createOffer());
-            const gatherMs = options.gatherMs ?? ICE_GATHER_TIMEOUT_MS;
-            await gatheredForOffer(created, gathering.full ? gatherMs : INITIAL_GATHER_MS, gatherMs, closing.signal);
+            await gatheredForOffer(created, gathering.full ? ICE_GATHER_TIMEOUT_MS : INITIAL_GATHER_MS, ICE_GATHER_TIMEOUT_MS, closing.signal);
             if (ended) {
                 return;
             }

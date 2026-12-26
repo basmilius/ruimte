@@ -1,26 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { notFoundForMissingAsset, TELEMETRY_INGEST, VISUAL_HOST_CSP, VISUAL_HOST_PATH } from '@ruimte/csp';
+import { directiveOf } from '@ruimte/csp/testing';
 import { CONTENT_SECURITY_POLICY, withSecurityHeaders } from './headers';
-
-function directive(name: string): string[] {
-    return (
-        CONTENT_SECURITY_POLICY.split(';')
-            .map((part) => part.trim().split(/\s+/))
-            .find((parts) => parts[0] === name)
-            ?.slice(1) ?? []
-    );
-}
 
 describe('the station headers', () => {
     test('run no inline script and let nothing frame the page', () => {
-        expect(directive('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
-        expect(directive('frame-ancestors')).toEqual(["'none'"]);
-        expect(directive('default-src')).toEqual(["'self'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'frame-ancestors')).toEqual(["'none'"]);
+        expect(directiveOf(CONTENT_SECURITY_POLICY, 'default-src')).toEqual(["'self'"]);
         expect(CONTENT_SECURITY_POLICY).not.toContain("'unsafe-eval'");
     });
 
     test('connect to the address book and secure sockets only, never plain ones', () => {
-        const connect = directive('connect-src');
+        const connect = directiveOf(CONTENT_SECURITY_POLICY, 'connect-src');
         expect(connect).toContain('https://pulsar.ruimte.app');
         expect(connect).toContain(TELEMETRY_INGEST);
         expect(connect).toContain('wss:');

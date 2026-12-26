@@ -23,6 +23,13 @@ describe('ci.yml', () => {
     });
 });
 
+test('the daemon image runs the Bun version of the repository', () => {
+    const { packageManager } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { packageManager: string };
+    const image = readFileSync(join(ROOT, 'apps/server/docker/Dockerfile'), 'utf8').match(/^FROM oven\/bun:(.+)-debian$/m);
+
+    expect(`bun@${image?.[1]}`).toBe(packageManager);
+});
+
 describe('windows-ci.bunfig.toml', () => {
     const ignored = (Bun.TOML.parse(readFileSync(join(ROOT, 'windows-ci.bunfig.toml'), 'utf8')) as { test: { pathIgnorePatterns: string[] } }).test
         .pathIgnorePatterns;

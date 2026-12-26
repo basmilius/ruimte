@@ -18,7 +18,7 @@ export interface ArtifactFileRef {
 }
 
 /* A file of a version, whole: its size is known and bounded, so the read is allowed up to exactly that. */
-export function readArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<Blob> {
+function readArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<Blob> {
     const transport = machineTransport(endpointId);
     return readResource((piece) => readPiece(transport, piece), { kind: 'artifact', ...ref }, { maxBytes: Math.max(file.size, 1) });
 }
@@ -141,8 +141,9 @@ export function useArtifactText(endpointId: string, ref: ArtifactFileRef | null,
     const artifactId = ref?.artifactId;
     const versionId = ref?.versionId;
     const index = ref?.file;
+    const read = held !== null && held.key === key && held.state.status === 'ready';
     useEffect(() => {
-        if (key === null || file === null || artifactId === undefined || versionId === undefined || index === undefined) {
+        if (read || key === null || file === null || artifactId === undefined || versionId === undefined || index === undefined) {
             return;
         }
         let live = true;
@@ -155,7 +156,7 @@ export function useArtifactText(endpointId: string, ref: ArtifactFileRef | null,
         return () => {
             live = false;
         };
-    }, [endpointId, key, artifactId, versionId, index, file]);
+    }, [endpointId, key, artifactId, versionId, index, file, read]);
     return held !== null && held.key === key ? held.state : LOADING;
 }
 

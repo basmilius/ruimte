@@ -1,3 +1,5 @@
+import { decodeBase64 } from '@/transport-api/piece';
+
 // Past this a copy is a runaway program rather than a person's selection.
 const MAX_BASE64 = 4 * 1024 * 1024;
 
@@ -13,8 +15,7 @@ export function osc52Text(data: string): string | null {
         return null;
     }
     try {
-        const binary = atob(payload);
-        return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+        return new TextDecoder().decode(decodeBase64(payload));
     } catch {
         return null;
     }

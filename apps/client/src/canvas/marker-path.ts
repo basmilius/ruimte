@@ -6,7 +6,7 @@ import type { Point } from '@/canvas-model/math';
  * aimed into it, an end that only gives gets a point, small enough to tell apart from a dot but enough
  * to show the line starts at the node across the gap.
  */
-export type MarkerShape = 'none' | 'dot' | 'point' | 'chevron' | 'arrow' | 'diamond';
+export type MarkerShape = 'dot' | 'point' | 'chevron';
 
 const DOT_RADIUS = 5;
 
@@ -17,15 +17,7 @@ const POINT_RADIUS = 2;
 const CHEVRON_BACK = 6;
 const CHEVRON_SIDE = 6;
 
-/* An arrow is longer and narrower than a chevron: it is filled, so it reads heavier at the same size. */
-const ARROW_BACK = 10;
-const ARROW_SIDE = 5;
-
-/* A diamond sits around the endpoint the way the dot does, so the two swap without the line moving. */
-const DIAMOND_ALONG = 6;
-const DIAMOND_SIDE = 6;
-
-/* Two decimals: a marker is built from a unit vector, and the float noise past that is not a pixel. */
+/* Two decimals: the float noise past that is not a pixel. */
 function round(value: number): number {
     return Math.round(value * 100) / 100;
 }
@@ -36,18 +28,13 @@ function circle(corner: (back: number, side: number) => string, radius: number):
 }
 
 /*
- * The path of a marker at `at`, with `out` pointing away from the node it belongs to, so a shape with
- * a point aims back into that node. Only the direction of `out` is read, never its length.
+ * The path of a marker at `at`, with `out` a unit vector pointing away from the node it belongs to, so
+ * a shape with a point aims back into that node.
  */
 export function markerPath(shape: MarkerShape, at: Point, out: Point): string {
-    const length = Math.hypot(out.x, out.y);
-    if (shape === 'none' || length === 0) {
-        return '';
-    }
-    const along = { x: out.x / length, y: out.y / length };
-    const aside = { x: -along.y, y: along.x };
+    const aside = { x: -out.y, y: out.x };
     // A corner of a marker, so far back along the direction it points and so far out to its side.
-    const corner = (back: number, side: number): string => `${round(at.x + along.x * back + aside.x * side)} ${round(at.y + along.y * back + aside.y * side)}`;
+    const corner = (back: number, side: number): string => `${round(at.x + out.x * back + aside.x * side)} ${round(at.y + out.y * back + aside.y * side)}`;
     switch (shape) {
         case 'dot':
             return circle(corner, DOT_RADIUS);
@@ -55,9 +42,5 @@ export function markerPath(shape: MarkerShape, at: Point, out: Point): string {
             return circle(corner, POINT_RADIUS);
         case 'chevron':
             return `M ${corner(CHEVRON_BACK, CHEVRON_SIDE)} L ${corner(0, 0)} L ${corner(CHEVRON_BACK, -CHEVRON_SIDE)}`;
-        case 'arrow':
-            return `M ${corner(0, 0)} L ${corner(ARROW_BACK, ARROW_SIDE)} L ${corner(ARROW_BACK, -ARROW_SIDE)} Z`;
-        case 'diamond':
-            return `M ${corner(DIAMOND_ALONG, 0)} L ${corner(0, DIAMOND_SIDE)} L ${corner(-DIAMOND_ALONG, 0)} L ${corner(0, -DIAMOND_SIDE)} Z`;
     }
 }

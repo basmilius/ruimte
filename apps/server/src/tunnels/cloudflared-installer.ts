@@ -1,8 +1,7 @@
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { errorText } from '../error-text.ts';
 import { cloudflaredAsset, cloudflaredUrl } from './cloudflared-pins.ts';
-
-class CloudflaredInstallError extends Error {}
 
 export interface InstallerPorts {
     platform: string;
@@ -52,19 +51,21 @@ export class CloudflaredInstaller {
         const asset = cloudflaredAsset(this.ports.platform, this.ports.arch);
 
         if (asset === null) {
-            throw new CloudflaredInstallError(this.impossible() ?? 'No build for this platform');
+            throw new Error(this.impossible() ?? 'No build for this platform');
         }
 
         let bytes: Uint8Array;
 
         try {
             bytes = await this.ports.download(cloudflaredUrl(asset));
-        } catch {
-            throw new CloudflaredInstallError('Downloading cloudflared failed. Check the connection, or install cloudflared yourself and put it on your path.');
+        } catch (e) {
+            console.warn(`Tunnels: downloading cloudflared failed: ${errorText(e)}`);
+
+            throw new Error('Downloading cloudflared failed. Check the connection, or install cloudflared yourself and put it on your path.');
         }
 
         if (this.ports.sha256(bytes) !== asset.sha256) {
-            throw new CloudflaredInstallError('The cloudflared download is not the build this Ruimte release expects, so Ruimte did not install it.');
+            throw new Error('The cloudflared download is not the build this Ruimte release expects, so Ruimte did not install it.');
         }
 
         await mkdir(this.folder, { recursive: true, mode: 0o700 });
@@ -78,16 +79,22 @@ export class CloudflaredInstaller {
             return this.binary;
         }
 
-        const archive = join(this.folder, asset.name);
-        await writeFile(archive, bytes, { mode: 0o600 });
+        // Unpacked apart, since `locate` takes whatever stands at the final path for an install that finished.
+        const staging = join(this.folder, 'unpacking');
+        const archive = join(staging, asset.name);
+        const unpacked = join(staging, 'cloudflared');
+
+        await rm(staging, { recursive: true, force: true });
+        await mkdir(staging, { mode: 0o700 });
 
         try {
-            await this.ports.extract(archive, this.folder);
+            await writeFile(archive, bytes, { mode: 0o600 });
+            await this.ports.extract(archive, staging);
+            await chmod(unpacked, 0o755);
+            await rename(unpacked, this.binary);
         } finally {
-            await rm(archive, { force: true });
+            await rm(staging, { recursive: true, force: true });
         }
-
-        await chmod(this.binary, 0o755);
 
         return this.binary;
     }

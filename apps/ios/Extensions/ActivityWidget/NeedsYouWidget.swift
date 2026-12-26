@@ -145,9 +145,7 @@ struct NeedsYouAccessoryView: View {
     private var headline: String {
         if entry.snapshot == nil { return "Ruimte" }
         if items.isEmpty { return String(localized: "Nothing needs you.") }
-        return items.count == 1
-            ? String(localized: "\(items.count) needs you", comment: "Agents waiting on a person")
-            : String(localized: "\(items.count) need you")
+        return String(localized: "\(items.count) need you")
     }
 
     var body: some View {

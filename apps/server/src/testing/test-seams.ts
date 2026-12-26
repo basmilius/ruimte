@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs } from '@adecore/agents/chat';
 import type { Clock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
@@ -11,7 +10,6 @@ import { Checkpoints } from '../git/checkpoints.ts';
 import { Worktrees } from '../git/worktrees.ts';
 import type { OutboxWork } from '../outbox/outbox.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import type { PtyAdapter } from '../pty/pty.ts';
 import { MemorySkillDisk } from '../skills/skill-disk-test-helpers.ts';
@@ -21,7 +19,7 @@ import { loopbackUrls, type DaemonRuntime } from '../wiring/runtime.ts';
 import type { DaemonSeams } from '../wiring/seams.ts';
 
 /* The configuration of a daemon in a test: its own home, nothing fetched, no hooks written, nobody reached from outside. */
-export function testConfig(home: string): ServerConfig {
+function testConfig(home: string): ServerConfig {
     return parseServerArgs(
         ['--no-hooks', '--no-price-fetch', '--no-model-fetch', '--no-stun', '--no-broker', '--no-lan', '--port', '0', '--label', 'test-machine'],
         { RUIMTE_HOME: home }
@@ -30,11 +28,11 @@ export function testConfig(home: string): ServerConfig {
 
 /* Where a test daemon runs from: the URLs a session is told, on a port nothing listens on. */
 export function testRuntime(home: string): DaemonRuntime {
-    return { config: testConfig(home), compiled: false, sourceDir: join(import.meta.dir, '..'), ...loopbackUrls(4210) };
+    return { config: testConfig(home), compiled: false, sourceDir: join(import.meta.dir, '..'), ...loopbackUrls(1) };
 }
 
 /* Git as a folder outside any repository answers it, without asking git. */
-class NoWorktrees extends Worktrees {
+export class NoWorktrees extends Worktrees {
     override async list(): Promise<Worktree[]> {
         throw new Error('not a git repository');
     }
@@ -70,7 +68,7 @@ class NoWorktrees extends Worktrees {
     }
 }
 
-class NoCheckpoints extends Checkpoints {
+export class NoCheckpoints extends Checkpoints {
     override async take(): Promise<null> {
         return null;
     }
@@ -92,7 +90,7 @@ class NoCheckpoints extends Checkpoints {
 const NO_POWER: DaemonSeams['power'] = {
     hold: () => () => ({ kill: () => undefined, exited: Promise.resolve() }),
     closedLid: () => ({
-        rulePresent: async () => false,
+        ruleStamp: async () => null,
         sleepDisabled: async () => false,
         setSleepDisabled: async () => false,
         enableSleepNow: () => false,
@@ -167,7 +165,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
             return options.command[0]?.endsWith('codex') ? codex.spawn(options) : claude.spawn(options);
         },
         providers: {
-            detect: async (command) => ({ installed: (installed as string[]).includes(command), version: '0.0.0' }),
+            detect: async (command) => ({ installed: installed.includes(command), version: '0.0.0' }),
             added: [],
             codexHelp: async () => '',
             refreshModels: null
@@ -199,7 +197,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
             // Reads as a machine without gh, so no test reaches GitHub.
             gh: async () => ({ code: 128, stdout: '', stderr: 'gh could not be started' })
         },
-        projectStore: ({ home: storeHome, links, overlays, now }) => new ProjectStore(storeHome, links, overlays, SYSTEM_WATCH, PROJECT_WRITE_IO, now),
+        projectStore: ({ home: storeHome, links, overlays }) => new ProjectStore(storeHome, links, overlays),
         nameChat: async () => null,
         usage: { probe: async () => ({ unavailable: { reason: 'not-installed', message: null } }) },
         language: { run: () => Promise.reject(new Error('no toolchain in this test')), findProgram: () => [] },

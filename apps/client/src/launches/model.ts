@@ -13,15 +13,10 @@ export interface LaunchView {
     live: boolean;
     /* Its own status; a group has none and reads its members'. */
     status: LaunchStatus | null;
-    exitCode: number | null;
     port: number | null;
 }
 
 export const EMPTY_DOCUMENT: LaunchesDocument = { rev: 0, launches: [], approved: [] };
-
-function isLive(status: LaunchStatus | undefined): boolean {
-    return status !== undefined && status.state !== 'exited';
-}
 
 function endedPhase(status: LaunchStatus): LaunchPhase {
     if (status.stopped) {
@@ -34,16 +29,16 @@ function endedPhase(status: LaunchStatus): LaunchPhase {
 }
 
 function singleView(launch: LaunchConfigEntry, status: LaunchStatus | undefined, approved: boolean): LaunchView {
-    if (status !== undefined && isLive(status)) {
-        return { launch, phase: status.state as LaunchPhase, live: true, status, exitCode: null, port: status.port };
+    if (status !== undefined && status.state !== 'exited') {
+        return { launch, phase: status.state, live: true, status, port: status.port };
     }
     if (!approved) {
-        return { launch, phase: 'held', live: false, status: status ?? null, exitCode: status?.exitCode ?? null, port: null };
+        return { launch, phase: 'held', live: false, status: status ?? null, port: null };
     }
     if (status === undefined) {
-        return { launch, phase: 'idle', live: false, status: null, exitCode: null, port: null };
+        return { launch, phase: 'idle', live: false, status: null, port: null };
     }
-    return { launch, phase: endedPhase(status), live: false, status, exitCode: status.exitCode, port: null };
+    return { launch, phase: endedPhase(status), live: false, status, port: null };
 }
 
 /* A group runs while one of its members does; a failed member makes it red once none runs. */
@@ -55,16 +50,13 @@ function groupView(launch: LaunchConfigEntry, members: readonly LaunchView[], ap
             : live.some((member) => member.phase === 'stopping')
               ? 'stopping'
               : 'running';
-        return { launch, phase, live: true, status: null, exitCode: null, port: null };
+        return { launch, phase, live: true, status: null, port: null };
     }
     if (!approved) {
-        return { launch, phase: 'held', live: false, status: null, exitCode: null, port: null };
+        return { launch, phase: 'held', live: false, status: null, port: null };
     }
-    const failed = members.find((member) => member.phase === 'failed');
-    if (failed !== undefined) {
-        return { launch, phase: 'failed', live: false, status: null, exitCode: failed.exitCode, port: null };
-    }
-    return { launch, phase: 'idle', live: false, status: null, exitCode: null, port: null };
+    const failed = members.some((member) => member.phase === 'failed');
+    return { launch, phase: failed ? 'failed' : 'idle', live: false, status: null, port: null };
 }
 
 function memberViews(views: ReadonlyMap<string, LaunchView>, group: LaunchConfigEntry): LaunchView[] {

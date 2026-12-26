@@ -9,13 +9,10 @@ final class ProjectOverviewTests: XCTestCase {
         Machine(id: id, name: id.capitalized, icon: nil, publicKey: "key-\(id)", brokerUrl: nil, lastSeenAt: nil)
     }
 
-    private func row(_ machine: Machine, _ id: String, scratch: Bool = false, available: Bool = true)
-        -> UnifiedProjectRow
-    {
+    private func row(_ machine: Machine, _ id: String, scratch: Bool = false) -> UnifiedProjectRow {
         UnifiedProjectRow(
             machine: machine,
-            summary: ProjectRowWire.summary(id, name: id.capitalized, available: available, scratch: scratch)
-                .projectSummary,
+            summary: ProjectRowWire.summary(id, name: id.capitalized, scratch: scratch).projectSummary,
             connected: true)
     }
 
@@ -124,10 +121,8 @@ final class ProjectOverviewTests: XCTestCase {
         }
         let line = ProjectGitLine(status: GitWire.status(["files": .array([file("a"), file("b")])]))
         XCTAssertEqual(line, ProjectGitLine(branch: "main", changed: 2, added: 2, deleted: 0))
-        XCTAssertEqual(line?.changedText, "2 changed")
         XCTAssertEqual(line?.diff, "+2 \u{2212}0")
         XCTAssertEqual(ProjectGitLine(branch: nil, changed: 0).branchName, "Detached")
-        XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).changedText)
         XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).diff)
     }
 

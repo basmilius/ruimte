@@ -1,10 +1,10 @@
 import { TerminalView, type TerminalViewProps, type TerminalLinkBounds, type TerminalViewHandle } from '@adecore/terminal';
 import { Tooltip, isApplePlatform } from '@adecore/ui';
-import { keepTerminalRows } from '@ruimte/contracts';
+import { keepTerminalRows, trackTerminalCwd } from '@ruimte/contracts';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
@@ -13,7 +13,6 @@ import { useWindow, workspaceOf } from '@/workspace/window';
 import { isTerminalLinkClick, openTerminalLink, terminalLinkTarget } from '../clients/terminal/links';
 import { bindTerminalFileLinks, type TerminalFileLink } from './file-links';
 import { openTerminalLinkInRuimte } from './open-in-ruimte';
-import { trackOutputCwd } from './output-cwd';
 import { matchDaemonWidths } from './unicode';
 
 type MachineTerminalProps = Omit<TerminalViewProps, 'onOpenLink' | 'onLinkHover'> & {
@@ -62,7 +61,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
         }
         matchDaemonWidths(term);
         const rows = keepTerminalRows(term);
-        const cwd = trackOutputCwd(term, platform);
+        const cwd = trackTerminalCwd(term, platform);
         const unbind = bindTerminalFileLinks(term, cwd.at, endpointId, {
             open: (link, event) => {
                 if (isTerminalLinkClick(event, isApplePlatform())) {
@@ -109,7 +108,7 @@ export function MachineTerminal({ endpointId, sourceId, onFileLinkHover, classNa
         };
     }, [endpointId, sourceId, platform]);
     const link = hovered?.endpointId === endpointId && hovered.sourceId === sourceId ? hovered : null;
-    const machine = useEndpoints((state) => state.endpoints.find((entry) => entry.id === endpointId)?.label);
+    const machine = useEndpointLabel(endpointId);
     const destination = useSettings((state) => state.terminalLinkDestination);
     const workspaceEndpointId = useWindow((state) => workspaceOf(state.content)?.connection.endpointId);
     const inRuimte = destination === 'ruimte' && workspaceEndpointId === endpointId;

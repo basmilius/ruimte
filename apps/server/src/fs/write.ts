@@ -9,7 +9,7 @@ import { bestEffort } from '../best-effort.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
-type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'ruimte-state' | 'not-writable';
+type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'not-writable';
 
 class WriteError extends CodedError<WriteErrorCode> {}
 
@@ -30,7 +30,7 @@ export interface WriteBoundary {
     folders: string[];
     // Every worktree of the repository a folder is in, as git lists them.
     worktreesOf: (folder: string) => Promise<string[]>;
-    // `$RUIMTE_HOME/worktrees`: a worktree counts only when it sits there.
+    // `$RUIMTE_HOME/worktrees`: every worktree git lists under it counts.
     worktreesRoot: string;
     // The worktrees the daemon made for the repository a folder is in; they count wherever they are, since the worktree folder can change.
     registeredWorktrees?: (folder: string) => Promise<string[]>;
@@ -52,7 +52,7 @@ export function worktreeListsOnce(
             return known;
         }
 
-        // Outside a repository there are no worktrees, as there were none before.
+        // Outside a repository there are no worktrees.
         const listing = list(folder).catch(() => ({ listed: [], made: [] }));
         lists.set(folder, listing);
 
@@ -71,7 +71,7 @@ export async function realRoots(boundary: WriteBoundary): Promise<string[]> {
     const worktreesRoot = await realOrNull(boundary.worktreesRoot);
     const listed = (await Promise.all(boundary.folders.map(boundary.worktreesOf))).flat();
     const registered = boundary.registeredWorktrees;
-    const made = registered ? (await Promise.all(boundary.folders.map((folder) => registered(folder).catch(() => [] as string[])))).flat() : [];
+    const made = registered ? (await Promise.all(boundary.folders.map(registered))).flat() : [];
     const madeReal = new Set((await Promise.all(made.map(realOrNull))).filter((path): path is string => path !== null));
     const worktrees = (await Promise.all(listed.map(realOrNull))).filter(
         (path) => path !== null && ((worktreesRoot !== null && isWithin(worktreesRoot, path)) || madeReal.has(path))
@@ -202,16 +202,15 @@ export async function writeTextFile(
     maxBytes: number = FS_READ_MAX_TEXT_BYTES
 ): Promise<FsWriteResult> {
     const { file, mime, bom } = await inspect(path);
-    const folder = await realOrNull(dirname(file.path));
-    if (folder === null) {
+    const real = await realEntryPath(file.path);
+    if (real === null) {
         throw new ReadError('not-found', 'That file is not there');
     }
-    const real = join(folder, basename(file.path));
     const roots = await realRoots(boundary);
     rootOf(roots, real, file.path);
     // The project files move only through `project.save` and its rev; a write here would slip past both.
-    if (roots.some((root) => isWithin(root, real) && isRuimteState(relative(root, real).split(sep)))) {
-        throw new WriteError('ruimte-state', `${file.path} is Ruimte's own state and is not written from here`);
+    for (const root of roots.filter((candidate) => isWithin(candidate, real))) {
+        assertOpenGround(root, real, file.path, 'written');
     }
     if (mime) {
         throw new WriteError('not-text', 'That file is not text. Ruimte does not write over it.');

@@ -1,15 +1,13 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
-import { parseSubmodulePaths } from './repos.ts';
-import { git, GitError, gitOrThrow, runGit } from './run.ts';
+import { git, GitError, gitOrThrow, READ_ONLY_GIT, runGit } from './run.ts';
 
 /*
  * Git may only clone and fetch over the local file protocol here, so a submodule commit the checkout it comes from
  * lacks fails instead of reaching the network.
  */
-export const LOCAL_ONLY = ['-c', 'protocol.file.allow=always'];
-export const LOCAL_ONLY_ENV = { GIT_ALLOW_PROTOCOL: 'file' };
+const LOCAL_ONLY_ENV = { GIT_ALLOW_PROTOCOL: 'file' };
 
 /* The name `.gitmodules` gives each submodule path, which is what its configuration is keyed on. */
 async function submoduleNames(checkout: string): Promise<Map<string, string>> {
@@ -47,7 +45,8 @@ async function pushUrlOf(from: string, worktree: string, name: string): Promise<
  * Initializes the submodules of a new worktree, however deep they nest, from the same submodules of the checkout it was
  * made from: a local clone with hardlinked objects, never a fetch over the network. Each submodule then pushes where the
  * checkout's own does and is on the worktree's branch, so a commit in it lands on a branch. Answers the paths, relative to
- * the worktree, of the submodules it left empty: ones the checkout never initialized, or ones it could not clone.
+ * the worktree, of the submodules it left empty, ones the checkout never initialized or ones it could not clone, and of
+ * the ones it cloned but could not put on that branch or point at that push address.
  */
 export async function initSubmodules(from: string, worktree: string, branch: string, prefix = ''): Promise<string[]> {
     const skipped: string[] = [];
@@ -65,7 +64,7 @@ export async function initSubmodules(from: string, worktree: string, branch: str
             continue;
         }
 
-        const cloned = await runGit([...LOCAL_ONLY, '-c', `submodule.${name}.url=${source}`, 'submodule', 'update', '--init', '--', path], worktree, {
+        const cloned = await runGit(['-c', `submodule.${name}.url=${source}`, 'submodule', 'update', '--init', '--', path], worktree, {
             env: LOCAL_ONLY_ENV
         });
 
@@ -75,21 +74,75 @@ export async function initSubmodules(from: string, worktree: string, branch: str
         }
 
         const url = await pushUrlOf(source, worktree, name);
-        await (url === null ? runGit(['remote', 'remove', 'origin'], target) : runGit(['remote', 'set-url', 'origin', url], target));
-        await runGit(['checkout', '--quiet', '-B', branch], target);
+        const remote = await runGit(url === null ? ['remote', 'remove', 'origin'] : ['remote', 'set-url', 'origin', url], target);
+        const branched = await runGit(['checkout', '--quiet', '-B', branch], target);
+
+        if (remote.code !== 0 || branched.code !== 0) {
+            skipped.push(`${prefix}${path}`);
+        }
+
         skipped.push(...(await initSubmodules(source, target, branch, `${prefix}${path}/`)));
     }
 
     return skipped;
 }
 
-/* The paths of the initialized submodules of a checkout, however deep they nest, relative to it. */
+/* The paths of the submodule commits in the index of a checkout, one in conflict once although it has an entry for each side. */
+function submodulePathsIn(staged: string): Set<string> {
+    return new Set(staged.split('\0').flatMap((line) => (line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : [])));
+}
+
+/* Whether a submodule path holds a checkout. Never through a symlink, which may lead to files outside the worktree that must not go with it. */
+async function holdsCheckout(checkout: string, path: string): Promise<boolean> {
+    let current = checkout;
+
+    for (const part of path.split('/')) {
+        current = join(current, part);
+        const entry = await lstat(current).catch(() => null);
+
+        if (entry === null || !entry.isDirectory()) {
+            return false;
+        }
+    }
+
+    return await fileExists(join(current, '.git'));
+}
+
+/*
+ * The paths of the initialized submodules of a checkout, however deep they nest, relative to it. Not `submodule status`,
+ * which stops at the first submodule commit in the index that `.gitmodules` does not name.
+ */
 export async function initializedSubmodules(checkout: string): Promise<string[]> {
     if (!(await fileExists(join(checkout, '.gitmodules')))) {
         return [];
     }
 
-    return parseSubmodulePaths((await git(['submodule', 'status', '--recursive'], checkout)) ?? '');
+    const names = await submoduleNames(checkout);
+    const found: string[] = [];
+
+    for (const path of submodulePathsIn((await git(['ls-files', '--stage', '-z'], checkout)) ?? '')) {
+        if (names.has(path) && (await holdsCheckout(checkout, path))) {
+            found.push(path, ...(await initializedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
+        }
+    }
+
+    return found;
+}
+
+/*
+ * The same with every submodule that holds a checkout, also one `.gitmodules` no longer names: its commits go with the
+ * worktree too. A checkout git cannot list throws, since an empty answer would say there is nothing to lose.
+ */
+async function populatedSubmodules(checkout: string): Promise<string[]> {
+    const found: string[] = [];
+
+    for (const path of submodulePathsIn(await gitOrThrow(['ls-files', '--stage', '-z'], checkout))) {
+        if (await holdsCheckout(checkout, path)) {
+            found.push(path, ...(await populatedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
+        }
+    }
+
+    return found;
 }
 
 /* The paths no other path in the list holds. */
@@ -105,22 +158,21 @@ function outermost(paths: readonly string[]): string[] {
 export async function countOwnSubmoduleCommits(worktree: string, others: readonly string[]): Promise<number> {
     let count = 0;
 
-    for (const path of await initializedSubmodules(worktree)) {
+    for (const path of await populatedSubmodules(worktree)) {
         const listed = await gitOrThrow(['rev-list', '--all', '--not', '--remotes'], join(worktree, path));
         let own = listed.split('\n').filter((commit) => commit !== '');
 
         for (const other of others) {
-            const submodule = join(other, path);
-
             if (own.length === 0) {
                 break;
             }
 
-            if (!(await fileExists(join(submodule, '.git')))) {
+            // A symlink there may lead back to this very submodule, which would then count as its own copy.
+            if (!(await holdsCheckout(other, path))) {
                 continue;
             }
 
-            const checked = await runGit(['cat-file', '--batch-check'], submodule, { stdin: `${own.join('\n')}\n` });
+            const checked = await runGit(['cat-file', '--batch-check'], join(other, path), { stdin: `${own.join('\n')}\n` });
 
             if (checked.code === 0) {
                 own = checked.stdout.split('\n').flatMap((line) => (line.endsWith(' missing') ? [line.slice(0, -' missing'.length)] : []));
@@ -136,12 +188,18 @@ export async function countOwnSubmoduleCommits(worktree: string, others: readonl
 /*
  * Empties the submodules of a worktree about to be removed, which git refuses to remove while they hold a checkout.
  * Not `submodule deinit`: that unsets the submodule in the configuration the worktree shares with the main checkout.
+ * Without force a worktree that holds changes keeps its submodules, and the answer is false.
  */
-export async function clearSubmodules(worktree: string): Promise<void> {
-    const paths = await initializedSubmodules(worktree);
+export async function clearSubmodules(worktree: string, force: boolean): Promise<boolean> {
+    const paths = await populatedSubmodules(worktree);
 
     if (paths.length === 0) {
-        return;
+        return true;
+    }
+
+    // The check `git worktree remove` does itself, which comes too late once the submodules are empty.
+    if (!force && (await gitOrThrow(['status', '--porcelain', '-uall', '--ignore-submodules=none'], worktree, READ_ONLY_GIT)) !== '') {
+        return false;
     }
 
     for (const path of outermost(paths)) {
@@ -154,6 +212,8 @@ export async function clearSubmodules(worktree: string): Promise<void> {
     if (gitDir) {
         await rm(join(gitDir, 'modules'), { recursive: true, force: true });
     }
+
+    return true;
 }
 
 /* Commits what changed inside the submodules of a worktree, the deepest first, so the commit of each holds its pointer. */
@@ -223,7 +283,12 @@ async function changedPointers(checkout: string, range: readonly string[]): Prom
 export async function carrySubmoduleCommits(main: string, worktree: string, target: string, into: string, branch: string): Promise<void> {
     const pointers = await changedPointers(main, [`refs/heads/${into}...refs/heads/${branch}`]);
 
-    await carryPointers(worktree, target, pointers ?? [], branch, '');
+    if (pointers !== null) {
+        await carryPointers(worktree, target, pointers, branch, '');
+    } else if ((await initializedSubmodules(target)).length > 0) {
+        // Git cannot tell for branches without a common ancestor, which a rebase still merges, so it only refuses where a pointer matters.
+        throw new GitError('git-failed', `What ${branch} changed in the submodules could not be read, so nothing was merged.`);
+    }
 }
 
 async function carryPointers(worktree: string, target: string, pointers: readonly Pointer[], branch: string, prefix: string): Promise<void> {
@@ -240,7 +305,7 @@ async function carryPointers(worktree: string, target: string, pointers: readonl
         const sourced = await fileExists(join(source, '.git'));
 
         if (sourced) {
-            await runGit([...LOCAL_ONLY, 'fetch', '--quiet', '--no-tags', source, `+${commit}:refs/ruimte/worktrees/${branch}`], destination, {
+            await runGit(['fetch', '--quiet', '--no-tags', source, `+${commit}:refs/ruimte/worktrees/${branch}`], destination, {
                 env: LOCAL_ONLY_ENV
             });
         }

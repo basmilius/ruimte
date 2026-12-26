@@ -15,16 +15,7 @@ import { resolveAccount, spendLinkToken, storeLinkCode } from './identities.ts';
 import { countLogin } from './metrics.ts';
 import type { OAuthProvider } from './oauth-provider.ts';
 import { bodyWithinLimit, LIMITS, overAnyLimit } from './rate-limit.ts';
-import {
-    accountDisplayNameSql,
-    accountLoginSql,
-    accountProviderSql,
-    authenticate,
-    createSession,
-    revokeSession,
-    rotateSession,
-    type AccountRow
-} from './sessions.ts';
+import { accountColumnsSql, accountOf, authenticate, createSession, revokeSession, rotateSession, type AccountColumns } from './sessions.ts';
 
 // Long enough to type a password and a second factor at the provider.
 const LOGIN_ATTEMPT_LIFETIME_MS = 10 * 60_000;
@@ -36,20 +27,20 @@ const LOGIN_CODE_LIFETIME_MS = 60_000;
  * working for anyone else; this also keeps someone from finishing a login in another person's browser.
  */
 const BROWSER_COOKIE = '__Host-pulsar-login';
+// The path and `Secure` of `loginCookie`, or the browser keeps the old one.
+const CLEARED_LOGIN_COOKIE = `${BROWSER_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
 
 function callbackUrl(env: Env, provider: OAuthProvider): string {
     return `${env.PUBLIC_ORIGIN}/auth/${provider.id}/callback`;
 }
 
 /* Null while this address may still try a login and the provider is set up, else the answer that says why not. */
-async function loginRefused(request: Request, env: Env, provider: OAuthProvider): Promise<Response | null> {
+export async function loginRefused(request: Request, env: Env, provider: ProviderId, configured: boolean): Promise<Response | null> {
     const limited = await overAnyLimit(env, [[`ip:${clientIp(request)}:login`, LIMITS.loginIp]]);
     if (limited) {
         return limited;
     }
-    return provider.configured(env)
-        ? null
-        : failure('not-configured', `Signing in with ${PROVIDER_NAMES[provider.id]} is not configured on this address book yet`);
+    return configured ? null : failure('not-configured', `Signing in with ${PROVIDER_NAMES[provider]} is not configured on this address book yet`);
 }
 
 /*
@@ -78,7 +69,7 @@ function loginPage(status: number, message: string): Response {
         headers: {
             'content-type': 'text/plain; charset=utf-8',
             'cache-control': 'no-store',
-            'set-cookie': `${BROWSER_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`
+            'set-cookie': CLEARED_LOGIN_COOKIE
         }
     });
 }
@@ -89,14 +80,14 @@ function redirectToApp(appRedirectUri: string, params: Record<string, string>): 
         headers: {
             location: `${appRedirectUri}?${new URLSearchParams(params).toString()}`,
             'cache-control': 'no-store',
-            'set-cookie': `${BROWSER_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`
+            'set-cookie': CLEARED_LOGIN_COOKIE
         }
     });
 }
 
 // `GET /auth/<provider>/start`, opened by the app in the system browser.
 export async function startLogin(request: Request, env: Env, provider: OAuthProvider): Promise<Response> {
-    const refused = await loginRefused(request, env, provider);
+    const refused = await loginRefused(request, env, provider.id, provider.configured(env));
     if (refused) {
         return refused;
     }
@@ -169,7 +160,7 @@ async function callbackParams(request: Request): Promise<URLSearchParams> {
 
 // `GET` or `POST /auth/<provider>/callback`, where the provider sends the browser.
 export async function finishLogin(request: Request, env: Env, provider: OAuthProvider): Promise<Response> {
-    const refused = await loginRefused(request, env, provider);
+    const refused = await loginRefused(request, env, provider.id, provider.configured(env));
     if (refused) {
         return refused;
     }
@@ -243,20 +234,10 @@ export async function exchangeLoginCode(request: Request, env: Env): Promise<Res
     const row = await env.DB.prepare(
         `DELETE FROM login_code WHERE code_hash = ?1 RETURNING app_redirect_uri, app_code_challenge, expires_at,
              (SELECT id FROM account WHERE account.id = login_code.account_id) AS account_id,
-             ${accountProviderSql('login_code.account_id')} AS provider,
-             ${accountLoginSql('login_code.account_id')} AS login,
-             ${accountDisplayNameSql('login_code.account_id')} AS display_name`
+             ${accountColumnsSql('login_code.account_id')}`
     )
         .bind(await sha256(code))
-        .first<{
-            app_redirect_uri: string;
-            app_code_challenge: string;
-            expires_at: number;
-            account_id: string | null;
-            provider: ProviderId;
-            login: string | null;
-            display_name: string | null;
-        }>();
+        .first<AccountColumns & { app_redirect_uri: string; app_code_challenge: string; expires_at: number; account_id: string | null }>();
     if (!row || !row.account_id || row.expires_at <= Date.now()) {
         return failure('unauthorized', 'The login code expired or was already used');
     }
@@ -267,8 +248,7 @@ export async function exchangeLoginCode(request: Request, env: Env): Promise<Res
     if (!(await verifySignature(sessionKey, sessionKeyMessage(code, sessionKey), sessionKeySignature))) {
         return failure('bad-signature', 'The session key did not sign this login');
     }
-    const account: AccountRow = { id: row.account_id, provider: row.provider, login: row.login, displayName: row.display_name };
-    return json(await createSession(env.DB, account, label ?? null, sessionKey));
+    return json(await createSession(env.DB, accountOf(row.account_id, row), label ?? null, sessionKey));
 }
 
 // `POST /v1/session/refresh`

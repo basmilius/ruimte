@@ -95,6 +95,15 @@ describe('a message with answers', () => {
         expect(transport.callsOf('language.messageAnswer')).toHaveLength(0);
     });
 
+    test('goes away without an answer when the project is left', async () => {
+        ask('m1');
+        stop();
+        await settle();
+
+        expect(toasts()).toHaveLength(0);
+        expect(transport.callsOf('language.messageAnswer')).toHaveLength(0);
+    });
+
     test('sends nothing to a machine that does not take answers', async () => {
         transport.connection = { ...transport.connection, features: [] };
         ask('m1');

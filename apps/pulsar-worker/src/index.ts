@@ -8,7 +8,7 @@ import { statementKeyOf } from './crypto.ts';
 import { refreshDeployedBenchmarks } from './deploy-benchmarks.ts';
 import { approveDeviceLink, cancelDeviceLink, completeDeviceLink, denyDeviceLink, lookupDeviceLink, pollDeviceLink, startDeviceLink } from './device.ts';
 import type { Env } from './env.ts';
-import { allowedOrigin, corsHeaders, failure, json } from './http.ts';
+import { allowedOrigin, corsHeaders, failure, json, withHeaders } from './http.ts';
 import { completeIdentityLink, getAccount, listProviders, startIdentityLink, unlinkIdentity } from './identities.ts';
 import { endSession, exchangeLoginCode, finishLogin, refreshSession, startLogin } from './login.ts';
 import { deleteMachine, listMachines, registerMachine } from './machines.ts';
@@ -35,13 +35,13 @@ const BENCHMARKS_CRON = '17 */3 * * *';
  */
 const CLEANUP_MONITOR: CheckInMonitor = { slug: 'pulsar-nightly', schedule: '17 4 * * *', checkinMargin: 5, maxRuntime: 2 };
 
-type Handler = (request: Request, env: Env, ctx: ExecutionContext) => Response | Promise<Response>;
+type Handler = (request: Request, env: Env) => Response | Promise<Response>;
 
 const ROUTES: Readonly<Record<string, Readonly<Record<string, Handler>>>> = {
     '/v1/apple/start': { POST: startNativeApple },
     '/v1/apple/complete': { POST: completeNativeApple },
     '/v1/push/devices': { POST: registerPushDevice },
-    '/v1/push': { POST: (request, env) => sendPush(request, env) },
+    '/v1/push': { POST: sendPush },
     '/v1/providers': { GET: (_request, env) => listProviders(env) },
     '/v1/models/benchmarks': { GET: (_request, env) => readBenchmarks(env) },
     '/v1/models/catalog': { GET: (_request, env) => readCatalogs(env.DB, 'v1') },
@@ -90,11 +90,11 @@ async function health(env: Env): Promise<Response> {
     return json({ ok: true, statementKey, providers });
 }
 
-async function api(request: Request, env: Env, ctx: ExecutionContext, path: string): Promise<Response> {
+async function api(request: Request, env: Env, path: string): Promise<Response> {
     const method = request.method;
     const exact = ownEntry(ownEntry(ROUTES, path), method);
     if (exact) {
-        return exact(request, env, ctx);
+        return exact(request, env);
     }
     const pushDevice = /^\/v1\/push\/devices\/([A-Za-z0-9_-]{43})(?:\/(activities|start-activity))?$/.exec(path);
     if (pushDevice && ((method === 'DELETE' && !pushDevice[2]) || (method === 'PUT' && pushDevice[2]))) {
@@ -111,12 +111,12 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, path: stri
     const device = /^\/v1\/device\/([a-z]+)$/.exec(path)?.[1];
     const deviceRoute = device !== undefined && method === 'POST' ? ownEntry(DEVICE_ROUTES, device) : undefined;
     if (deviceRoute) {
-        return deviceRoute(request, env, ctx);
+        return deviceRoute(request, env);
     }
     return failure('not-found', 'No such route');
 }
 
-async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+async function route(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === '/internal/benchmarks/refresh' && request.method === 'POST') {
         return refreshDeployedBenchmarks(request, env);
@@ -147,31 +147,23 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         if (request.method === 'OPTIONS') {
             return new Response(null, { status: 204, headers: cors });
         }
-        const response = await api(request, env, ctx, path);
-        const headers = new Headers(response.headers);
-        for (const [name, value] of Object.entries(cors)) {
-            headers.set(name, value);
-        }
-        return new Response(response.body, { status: response.status, headers });
+        // Caught before the headers are set, or a browser hides the failure from the page.
+        return withHeaders(await api(request, env, path).catch(unexpected), cors);
     }
     return failure('not-found', 'No such route');
 }
 
-async function answer(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    try {
-        return await route(request, env, ctx);
-    } catch (error) {
-        console.error('unhandled', error);
-        // The route answers a 500 instead of throwing, so the SDK never sees the error unless it is handed over.
-        captureException(error);
-        return failure('internal', 'Something went wrong in the address book');
-    }
+function unexpected(error: unknown): Response {
+    console.error('unhandled', error);
+    // The Worker answers a 500 instead of throwing, so the SDK never sees the error unless it is handed over.
+    captureException(error);
+    return failure('internal', 'Something went wrong in the address book');
 }
 
-const handler = {
-    async fetch(request, env, ctx) {
+const handler: ExportedHandler<Env> = {
+    async fetch(request, env) {
         const started = Date.now();
-        const response = await answer(request, env, ctx);
+        const response = await route(request, env).catch(unexpected);
         countRequest(routeOf(new URL(request.url).pathname, KNOWN_PATHS), response.status, Date.now() - started);
         return response;
     },
@@ -183,7 +175,7 @@ const handler = {
         const url = env.OBSERVATORY_CHECK_IN_URL;
         await (url ? withCheckIn(CLEANUP_MONITOR, () => cleanUp(env), { url, waitUntil: (promise) => ctx.waitUntil(promise) }) : cleanUp(env));
     }
-} satisfies ExportedHandler<Env>;
+};
 
 export default withSentry(telemetryOptions, handler);
 

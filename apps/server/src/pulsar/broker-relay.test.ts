@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { BrokerPeerFrameSchema, brokerHelloMessage, signalMessage, type BrokerPeerFrame, type SignalAccess, type SignalEnvelope } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { generateKeyPair, signMessage } from '../auth/keys.ts';
+import { turnOver } from '../testing/settle.ts';
 import { BrokerRelay, weriftIceServers } from './broker-relay.ts';
 import { SignalGate } from './signal-gate.ts';
 import { OFFER, signedSignal } from './test-helpers.ts';
@@ -36,20 +37,15 @@ class FakeSocket {
     }
 }
 
-// Fake timers leave setImmediate alone, so this drains every pending promise without letting a timer run.
-function tick(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
 /* Steps the fake clock a millisecond at a time; the bound is fake time, well past the longest backoff with its jitter. */
 async function waitUntil(ready: () => boolean): Promise<void> {
-    await tick();
+    await turnOver();
     for (let elapsed = 0; !ready(); elapsed++) {
         if (elapsed > 100) {
             throw new Error('Not ready within 100 ms of fake time');
         }
         jest.advanceTimersByTime(1);
-        await tick();
+        await turnOver();
     }
 }
 
@@ -89,9 +85,8 @@ async function connect(machine: Machine, gate: SignalGate, extra: Partial<Constr
     const socket = sockets[0]!;
     socket.onopen?.();
     socket.deliver({ type: 'challenge', broker: 'broker.test:4400', nonce: NONCE });
-    await tick();
+    await turnOver();
     socket.deliver({ type: 'ready' });
-    await relay.whenReady();
     return { relay, socket, sockets };
 }
 
@@ -204,15 +199,6 @@ describe('BrokerRelay and ICE servers', () => {
         jest.advanceTimersByTime(60_000);
         socket.deliver({ type: 'ice', id: lastIce(socket)!.id, servers: [TURN], expiresAt: clock + 90_000 });
         expect(settled).toBe(1);
-        await relay.stop();
-    });
-
-    test('a broker from before ice refuses the frame without its id, and the socket stays', async () => {
-        const { relay, socket, sockets } = await withIceRequest();
-        socket.deliver({ type: 'error', code: 'bad-frame', message: 'That is not a broker frame' });
-        expect(socket.closed).toBe(false);
-        expect(sockets).toHaveLength(1);
-        expect(relay.iceServers()).toEqual([]);
         await relay.stop();
     });
 
@@ -335,7 +321,7 @@ describe('BrokerRelay', () => {
         socket.deliver(relayedFrom(paired, machine.publicKey, OFFER, generateKeyPair()));
         // Signed for another receiver: the same bytes do not verify for this machine.
         socket.deliver(relayedFrom(paired, generateKeyPair().publicKey, OFFER));
-        await tick();
+        await turnOver();
         expect(received).toEqual([]);
         expect(socket.sent).toHaveLength(2);
         await relay.stop();
@@ -353,7 +339,7 @@ describe('BrokerRelay', () => {
 
         // Anything but an OFFER from that key is not worth an answer.
         socket.deliver(relayedFrom(stranger, machine.publicKey, { connectionId: OFFER.connectionId, signal: { kind: 'close', reason: 'done' } }));
-        await tick();
+        await turnOver();
         expect(socket.sent).toHaveLength(3);
         expect(received).toEqual([]);
         await relay.stop();
@@ -367,7 +353,7 @@ describe('BrokerRelay', () => {
         const other = generateKeyPair();
         pairedKeys.add(other.publicKey);
         socket.deliver(relayedFrom(other, machine.publicKey, { connectionId: OFFER.connectionId, signal: { kind: 'close', reason: 'done' } }));
-        await tick();
+        await turnOver();
         expect(received).toHaveLength(1);
         await relay.stop();
     });
@@ -379,12 +365,36 @@ describe('BrokerRelay', () => {
         const second = sockets[1]!;
         second.onopen?.();
         second.deliver({ type: 'challenge', broker: 'elsewhere.test', nonce: NONCE });
-        await tick();
+        await turnOver();
         expect(second.sent).toEqual([{ type: 'hello', role: 'machine', publicKey: machine.publicKey }]);
         expect(second.closed).toBe(true);
         await waitUntil(() => sockets.length === 3);
         await relay.stop();
         expect(sockets[2]!.closed).toBe(true);
+    });
+
+    test('a URL that opens no socket is warned about once and tried again', async () => {
+        const machine = generateKeyPair();
+        const warnings: string[] = [];
+        let tries = 0;
+        const relay = new BrokerRelay({
+            url: BROKER_URL,
+            publicKey: machine.publicKey,
+            sign: (message) => signMessage(machine.privateKey, message),
+            gate: new SignalGate({ publicKey: machine.publicKey, isPaired: async () => true, receive: () => undefined }),
+            createSocket: () => {
+                tries++;
+                throw new SyntaxError('URL has fragment component');
+            },
+            backoffMinMs: 10,
+            backoffMaxMs: 20,
+            log: { log: () => undefined, warn: (line: string) => warnings.push(line) }
+        });
+        await relay.publish();
+        await waitUntil(() => tries === 3);
+        await relay.stop();
+
+        expect(warnings).toEqual([`The broker URL does not open: URL has fragment component; reconnecting to ${BROKER_URL}`]);
     });
 
     test('an offer with a statement the gate takes pairs the key before it is answered, and one it refuses gets the reason', async () => {

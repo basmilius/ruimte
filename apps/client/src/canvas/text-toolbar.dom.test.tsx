@@ -4,7 +4,7 @@ import { act } from 'react';
 import { liveCanvas } from '@/state/canvas';
 import { windowWorkspace } from '@/workspace/window';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { clickOn, until } from '../../testing/dom';
+import { clickOn, pressKey, until } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 
@@ -61,5 +61,19 @@ describe('the size of a canvas text', () => {
             ?.content.views.find((view) => view.id === 'main');
 
         expect(saved?.kind === 'canvas' ? saved.texts?.[0]?.size : null).toBe(size);
+    });
+});
+
+describe('editing a canvas text', () => {
+    test('leaves the Enter that accepts a word of an input method to that input method', async () => {
+        await act(async () => liveCanvas('main')!.setEditingText('title'));
+        await until(() => document.activeElement === text());
+
+        await pressKey(text()!, 'Enter', { isComposing: true });
+        await pressKey(text()!, 'Escape', { isComposing: true });
+        expect(liveCanvas('main')!.editingTextId).toBe('title');
+
+        await pressKey(text()!, 'Enter');
+        expect(liveCanvas('main')!.editingTextId).toBeNull();
     });
 });

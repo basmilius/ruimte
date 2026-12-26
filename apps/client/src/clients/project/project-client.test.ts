@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import type {
-    EventMap,
-    EventType,
     ProjectCanvasView,
     ProjectContent,
     ProjectDocument,
@@ -14,17 +12,21 @@ import type {
 } from '@ruimte/contracts';
 import { ProjectDocumentSchema } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { fakeStorage } from '../../project/fixtures';
+import { EventLink } from '../../../testing/event-link';
+import { memoryStorage } from '../../../testing/memory-storage';
+import { canvasOf as canvasView } from '../../../testing/project-fixtures';
+import { tick } from '../../../testing/tick';
+import { createWorkspaceStores } from '../../../testing/workspace-stores';
 import { setViewShared } from '../../project/views';
 import { focusedCanvas, type CanvasState } from '../../state/canvas';
 import { withClientClosedProject } from '../../state/closed-projects';
 import { useDocument } from '../../state/document';
 import { openCompareTab, useFiles } from '../../state/files';
 import { useUi } from '../../state/ui';
-import { createWorkspaceStores, defaultWorkspaceStores } from '../../state/workspace';
+import { defaultWorkspaceStores } from '../../state/workspace';
 import type { WorkspaceStores } from '../../state/workspace-stores';
-import { TransportError, type Transport, type TransportStatus } from '../../transport-api/transport';
-import { rekeyLastProject } from './last-project';
+import { TransportError } from '../../transport-api/transport';
+import { readLastProject } from './last-project';
 import { PanelsPort } from './panels-port';
 import { ProjectClient, type ProjectSink } from './project-client';
 import { sessionNodesOf } from './project-sessions';
@@ -53,18 +55,6 @@ function noteNode(id: string, patch: Partial<ProjectCanvasView['nodes'][number]>
     return { id, kind: 'note', title: id, x: 0, y: 0, w: 10, h: 10, ...patch };
 }
 
-function canvasView(id: string, nodes: ProjectCanvasView['nodes'] = []): ProjectCanvasView {
-    return {
-        kind: 'canvas',
-        id,
-        name: id,
-        nodes,
-        texts: [],
-        edges: [],
-        layouts: []
-    };
-}
-
 function document(rev: number, views: ProjectDocument['views'] = [canvasView('main')]): ProjectDocument {
     return {
         version: 3,
@@ -75,8 +65,7 @@ function document(rev: number, views: ProjectDocument['views'] = [canvasView('ma
     };
 }
 
-class FakeTransport implements Transport {
-    status: TransportStatus = 'open';
+class FakeTransport extends EventLink {
     readonly calls: Call[] = [];
     projects: ProjectSummary[] = [summary('p1', '/repo')];
     views: ProjectDocument['views'] = [canvasView('main')];
@@ -98,9 +87,6 @@ class FakeTransport implements Transport {
             resolve();
         };
     }
-
-    private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
-    private readonly eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
 
     request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
         this.calls.push({ type, payload });
@@ -143,40 +129,8 @@ class FakeTransport implements Transport {
         }
     }
 
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        let handlers = this.eventHandlers.get(event);
-        if (!handlers) {
-            handlers = new Set();
-            this.eventHandlers.set(event, handlers);
-        }
-        handlers.add(handler as (payload: unknown) => void);
-        return () => {
-            handlers.delete(handler as (payload: unknown) => void);
-        };
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statusHandlers.add(handler);
-        return () => {
-            this.statusHandlers.delete(handler);
-        };
-    }
-
-    emit<E extends EventType>(event: E, payload: EventMap[E]): void {
-        for (const handler of this.eventHandlers.get(event) ?? []) {
-            handler(payload);
-        }
-    }
-
     of(type: RequestType): Call[] {
         return this.calls.filter((call) => call.type === type);
-    }
-
-    setStatus(status: TransportStatus): void {
-        this.status = status;
-        for (const handler of this.statusHandlers) {
-            handler(status);
-        }
     }
 }
 
@@ -265,14 +219,6 @@ function pageHost() {
     return { host, listeners };
 }
 
-// Fake timers leave setImmediate alone. Each step runs the timers due in that millisecond, then every promise they started.
-async function tick(ms = 5): Promise<void> {
-    for (let i = 0; i < ms; i++) {
-        jest.advanceTimersByTime(1);
-        await new Promise((resolve) => setImmediate(resolve));
-    }
-}
-
 beforeEach(() => {
     jest.useFakeTimers();
 });
@@ -299,7 +245,7 @@ function setup(
     const stores = options.stores ?? defaultWorkspaceStores;
     stores.document.getState().load(null, null);
     useUi.setState({ panel: { open: false, kind: 'files' }, panelWidth: null });
-    useFiles.setState({ projectId: null, tabs: [], expandedDirs: [] });
+    useFiles.setState({ tabs: [], expandedDirs: [] });
     const transport = new FakeTransport();
     if (options.projects) {
         transport.projects = options.projects;
@@ -317,7 +263,7 @@ function setup(
         endpointId: () => endpointId,
         forgetSessions: (machine: string, views: readonly ProjectView[]) =>
             forgotten.push({ endpointId: machine, nodes: sessionNodesOf(views).map((node) => `${node.kind}:${node.id}`) }),
-        storage: fakeStorage(storage),
+        storage: memoryStorage(storage),
         window: options.window ?? null,
         nextFrame: options.nextFrame ?? null
     });
@@ -580,6 +526,108 @@ describe('ProjectClient', () => {
         dispose();
     });
 
+    test("taking the file's version drops the offline draft, so closing reaches the machine and the edits stay gone", async () => {
+        const storage = new Map<string, string>();
+        const first = setup({ storage, stores: createWorkspaceStores() });
+        await tick();
+        first.transport.setStatus('closed');
+        await first.client.rename('offline title');
+        await first.client.closeProject();
+        first.dispose();
+
+        const second = setup({ storage, stores: createWorkspaceStores(), open: null });
+        second.transport.rev = 4;
+        second.transport.views = [canvasView('main'), canvasView('added')];
+        const answer = second.transport.request.bind(second.transport);
+        second.transport.request = async (type, payload) => {
+            const result = await answer(type, payload);
+            if (type === 'project.open') {
+                (result as { document: ProjectDocument }).document.name = 'their title';
+            }
+            return result;
+        };
+        await second.client.openProject('p1');
+        expect(second.state.conflict?.name).toBe('their title');
+        await tick();
+
+        await second.client.resolveConflict('theirs');
+        expect(second.state.current?.name).toBe('their title');
+        expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
+        await second.client.closeProject();
+        expect(second.transport.of('project.close')).toHaveLength(1);
+        second.dispose();
+    });
+
+    test('a save that landed while its answer ran out of time counts as saved, and later edits go out against its rev', async () => {
+        const { transport, state, client, stores, dispose } = setup({ open: null });
+        transport.projects = [{ ...summary('p1'), name: document(3).name }];
+        await client.openProject('p1');
+        transport.loseAnswer = 'timeout';
+        // A new view is what a plain merge of the file would refuse as one this client already has.
+        stores.document.getState().addCanvasView('Extra');
+        await tick(10);
+        transport.loseAnswer = false;
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(state).toMatchObject({ rev: 4, dirty: false, conflict: null, error: null });
+
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        await client.flush();
+        expect(baseRevs(transport)).toEqual([3, 4]);
+        dispose();
+    });
+
+    test('a save that landed and whose file could not be read either is found on the next one', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        transport.loseAnswer = 'timeout';
+        const reach = transport.request.bind(transport);
+        transport.request = (type, payload) => (type === 'project.open' ? Promise.reject(new TransportError('timeout', 'No answer')) : reach(type, payload));
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        await tick(10);
+        expect(state).toMatchObject({ rev: 3, dirty: true, error: 'No answer' });
+
+        transport.loseAnswer = false;
+        transport.request = reach;
+        focusedCanvas().getState().addNode('chat', { x: 50, y: 0 });
+        await client.flush();
+        expect(baseRevs(transport)).toEqual([3, 3, 4]);
+        expect(state).toMatchObject({ rev: 5, dirty: false, conflict: null, error: null });
+        dispose();
+    });
+
+    test('a color picked while the summary of the one before it is on its way stays, and is saved', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        await client.setColor('#f00');
+        await client.flush();
+        await client.setColor('#00f');
+        transport.emit('project.summary', { summary: { ...summary('p1'), color: '#f00' } } as never);
+        expect(state.current?.color).toBe('#00f');
+        await tick(10);
+        expect(lastSave(transport).content.color).toBe('#00f');
+        dispose();
+    });
+
+    test('a drag taken back after a merge writes nothing, with an icon chosen for the project', async () => {
+        const { transport, state, client, dispose } = setup({ open: null });
+        const icon = { kind: 'lucide' as const, value: 'anchor' };
+        transport.projects = [{ ...summary('p1'), name: document(3).name, icon }];
+        await client.openProject('p1');
+        await client.setChosenIcon(icon);
+        emitChanged(transport, { ...document(5, [canvasView('main', [noteNode('n1')])]), icon: { ...icon } });
+        transport.rev = 5;
+        transport.calls.length = 0;
+
+        focusedCanvas().getState().select(['n1']);
+        focusedCanvas().getState().moveSelected(300, 0, true);
+        focusedCanvas().getState().moveSelected(-300, 0, true);
+        focusedCanvas().getState().settleMove();
+        expect(state.dirty).toBe(true);
+        await client.flush();
+        expect(transport.of('project.save')).toHaveLength(0);
+        dispose();
+    });
+
     test('a node the daemon added lands on a canvas with unsaved edits, and the next save carries the new rev', async () => {
         const { transport, state, dispose } = setup();
         await tick();
@@ -760,7 +808,7 @@ describe('ProjectClient', () => {
         const panels = new PanelsPort();
         const seen: Array<string[]> = [];
         const client = new ProjectClient(transport, stores.canvases, stores.document, panels, sink, {
-            storage: fakeStorage(new Map()),
+            storage: memoryStorage(new Map()),
             window: null,
             onLoad: () => seen.push(stores.document.getState().views.map((view) => view.id))
         });
@@ -925,11 +973,11 @@ describe('ProjectClient', () => {
         await client.closeProject();
         const projects = await client.refreshList();
         const fresh = projects[0]!;
-        const remembered = withClientClosedProject('daemon-a', fresh, fakeStorage(storage));
+        const remembered = withClientClosedProject('daemon-a', fresh, memoryStorage(storage));
         expect(remembered.closedAt).toBeNumber();
         expect(remembered.closedAt).toBeGreaterThan(0);
-        expect(withClientClosedProject('daemon-b', fresh, fakeStorage(storage)).closedAt).toBeUndefined();
-        expect(withClientClosedProject('daemon-a', summary('other'), fakeStorage(storage)).closedAt).toBeUndefined();
+        expect(withClientClosedProject('daemon-b', fresh, memoryStorage(storage)).closedAt).toBeUndefined();
+        expect(withClientClosedProject('daemon-a', summary('other'), memoryStorage(storage)).closedAt).toBeUndefined();
         dispose();
     });
 
@@ -1139,6 +1187,8 @@ describe('a change saved whole', () => {
 
     async function opened() {
         const project = setup({ open: null });
+        // The list names the project as its file does, so only what a test edits differs from the file.
+        project.transport.projects = [{ ...summary('p1'), name: document(3).name }];
         project.transport.views = [canvasView('main', [noteNode('n1'), noteNode('n2', { x: 100 })]), canvasView('side')];
         void project.client.openProject('p1');
         await tick();
@@ -1272,6 +1322,18 @@ describe('a change saved whole', () => {
         dispose();
     });
 
+    test('a file whose rev went down is taken in after a rev-conflict, or every later save would meet one', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.rev = 1;
+
+        expect(await moveNote(client)).toEqual({ status: 'conflict' });
+        expect(state.rev).toBe(1);
+
+        expect(await moveNote(client)).toEqual({ status: 'saved' });
+        expect(idsOn('side')).toEqual(['n1']);
+        dispose();
+    });
+
     test('a refused save takes the move back, says why, and writes nothing again', async () => {
         const { client, transport, state, dispose } = await opened();
         transport.saveError = new TransportError('remote-node-shared', 'A remote node cannot go onto a shared canvas.');
@@ -1299,6 +1361,24 @@ describe('a change saved whole', () => {
         expect(idsOn('main')).toEqual(['n2']);
         expect(state).toMatchObject({ rev: 4, dirty: false });
         expect(client.wholeSaveBlock()).toBeNull();
+        dispose();
+    });
+
+    test('a refused save that takes the move back still writes a rename made while it was out', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.saveError = new TransportError('remote-node-shared', 'A remote node cannot go onto a shared canvas.');
+        const release = transport.holdSaves();
+        const saving = moveNote(client);
+        await client.rename('Renamed');
+        release();
+        expect(await saving).toMatchObject({ status: 'refused' });
+        transport.saveError = null;
+        await tick(10);
+
+        expect(idsOn('main')).toEqual(['n1', 'n2']);
+        expect(transport.of('project.save')).toHaveLength(2);
+        expect(lastSave(transport).content.name).toBe('Renamed');
+        expect(state.dirty).toBe(false);
         dispose();
     });
 
@@ -1415,15 +1495,16 @@ describe('the project the window had open last', () => {
         dispose();
     });
 
-    test('an endpoint that moves onto its daemon id takes its project along, and the older shapes are read on the way', () => {
-        const stored = { last: { endpointId: '10.0.0.4:4210', projectId: 'p7' }, byEndpoint: { '10.0.0.4:4210': 'p7', 'daemon-b': 'q1' } };
-        const storage = new Map<string, string>([['ruimte.lastProject', JSON.stringify(stored)]]);
-        rekeyLastProject('10.0.0.4:4210', 'daemon-x', fakeStorage(storage));
-        expect(JSON.parse(storage.get('ruimte.lastProject')!)).toEqual({ last: { endpointId: 'daemon-x', projectId: 'p7' } });
-
-        const other = new Map<string, string>([['ruimte.lastProject', JSON.stringify({ last: { endpointId: 'daemon-b', projectId: 'q1' } })]]);
-        rekeyLastProject('10.0.0.4:4210', 'daemon-x', fakeStorage(other));
-        expect(JSON.parse(other.get('ruimte.lastProject')!)).toEqual({ last: { endpointId: 'daemon-b', projectId: 'q1' } });
+    test.each([
+        [
+            'a record that also kept a project per machine',
+            JSON.stringify({ last: { endpointId: 'daemon-a', projectId: 'p7' }, byEndpoint: { 'daemon-a': 'p7', 'daemon-b': 'q1' } }),
+            { endpointId: 'daemon-a', projectId: 'p7' }
+        ],
+        ['a record without a last project', JSON.stringify({ byEndpoint: { 'daemon-b': 'q1' } }), null],
+        ['a bare project id, which was of this machine', 'p7', { endpointId: 'local', projectId: 'p7' }]
+    ])('reads the older shape: %s', (_name, stored, last) => {
+        expect(readLastProject(memoryStorage(new Map([['ruimte.lastProject', stored]])))).toEqual(last);
     });
 });
 

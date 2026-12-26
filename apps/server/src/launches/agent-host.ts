@@ -1,14 +1,14 @@
 import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import type { LaunchApprovalRequests, UnheardOutcome } from './approval-requests.ts';
 import type { LaunchRunner } from './runner.ts';
-import type { AgentSave, AgentSaveOptions, LaunchStore } from './store.ts';
+import { startsApproved, type AgentSave, type AgentSaveOptions, type LaunchStore } from './store.ts';
 
 /* A launch of a project as an agent sees it: what it is, whether a person approved it here, and what runs of it now. */
 export interface LaunchReading {
     launchId: string;
     name: string;
     kind: LaunchConfigKind;
-    /* A group counts as approved once every launch it starts is. */
+    /* A group counts as approved once every launch it starts is (`startsApproved`). */
     approved: boolean;
     url: string | null;
     port: number | null;
@@ -79,17 +79,16 @@ export function agentLaunches(
                     .filter((status) => status.projectId === projectId)
                     .map((status) => [status.launchId, status])
             );
-            const approved = new Set(resolved.filter((entry) => entry.approved).map((entry) => entry.launch.id));
-            return resolved.map(({ launch, url, port }) => {
-                const members = launch.kind === 'group' ? (launch.launches ?? []) : [];
+            return resolved.map((entry) => {
+                const { launch, url, port } = entry;
                 return {
                     launchId: launch.id,
                     name: launch.name,
                     kind: launch.kind,
-                    approved: launch.kind === 'group' ? members.length > 0 && members.every((id) => approved.has(id)) : approved.has(launch.id),
+                    approved: startsApproved(entry, resolved),
                     url,
                     port: statuses.get(launch.id)?.port ?? port,
-                    members,
+                    members: launch.kind === 'group' ? (launch.launches ?? []) : [],
                     status: launch.kind === 'group' ? null : (statuses.get(launch.id) ?? null)
                 };
             });

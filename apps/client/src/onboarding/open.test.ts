@@ -23,7 +23,7 @@ describe('meeting the onboarding', () => {
         useSettings.setState({ onboardingSeen: true });
         stop = startOnboarding(true);
         expect(onboardingDialog.get()).toBeNull();
-        openOnboarding(true);
+        openOnboarding();
         expect(onboardingDialog.get()).toBe('hub');
     });
 

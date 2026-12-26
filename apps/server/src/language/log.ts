@@ -32,8 +32,8 @@ export class LanguageLog {
         }
     }
 
-    tail(count = MAX_LINES): LanguageLogLine[] {
-        return this.lines.slice(-count);
+    tail(): LanguageLogLine[] {
+        return [...this.lines];
     }
 
     /* The last line of a stream, which is where a process says why it ended. A trace line is no reason. */

@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { CodedError } from '@adecore/agents';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
@@ -61,7 +62,7 @@ export class VoiceKeyStore {
         const trimmed = key.trim();
         const problem = voiceKeyProblem(trimmed);
         if (problem !== null) {
-            return Promise.reject(new Error(problem));
+            return Promise.reject(new CodedError('invalid-key', problem));
         }
         return this.writes.run(async () => {
             await mkdir(this.dir, { recursive: true, mode: 0o700 });

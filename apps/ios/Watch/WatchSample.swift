@@ -109,13 +109,14 @@
             case .home, .question, .terminal, .nothing, .several, .unreachable, .away: []
             case .list: [.list]
             case .reply, .compose:
-                [.reply(Self.hooks)] + (self == .compose ? [.compose(Self.hooks, "Go ahead")] : [])
+                [.reply(Self.hooks)] + (self == .compose ? [.compose(.chat(Self.hooks), "Go ahead")] : [])
             default: requests.first.map { [.request($0.id)] } ?? []
             }
         }
 
-        private static let hooks = WatchTarget.chat(
-            machineID: mac, chatID: "hooks", title: "Rename checkout hooks", provider: "claude")
+        private static let hooks = WatchAgent(
+            machineID: mac, nodeID: "hooks", title: "Rename checkout hooks", project: "webshop-api",
+            provider: "claude", chatID: "hooks")
 
         @MainActor func model() -> WatchModel {
             let model = WatchModel(channel: SampleChannel(sample: self, snapshot: snapshot))

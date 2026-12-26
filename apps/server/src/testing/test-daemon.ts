@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatCore, VisualStore } from '@adecore/agents/chat';
 import type { AgentLineageStore, NoticeStore, OutboxWorker, TaskStore } from '@adecore/agents/coordination';
 import type { ChatProvider, ProviderAccountsService } from '@adecore/agents/providers';
-import type { FakeCli, InProcessCli, ManualClock } from '@adecore/agents/testing';
-import type { AgentKind, ChatItem, ChatTurnItem, ProjectContent, ServerFrame } from '@ruimte/contracts';
+import type { ManualClock } from '@adecore/agents/testing';
+import type { ChatItem, ChatTurnItem, ProjectContent, ServerFrame } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
@@ -20,20 +20,19 @@ import type { PlanStore } from '../plans/plan-store.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import type { FakePtyAdapter } from '../pty/fake-pty.ts';
-import type { PtyAdapter } from '../pty/pty.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import type { SkillDisk } from '../skills/skill-disk.ts';
 import type { TaskWiring } from '../tasks/wiring.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import type { VisualHost } from '../visuals/agent-host.ts';
+import { VisualRenderError } from '../visuals/renderer.ts';
 import { wireDaemon } from '../wire-daemon.ts';
 import type { DaemonBundles } from '../wiring/bundles.ts';
 import type { OutboxLink } from '../wiring/outbox.ts';
-import { testRuntime, testSeams, type TestSeams } from './test-seams.ts';
+import { testRuntime, testSeams, type TestFakes, type TestSeamChoices, type TestSeams } from './test-seams.ts';
 
 /* One run of the daemon over a home, wired by `wireDaemon` with the seams of `test-seams.ts` where a process or the outside world would be. */
-export interface TestDaemon {
+export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'codex' | 'chatEnvs' | 'chatCommands' | 'alerts' | 'enqueued'> {
     tasks: TaskStore;
     notices: NoticeStore;
     lineage: AgentLineageStore;
@@ -47,15 +46,7 @@ export interface TestDaemon {
     chatManager: ChatManager;
     plans: PlanStore;
     visuals: VisualStore;
-    /* The fake terminals, which stay empty when `ptyAdapter` brings real ones. */
-    adapter: FakePtyAdapter;
     dispatcher: Dispatcher;
-    claude: InProcessCli;
-    codex: InProcessCli;
-    /* The environment of every chat CLI started, oldest first. */
-    chatEnvs: Array<Record<string, string>>;
-    /* The command line of every chat CLI started, oldest first. */
-    chatCommands: string[][];
     wiring: TaskWiring;
     endChildren: EndChildrenWiring;
     /* The tasks other machines gave. */
@@ -65,9 +56,6 @@ export interface TestDaemon {
     host: AgentHost;
     /* Every bundle the wiring made, for what a test reads that no field above names. */
     bundles: DaemonBundles;
-    alerts: string[];
-    /* Every piece of work owed since boot, kept after the worker took it off the outbox. */
-    enqueued: OutboxWork[];
     /* A request over the wire from one client, answered by the same handlers a socket reaches. */
     request(type: string, payload: unknown): Promise<ServerFrame>;
     /* Resolves once what a deleted node took along (an unused fork's record) is gone. */
@@ -81,33 +69,22 @@ export interface TestDaemon {
     stop(): Promise<void>;
 }
 
-interface TestDaemonOptions {
-    home: string;
+interface TestDaemonOptions extends TestSeamChoices {
     store: ProjectStore;
     clock: ManualClock;
-    /* What runs a terminal; the fake adapter unless a measurement needs real processes. */
-    ptyAdapter?: PtyAdapter;
     checkpoints?: Checkpoints;
     /* Real worktrees for the tools; without them a project is in no repository. */
     worktrees?: Worktrees;
-    /* The CLIs this machine says it has; Claude Code alone unless a test needs another. */
-    installed?: AgentKind[];
-    /* What runs as Claude Code; the plain fake unless a test needs one that misbehaves. */
-    claudeCli?: FakeCli;
-    /* What runs as Codex; the plain fake unless a test needs another. */
-    codexCli?: FakeCli;
     /* The machine's switches a test flips; resuming after a limit is off and visual replies on, as on a fresh machine. */
     machine?: { resumeAtReset: boolean; visualReplies?: boolean };
     /* The accounts of the CLIs; without them every CLI has only its default account. */
     accounts?: ProviderAccountsService;
-    /* The environment every CLI starts from. */
-    env?: Record<string, string | undefined>;
     /* What names a chat after its first turn; nothing unless a test gives one. */
     nameChat?: TestSeams['nameChat'];
     /* What a running turn says about the plan of its account. */
     onLimits?: (update: Parameters<TestSeams['observers']['limits']>[0]) => void;
     /* How pages are previewed and measured; without it a preview is refused and a page shown without heights. */
-    visualRender?: Pick<VisualHost, 'preview' | 'measure'>;
+    visualRender?: Partial<Pick<VisualHost, 'preview' | 'measure'>>;
     /* The machines this one gives tasks to: which are linked, the link to each and the reconnect owed while one is away. */
     remote?: {
         machines: NonNullable<AgentHost['remote']>['machines'];
@@ -125,29 +102,8 @@ interface TestDaemonOptions {
 }
 
 export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDaemon> {
-    const {
-        home,
-        store,
-        clock,
-        worktrees,
-        checkpoints,
-        machine = { resumeAtReset: false },
-        accounts,
-        onLimits,
-        visualRender,
-        remote,
-        peer,
-        providers = []
-    } = options;
-    const base = testSeams({
-        home,
-        clock,
-        ...(options.installed ? { installed: options.installed } : {}),
-        ...(options.claudeCli ? { claudeCli: options.claudeCli } : {}),
-        ...(options.codexCli ? { codexCli: options.codexCli } : {}),
-        ...(options.ptyAdapter ? { ptyAdapter: options.ptyAdapter } : {}),
-        ...(options.env ? { env: options.env } : {})
-    });
+    const { home, store, worktrees, checkpoints, machine = { resumeAtReset: false }, accounts, onLimits, visualRender, remote, peer, providers = [] } = options;
+    const base = testSeams(options);
     const seams: TestSeams = {
         ...base,
         projectStore: () => store,
@@ -172,9 +128,13 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
     // Written down by `setSwitches`, so a second boot over the same home starts from what a fresh machine has, as the test says.
     await machineBundle.identity.setSwitches({ resumeAtReset: machine.resumeAtReset, visualReplies: machine.visualReplies ?? true });
 
-    // Preview and measure come from the test or are absent, as on a host with no browser.
-    const { preview: _preview, measure: _measure, ...visualsWithoutRender } = host.visuals!;
-    host.visuals = { ...visualsWithoutRender, ...visualRender };
+    // A test starts no render child, so without its own answers this machine renders as one without a browser.
+    host.visuals = {
+        ...host.visuals!,
+        preview: () => Promise.reject(new VisualRenderError('preview-unavailable', 'This machine has no browser')),
+        measure: async () => undefined,
+        ...visualRender
+    };
 
     if (remote) {
         host.remote = { ...host.remote!, machines: remote.machines };
@@ -259,12 +219,27 @@ export async function releasedProject(
     return { root, home, folder, store, projectId };
 }
 
+/* Ends what a test ran over the folder of `releasedProject`: its daemons in the order they started, the store they share and the folder. */
+export async function stopAll(running: ReadonlyArray<Pick<TestDaemon, 'stop'>>, store: ProjectStore, root: string): Promise<void> {
+    for (const daemon of running) {
+        await daemon.stop();
+    }
+
+    store.closeAll();
+    await rm(root, { recursive: true, force: true });
+}
+
 export function itemsOf(daemon: Pick<TestDaemon, 'chats'>, chatId: string): ChatItem[] {
     return daemon.chats.get(chatId)?.thread.list() ?? [];
 }
 
 export function turnsOf(daemon: Pick<TestDaemon, 'chats'>, chatId: string): ChatTurnItem[] {
     return itemsOf(daemon, chatId).filter((item): item is ChatTurnItem => item.kind === 'turn');
+}
+
+/* The turns the outbox opened in `chat-lead` with the results of its tasks. */
+export function wakeTurns(daemon: Pick<TestDaemon, 'chats'>): ChatTurnItem[] {
+    return turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined);
 }
 
 /* A tool of a toolkit the node `caller` calls with JSON input: its lines, or a refusal as its `refused` rows. */

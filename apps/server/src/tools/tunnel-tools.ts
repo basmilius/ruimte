@@ -6,7 +6,7 @@ import type { TunnelAgentHost } from '../tunnels/agent-host.ts';
 import { TunnelConfigError } from '../tunnels/tunnel-config.ts';
 import type { TunnelChange, TunnelProposalAsk } from '../tunnels/tunnel-proposals.ts';
 import type { StoredRow } from '../tunnels/tunnel-store.ts';
-import { defineTool, defineToolkit, type ToolCall } from './tool.ts';
+import { defineTool, defineToolkit, textInput, type ToolCall } from './tool.ts';
 
 function tunnelsOf(call: ToolCall): TunnelAgentHost {
     const tunnels = call.host.tunnels;
@@ -215,12 +215,7 @@ const tunnelPropose = defineTool('browser', {
     audience: 'chat',
     input: z.object({
         action: z.enum(TUNNEL_PROPOSAL_ACTIONS, { error: `action takes ${TUNNEL_PROPOSAL_ACTIONS.join(', ')}` }),
-        hostname: z
-            .string({ error: 'tunnel_propose needs hostname, such as app.example.com' })
-            .trim()
-            .toLowerCase()
-            .min(1, 'tunnel_propose needs hostname, such as app.example.com')
-            .max(253, 'hostname is at most 253 characters'),
+        hostname: textInput('tunnel_propose', 'hostname', 253, 'such as app.example.com').toLowerCase(),
         port: z
             .number({ error: 'port needs a port number' })
             .int('port is a whole number')
@@ -236,19 +231,14 @@ const tunnelPropose = defineTool('browser', {
         const tunnels = tunnelsOf(call);
         const state = await tunnels.state();
         const hostname = input.hostname.replace(/\.$/, '');
-        const target: Target = {
-            ...(input.port === undefined ? {} : { port: input.port }),
-            ...(input.protocol === undefined ? {} : { protocol: input.protocol }),
-            ...(input.host_header === undefined ? {} : { host_header: input.host_header })
-        };
         let ask: Omit<TunnelProposalAsk, 'chatId' | 'reason'>;
 
         if (input.action === 'add') {
-            ask = addAsk(tunnels, state, hostname, target);
+            ask = addAsk(tunnels, state, hostname, input);
         } else {
             const { shown, meant } = rowNamed(tunnels, state, hostname);
 
-            ask = rowAsk(input.action, shown, meant, target);
+            ask = rowAsk(input.action, shown, meant, input);
         }
 
         try {

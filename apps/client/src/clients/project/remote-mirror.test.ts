@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectView, RemoteLink } from '@ruimte/contracts';
 import type { CanvasNode } from '@/state/canvas';
+import { turnOver } from '../../../testing/settle';
 import { RemoteMirror, remoteMirrorsOf, type RemoteMirrorHost } from './remote-mirror';
 
 const SELF = 'machine-a';
@@ -47,6 +48,7 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
     const sent: Array<{ type: string; payload: unknown }> = [];
     let changed: (() => void) | null = null;
     let status: 'open' | 'closed' = 'open';
+    let placed: Promise<void> = Promise.resolve();
     const statusHandlers = new Set<(status: 'open' | 'closed') => void>();
     const transport = {
         get status() {
@@ -54,6 +56,9 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
         },
         request: async (type: string, payload: unknown) => {
             sent.push({ type, payload });
+            if (type === 'peer.placeNodes') {
+                await placed;
+            }
             return {};
         },
         subscribeStatus: (handler: (status: 'open' | 'closed') => void) => {
@@ -82,6 +87,14 @@ function rig(views: () => ProjectView[], links: RemoteLink[] = [{ machineId: B, 
         renewed,
         sent,
         change: () => changed?.(),
+        /* The next nodes stay on the wire until what this answers with is called. */
+        holdPlace(): () => void {
+            let land!: () => void;
+            placed = new Promise((resolve) => {
+                land = resolve;
+            });
+            return land;
+        },
         setStatus(next: 'open' | 'closed') {
             status = next;
             statusHandlers.forEach((handler) => handler(next));
@@ -94,11 +107,11 @@ describe('the copy on the other machine', () => {
         let nodes: CanvasNode[] = [];
         const { mirror, renewed, change } = rig(() => [canvas(nodes)]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         expect(renewed).toEqual([]);
         nodes = [node('chat', 'chat', B)];
         change();
-        await mirror.settled();
+        await turnOver();
         expect(renewed).toEqual([B]);
     });
 
@@ -106,7 +119,7 @@ describe('the copy on the other machine', () => {
         let nodes = [node('chat', 'chat', B)];
         const { mirror, sent, change } = rig(() => [canvas(nodes)]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes']);
         expect(sent[0]!.payload).toMatchObject({ machineId: SELF, projectId: 'remote-1' });
 
@@ -114,11 +127,11 @@ describe('the copy on the other machine', () => {
         change();
         change();
         change();
-        await mirror.settled();
+        await turnOver();
         expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes', 'peer.placeNodes']);
         // Nothing changed for the machine, so nothing is sent for the same document.
         change();
-        await mirror.settled();
+        await turnOver();
         expect(sent).toHaveLength(2);
     });
 
@@ -126,39 +139,39 @@ describe('the copy on the other machine', () => {
         let nodes = [node('chat', 'chat', B)];
         const { mirror, sent, change } = rig(() => [canvas(nodes)]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         nodes = [];
         change();
-        await mirror.settled();
+        await turnOver();
         expect(sent[1]!.payload).toMatchObject({ nodes: [], edges: [] });
 
         const idle = rig(() => [canvas([node('here', 'terminal')])]);
         idle.mirror.start();
-        await idle.mirror.settled();
+        await turnOver();
         expect(idle.sent).toEqual([]);
     });
 
     test('is sent again when the link of the machine comes back', async () => {
         const { mirror, sent, setStatus } = rig(() => [canvas([node('chat', 'chat', B)])]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         setStatus('closed');
         setStatus('open');
-        await mirror.settled();
+        await turnOver();
         expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes', 'peer.placeNodes']);
     });
 
     test('waits for a link to a checkout, and sends nothing without one', async () => {
         const { mirror, sent } = rig(() => [canvas([node('chat', 'chat', B)])], []);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         expect(sent).toEqual([]);
     });
 
     test('closing the project ends the nodes it drew on every machine that holds a copy and releases it, and never closes it there; leaving only releases it', async () => {
         const { mirror, sent } = rig(() => [canvas([node('chat', 'chat', B)])]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         await mirror.close();
         expect(sent.slice(-2)).toEqual([
             { type: 'peer.placeNodes', payload: { machineId: SELF, projectId: 'remote-1', nodes: [], edges: [] } },
@@ -168,22 +181,42 @@ describe('the copy on the other machine', () => {
 
         const leaving = rig(() => [canvas([node('chat', 'chat', B)])]);
         leaving.mirror.start();
-        await leaving.mirror.settled();
+        await turnOver();
         leaving.mirror.release();
         await Promise.resolve();
         expect(leaving.sent.at(-1)).toEqual({ type: 'project.release', payload: { projectId: 'remote-1' } });
+    });
+
+    test('a project closed or left while its first nodes are still on the wire is let go of there once they land', async () => {
+        for (const [leave, after] of [
+            [(mirror: RemoteMirror) => mirror.close(), ['peer.placeNodes', 'project.release']],
+            [async (mirror: RemoteMirror) => mirror.release(), ['project.release']]
+        ] as const) {
+            const { mirror, sent, holdPlace } = rig(() => [canvas([node('chat', 'chat', B)])]);
+            const land = holdPlace();
+            mirror.start();
+            await turnOver();
+            expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes']);
+
+            const left = leave(mirror);
+            land();
+            await left;
+            await turnOver();
+            expect(sent.slice(1).map((request) => request.type)).toEqual([...after]);
+            expect(sent.at(-1)!.payload).toEqual({ projectId: 'remote-1' });
+        }
     });
 
     test('linked to another project there, lets the old one go and sends the nodes to the new one', async () => {
         const links: RemoteLink[] = [{ machineId: B, remoteProjectId: 'remote-1', label: 'MacBook Pro', rootCommit: 'abc' }];
         const { mirror, sent } = rig(() => [canvas([node('chat', 'chat', B)])], links);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         links[0] = { ...links[0]!, remoteProjectId: 'remote-2' };
         sent.length = 0;
 
         await mirror.relink(B, 'remote-2');
-        await mirror.settled();
+        await turnOver();
 
         expect(sent.map((request) => [request.type, (request.payload as { projectId: string }).projectId])).toEqual([
             ['peer.placeNodes', 'remote-1'],
@@ -196,11 +229,11 @@ describe('the copy on the other machine', () => {
     test('linked again to the same project there, only reads the link anew and sends the nodes again', async () => {
         const { mirror, sent } = rig(() => [canvas([node('chat', 'chat', B)])]);
         mirror.start();
-        await mirror.settled();
+        await turnOver();
         sent.length = 0;
 
         await mirror.relink(B, 'remote-1');
-        await mirror.settled();
+        await turnOver();
 
         expect(sent.map((request) => request.type)).toEqual(['peer.placeNodes']);
     });

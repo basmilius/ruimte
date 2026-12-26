@@ -32,7 +32,6 @@ export function DiagramNode({ id }: { id: string }) {
     const content = mirror?.snapshot ?? null;
     const layout = content === null ? null : layoutOf(content);
     const drawn = content !== null && layout !== null && content.nodes.length > 0;
-    const box = layout?.bounds;
 
     return (
         <div className="h-full w-full" data-opens-view onDoubleClick={() => viewId && showView(viewId)}>
@@ -44,13 +43,13 @@ export function DiagramNode({ id }: { id: string }) {
             {/* No "being written" state: the daemon cannot know an agent is about to write one. */}
             {!mirror?.gone && !drawn && !mirror?.loading && (
                 <EmptyState icon={Workflow} className="h-full">
-                    {t('diagram.empty')}
+                    {t(mirror?.failed ? 'diagram.failed' : 'diagram.empty')}
                 </EmptyState>
             )}
-            {drawn && box && (
+            {drawn && (
                 <svg
                     className="pointer-events-none h-full w-full select-none"
-                    viewBox={`${box.x - PADDING} ${box.y - PADDING} ${box.w + PADDING * 2} ${box.h + PADDING * 2}`}
+                    viewBox={`${layout.bounds.x - PADDING} ${layout.bounds.y - PADDING} ${layout.bounds.w + PADDING * 2} ${layout.bounds.h + PADDING * 2}`}
                     preserveAspectRatio="xMidYMid meet"
                     role="img"
                     aria-label={content.meta.title || t('diagram.label')}

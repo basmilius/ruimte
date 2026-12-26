@@ -1,19 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildIdentityOf, isLocalProof, localProofOf, machineWorkOf } from './machine-http.ts';
-
-describe('buildIdentityOf', () => {
-    test('reads the version and the build', () => {
-        expect(buildIdentityOf({ ok: true, version: '0.1.0', build: 'b', service: true })).toEqual({ version: '0.1.0', build: 'b' });
-        expect(buildIdentityOf({ ok: true, version: '0.1.0' })).toEqual({ version: '0.1.0', build: null });
-    });
-
-    test('anything that is not a daemon saying it is well is no answer', () => {
-        expect(buildIdentityOf(null)).toBeNull();
-        expect(buildIdentityOf({ ok: false, version: '0.1.0' })).toBeNull();
-        expect(buildIdentityOf({ version: '0.1.0' })).toBeNull();
-        expect(buildIdentityOf({ ok: true })).toBeNull();
-    });
-});
+import { isLocalProof, localProofOf, machineWorkOf } from './machine-http.ts';
 
 describe('machineWorkOf', () => {
     test('reads the counts and nothing else', () => {

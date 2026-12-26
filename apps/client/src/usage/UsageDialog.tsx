@@ -8,7 +8,7 @@ import { LoaderCircle, TriangleAlert, Unplug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
 import { useServers } from '@/state/server';
 import { useEndpointConnection, useMachineHold } from '@/transport/status';
@@ -22,7 +22,7 @@ import { chatScopeOf } from '@/workspace/chat-scope';
  */
 function MachineNote({ endpointId, stale }: { endpointId: string; stale: boolean }) {
     const { t } = useTranslation('usage');
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label) ?? t('machineNote.unnamed');
+    const machine = useEndpointLabel(endpointId) ?? t('machineNote.unnamed');
     const { status, noLink } = useEndpointConnection(endpointId);
     if (status === 'open') {
         return null;
@@ -106,7 +106,7 @@ function Body() {
     );
 }
 
-/* What both CLIs cost and how much of the plan is left, over one whole machine at a time. */
+/* What every provider costs and how much of each plan is left, over one whole machine at a time. */
 export function UsageDialog() {
     const open = usageDialog.useOpen();
     return (

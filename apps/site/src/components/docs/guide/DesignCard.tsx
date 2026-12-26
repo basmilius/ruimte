@@ -3,10 +3,10 @@
 import { ArrowUpRight, ChevronRight, ChevronsUpDown, FileCode2, Hash, LoaderCircle, SwatchBook } from 'lucide-react';
 import { ClaudeMark } from '../../app/canvas.tsx';
 import { AssistantText, Composer, UserBubble } from '../../app/chat.tsx';
-import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Button, Reveal } from '../../app/primitives.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
+import { GuideWindow } from './parts.tsx';
 
 const STEPS = [1400, 2400, 2800, 4200] as const;
 
@@ -28,36 +28,29 @@ function DesignScene() {
     const done = step === 3;
 
     return (
-        <div className="absolute inset-0">
-            <AppWindow
-                sidebar={
-                    <Sidebar
-                        waiting={[]}
-                        rows={[
-                            { id: 'checkout', name: 'Checkout', icon: Hash },
-                            { id: 'chat', name: 'Notifications', icon: 'claude', status: done ? 'idle' : 'running', selected: true }
-                        ]}
-                    />
-                }
-                toolbar={<TopRow view={{ icon: 'claude', name: 'Notifications' }} />}
-                rail={<Rail />}
-            >
-                <div className="absolute inset-0 flex flex-col bg-surface">
-                    <div className="mx-auto flex min-h-0 w-full max-w-[560px] grow flex-col gap-3 overflow-hidden pt-6">
-                        <UserBubble>
-                            <span className="font-medium">$design</span> a settings page for notifications, and add the missing test for quiet hours.
-                        </UserBubble>
-                        <AssistantText shown={step >= 1} text="A design agent works on the settings page. Meanwhile I added the test for quiet hours." />
-                        <Reveal shown={step >= 1}>
-                            <TaskCard step={step} />
-                        </Reveal>
-                    </div>
-                    <div className="mx-auto w-full max-w-[600px] px-4 pb-5">
-                        <Composer />
-                    </div>
+        <GuideWindow
+            view={{ icon: 'claude', name: 'Notifications' }}
+            rows={[
+                { id: 'checkout', name: 'Checkout', icon: Hash },
+                { id: 'chat', name: 'Notifications', icon: 'claude', status: done ? 'idle' : 'running' }
+            ]}
+            selected="chat"
+        >
+            <div className="absolute inset-0 flex flex-col bg-surface">
+                <div className="mx-auto flex min-h-0 w-full max-w-[560px] grow flex-col gap-3 overflow-hidden pt-6">
+                    <UserBubble>
+                        <span className="font-medium">$design</span> a settings page for notifications, and add the missing test for quiet hours.
+                    </UserBubble>
+                    <AssistantText shown={step >= 1} text="A design agent works on the settings page. Meanwhile I added the test for quiet hours." />
+                    <Reveal shown={step >= 1}>
+                        <TaskCard step={step} />
+                    </Reveal>
                 </div>
-            </AppWindow>
-        </div>
+                <div className="mx-auto w-full max-w-[600px] px-4 pb-5">
+                    <Composer />
+                </div>
+            </div>
+        </GuideWindow>
     );
 }
 

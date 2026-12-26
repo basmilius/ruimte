@@ -156,6 +156,6 @@ describe('RateLimiter', () => {
         expect(limiter.take('a')).toBe(0);
         now = 10_000;
         limiter.prune();
-        expect(limiter.size).toBe(0);
+        expect(limiter['buckets'].size).toBe(0);
     });
 });

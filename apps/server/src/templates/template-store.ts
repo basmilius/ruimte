@@ -119,7 +119,7 @@ function parserOf(personal: boolean): (text: string) => JsonDocumentParse<Templa
 }
 
 /* A file from a newer Ruimte or one that breaks the schema is refused, never set aside: a later release or a person fixes it. */
-async function readTemplateFile(path: string, personal: boolean, setAside: boolean): Promise<JsonDocumentRead<TemplateDocument>> {
+async function readTemplateFile(path: string, personal: boolean, setAside: false | 'unless-conflicted'): Promise<JsonDocumentRead<TemplateDocument>> {
     const read = await readJsonDocument(path, parserOf(personal), { setAside });
 
     if (read.kind === 'too-new') {
@@ -306,7 +306,12 @@ export class TemplateStore {
 
     /* Every template in reach of an agent of a project: the enabled built-in ones, the person's own and the project's. */
     listForAgent(projectId: string): Promise<AgentTemplateRow[]> {
-        return this.writes.run(async () => this.reachOf(await this.fresh(await this.loadPersonal()), projectId));
+        return this.writes.run(async () => {
+            const loaded = await this.loadPersonal();
+            await this.takeOutsideEdits(loaded);
+
+            return this.reachOf(loaded, projectId);
+        });
     }
 
     /*
@@ -316,7 +321,7 @@ export class TemplateStore {
      */
     addByAgent(draft: TemplateDraft, chatId: string, projectId: string): Promise<TemplateSaveResult> {
         return this.writes.run(async () => {
-            const loaded = await this.fresh(await this.loadPersonal());
+            const loaded = await this.personalForAdd();
             this.refuseAgentAdd(draft, await this.reachOf(loaded, projectId));
 
             return this.put(loaded, draft, { kind: 'agent', chatId, at: this.now() });
@@ -326,7 +331,7 @@ export class TemplateStore {
     /* The checks of `addByAgent` without the write, for a dry run. */
     checkAgentAdd(draft: TemplateDraft, projectId: string): Promise<void> {
         return this.writes.run(async () => {
-            this.refuseAgentAdd(draft, await this.reachOf(await this.fresh(await this.loadPersonal()), projectId));
+            this.refuseAgentAdd(draft, await this.reachOf(await this.personalForAdd(), projectId));
         });
     }
 
@@ -432,14 +437,29 @@ export class TemplateStore {
             throw new TemplateError('rev-conflict', `The templates are at revision ${loaded.file.revision}, the save was based on ${revision}`);
         }
 
-        if (await this.takeOutsideEdits(loaded)) {
+        if ((await this.takeBeforeWrite(loaded)) === 'taken') {
             throw new TemplateError('rev-conflict', `The templates changed on disk; they are now at revision ${loaded.file.revision}`);
         }
     }
 
-    /* Takes in a write the watcher has not reported yet, so a check sees the file as it is. */
-    private async fresh(loaded: LoadedPersonal): Promise<LoadedPersonal> {
-        await this.takeOutsideEdits(loaded);
+    /*
+     * Caught halfway or broken by a merge, a file is refused rather than written over with what is in it lost.
+     * Never as a `rev-conflict`: a client answers that by reading the list again and says it is up to date.
+     */
+    private async takeBeforeWrite(loaded: Loaded): Promise<'none' | 'taken'> {
+        const outside = await this.takeOutsideEdits(loaded);
+
+        if (outside === 'unreadable') {
+            throw new TemplateError('templates-invalid', `${loaded.file.path} changed on disk and could not be read. Repair it, then save again`);
+        }
+
+        return outside;
+    }
+
+    /* The person's templates with a write the watcher has not reported yet taken in, for an agent's add. */
+    private async personalForAdd(): Promise<LoadedPersonal> {
+        const loaded = await this.loadPersonal();
+        await this.takeBeforeWrite(loaded);
 
         return loaded;
     }
@@ -472,9 +492,8 @@ export class TemplateStore {
     private async commit(loaded: Loaded, document: TemplateDocument): Promise<void> {
         const { file } = loaded;
         const text = serializeTemplates(document, file.personal);
-        const nothingToShare = !file.personal && file.text === '' && document.live.length === 0 && document.postfix.length === 0;
 
-        if (text === file.text || nothingToShare) {
+        if (text === file.text) {
             return;
         }
 
@@ -503,14 +522,18 @@ export class TemplateStore {
         this.sinks.emit({ event: 'template.changed', payload: { scope: 'personal', snapshot: personalSnapshot(loaded.file) } });
     }
 
-    /* Takes in an edit made outside this store; true when there was one. A file that does not read yet is left for its next event. */
-    private async takeOutsideEdits(loaded: Loaded): Promise<boolean> {
+    /* Takes in an edit made outside this store. A file that does not read yet is left for its next event. */
+    private async takeOutsideEdits(loaded: Loaded): Promise<'none' | 'taken' | 'unreadable'> {
         const { file } = loaded;
         const read = await readTemplateFile(file.path, file.personal, false);
         const text = readTextOf(read);
 
-        if (text === null || text === file.text) {
-            return false;
+        if (text === null) {
+            return 'unreadable';
+        }
+
+        if (text === file.text) {
+            return 'none';
         }
 
         file.text = text;
@@ -518,11 +541,11 @@ export class TemplateStore {
         file.revision = this.nextRevision();
         this.emitChanged(loaded);
 
-        return true;
+        return 'taken';
     }
 
     private async readFile(path: string, personal: boolean): Promise<TemplateFile> {
-        const read = await readTemplateFile(path, personal, true);
+        const read = await readTemplateFile(path, personal, 'unless-conflicted');
 
         return {
             path,

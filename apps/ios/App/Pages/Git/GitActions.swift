@@ -2,22 +2,12 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-enum GitConfirmation: Identifiable {
+enum GitConfirmation {
     case discard(cwd: String, path: String)
     case forcePush(cwd: String)
     case deleteBranch(cwd: String, ref: String, force: Bool)
     case checkout(cwd: String, ref: String)
     case rebase(cwd: String, onto: String)
-
-    var id: String {
-        switch self {
-        case .discard(let cwd, let path): "discard\u{0}\(cwd)\u{0}\(path)"
-        case .forcePush(let cwd): "force-push\u{0}\(cwd)"
-        case .deleteBranch(let cwd, let ref, let force): "delete\u{0}\(cwd)\u{0}\(ref)\u{0}\(force)"
-        case .checkout(let cwd, let ref): "checkout\u{0}\(cwd)\u{0}\(ref)"
-        case .rebase(let cwd, let onto): "rebase\u{0}\(cwd)\u{0}\(onto)"
-        }
-    }
 
     var title: String {
         switch self {
@@ -70,10 +60,7 @@ extension GitRepositories {
     ) async -> GitActionResult? {
         guard !busy else { return nil }
         busy = true
-        defer {
-            busy = false
-            progress = nil
-        }
+        defer { busy = false }
         let outcome = await perform(client: client, cwd: cwd, kind: kind, extra: extra)
         if case .failure(let error) = outcome {
             problem = error.localizedDescription
@@ -86,15 +73,16 @@ extension GitRepositories {
         return try? outcome.get()
     }
 
-    /// Every repository in order, never two at once: a folder of nine pushes over one link.
     func actAll(client: any MachineRequesting, kind: String) async {
-        guard !busy, !checkouts.isEmpty else { return }
+        await actEach(client: client, targets: checkouts.map { ($0, kind) })
+    }
+
+    /// Every repository in order, never two at once: a folder of nine pushes over one link.
+    func actEach(client: any MachineRequesting, targets: [(checkout: GitCheckout, kind: String)]) async {
+        guard !busy, !targets.isEmpty else { return }
         busy = true
-        defer {
-            busy = false
-            progress = nil
-        }
-        await performEach(client: client, targets: checkouts, kind: kind, extra: [:], counted: true)
+        defer { busy = false }
+        await performEach(client: client, targets: targets, extra: [:], counted: true)
         step = nil
         await refreshAll(client: client)
     }
@@ -108,7 +96,6 @@ extension GitRepositories {
         busy = true
         defer {
             busy = false
-            progress = nil
             step = nil
         }
         var extra: [String: JSONValue] = [
@@ -116,7 +103,8 @@ extension GitRepositories {
         ]
         if amend { extra["amend"] = .bool(true) }
         let succeeded = await performEach(
-            client: client, targets: targets, kind: push ? "commit-push" : "commit", extra: extra, counted: false)
+            client: client, targets: targets.map { ($0, push ? "commit-push" : "commit") }, extra: extra,
+            counted: false)
         await refreshAll(client: client)
         return succeeded
     }
@@ -124,12 +112,16 @@ extension GitRepositories {
     /// One action per repository in order. A repository that fails does not stop the run, so `problem` says at the
     /// end which ones did. `counted` names the repository in `step` even when it is the only one.
     @discardableResult private func performEach(
-        client: any MachineRequesting, targets: [GitCheckout], kind: String, extra: [String: JSONValue], counted: Bool
+        client: any MachineRequesting, targets: [(checkout: GitCheckout, kind: String)], extra: [String: JSONValue],
+        counted: Bool
     ) async -> Bool {
         var failed: [String] = []
-        for (index, target) in targets.enumerated() {
+        for (index, entry) in targets.enumerated() {
+            let target = entry.checkout
             step = counted || targets.count > 1 ? "\(target.label) (\(index + 1)/\(targets.count))" : nil
-            if case .failure(let error) = await perform(client: client, cwd: target.path, kind: kind, extra: extra) {
+            if case .failure(let error) = await perform(
+                client: client, cwd: target.path, kind: entry.kind, extra: extra)
+            {
                 failed.append("\(target.label): \(error.localizedDescription)")
             }
         }
@@ -137,52 +129,67 @@ extension GitRepositories {
         return failed.isEmpty
     }
 
-    func stage(client: any MachineRequesting, cwd: String, paths: [String], staged: Bool) async {
-        guard !busy, !paths.isEmpty else { return }
+    /// True once the machine did it; false when it refused or another action was running.
+    @discardableResult func stage(
+        client: any MachineRequesting, cwd: String, paths: [String], staged: Bool
+    ) async -> Bool {
+        guard !busy, !paths.isEmpty else { return false }
         busy = true
         defer { busy = false }
+        var done = false
         do {
             _ = try await client.request(
                 .gitStage,
                 payload: .object([
                     "cwd": .string(cwd), "paths": .array(paths.map { .string($0) }), "staged": .bool(staged),
                 ]))
+            done = true
             problem = nil
         } catch {
             problem = error.localizedDescription
         }
         await refresh(client: client, cwd: cwd)
+        return done
     }
 
-    /// Throws away what a file holds, behind the stash git keeps to undo it with.
-    func discard(client: any MachineRequesting, cwd: String, path: String) async -> String? {
+    /// A box that is not wholly checked stages everything it holds; a checked one takes it all out.
+    func toggleStaged(client: any MachineRequesting, entries: [GitChangeEntry]) async {
+        let staged = GitCheck.of(entries) != .on
+        for (cwd, files) in Dictionary(grouping: entries, by: \.checkout.path) {
+            await stage(client: client, cwd: cwd, paths: files.map(\.path), staged: staged)
+        }
+    }
+
+    /// Fast-forwards the branch, or brings in a diverged one by `strategy`, "merge" or "rebase".
+    func pull(client: any MachineRequesting, cwd: String, strategy: String? = nil) async {
+        await act(
+            client: client, cwd: cwd, kind: "pull", extra: strategy.map { ["strategy": .string($0)] } ?? [:])
+    }
+
+    /// Throws away what a file holds, behind the stash git keeps to undo it with. An answer without a stash found
+    /// nothing to throw away; nil means the machine refused or another action was running.
+    func discard(client: any MachineRequesting, cwd: String, path: String) async -> GitDiscardResult? {
         guard !busy else { return nil }
         busy = true
         defer { busy = false }
-        var stash: String?
+        var answer: GitDiscardResult?
         do {
-            let answer = try await client.request(
+            answer = try await client.request(
                 .gitDiscard, payload: .object(["cwd": .string(cwd), "paths": .array([.string(path)])])
             ).decoded(as: GitDiscardResult.self)
-            stash = answer.stash
             problem = nil
         } catch {
             problem = error.localizedDescription
         }
         await refresh(client: client, cwd: cwd)
-        return stash
+        return answer
     }
 
     private func perform(
         client: any MachineRequesting, cwd: String, kind: String, extra: [String: JSONValue]
     ) async -> Result<GitActionResult, any Error> {
         let actionId = UUID().uuidString
-        let cancel = client.subscribe(.gitProgress) { [weak self] payload in
-            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
-                return
-            }
-            self?.progress = event.line.isEmpty ? event.phase.rawValue : event.line
-        }
+        let cancel = client.gitProgress(actionId: actionId) { [weak self] in self?.progress = $0 }
         defer {
             cancel()
             progress = nil
@@ -190,9 +197,22 @@ extension GitRepositories {
         let fields: [String: JSONValue] = ["cwd": .string(cwd), "actionId": .string(actionId), "kind": .string(kind)]
             .merging(extra) { $1 }
         do {
-            return .success(try await client.request(.gitAction, payload: .object(fields)).decoded(as: GitActionResult.self))
+            return .success(
+                try await client.request(.gitAction, payload: .object(fields)).decoded(as: GitActionResult.self))
         } catch {
             return .failure(error)
+        }
+    }
+}
+
+extension MachineRequesting {
+    /// The lines git writes while one action runs, or nil for a phase without words. Returns what ends it.
+    func gitProgress(actionId: String, _ onLine: @escaping @MainActor @Sendable (String?) -> Void) -> () -> Void {
+        subscribe(.gitProgress) { payload in
+            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
+                return
+            }
+            onLine(event.line.isEmpty ? nil : event.line)
         }
     }
 }

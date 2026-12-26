@@ -56,40 +56,27 @@
     },
     "now": 2000
   },
-  "pushActivitySigning": {
-    "push": {
-      "machineId": "machine-1",
-      "handle": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "id": "IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII",
-      "issuedAt": 1000,
-      "expiresAt": 121000,
-      "collapseId": "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
-      "pushType": "liveactivity",
-      "signature": "",
-      "activity": {
-        "title": "Mac",
+  "pushActivity": {
+    "title": "Mac",
+    "phase": "needs-you",
+    "startedAt": 1000,
+    "runningCount": 1,
+    "attentionCount": 1,
+    "agents": [
+      {
+        "nodeId": "review-1",
+        "target": "chat",
+        "title": "Review café 🚀",
         "phase": "needs-you",
-        "startedAt": 1000,
-        "runningCount": 1,
-        "attentionCount": 1,
-        "agents": [
-          {
-            "nodeId": "review-1",
-            "target": "chat",
-            "title": "Review café 🚀",
-            "phase": "needs-you",
-            "startedAt": 900
-          },
-          {
-            "nodeId": "build-2",
-            "target": "terminal",
-            "title": "Build app",
-            "phase": "running"
-          }
-        ]
+        "startedAt": 900
+      },
+      {
+        "nodeId": "build-2",
+        "target": "terminal",
+        "title": "Build app",
+        "phase": "running"
       }
-    },
-    "message": "pulsar-push-v1\n[\"machine-1\",\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII\",1000,121000,\"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC\",\"liveactivity\",\"Mac\",\"needs-you\",1000,1,1,2,\"review-1\",\"chat\",\"Review café 🚀\",\"needs-you\",900,\"build-2\",\"terminal\",\"Build app\",\"running\"]"
+    ]
   },
   "requestTypes": [
     "accounts.create",
@@ -714,18 +701,6 @@
     {
       "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
       "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "message": "ruimte-daemon-v1\nmachine-1\nchallenge",
-      "signature": "Dr8aMqY-6ewezedqUjx-iAtQFHIB9Kefjvkb3pB4nNAmMfEBCqM_v97TqG4ZpIJ7-iAqOmYxVj1jaEYHiLCoBg"
-    },
-    {
-      "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
-      "message": "ruimte-client-v1\nmachine-1\nchallenge\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      "signature": "XWVMOzfqP_qg6XPwf_7IFQ8DcMSOrkItGEosoMXG7UNfU_AGdiI6G9zjEg2YvZfUlqmzqZD3zCjugb9LXT72AQ"
-    },
-    {
-      "seed": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-      "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
       "message": "ruimte-daemon-channel-v1\nmachine-1\nchallenge\n[[\"sha-256 AA:BB\"],[\"sha-256 CC:DD\"]]",
       "signature": "ehDtsHOlqUQr21N8iQRa4yLLW7HWAL_Pgz6yQM-7GspRxjnWyxAWsrjewlwfr7LYcjRdcdOjPaHH41GM945EDw"
     },
@@ -928,23 +903,6 @@
         "{\"extensions\":[]}"
       ],
       "expected": "ruimte-extension-store-v1\n{\"extensions\":[]}"
-    },
-    {
-      "kind": "daemonChallenge",
-      "args": [
-        "machine-1",
-        "challenge"
-      ],
-      "expected": "ruimte-daemon-v1\nmachine-1\nchallenge"
-    },
-    {
-      "kind": "clientAuth",
-      "args": [
-        "machine-1",
-        "challenge",
-        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-      ],
-      "expected": "ruimte-client-v1\nmachine-1\nchallenge\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     },
     {
       "kind": "daemonChannel",

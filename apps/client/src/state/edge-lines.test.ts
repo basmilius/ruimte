@@ -41,12 +41,10 @@ describe('edgeLines', () => {
             edge('last', 'b:c', 'a')
         ];
 
-        for (const padding of [[], Array.from({ length: 64 }, (_, index) => edge(`self-${index}`, 'self', 'self'))]) {
-            const lines = edgeLines([...input, ...padding]);
-            expect(lines.slice(0, 3).map((line) => line.ids)).toEqual([['first', 'back'], ['second'], ['duplicate', 'last']]);
-            expect(lines[0]!.edge).toBe(input[0]!);
-            expect(lines[0]!.back).toBe(input[2]!);
-        }
+        const lines = edgeLines(input);
+        expect(lines.map((line) => line.ids)).toEqual([['first', 'back'], ['second'], ['duplicate', 'last']]);
+        expect(lines[0]!.edge).toBe(input[0]!);
+        expect(lines[0]!.back).toBe(input[2]!);
     });
 });
 

@@ -33,6 +33,7 @@ import { WELCOME_SKY } from '@/onboarding/welcome-sky';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useSettings } from '@/state/settings';
+import { closeOnEscape } from '@/surface/close-on-escape';
 import { useMachineHold } from '@/transport/status';
 import { BrandSymbol } from '@/ui/Brand';
 import { Eclipse } from '@/ui/Eclipse';
@@ -59,7 +60,7 @@ function useLocalMachine(): Endpoint | null {
  */
 export function OnboardingDialog() {
     const { t } = useTranslation('onboarding');
-    const step = onboardingDialog.useRequest((request) => request);
+    const step = onboardingDialog.useRequest();
     // What the popup keeps showing while it animates closed, after the step is gone.
     const [shown, setShown] = useState(step);
     const titleId = useId();
@@ -74,13 +75,7 @@ export function OnboardingDialog() {
                 className={clsx('flex h-[580px] w-[944px]', shown === 'hub' && 'bg-bg')}
                 aria-labelledby={titleId}
                 aria-describedby={descriptionId}
-                onKeyDown={(e) => {
-                    // Every open dialog root listens for Escape on the document, so without this one press would close the settings under it too.
-                    if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        closeOnboarding();
-                    }
-                }}
+                onKeyDown={closeOnEscape(closeOnboarding)}
             >
                 <ChatScopeContext.Provider value={chatScopeOf(LOCAL_ENDPOINT_ID)}>
                     {shown === 'hub' ? <Hub titleId={titleId} /> : <Welcome titleId={titleId} />}

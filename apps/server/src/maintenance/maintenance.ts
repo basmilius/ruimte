@@ -22,7 +22,6 @@ export interface MaintenanceOptions {
     now(): number;
     log(line: string): void;
     timers?: Timers;
-    intervalMs?: number;
 }
 
 const INTERVAL_MS = 60 * 60 * 1000;
@@ -62,15 +61,10 @@ export class Maintenance {
     }
 
     private run(): void {
-        const pass = this.pass().finally(() => {
-            if (this.running === pass) {
-                this.running = null;
-            }
-
+        this.running = this.pass().finally(() => {
+            this.running = null;
             this.schedule();
         });
-
-        this.running = pass;
     }
 
     private schedule(): void {
@@ -81,7 +75,7 @@ export class Maintenance {
         this.cancelNext = this.timers.set(() => {
             this.cancelNext = null;
             this.run();
-        }, this.options.intervalMs ?? INTERVAL_MS);
+        }, INTERVAL_MS);
     }
 
     private async pass(): Promise<void> {
@@ -109,7 +103,10 @@ export class Maintenance {
     private idleNow(): boolean {
         try {
             return this.options.idle();
-        } catch {
+        } catch (e) {
+            // Nobody awaits a pass, so a throw here would end the daemon.
+            this.options.log(`Asking whether the machine is idle failed: ${errorText(e)}`);
+
             return false;
         }
     }

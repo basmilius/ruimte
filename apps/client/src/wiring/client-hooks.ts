@@ -23,13 +23,7 @@ import { installSettingsSections } from '@/wiring/settings';
 import { watchEveryMachine } from '@/workspace/connections';
 import { liveDraftLink } from '@/workspace/draft-link';
 
-/* What the lower layers are handed once, so none of them imports the feature that fills it. */
-export interface ClientHooks {
-    /* Builds the registry `perform` runs, on the first action. Asking before the hooks are installed throws. */
-    readonly loadActions: () => Promise<ActionRegistry<void>>;
-}
-
-let installed: ClientHooks | null = null;
+let installed = false;
 let building: Promise<ActionRegistry<void>> | null = null;
 
 /* One registry, built once; a failed load is tried again by the next action. */
@@ -46,15 +40,17 @@ function loadActions(): Promise<ActionRegistry<void>> {
 }
 
 /*
- * Installs the late hooks: the loader of the action registry, the chat body of an extension, the render stage and what
- * it renders of each kind, the document view of an extension's `<FileDocument>`, the live link of a text draft and what
- * every machine's link is watched for. Once per process, whoever calls it first: `main.tsx`, the DOM harness and the unit
- * preload all take this same wiring.
+ * Installs the late hooks, so no lower layer imports the feature that fills it: the loader of the action registry, the
+ * chat body of an extension, the render stage and what it renders of each kind, the document view of an extension's
+ * `<FileDocument>`, the live link of a text draft and what every machine's link is watched for. Once per process, whoever
+ * calls it first: `main.tsx`, the DOM harness and the unit preload all take this same wiring.
  */
-export function installClientHooks(): ClientHooks {
-    if (installed !== null) {
-        return installed;
+export function installClientHooks(): void {
+    if (installed) {
+        return;
     }
+
+    installed = true;
     provideClientActionLoader(loadActions);
     provideExtensionChat();
     // The snapshot, its print stylesheet and each kind's painter load with the first export rather than with the start
@@ -81,7 +77,4 @@ export function installClientHooks(): ClientHooks {
 
         return () => plans.dispose();
     });
-    installed = { loadActions };
-
-    return installed;
 }

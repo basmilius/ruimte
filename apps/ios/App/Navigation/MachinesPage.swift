@@ -18,9 +18,9 @@ struct NoMachinesView: View {
     }
 }
 
-/// Every machine as a card: how it is reached and how fast, the limits of its CLIs and an update when one is there. A
-/// machine opens its page; one that is away offers Reconnect. Add machine stands under the rows, and on the iPhone's
-/// Machines tab the plus as well.
+/// Every machine as a row: how it is reached and how fast, and an update when one is there. A machine opens its page; one
+/// that is away offers Reconnect. The plans of the connected machines follow as cards. Whoever holds the page puts the
+/// plus that adds a machine in its bar.
 struct MachinesPage: View {
     let runtime: AppRuntime
     let addMachine: () -> Void
@@ -48,13 +48,19 @@ struct MachinesPage: View {
                     }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
-                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session, $0) }
+                    MachineLimits.card(item.session.usageWidget).lines.map {
+                        MachinePlan(session: item.session, line: $0)
+                    }
                 }
                 if !plans.isEmpty {
                     PageSection(String(localized: "Plans"))
-                    ForEach(plans, id: \.1.id) { session, line in
-                        MachinePlanCard(line: line) {
-                            limits = MachineLimitsTarget(session: session, account: line.accountID)
+                    ForEach(plans) { plan in
+                        let session = plan.session
+                        MachinePlanCard(
+                            line: plan.line,
+                            machine: sessions.count > 1 ? session.endpoint.label ?? session.machine.name : nil
+                        ) {
+                            limits = MachineLimitsTarget(session: session, account: plan.line.accountID)
                         }
                     }
                 }
@@ -69,18 +75,15 @@ struct MachinesPage: View {
         .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
         .onAppear { AppUsage.screen(.screenMachines) }
     }
+}
 
-    /// A row of text alone, such as the legend, on the page's margin.
-    static let textInsets = EdgeInsets(
-        top: MobileSpacing.small, leading: MobileSpacing.margin, bottom: MobileSpacing.small,
-        trailing: MobileSpacing.margin)
+/// An account's plan on one machine. The default account of a CLI has the same id on every machine, so the machine is
+/// part of the plan's.
+struct MachinePlan: Identifiable {
+    let session: SharedMachineSession
+    let line: MachineLimitLine
 
-    private var showsLegend: Bool {
-        runtime.machines.contains { machine in
-            let session = runtime.session(for: machine)
-            return session.connected && !MachineLimits.card(session.usageWidget).lines.isEmpty
-        }
-    }
+    var id: String { "\(session.machine.id):\(line.id)" }
 }
 
 /// The limits of one account on one machine, which a plan's card opens.
@@ -102,7 +105,7 @@ private struct MachineItem: Identifiable {
 
 /// A machine's row as the session it has stands.
 struct MachineSessionRow: View {
-    @Bindable var session: SharedMachineSession
+    let session: SharedMachineSession
     let selected: Bool
     var counts: (projects: Int, working: Int)?
     let open: () -> Void
@@ -111,7 +114,6 @@ struct MachineSessionRow: View {
         MachineRow(
             name: session.endpoint.label ?? session.machine.name, icon: session.icons.icon?.value,
             reach: reach, connected: session.connected, update: session.endpoint.update?.installable == true,
-            limits: session.connected ? MachineLimits.card(session.usageWidget) : MachineLimits(),
             selected: selected, retry: session.lost ? { session.tryAgain() } : nil, open: open
         )
         .accessibilityIdentifier("machines.\(session.machine.id)")
@@ -141,12 +143,9 @@ struct MachineRow: View {
     let reach: String
     let connected: Bool
     var update = false
-    var limits = MachineLimits()
     var selected = false
     var retry: (() -> Void)?
     let open: () -> Void
-    @ScaledMetric(relativeTo: .subheadline) private var height = MobileMetrics.rowHeight
-    @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
 
     var body: some View {
         // Beside the row's own button and not in it, so each has a tap and a name of its own.
@@ -178,50 +177,6 @@ struct MachineRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// The card this row was before the row system; the iPad's list of machines keeps it beside a picked machine.
-    var card: some View {
-        HStack(spacing: MobileSpacing.medium) {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: MobileSpacing.small) {
-                    HStack(spacing: MobileSpacing.medium) {
-                        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-                            MobileStatusGlyph(tone: .idle, symbol: icon ?? "server")
-                                .centeredOnFirstLine(of: .subheadline)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(verbatim: name).font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(connected ? MobileStyle.text : MobileStyle.muted)
-                                    .lineLimit(1).truncationMode(.tail)
-                                MobileStatus(
-                                    title: reach, color: connected ? MobileStyle.positive : MobileStyle.muted)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        if update {
-                            Text("Update", comment: "Badge on a machine that has a newer version to install")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(MobileStyle.statusRunning)
-                        }
-                    }
-                    if !limits.lines.isEmpty {
-                        MachineLimitList(limits: limits).padding(.leading, column + MobileSpacing.medium)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            if let retry {
-                Button("Reconnect", action: retry).buttonStyle(.mobileCapsuleSmall)
-            }
-        }
-        .padding(.horizontal, MobileSpacing.cardPadding)
-        .padding(.vertical, MobileSpacing.medium)
-        .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .background(selected ? MobileStyle.active : .clear, in: .rect(cornerRadius: MobileMetrics.cardRadius))
     }
 }
 
@@ -279,15 +234,13 @@ struct PlanCard<Windows: View>: View {
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-        .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+        .cardPanel()
     }
 }
 
 /// The session and the week of an account. An account whose numbers say nothing has its state instead.
 struct MachinePlanWindows: View {
     let content: MachineLimitLine.Content
-    var now: Date = .now
 
     var body: some View {
         switch content {
@@ -302,7 +255,7 @@ struct MachinePlanWindows: View {
     }
 
     private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
-        PlanWindowRow(name: name, used: bar.used, resetsAt: bar.resetsAt, now: now)
+        PlanWindowRow(name: name, used: bar.used, resetsAt: bar.resetsAt, now: .now)
     }
 }
 
@@ -324,7 +277,7 @@ struct PlanWindowRow: View {
                 Spacer(minLength: MobileSpacing.small)
                 Text(verbatim: Format.percent((used * 100).rounded()))
                     .monospacedDigit()
-                    .foregroundStyle(used >= 0.7 ? MobileMeter.color(used) : MobileStyle.muted)
+                    .foregroundStyle(MobileMeter.color(used, below: MobileStyle.muted))
             }
             .font(.footnote)
             MobileMeter(value: used, pace: Self.pace(resetsAt: resetsAt, duration: duration, now: now))
@@ -338,7 +291,7 @@ struct PlanWindowRow: View {
     }
 
     private func resets(_ date: Date) -> Text {
-        let moment = Self.moment(date, now: now)
+        let moment = Format.weekMoment(date, now: now)
         if countsDown {
             let left = Format.elapsedShort(milliseconds: max(0, date.timeIntervalSince(now)) * 1000)
             return Text("Resets \(moment) · \(left)", comment: "When a limit resets, then how long until then")
@@ -350,12 +303,6 @@ struct PlanWindowRow: View {
     static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
         guard let resetsAt, let duration, duration > 0 else { return nil }
         return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
-    }
-
-    /// The time alone today, the weekday with it within a week, the date beyond.
-    static func moment(_ date: Date, now: Date) -> String {
-        if Format.isSameDay(date, now) { return Format.clock(date) }
-        return date.timeIntervalSince(now) < 6 * 86_400 ? Format.weekdayClock(date) : Format.dayClock(date)
     }
 }
 
@@ -369,7 +316,8 @@ struct MobileMeter: View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
                 Capsule().fill(MobileStyle.fill)
-                Capsule().fill(color).frame(width: proxy.size.width * min(max(value, 0), 1))
+                Capsule().fill(Self.color(value, below: MobileStyle.text))
+                    .frame(width: proxy.size.width * min(max(value, 0), 1))
             }
             .overlay(alignment: .leading) {
                 if let pace {
@@ -383,10 +331,9 @@ struct MobileMeter: View {
         .accessibilityHidden(true)
     }
 
-    private var color: Color { Self.color(value) }
-
-    static func color(_ value: Double) -> Color {
-        value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
+    /// `below` is the color of a window that is not close to full yet.
+    static func color(_ value: Double, below: Color) -> Color {
+        value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : below
     }
 }
 

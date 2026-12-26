@@ -11,17 +11,18 @@ import { onPetTick } from './ticker';
 /* The paint a beam draws on, with room around the figure for the pixels that fly in from the sides. */
 const BEAM_SIZE = { w: (PAINT_COLUMNS + BEAM_SPREAD.x * 2) * PAINT_CELL, h: (PAINT_ROWS + BEAM_SPREAD.y * 2) * PAINT_CELL } as const;
 
-function cellsOf(look: PetLook, mood: PetMood, crowded: boolean, bow: BowColors | null): BeamCell[] {
+/* The cells a figure at rest fills, and whether that is all of it: a strip that still decodes is missing. */
+function cellsOf(look: PetLook, mood: PetMood, crowded: boolean, bow: BowColors | null): { cells: BeamCell[]; complete: boolean } {
     const source = document.createElement('canvas');
     source.width = PAINT_SIZE.w;
     source.height = PAINT_SIZE.h;
     const context = source.getContext('2d');
 
     if (context === null) {
-        return [];
+        return { cells: [], complete: true };
     }
 
-    paintPet(context, look, petFrame(mood, 0, true), crowded, bow);
+    const complete = paintPet(context, look, petFrame(mood, 0, true), crowded, bow);
     const pixels = context.getImageData(0, 0, PAINT_SIZE.w, PAINT_SIZE.h).data;
     const cells: BeamCell[] = [];
 
@@ -36,7 +37,7 @@ function cellsOf(look: PetLook, mood: PetMood, crowded: boolean, bow: BowColors 
         }
     }
 
-    return cells;
+    return { cells, complete };
 }
 
 /*
@@ -60,8 +61,9 @@ function PetBeam({
 }) {
     const ref = useRef<HTMLCanvasElement>(null);
     const setting = usePetSettings((s) => s.petsBeam);
-    // The beam's own start and style, kept over a render that paints it again, so it never begins anew halfway or changes its way.
-    const started = useRef<number | null>(null);
+    // The beam's own run and style, kept over a render that paints it again, so it never begins anew halfway or changes its way.
+    const run = useRef<{ beam: 'in' | 'out'; from: number; started: number | null }>({ beam, from: beam === 'in' ? 0 : 1, started: null });
+    const share = useRef(beam === 'in' ? 0 : 1);
     const picked = useRef<BeamStyle | null>(null);
 
     useEffect(() => {
@@ -73,16 +75,30 @@ function PetBeam({
 
         picked.current ??= beamStyleOf(setting, Math.random());
         const style = picked.current;
-        const cells = cellsOf(look, mood, crowded, accent === undefined ? null : bowColors(accent));
+
+        // Turned around halfway, it takes a full beam from what it shows, as long as `useTeleport` keeps the figure.
+        if (run.current.beam !== beam) {
+            run.current = { beam, from: share.current, started: null };
+        }
+
+        const current = run.current;
+        const bow = accent === undefined ? null : bowColors(accent);
+        let figure = cellsOf(look, mood, crowded, bow);
         const light = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || BEAM_LIGHT.fallback;
         let frame = 0;
 
         const draw = (time: number): void => {
-            started.current ??= time;
-            const progress = Math.min(1, (time - started.current) / BEAM_MS);
+            current.started ??= time;
+            const progress = Math.min(1, (time - current.started) / BEAM_MS);
+            share.current = current.from + ((beam === 'in' ? 1 : 0) - current.from) * progress;
+
+            if (!figure.complete) {
+                figure = cellsOf(look, mood, crowded, bow);
+            }
+
             context.clearRect(0, 0, BEAM_SIZE.w, BEAM_SIZE.h);
 
-            for (const pixel of beamPixels(style, cells, beam === 'in' ? progress : 1 - progress)) {
+            for (const pixel of beamPixels(style, figure.cells, share.current)) {
                 context.globalAlpha = pixel.alpha;
                 context.fillStyle = pixel.color === 'accent' ? light : pixel.color;
                 context.fillRect((pixel.x + BEAM_SPREAD.x) * PAINT_CELL, (pixel.y + BEAM_SPREAD.y) * PAINT_CELL, PAINT_CELL, PAINT_CELL);

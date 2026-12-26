@@ -288,6 +288,38 @@ describe('schema snapshots', () => {
         expect(await taker.list('p2')).toHaveLength(1);
     });
 
+    test('a take still reading when its connection or project is forgotten fails, and so does the one waiting on it', async () => {
+        const fake = fakeService();
+        let reading = Promise.withResolvers<void>();
+        let released = Promise.withResolvers<void>();
+        const service: Fake['service'] = {
+            ...fake.service,
+            handle: async (request, owner) => {
+                if ((request as { method: string }).method === 'schemas') {
+                    reading.resolve();
+                    await released.promise;
+                }
+                return fake.service.handle(request, owner);
+            }
+        };
+        const taker = snapshots({ ...fake, service });
+        const failed = { status: 'rejected' as const, reason: expect.objectContaining({ message: 'Shop was removed while its schema was being read' }) };
+        for (const forget of [() => taker.forget('p1', 'shop'), () => taker.forgetProject('p1')]) {
+            reading = Promise.withResolvers<void>();
+            released = Promise.withResolvers<void>();
+            const takes = Promise.allSettled([taker.take('p1', SHOP, 'shop'), taker.take('p1', SHOP, 'shop')]);
+            await reading.promise;
+            expect(taker.taking('p1')).toEqual(['shop']);
+            await forget();
+            released.resolve();
+
+            expect(await takes).toEqual([failed, failed]);
+            expect(await readdir(root)).toEqual([]);
+        }
+        await taker.take('p1', SHOP, 'shop');
+        expect(await taker.list('p1')).toHaveLength(1);
+    });
+
     test('a take asked for while one runs follows it once, however many ask', async () => {
         let opened = 0;
         const fake = fakeService((method) => {

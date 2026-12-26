@@ -3,53 +3,8 @@ import Observation
 import RuimtePulsar
 import RuimteTransport
 
-struct MachineDevice: Identifiable, Equatable, Sendable {
-    let deviceID: String
-    let backendID: String
-    let platform: DevicePlatform
-    let kind: DeviceKind
-    let name: String
-    let runtime: String
-    let state: DeviceState
-    let reason: String?
-    let canBoot: Bool
-    let canShutdown: Bool
-    let canStream: Bool
-    let canInput: Bool
-    let canErase: Bool
-
-    init(_ device: DeviceInfo) {
-        deviceID = device.deviceId
-        backendID = device.backendId
-        platform = device.platform
-        kind = device.kind
-        name = device.name
-        runtime = device.runtime
-        state = device.state
-        reason = device.reason
-        canBoot = device.capabilities.boot
-        canShutdown = device.capabilities.shutdown
-        canStream = device.capabilities.stream
-        canInput = device.capabilities.input
-        canErase = DeviceTools.canErase(device)
-    }
-
-    var id: String { "\(backendID):\(deviceID)" }
-
-    /// What a request about this device names, `DeviceTargetPayloadSchema`.
-    var target: JSONValue {
-        .object([
-            "deviceId": .string(deviceID), "backendId": .string(backendID), "platform": .string(platform.rawValue),
-        ])
-    }
-
-    /// How a project file names the device, the way a person does, since the id is the machine's own.
-    var reference: JSONValue {
-        .object([
-            "platform": .string(platform.rawValue), "kind": .string(kind.rawValue), "name": .string(name),
-            "runtime": .string(runtime),
-        ])
-    }
+extension DeviceInfo: Identifiable {
+    public var id: String { "\(backendId):\(deviceId)" }
 
     var active: Bool { kind == .simulator && state == .booted }
 
@@ -89,11 +44,10 @@ struct MachineDevice: Identifiable, Equatable, Sendable {
 struct MachineDeviceGroup: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
-    let platform: DevicePlatform
     let active: Bool
-    var devices: [MachineDevice]
+    var devices: [DeviceInfo]
 
-    static func groups(_ devices: [MachineDevice]) -> [MachineDeviceGroup] {
+    static func groups(_ devices: [DeviceInfo]) -> [MachineDeviceGroup] {
         var groups: [MachineDeviceGroup] = []
         for device in devices {
             let key = "\(device.active ? "active" : "available"):\(device.platform.rawValue):\(device.kind.rawValue)"
@@ -101,15 +55,13 @@ struct MachineDeviceGroup: Identifiable, Equatable, Sendable {
                 groups[index].devices.append(device)
             } else {
                 groups.append(
-                    MachineDeviceGroup(
-                        id: key, title: title(device), platform: device.platform, active: device.active,
-                        devices: [device]))
+                    MachineDeviceGroup(id: key, title: title(device), active: device.active, devices: [device]))
             }
         }
         return groups.filter(\.active) + groups.filter { !$0.active }
     }
 
-    private static func title(_ device: MachineDevice) -> String {
+    private static func title(_ device: DeviceInfo) -> String {
         let ios = device.platform == .ios
         if device.active {
             return ios ? String(localized: "Running iOS simulators") : String(localized: "Running Android emulators")
@@ -126,7 +78,7 @@ struct MachineDeviceGroup: Identifiable, Equatable, Sendable {
 /// `device.boot` and `device.shutdown`.
 @MainActor @Observable
 final class MachineDevices {
-    private(set) var devices: [MachineDevice] = []
+    private(set) var devices: [DeviceInfo] = []
     private(set) var notes: [String] = []
     private(set) var loaded = false
     private(set) var loading = false
@@ -150,7 +102,7 @@ final class MachineDevices {
     var groups: [MachineDeviceGroup] { MachineDeviceGroup.groups(devices) }
     var runningCount: Int { devices.filter(\.booted).count }
 
-    func device(_ id: String) -> MachineDevice? { devices.first { $0.id == id } }
+    func device(_ id: String) -> DeviceInfo? { devices.first { $0.id == id } }
 
     func load() async {
         reads += 1
@@ -160,7 +112,7 @@ final class MachineDevices {
         do {
             let result = try await client.request(.deviceList).decoded(as: DeviceListResult.self)
             guard attempt == reads else { return }
-            devices = result.devices.map(MachineDevice.init)
+            devices = result.devices
             notes = Self.notes(result.unavailable ?? [], platform: platform())
             streamingOff = false
             problem = nil
@@ -180,39 +132,30 @@ final class MachineDevices {
 
     func watch() async { await live.run() }
 
-    func boot(_ device: MachineDevice) async { await control(device, action: .deviceBoot) }
-    func shutdown(_ device: MachineDevice) async { await control(device, action: .deviceShutdown) }
+    func boot(_ device: DeviceInfo) async { await control(device, action: .deviceBoot) }
+    func shutdown(_ device: DeviceInfo) async { await control(device, action: .deviceShutdown) }
 
-    /// As a device's own view erases it: a running one stops first, and a simulator starts again after, since an
-    /// emulator starts again by itself.
-    func erase(_ device: MachineDevice) async {
-        guard device.canErase, changing[device.id] == nil else { return }
+    func erase(_ device: DeviceInfo) async {
+        guard DeviceTools.canErase(device), changing[device.id] == nil else { return }
         changing[device.id] = .deviceAction
         defer { changing[device.id] = nil }
         do {
-            if device.booted && device.canShutdown {
-                _ = try await client.request(.deviceShutdown, payload: device.target)
-            }
-            guard case .object(var payload) = device.target else { return }
-            payload["action"] = .string("erase")
-            _ = try await client.request(.deviceAction, payload: .object(payload))
-            if device.booted && device.platform == .ios && device.canBoot {
-                _ = try await client.request(.deviceBoot, payload: device.target)
-            }
-            problem = nil
+            try await DeviceTools.erase(device, client: client)
+            await load()
         } catch {
+            // A list that loads takes the last problem away, and this one has to stay in sight.
+            await load()
             problem = String(localized: "Could not erase \(device.name). \(error.localizedDescription)")
         }
-        await load()
     }
 
-    private func control(_ device: MachineDevice, action: WireRequest) async {
+    private func control(_ device: DeviceInfo, action: WireRequest) async {
         guard changing[device.id] == nil else { return }
         changing[device.id] = action
         defer { changing[device.id] = nil }
         do {
-            let answer = try await client.request(action, payload: device.target).decoded(as: DeviceInfo.self)
-            let updated = MachineDevice(answer)
+            let updated = try await client.request(action, payload: .object(DeviceView.target(device)))
+                .decoded(as: DeviceInfo.self)
             if let index = devices.firstIndex(where: { $0.id == updated.id }) {
                 devices[index] = updated
             }

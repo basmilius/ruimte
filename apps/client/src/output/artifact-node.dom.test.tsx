@@ -3,7 +3,9 @@ import type { ArtifactGetResult, ArtifactVersion, ProjectCanvasView, ProjectNode
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { windowWorkspace } from '@/workspace/window';
+import { savedNodes } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -45,20 +47,8 @@ async function open(node: ProjectNode): Promise<HTMLElement> {
     return page.host.querySelector<HTMLElement>(`[data-node-id="${node.id}"]`)!;
 }
 
-function button(frame: HTMLElement, label: string): HTMLElement | null {
-    return ([...frame.querySelectorAll('button')] as HTMLElement[]).find((element) => element.textContent?.trim() === label) ?? null;
-}
-
 function versionItems(): HTMLElement[] {
     return [...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[];
-}
-
-function savedArtifact(): unknown {
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === 'main');
-    return view?.kind === 'canvas' ? view.nodes[0]?.artifact : undefined;
 }
 
 beforeEach(() => {
@@ -85,30 +75,30 @@ describe('an artifact node', () => {
         expect(frame.textContent).toContain('Version 2,');
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'art-1', versionId: 'ver-2', file: 0 });
 
-        await clickOn(button(frame, 'Latest'));
+        await clickOn(buttonWithText('Latest', frame));
         await until(() => versionItems().length > 0);
         expect(versionItems().map((item) => item.textContent?.split(',')[0])).toEqual(['Follow the latest', 'Version 2', 'Version 1']);
         await clickOn(versionItems().find((item) => item.textContent?.startsWith('Version 1,')) ?? null);
-        await until(() => versionItems().length === 0 && button(frame, 'v1') !== null && (frame.textContent ?? '').includes('Two red'));
+        await until(() => versionItems().length === 0 && buttonWithText('v1', frame) !== null && (frame.textContent ?? '').includes('Two red'));
         await act(async () => windowWorkspace()!.connection.projects.flush());
         await until(() => machine.requests('project.save').length > 0);
-        expect(savedArtifact()).toEqual({ id: 'art-1', version: 'ver-1' });
+        expect(savedNodes(machine)[0]?.artifact).toEqual({ id: 'art-1', version: 'ver-1' });
 
-        await clickOn(button(frame, 'v1'));
+        await clickOn(buttonWithText('v1', frame));
         await until(() => versionItems().length > 0);
         await clickOn(versionItems().find((item) => item.textContent === 'Follow the latest') ?? null);
-        await until(() => button(frame, 'Latest') !== null && (frame.textContent ?? '').includes('All green'));
+        await until(() => buttonWithText('Latest', frame) !== null && (frame.textContent ?? '').includes('All green'));
     });
 
     test('pinned to an older version, says a newer one exists and shows it on request', async () => {
         const frame = await open(artifactNode('out', { id: 'art-1', version: 'ver-1' }));
         await until(() => (frame.textContent ?? '').includes('Two red'));
-        expect(button(frame, 'v1')).not.toBeNull();
+        expect(buttonWithText('v1', frame)).not.toBeNull();
         expect(frame.textContent).toContain('Version 2 is newer');
 
-        await clickOn(button(frame, 'Show'));
+        await clickOn(buttonWithText('Show', frame));
         await until(() => (frame.textContent ?? '').includes('All green'));
-        expect(button(frame, 'v2')).not.toBeNull();
+        expect(buttonWithText('v2', frame)).not.toBeNull();
     });
 
     test('without a reference of this machine says it is not here and asks nothing', async () => {

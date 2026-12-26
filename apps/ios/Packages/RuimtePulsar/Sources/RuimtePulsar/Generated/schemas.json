@@ -5241,11 +5241,6 @@
       }
     ]
   },
-  "ServerHelloPayloadSchema": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {}
-  },
   "ServerHelloResultSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -5268,11 +5263,6 @@
       "platform",
       "home"
     ]
-  },
-  "ServerPingPayloadSchema": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {}
   },
   "ServerPingResultSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5800,6 +5790,16 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 9007199254740991
+      },
+      "event": {
+        "type": "string",
+        "enum": [
+          "question",
+          "alert",
+          "limit",
+          "error",
+          "finished"
+        ]
       }
     },
     "required": [
@@ -10011,6 +10011,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 7
+              },
+              "clickCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3
               },
               "modifiers": {
                 "type": "integer",
@@ -51714,6 +51719,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "body": {
+                "type": "string"
               }
             },
             "required": [
@@ -51794,6 +51802,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "body": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -51869,6 +51880,9 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "body": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -52001,6 +52015,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "body": {
+              "type": "string"
             }
           },
           "required": [
@@ -52348,6 +52365,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "body": {
+            "type": "string"
           }
         },
         "required": [
@@ -52647,6 +52667,9 @@
       },
       "cursor": {
         "type": "string"
+      },
+      "withBody": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -52698,6 +52721,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "body": {
+              "type": "string"
             }
           },
           "required": [

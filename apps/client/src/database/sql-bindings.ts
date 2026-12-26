@@ -18,7 +18,6 @@ interface SqlBindingsState {
 interface SqlBindingsTarget {
     endpointId: string;
     projectId: string;
-    folder: string | null;
     transport: Pick<Transport, 'request' | 'on' | 'subscribeStatus'>;
 }
 
@@ -83,7 +82,7 @@ export function createSqlBindings(deps: SqlBindingsDeps): SqlBindingsModel {
                 endpointKey(next.endpointId, next.projectId) === store.getState().key &&
                 next.transport === target.transport
             ) {
-                target = next;
+                // `next` is a new object on every call, and `take` drops the answer to a request of any other target.
                 return;
             }
             for (const off of unsubscribe) {

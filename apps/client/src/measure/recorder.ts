@@ -4,7 +4,7 @@ import { byType, distribution, frameSummary, heapSummary, round, type HeapSample
 
 /*
  * Dev-only: what the page costs while a person works in a measurement scene (`measure/scene.ts`).
- * Loaded only through the palette's measurement rows, so a production build carries none of it.
+ * Loaded only through the palette's measurement rows, which a production build does not offer.
  */
 
 const HEAP_SAMPLE_MS = 1000;
@@ -167,7 +167,7 @@ function pageStart(): Record<string, unknown> {
     };
 }
 
-export function snapshot(): Record<string, unknown> {
+function snapshot(): Record<string, unknown> {
     const samples = current ?? freshWindow();
     const longFrames = samples.longFrames;
     return {

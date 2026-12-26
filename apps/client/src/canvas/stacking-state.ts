@@ -1,8 +1,8 @@
 import type { StoreApi } from 'zustand';
 import { useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
-import { stackingOrder, type StackedNode } from '@/surface/canvas/stacking';
+import { groupsInOrder, type StackedNode } from '@/surface/canvas/stacking';
 
-export interface StackingState {
+interface StackingState {
     readonly z: Readonly<Record<string, number>>;
     readonly groupTopZ: number;
     readonly topZ: number;
@@ -46,21 +46,7 @@ function uniqueLast(ids: readonly string[]): string[] {
 
 /* The groups in the order they paint, each after every group that holds it; one group alone needs no ranking. */
 export function orderedGroupIds(nodes: Record<string, StackedNode>, order: readonly string[]): string[] {
-    const groupIds: string[] = [];
-
-    for (const id of order) {
-        if (nodes[id]?.kind === 'group') {
-            groupIds.push(id);
-        }
-    }
-
-    if (groupIds.length < 2) {
-        return groupIds;
-    }
-
-    const ranks = stackingOrder(nodes, groupIds);
-
-    return uniqueLast(groupIds).sort((first, second) => (readZ(ranks, first) ?? 0) - (readZ(ranks, second) ?? 0));
+    return uniqueLast(groupsInOrder(nodes, order));
 }
 
 function sameStacking(previous: StackingState, nextZ: Readonly<Record<string, number>>, groupTopZ: number, topZ: number, count: number): boolean {
@@ -84,13 +70,12 @@ function sameStacking(previous: StackingState, nextZ: Readonly<Record<string, nu
  */
 export function advanceStacking(previous: StackingState | null, order: readonly string[], groups: readonly string[]): StackingState {
     const base = previous !== null && previous.topZ < COMPACT_LIMIT ? previous : null;
-    const uniqueGroups = uniqueLast(groups);
-    const groupSet = new Set(uniqueGroups);
+    const groupSet = new Set(groups);
     const rest = uniqueLast(order.filter((id) => !groupSet.has(id)));
     const z: Record<string, number> = {};
     let lastGroupZ = 0;
 
-    for (const id of uniqueGroups) {
+    for (const id of groups) {
         const prior = base === null ? undefined : readZ(base.z, id);
         const value = prior !== undefined && prior <= base!.groupTopZ && prior > lastGroupZ ? prior : lastGroupZ + 1;
         writeZ(z, id, value);
@@ -114,7 +99,7 @@ export function advanceStacking(previous: StackingState | null, order: readonly 
         }
     }
 
-    if (base !== null && sameStacking(base, z, groupTopZ, topZ, uniqueGroups.length + rest.length)) {
+    if (base !== null && sameStacking(base, z, groupTopZ, topZ, groups.length + rest.length)) {
         return base;
     }
 

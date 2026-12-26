@@ -47,7 +47,7 @@ function idOf(folder: string): string {
 }
 
 /* The built-in a file belongs to, by its folder, or null for any other file. */
-export function builtInFolderOf(path: string): string | null {
+function builtInFolderOf(path: string): string | null {
     if (!path.startsWith(EXTENSIONS)) {
         return null;
     }
@@ -70,7 +70,7 @@ function boundImports(folder: string, code: string): string {
  * The entry as a function its load calls. An entry only defines what it adds, so it holds imports and statements and
  * exports nothing; any export fails the build, since a load could never reach it.
  */
-export function activatedEntry(path: string, code: string): string {
+function activatedEntry(path: string, code: string): string {
     const program = parseAst(code, { lang: path.endsWith('.tsx') ? 'tsx' : 'ts' });
     let cut = 0;
 

@@ -78,7 +78,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         outbox,
         owedTargets: (machineId) => outbox.targetsOwedTo(machineId),
         enqueue: (projectId, target, work, notBefore) => outboxLink.enqueue(projectId, target, work, notBefore),
-        wake: (target) => outboxLink.wake(target),
+        wake: (target) => worker.wake(target),
         giveUp: (machineId, refusal) => remoteTasks.giveUp(machineId, refusal),
         connections: remote.connections,
         now: () => clock.now(),
@@ -130,7 +130,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         untrustFolder: (path, branch) => projects.peers.untrustFolder(path, branch),
         outbox,
         enqueue: (projectId, target, work) => outboxLink.enqueue(projectId, target, work),
-        wake: (target) => outboxLink.wake(target),
+        wake: (target) => worker.wake(target),
         now: () => clock.now(),
         log: (line) => console.error(line)
     });

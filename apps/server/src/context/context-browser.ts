@@ -20,10 +20,11 @@ export function renderPage(url: string, text: string | null, tail: number | null
         return [heading, '', 'This page has no text in it.'].join('\n');
     }
     const lines = text.split('\n');
-    if (tail !== null) {
-        return [heading, '', lines.slice(Math.max(0, lines.length - tail)).join('\n')].join('\n');
-    }
+    const shown = tail === null ? text : lines.slice(Math.max(0, lines.length - tail)).join('\n');
     // A page that ran into the cap is cut off mid sentence; saying so keeps an agent from reading the end as the end.
-    const cut = text.length >= BROWSER_TEXT_MAX_CHARS ? ['', `The page is longer than this: these are its first ${BROWSER_TEXT_MAX_CHARS} characters.`] : [];
-    return [heading, '', text, ...cut].join('\n');
+    if (text.length >= BROWSER_TEXT_MAX_CHARS) {
+        const which = tail === null ? 'its' : 'the last lines of its';
+        return [heading, '', shown, '', `The page is longer than this: these are ${which} first ${BROWSER_TEXT_MAX_CHARS} characters.`].join('\n');
+    }
+    return [heading, '', shown].join('\n');
 }

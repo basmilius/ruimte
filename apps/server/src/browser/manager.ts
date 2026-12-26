@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import {
     BROWSER_FAVICON_MAX_BYTES,
-    BROWSER_FAVICON_MAX_DATA_URL_LENGTH,
+    BrowserInfoSchema,
     PAGE_TEXT_EXPRESSION,
     agentAddressProblem,
     normalizeUrl,
@@ -17,11 +17,16 @@ import {
 import { bestEffort } from '../best-effort.ts';
 import { LiveSinks, type LiveEvent, type LiveSink } from '../client-sinks.ts';
 import { FrameFanout, streamKeyOf } from '../streams/frame-fanout.ts';
-import { LiveStreamHub, type LiveFrameSource } from '../streams/live-stream.ts';
+import type { LiveFrameSource, LiveStreamHub } from '../streams/live-stream.ts';
+
+interface HistoryEntry {
+    id: number;
+    url: string;
+}
 
 interface NavigationHistory {
     currentIndex: number;
-    entries: unknown[];
+    entries: HistoryEntry[];
 }
 
 interface ScreencastFrame {
@@ -45,8 +50,6 @@ export interface BrowserPage {
     addEventListener(type: string, listener: (event: MessageEvent<ScreencastFrame>) => void): void;
     navigate(url: string): Promise<void>;
     resize(width: number, height: number): Promise<void>;
-    back(): Promise<void>;
-    forward(): Promise<void>;
     reload(): Promise<void>;
     type(text: string): Promise<void>;
     evaluate<T = unknown>(expression: string): Promise<T>;
@@ -73,8 +76,8 @@ function addressOf(input: string): string {
 }
 
 const JPEG_QUALITY = 78;
-const FAVICON_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+=*$/i;
 const LOCATION_EXPRESSION = 'location.href';
+const TITLE_EXPRESSION = 'document.title';
 const USER_AGENT_EXPRESSION = 'navigator.userAgent';
 const FAVICON_EXPRESSION = `
 (async () => {
@@ -96,12 +99,22 @@ const FAVICON_EXPRESSION = `
 })()
 `;
 
+/* The page one step back or forward; null at the end, and for the blank page every session starts on, which nobody opened. */
+function historyEntry(history: NavigationHistory, step: -1 | 1): HistoryEntry | null {
+    const index = history.currentIndex + step;
+    const isStart = history.entries.slice(0, index + 1).every((entry) => entry.url === 'about:blank');
+
+    return isStart ? null : (history.entries[index] ?? null);
+}
+
+/* The page answers this itself, and a client refuses a whole status over a favicon the wire does not take. */
 function validFavicon(value: unknown): string | null {
-    return typeof value === 'string' && value.length <= BROWSER_FAVICON_MAX_DATA_URL_LENGTH && FAVICON_DATA_URL.test(value) ? value : null;
+    return BrowserInfoSchema.shape.favicon.safeParse(value).data ?? null;
 }
 
 class BrowserSession implements LiveFrameSource {
-    readonly clients = new Set<string>();
+    // Whether its client still hears its status; a detached page stays open.
+    attached = true;
     readonly id: string;
     readonly clientId: string;
     readonly streamId: string;
@@ -116,6 +129,8 @@ class BrowserSession implements LiveFrameSource {
     private publish: PublishFrame | null = null;
     private sequence = 0;
     private streaming = false;
+    // Whether the hub wants frames, which stays so while a resize pauses them.
+    private watched = false;
     private bootstrapping = false;
     private capturingHighDensityFrame = false;
 
@@ -200,10 +215,10 @@ class BrowserSession implements LiveFrameSource {
         return { ...this.state };
     }
 
-    /* The text of the page as it stands. It only reads: nothing here navigates, reloads or clicks. */
-    async text(): Promise<string> {
+    /* The text of the page as it stands, null when it could not be read. Nothing here navigates, reloads or clicks. */
+    async text(): Promise<string | null> {
         const value = await this.enqueuePage(() => this.page.evaluate<unknown>(PAGE_TEXT_EXPRESSION)).catch(() => null);
-        return typeof value === 'string' ? value.trim() : '';
+        return typeof value === 'string' ? value.trim() : null;
     }
 
     /* A png of the page as it stands, for an agent that asked for a picture of what it is working on. */
@@ -226,7 +241,7 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
-    resize(width: number, height: number, deviceScaleFactor = 1): Promise<void> {
+    resize(width: number, height: number, deviceScaleFactor: number): Promise<void> {
         const next = this.resizeTail.then(() => this.performResize(width, height, deviceScaleFactor));
         this.resizeTail = next.catch(() => undefined);
         return next;
@@ -238,7 +253,7 @@ class BrowserSession implements LiveFrameSource {
         }
         const publish = this.publish;
         if (this.streaming) {
-            await this.stop();
+            await this.stopScreencast();
         }
         this.width = width;
         this.height = height;
@@ -250,25 +265,51 @@ class BrowserSession implements LiveFrameSource {
             deviceScaleFactor,
             mobile: false
         });
-        if (publish) {
+        // The last viewer may have left while the page was resized.
+        if (publish && this.watched) {
             await this.start(publish);
         }
     }
 
     async command(command: 'back' | 'forward' | 'reload' | 'stop', ignoreCache = false): Promise<void> {
         this.update({ loading: command !== 'stop', error: null });
-        if (command === 'back') {
-            await this.enqueuePage(() => this.page.back());
-        } else if (command === 'forward') {
-            await this.enqueuePage(() => this.page.forward());
-        } else if (command === 'reload' && !ignoreCache) {
-            await this.enqueuePage(() => this.page.reload());
-        } else if (command === 'reload') {
-            await this.enqueueCdp('Page.reload', { ignoreCache: true });
-        } else {
-            await this.enqueueCdp('Page.stopLoading');
+        try {
+            if (command === 'back') {
+                await this.travel(-1);
+            } else if (command === 'forward') {
+                await this.travel(1);
+            } else if (command === 'reload' && !ignoreCache) {
+                await this.enqueuePage(() => this.page.reload());
+            } else if (command === 'reload') {
+                await this.enqueueCdp('Page.reload', { ignoreCache: true });
+            } else {
+                await this.enqueueCdp('Page.stopLoading');
+                this.update({ loading: false });
+            }
+        } catch (error) {
             this.update({ loading: false });
+
+            throw error;
         }
+    }
+
+    /*
+     * Over CDP, since `goBack` and `goForward` of Bun 1.5.0 never settle for a page Chrome restores from
+     * its back/forward cache, and every later call on the page waits behind them.
+     */
+    private async travel(step: -1 | 1): Promise<void> {
+        const entry = historyEntry(await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory'), step);
+
+        if (entry === null) {
+            this.update({ loading: false });
+
+            return;
+        }
+
+        await this.enqueueCdp('Page.navigateToHistoryEntry', { entryId: entry.id });
+        // A step within one document, such as a route of a single page app, reports no navigation.
+        await this.refreshPage(entry.url);
+        await this.refreshHistory();
     }
 
     async input(input: BrowserInput): Promise<void> {
@@ -294,7 +335,7 @@ class BrowserSession implements LiveFrameSource {
                 y: input.y,
                 button: input.button ?? 'none',
                 buttons: input.buttons ?? 0,
-                clickCount: input.phase === 'move' ? 0 : 1,
+                clickCount: input.phase === 'move' ? 0 : (input.clickCount ?? 1),
                 modifiers: input.modifiers ?? 0
             });
             return;
@@ -309,6 +350,7 @@ class BrowserSession implements LiveFrameSource {
     }
 
     async start(publish: PublishFrame): Promise<void> {
+        this.watched = true;
         this.publish = publish;
         if (this.streaming) {
             return;
@@ -322,9 +364,18 @@ class BrowserSession implements LiveFrameSource {
             everyNthFrame: 1
         });
         this.streaming = true;
+        // A stop that came in before this line found nothing streaming yet.
+        if (!this.watched) {
+            await this.stopScreencast();
+        }
     }
 
     async stop(): Promise<void> {
+        this.watched = false;
+        await this.stopScreencast();
+    }
+
+    private async stopScreencast(): Promise<void> {
         this.publish = null;
         if (!this.streaming) {
             return;
@@ -385,7 +436,7 @@ class BrowserSession implements LiveFrameSource {
     private async refreshHistory(): Promise<void> {
         try {
             const history = await this.enqueueCdp<NavigationHistory>('Page.getNavigationHistory');
-            this.update({ canGoBack: history.currentIndex > 0, canGoForward: history.currentIndex < history.entries.length - 1 });
+            this.update({ canGoBack: historyEntry(history, -1) !== null, canGoForward: historyEntry(history, 1) !== null });
         } catch {
             this.state = { ...this.state, canGoBack: false, canGoForward: false };
         }
@@ -408,8 +459,16 @@ class BrowserSession implements LiveFrameSource {
         }
     }
 
+    /* Asked of the page: `title` of Bun's WebView keeps the one of the page before it when Chrome restores a page from its back/forward cache. */
+    private async currentTitle(): Promise<string> {
+        const value = await this.enqueuePage(() => this.page.evaluate<unknown>(TITLE_EXPRESSION)).catch(() => null);
+
+        return typeof value === 'string' ? value : (this.page.title ?? '');
+    }
+
     private async refreshPage(fallbackUrl: string): Promise<void> {
-        this.update({ url: await this.currentUrl(fallbackUrl), title: this.page.title ?? '', loading: this.page.loading });
+        const [url, title] = await Promise.all([this.currentUrl(fallbackUrl), this.currentTitle()]);
+        this.update({ url, title, loading: this.page.loading });
         void this.refreshHistory();
         void this.refreshFavicon();
     }
@@ -438,7 +497,7 @@ export class BrowserManager {
         this.frames = new FrameFanout(streams, this.sinks);
     }
 
-    static withBun(home: string, streams = new LiveStreamHub()): BrowserManager {
+    static withBun(home: string, streams: LiveStreamHub): BrowserManager {
         const profile = join(home, 'browser');
         return new BrowserManager(
             streams,
@@ -449,7 +508,7 @@ export class BrowserManager {
                     width,
                     height,
                     dataStore: { directory: profile }
-                }) as unknown as BrowserPage
+                }) as BrowserPage
         );
     }
 
@@ -479,11 +538,10 @@ export class BrowserManager {
             session = new BrowserSession(browserId, clientId, `browser:${randomUUID()}`, page, width, height, (info) => this.broadcast(session!, info));
             this.sessions.set(key, session);
             this.unregisterStreams.set(key, this.streams.register(session.streamId, session));
-            session.clients.add(clientId);
             await session.prepare();
             await session.navigate(url);
         } else {
-            session.clients.add(clientId);
+            session.attached = true;
             if (session.info().url === 'about:blank' && addressOf(url) !== 'about:blank') {
                 await session.navigate(url);
             }
@@ -503,7 +561,8 @@ export class BrowserManager {
 
     /*
      * The text of a page this machine has open under that node, for an agent a line into it lets read.
-     * Null when no client opened one here, which on a desktop is the usual answer: that shell draws the page itself.
+     * Null when it could not be read and when no client opened one here, which on a desktop is the usual answer:
+     * that shell draws the page itself.
      */
     async text(browserId: string): Promise<string | null> {
         return (await this.sessionOf(browserId)?.text()) ?? null;
@@ -534,7 +593,7 @@ export class BrowserManager {
         return (await this.sessionOf(browserId)?.capture()) ?? null;
     }
 
-    /* Whichever client opened it, the page under one node is one page, so the first session answers. */
+    /* Every client has a page of its own under a node; an agent reads and drives the one that was opened first. */
     private sessionOf(browserId: string): BrowserSession | undefined {
         return [...this.sessions.values()].find((candidate) => candidate.id === browserId);
     }
@@ -545,7 +604,12 @@ export class BrowserManager {
     }
 
     detach(browserId: string, clientId: string): void {
-        this.sessions.get(sessionKey(browserId, clientId))?.clients.delete(clientId);
+        const session = this.sessions.get(sessionKey(browserId, clientId));
+
+        if (session) {
+            session.attached = false;
+        }
+
         this.frames.stop(browserId, clientId);
     }
 
@@ -600,8 +664,8 @@ export class BrowserManager {
     }
 
     private broadcast(session: BrowserSession, info: BrowserInfo): void {
-        for (const clientId of session.clients) {
-            this.sinks.to(clientId, { event: 'browser.status', payload: info });
+        if (session.attached) {
+            this.sinks.to(session.clientId, { event: 'browser.status', payload: info });
         }
     }
 

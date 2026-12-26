@@ -45,10 +45,7 @@ export function clientArea({ connected, auth, external }: ClientDeps): Area {
             });
 
             dispatcher.register('client.watch', (_payload, client) => {
-                // A channel that went while this was on its way would leave a watch nobody hears.
-                if (client.closed !== true) {
-                    connected.watch(client.id);
-                }
+                connected.watch(client.id);
 
                 return {};
             });

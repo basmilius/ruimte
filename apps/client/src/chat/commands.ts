@@ -1,31 +1,16 @@
 import { sendFromComposer, stepEffortFromComposer, stepTimelineMessage } from '@adecore/agents-react/chat';
 import { isInFloatingLayer } from '@adecore/ui';
-import { focusedChatComposerKey, focusedChatId, keyboardChatKey } from '@/chat/focused-chat';
+import { focusedChat, focusedChatComposerKey, focusedChatId, keyboardChatKey } from '@/chat/focused-chat';
+import { askToMoveChat, leavingChatId } from '@/chat/leaving-chat';
 import { openForkDialog } from '@/chat/open-fork';
 import { restartChatSession } from '@/chat/restart-session';
 import { focusedChatTextSize, stepChatTextSize } from '@/chat/text-size';
 import { stepChatTurn } from '@/chat/turn-step';
 import { defineBehaviors, takeKey, type CommandBehavior, type KeyHandler } from '@/commands/behavior';
-import { moveChatDialog } from '@/project/dialogs';
-import { endpointKey } from '@/state/keys';
-import { endpointOfNodeId } from '@/state/node-endpoint';
+import { canStepChatTextSize } from '@/state/chat-text-size';
 import { useUi } from '@/state/ui';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { activeViewFacts } from '@/views/active-view';
-
-/* The chat the commands mean: the chat view in the focused cell, or the chat node with the keyboard or selected alone. */
-function focusedChat(): { id: string; key: string } | null {
-    const id = focusedChatId();
-
-    return id === null ? null : { id, key: endpointKey(endpointOfNodeId(id), id) };
-}
-
-/* The chat on screen when it can leave Chats: it moves only while it is not working. */
-function leavingChatId(): string | null {
-    const facts = activeViewFacts();
-
-    return facts !== null && facts.offers.moveToProject && !facts.working ? facts.view.id : null;
-}
 
 function withChat(run: (chat: { id: string; key: string }) => void): () => void {
     return () => {
@@ -45,7 +30,7 @@ function steppingTextSize(direction: -1 | 1): CommandBehavior {
         offered: (moment) => {
             const size = moment.inWorkspace ? focusedChatTextSize() : null;
 
-            return size !== null && (direction === 1 ? size < 3 : size > 0);
+            return size !== null && canStepChatTextSize(size, direction);
         },
         afterClose: true
     };
@@ -96,21 +81,11 @@ export const CHAT_BEHAVIORS = defineBehaviors({
     'chat-turn-next': steppingTurn(1),
     // The palette cannot gray a row, so a chat that works offers none; the menu says why.
     'chat-make-project': {
-        run: () => {
-            const chatId = leavingChatId();
-            if (chatId !== null) {
-                moveChatDialog.set({ chatId, mode: 'make', projectId: null });
-            }
-        },
+        run: () => askToMoveChat('make', null),
         offered: (moment) => moment.inWorkspace && leavingChatId() !== null
     },
     'chat-move-to-project': {
-        run: () => {
-            const chatId = leavingChatId();
-            if (chatId !== null) {
-                moveChatDialog.set({ chatId, mode: 'pick', projectId: null });
-            }
-        },
+        run: () => askToMoveChat('pick', null),
         offered: (moment) => moment.inWorkspace && leavingChatId() !== null
     },
     'search-chats': { run: () => useUi.getState().openChatSearch(), offered: (moment) => moment.inWorkspace },

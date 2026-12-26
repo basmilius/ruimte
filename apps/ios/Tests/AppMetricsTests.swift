@@ -6,8 +6,6 @@ import XCTest
 @testable import Ruimte
 
 @MainActor final class AppMetricsTests: XCTestCase {
-    private func shape(_ metric: AppMetric) -> String { Self.describe(metric) }
-
     nonisolated private static func describe(_ metric: AppMetric) -> String {
         let attributes = metric.attributes.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
         return "\(metric.kind) \(metric.name) \(metric.value) \(attributes.joined(separator: ","))"
@@ -16,16 +14,16 @@ import XCTest
     // The names, kinds and attributes of `PageMetric` in `apps/client/src/telemetry/metrics.ts`.
     func testAMeasurementIsTheDesktopsMetric() {
         XCTAssertEqual(
-            shape(AppMetric(.connected(path: .lan, outcome: .ok, milliseconds: 812))),
+            Self.describe(AppMetric(.connected(path: .lan, outcome: .ok, milliseconds: 812))),
             "distribution link.connect 812.0 outcome=ok,path=lan")
         XCTAssertEqual(
-            shape(AppMetric(.connected(path: .turn, outcome: .failed, milliseconds: -3))),
+            Self.describe(AppMetric(.connected(path: .turn, outcome: .failed, milliseconds: -3))),
             "distribution link.connect 0.0 outcome=failed,path=turn")
-        XCTAssertEqual(shape(AppMetric(.reconnecting(.switch))), "count link.reconnect 1.0 reason=switch")
+        XCTAssertEqual(Self.describe(AppMetric(.reconnecting(.switch))), "count link.reconnect 1.0 reason=switch")
         XCTAssertEqual(
-            shape(AppMetric(.answered(path: .direct, milliseconds: 40))),
+            Self.describe(AppMetric(.answered(path: .direct, milliseconds: 40))),
             "distribution request.duration 40.0 path=direct")
-        XCTAssertEqual(shape(.workspaceLoad(milliseconds: 260)), "distribution workspace.load 260.0 ")
+        XCTAssertEqual(Self.describe(.workspaceLoad(milliseconds: 260)), "distribution workspace.load 260.0 ")
     }
 
     func testEveryAttributeOfAMetricIsOneItMayCarry() {
@@ -57,8 +55,6 @@ import XCTest
         meter.record(AppMetric(.reconnecting(.dropped)))
         meter.record(AppMetric(.reconnecting(.dropped)))
         meter.record(AppMetric(.reconnecting(.switch)))
-        meter.record(AppMetric(kind: .gauge, name: "queue", value: 3, attributes: [:]))
-        meter.record(AppMetric(kind: .gauge, name: "queue", value: 1, attributes: [:]))
         XCTAssertTrue(sent.withLock { $0.isEmpty }, "nothing goes out before the quarter ends")
 
         tick?()
@@ -68,7 +64,7 @@ import XCTest
                 [
                     "distribution request.duration 35.0 path=direct", "distribution request.duration 200.0 path=direct",
                     "distribution request.duration 12.0 path=lan", "count link.reconnect 2.0 reason=dropped",
-                    "count link.reconnect 1.0 reason=switch", "gauge queue 1.0 ",
+                    "count link.reconnect 1.0 reason=switch",
                 ]
             ])
         tick?()

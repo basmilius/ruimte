@@ -4,8 +4,9 @@
 /* The components of @adecore/ui carry their classes in its own folder, outside the one Tailwind scans. */
 @source "../../node_modules/@adecore/ui/src";
 
-/* What the site draws of the app beyond ADE CORE's tokens: the canvas, the terminal, notes and the sidebar's glow,
-   token for token as `apps/client/src/styles.css` has them in the dark theme. The site has no light theme. */
+/* What the site draws of the app beyond @adecore/ui's tokens, with the app's values in the dark theme. The site has no
+   light theme. The terminal's ground, text and ANSI colors come from @adecore/terminal's `terminal.css`, `--skill` from
+   @adecore/agents-react's `theme.css`, and the rest from `apps/client/src/styles.css`, where the note is `--paper-yellow`. */
 [data-theme="dark"] {
     --canvas-bg: #0d0d10;
     --canvas-dot: #202024;
@@ -44,16 +45,13 @@
     --color-ansi-cyan: var(--ansi-cyan);
     --color-note-yellow: var(--note-yellow);
     --color-skill: var(--skill);
-    --color-link: var(--link);
     --color-white: #ffffff;
     --color-black: #000000;
-    --color-transparent: transparent;
     --font-display: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
     --font-brand: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: ui-monospace, var(--font-jetbrains), "SF Mono", Menlo, monospace;
     --font-hand: var(--font-kalam), "Comic Sans MS", cursive;
     --shadow-node: var(--node-shadow);
-    --shadow-float: var(--float-shadow);
     /* The app's radii at its 15px root. */
     --radius-sm: 4px;
     --radius-md: 6px;

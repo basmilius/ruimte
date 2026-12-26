@@ -35,6 +35,7 @@
     "busy": {
         "title": "Port {{port}} is in use",
         "description": "Stop {{other}} and launch {{name}}?",
+        "otherProject": "Stop {{other}} in the project {{project}} and launch {{name}}?",
         "confirm": "Stop and launch"
     },
     "failed": {

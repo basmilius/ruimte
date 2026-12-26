@@ -1,17 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { LoginCallback } from '@ruimte/desktop-bridge';
 import { APP_REDIRECT_LOOPBACK_PATH } from '@ruimte/pulsar';
 import { SIGN_IN_PORTS } from '@ruimte/service/runtime';
 
 // Long enough to type a password and a second factor at the provider; a login left open past it is given up.
 const LOGIN_WAIT_MS = 10 * 60_000;
-
-/* What the address book sent the browser back with. The client checks the state; this only carries it. */
-export interface LoginCallback {
-    code: string | null;
-    state: string | null;
-    error: string | null;
-}
 
 export interface LoopbackLogin {
     redirectUri: string;

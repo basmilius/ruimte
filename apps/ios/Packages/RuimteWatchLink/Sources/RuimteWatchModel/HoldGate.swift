@@ -4,7 +4,7 @@ import Foundation
 /// finds another request under it starts over.
 public struct HoldGate: Equatable, Sendable {
     public static let duration: TimeInterval = 1
-    public static let slop: Double = 24
+    static let slop: Double = 24
     /// How many taps on the wrist a full hold gives, the last one on completion.
     public static let steps = 3
 

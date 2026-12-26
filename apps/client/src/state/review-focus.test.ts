@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { memoryStorage } from '../../testing/memory-storage';
 import { readOnlyChanges, useReviewFocus } from './review-focus.ts';
 
 describe('whether a review hides the lines no change is near', () => {
@@ -6,10 +7,7 @@ describe('whether a review hides the lines no change is near', () => {
     const items = new Map<string, string>();
 
     function stubStorage(): void {
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
     }
 
     afterEach(() => {

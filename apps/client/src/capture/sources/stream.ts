@@ -1,6 +1,6 @@
 import type { CaptureGrant, CaptureTarget, DesktopBridge } from '@ruimte/desktop-bridge';
-import { captureFrameSize } from '@/capture/capture-size';
-import type { CaptureScale, RecordingSettings } from '@/capture/types';
+import { captureFrameSize, pixelsPerCssPixel } from '@/capture/capture-size';
+import type { RecordingSettings } from '@/capture/types';
 
 /* Region Capture and Element Capture, which TypeScript's DOM library does not know yet. */
 interface CutTargetClass {
@@ -33,26 +33,21 @@ export function liveStreamDeps(bridge: StreamDeps['bridge']): StreamDeps {
 
 export type StreamSettings = Pick<RecordingSettings, 'fps' | 'scale'>;
 
-export function scaleOf(scale: CaptureScale, deps: Pick<StreamDeps, 'devicePixelRatio'>): number {
-    return scale === 'screen' ? deps.devicePixelRatio() : 1;
-}
-
 /* The frames a source is asked for: the size the recording will have and twice its cadence. */
-export function frameConstraints(cssWidth: number, cssHeight: number, settings: StreamSettings, deps: Pick<StreamDeps, 'devicePixelRatio'>) {
-    const size = captureFrameSize(cssWidth, cssHeight, scaleOf(settings.scale, deps));
+function frameConstraints(cssWidth: number, cssHeight: number, settings: StreamSettings, deps: Pick<StreamDeps, 'devicePixelRatio'>): MediaTrackConstraints {
+    const { contentWidth, contentHeight } = captureFrameSize(cssWidth, cssHeight, pixelsPerCssPixel(settings.scale, deps.devicePixelRatio()));
+    const frameRate = settings.fps * 2;
 
-    return { width: size.contentWidth, height: size.contentHeight, frameRate: settings.fps * 2 };
+    return {
+        width: { ideal: contentWidth, max: contentWidth },
+        height: { ideal: contentHeight, max: contentHeight },
+        frameRate: { ideal: frameRate, max: frameRate }
+    };
 }
 
 export function stopStream(stream: MediaStream): void {
     for (const track of stream.getTracks()) {
         track.stop();
-    }
-}
-
-export function throwIfAborted(signal: AbortSignal): void {
-    if (signal.aborted) {
-        throw signal.reason ?? new Error('aborted');
     }
 }
 
@@ -80,7 +75,7 @@ export async function openTargetStream(
         throw new Error('capture-unsupported');
     }
 
-    const { width, height, frameRate } = frameConstraints(cssWidth, cssHeight, settings, deps);
+    const video = frameConstraints(cssWidth, cssHeight, settings, deps);
     let grant: CaptureGrant | null = null;
 
     try {
@@ -90,16 +85,12 @@ export async function openTargetStream(
             throw new Error('capture-refused');
         }
 
-        throwIfAborted(signal);
-
-        const stream = await deps.displayMedia({
-            audio: false,
-            video: { width: { ideal: width, max: width }, height: { ideal: height, max: height }, frameRate: { ideal: frameRate, max: frameRate } }
-        });
+        signal.throwIfAborted();
+        const stream = await deps.displayMedia({ audio: false, video });
 
         if (signal.aborted) {
             stopStream(stream);
-            throwIfAborted(signal);
+            signal.throwIfAborted();
         }
 
         const { id } = grant;
@@ -114,7 +105,7 @@ export async function openTargetStream(
     }
 }
 
-export type CutMode = 'restrict' | 'crop';
+type CutMode = 'restrict' | 'crop';
 
 /*
  * Cuts a stream of the window down to one element: Element Capture leaves out whatever lies over it
@@ -157,13 +148,7 @@ export async function cutTo(
         cut = 'crop';
     }
 
-    const { width, height, frameRate } = frameConstraints(cssWidth, cssHeight, settings, deps);
-
-    await track.applyConstraints({
-        width: { ideal: width, max: width },
-        height: { ideal: height, max: height },
-        frameRate: { ideal: frameRate, max: frameRate }
-    });
+    await track.applyConstraints(frameConstraints(cssWidth, cssHeight, settings, deps));
 
     return cut;
 }

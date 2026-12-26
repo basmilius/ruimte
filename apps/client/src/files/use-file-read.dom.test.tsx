@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import type { FsReadResult } from '@ruimte/contracts';
 import { act } from 'react';
 import { folderWatches } from '@/controllers/fs-watch';
 import type { HeldWatch } from '@/controllers/held-watches';
@@ -10,14 +11,6 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { useFileRead } from './use-file-read';
 
-function pending() {
-    let resolve!: () => void;
-    const promise = new Promise<Record<string, never>>((done) => {
-        resolve = () => done({});
-    });
-    return { promise, resolve };
-}
-
 function Reader({ path }: { path: string }) {
     const { state } = useFileRead(path);
     return <output>{state.status === 'ready' && state.read.kind === 'text' ? state.read.text : state.status}</output>;
@@ -27,7 +20,7 @@ let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
 let parent: HeldWatch;
-let gates: ReturnType<typeof pending>[];
+let gates: ReturnType<typeof Promise.withResolvers<Record<string, never>>>[];
 
 async function render(path: string): Promise<void> {
     await page.render(
@@ -44,7 +37,7 @@ beforeEach(async () => {
         if (path === '/watch-test') {
             return {};
         }
-        const gate = pending();
+        const gate = Promise.withResolvers<Record<string, never>>();
         gates.push(gate);
         return gate.promise;
     });
@@ -66,47 +59,46 @@ test('a read follows a replacement readiness barrier before requesting file cont
     expect(gates).toHaveLength(1);
     await act(async () => parent.release());
     expect(gates).toHaveLength(2);
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     expect(machine.requests('fs.read')).toHaveLength(0);
-    await act(async () => gates[1]!.resolve());
+    await act(async () => gates[1]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
 });
 
 test('closing before readiness cancels the file request', async () => {
     await render('/watch-test/src/file.txt');
     await page.unmount();
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     expect(machine.requests('fs.read')).toHaveLength(0);
 });
 
 test('switching paths before readiness reads only the path still on screen', async () => {
     await render('/watch-test/src/first.txt');
     await render('/watch-test/src/second.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
     expect(machine.requests('fs.read')).toEqual([{ path: '/watch-test/src/second.txt' }]);
 });
 
 test('an in-flight response from the old watch is not shown after its barrier changes', async () => {
-    let finish!: () => void;
-    const old = new Promise<{ kind: 'text'; text: string; encoding: 'utf-8'; size: number; mtime: number }>((resolve) => {
-        finish = () => resolve({ kind: 'text', text: 'old', encoding: 'utf-8', size: 3, mtime: 1 });
-    });
+    const old = Promise.withResolvers<FsReadResult>();
     let reads = 0;
-    machine.answer('fs.read', () => (++reads === 1 ? old : Promise.resolve({ kind: 'text', text: 'fresh', encoding: 'utf-8', size: 5, mtime: 2 } as const)));
+    machine.answer('fs.read', () =>
+        ++reads === 1 ? old.promise : Promise.resolve({ kind: 'text', text: 'fresh', encoding: 'utf-8', size: 5, mtime: 2 } as const)
+    );
     await render('/watch-test/src/file.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     expect(reads).toBe(1);
     await act(async () => parent.release());
-    await act(async () => finish());
+    await act(async () => old.resolve({ kind: 'text', text: 'old', encoding: 'utf-8', size: 3, mtime: 1 }));
     expect(page.host.querySelector('output')?.textContent).toBe('loading');
-    await act(async () => gates[1]!.resolve());
+    await act(async () => gates[1]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
 });
 
 test('a precise save re-reads its editor while unrelated files in the folder stay untouched', async () => {
     await render('/watch-test/src/file.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
 
     await act(async () => {
@@ -125,7 +117,7 @@ test('a precise save re-reads its editor while unrelated files in the folder sta
 
 test('an older machine with only a root directory hint refreshes a nested editor conservatively', async () => {
     await render('/watch-test/src/file.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
     await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test'] }));
     await until(() => machine.requests('fs.read').length === 2);
@@ -141,7 +133,7 @@ test('a re-read names the version it holds and keeps its text on unchanged', asy
     });
 
     await render('/watch-test/src/file.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'v1');
     expect(machine.requests('fs.read')).toEqual([{ path: '/watch-test/src/file.txt' }]);
 
@@ -178,7 +170,7 @@ test('a read text stays through a dropped link and is asked for by its version a
     });
 
     await render('/watch-test/src/file.txt');
-    await act(async () => gates[0]!.resolve());
+    await act(async () => gates[0]!.resolve({}));
     await until(() => page.host.querySelector('output')?.textContent === 'v1');
     await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test/src'] }));
     await until(() => machine.requests('fs.read').length === 2);

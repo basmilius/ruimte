@@ -114,11 +114,9 @@ describe('the queue of a window', () => {
         void jobs.submit(1, null, request('<p>2</p>'));
         void jobs.submit(2, null, request('<p>other window</p>'));
         expect(running.map((entry) => entry.job.request.html)).toEqual(['<p>1</p>', '<p>other window</p>']);
-        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 1 });
         running[0]!.resolve(new Uint8Array([1]));
         await first;
         expect(running.map((entry) => entry.job.request.html)).toEqual(['<p>1</p>', '<p>other window</p>', '<p>2</p>']);
-        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 0 });
     });
 
     test('lets two wait behind the running one and refuses a fourth with limit', async () => {
@@ -129,7 +127,6 @@ describe('the queue of a window', () => {
         const fourth = await jobs.submit(1, null, request());
         expect(fourth).toEqual({ ok: false, code: 'limit', message: 'this window already prints 3 documents' });
         expect(running).toHaveLength(1);
-        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 2 });
     });
 });
 
@@ -138,11 +135,11 @@ describe('the size of a document', () => {
         const { jobs, running } = harness({ maxBytes: 4 });
         expect(await jobs.submit(1, null, request('éé€'))).toEqual({ ok: false, code: 'limit', message: 'the document is 7 bytes, more than 4' });
         expect(running).toHaveLength(0);
-        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
     });
 
-    test('takes exactly the limit', async () => {
+    test('takes exactly the limit, at once after a refused one, which holds no turn', async () => {
         const { jobs, running } = harness({ maxBytes: 4 });
+        await jobs.submit(1, null, request('abcde'));
         void jobs.submit(1, null, request('abcd'));
         expect(running).toHaveLength(1);
     });
@@ -189,9 +186,9 @@ describe('ending a job without its result', () => {
     });
 
     test('ignores a result that comes after the deadline', async () => {
-        const { jobs, running, advance } = harness({ deadlineMs: 10 });
+        const { jobs, running, advance } = harness();
         const answer = jobs.submit(1, null, request());
-        advance(10);
+        advance(30_000);
         running[0]!.resolve(new Uint8Array([1]));
         await settle();
         expect((await answer).ok).toBe(false);
@@ -233,7 +230,6 @@ describe('ending a job without its result', () => {
         expect(running).toHaveLength(2);
         expect(running[0]!.job.signal.aborted).toBe(true);
         expect(running[1]!.job.signal.aborted).toBe(false);
-        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
         expect(idleCount()).toBe(0);
         running[1]!.resolve(new Uint8Array());
         await other;
@@ -334,8 +330,8 @@ describe('the layout of a PNG', () => {
 
     test('refuses more than 32 megapixels with limit, before anything grows', () => {
         // 4000 by 8000 is 32 megapixels exactly, and one row more is over.
-        expect(pngLayout(2000, 4000, 2, 2, { maxPixels: 32_000_000, maxEdge: 1_000_000 }).ok).toBe(true);
-        expect(pngLayout(2000, 4000.5, 2, 2, { maxPixels: 32_000_000, maxEdge: 1_000_000 })).toEqual({
+        expect(pngLayout(2000, 4000, 2, 2).ok).toBe(true);
+        expect(pngLayout(2000, 4000.5, 2, 2)).toEqual({
             ok: false,
             code: 'limit',
             message: 'the image would be 4000 by 8001 pixels, more than 32 megapixels'
@@ -391,12 +387,7 @@ describe('the capture of a PNG', () => {
     test('refuses an empty capture as failed and a giant one as limit, checked again after the capture', () => {
         expect(pngCapture({ width: 0, height: 0 }, layout)).toMatchObject({ ok: false, code: 'failed' });
         expect(pngCapture({ width: 1280, height: 20_000 }, { ...layout, windowHeight: 10_000 })).toMatchObject({ ok: false, code: 'limit' });
-        expect(
-            pngCapture({ width: 12_000, height: 12_000 }, { ...layout, windowWidth: 6000, windowHeight: 6000 }, { maxPixels: 32_000_000, maxEdge: 100_000 })
-        ).toMatchObject({
-            ok: false,
-            code: 'limit'
-        });
+        expect(pngCapture({ width: 12_000, height: 12_000 }, { ...layout, windowWidth: 6000, windowHeight: 6000 })).toMatchObject({ ok: false, code: 'limit' });
     });
 });
 
@@ -418,14 +409,19 @@ describe('a print to the system dialog', () => {
         return (success: boolean, failureReason: string) => answer?.(success, failureReason);
     }
 
-    test('answers once when the person prints, even if the dialog answers again', async () => {
+    /* A print whose dialog is up, with every result it answers. */
+    function printing() {
         const { jobs, running } = harness();
         const results: unknown[] = [];
         const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
             results.push(printResult(result));
-            return result;
         });
-        const respond = dialogOf(running[0]!);
+
+        return { jobs, running, results, answer, respond: dialogOf(running[0]!) };
+    }
+
+    test('answers once when the person prints, even if the dialog answers again', async () => {
+        const { results, answer, respond } = printing();
         respond(true, '');
         respond(false, 'Print job canceled');
         await answer;
@@ -434,13 +430,7 @@ describe('a print to the system dialog', () => {
     });
 
     test('answers refused once when the person cancels', async () => {
-        const { jobs, running } = harness();
-        const results: unknown[] = [];
-        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
-            results.push(printResult(result));
-            return result;
-        });
-        const respond = dialogOf(running[0]!);
+        const { results, answer, respond } = printing();
         respond(false, 'Print job canceled');
         respond(true, '');
         await answer;
@@ -477,7 +467,7 @@ describe('a print to the system dialog', () => {
 
     test('closes a dialog that never answers after 15 minutes, answers failed and lets the window clean up', async () => {
         let cleaned = false;
-        const { jobs, advance } = harness({
+        const { jobs, advance, idleCount } = harness({
             // As `main/render.ts` runs a print: every step races the job's end, so a dialog that never answers holds nothing.
             run: async (job) => {
                 const stopped = jobStopped(job.signal, () => undefined);
@@ -506,7 +496,7 @@ describe('a print to the system dialog', () => {
         await settle();
         expect(results).toEqual([{ ok: false, code: 'failed', message: 'the print dialog got no answer within 15 minutes, so it was closed' }]);
         expect(cleaned).toBe(true);
-        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
+        expect(idleCount()).toBe(1);
     });
 
     test('keeps the print whose dialog is up when the window turns to another project, and ends the rest of that project', async () => {
@@ -524,13 +514,7 @@ describe('a print to the system dialog', () => {
     });
 
     test('answers once when the window closes while the dialog is up, and not again when the dialog gives up', async () => {
-        const { jobs, running } = harness();
-        const results: unknown[] = [];
-        const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
-            results.push(printResult(result));
-            return result;
-        });
-        const respond = dialogOf(running[0]!);
+        const { jobs, running, results, answer, respond } = printing();
         jobs.cancelOwner(1, 'the window closed');
         expect(running[0]!.job.signal.aborted).toBe(true);
         respond(false, 'Print job canceled');
@@ -543,7 +527,7 @@ describe('a print to the system dialog', () => {
         const { jobs, running } = harness();
         const pdf = jobs.submit(1, 'local:p', request());
         const print = jobs.submit(1, 'local:p', printRequest('<p>print</p>'));
-        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 1 });
+        expect(running).toHaveLength(1);
         running[0]!.resolve(new Uint8Array([1]));
         await pdf;
         expect(running).toHaveLength(2);
@@ -561,7 +545,6 @@ describe('a print to the system dialog', () => {
 
         expect(running).toHaveLength(2);
         expect(jobs.take(running[1]!.job.token)).toBe('<p>1</p>');
-        expect(jobs.counts(1)).toEqual({ active: 1, waiting: 2 });
         running[1]!.resolve(new Uint8Array([1]));
         expect(await renders[0]).toEqual({ ok: true, bytes: new Uint8Array([1]) });
         running[2]!.resolve(new Uint8Array([2]));
@@ -601,7 +584,6 @@ describe('a print to the system dialog', () => {
         jobs.cancelOwner(1, 'the window closed');
         expect(printResult(await print)).toMatchObject({ ok: false, code: 'failed' });
         expect(await pdf).toMatchObject({ ok: false, code: 'failed' });
-        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
         expect(idleCount()).toBe(1);
     });
 

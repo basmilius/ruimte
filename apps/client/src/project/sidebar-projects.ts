@@ -5,7 +5,7 @@ import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { listedEndpoints } from '@/state/local-machine';
 import { followOtherWindows } from '@/state/other-windows';
-import { storedJson } from '@/state/stored-json';
+import { storedJson, stringList } from '@/state/stored-json';
 import { publishBackgroundWaitingSince } from '@/state/waiting';
 import { machineTransport, pool } from '@/transport/index';
 import { SidebarWatch, type SidebarMachineSnapshot } from './sidebar-watch';
@@ -13,8 +13,6 @@ import { SidebarWatch, type SidebarMachineSnapshot } from './sidebar-watch';
 export function sidebarProjectKey(endpointId: string, projectId: string): string {
     return JSON.stringify([endpointId, projectId]);
 }
-
-const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
 
 const SIDEBAR_PROJECTS_STORAGE_KEY = 'ruimte.sidebar.projects';
 const storedCollapsed = storedJson(SIDEBAR_PROJECTS_STORAGE_KEY, stringList);
@@ -27,7 +25,7 @@ function readCollapsed(): string[] {
  * The order of the projects in "All open projects", per client like which ones are folded. A project
  * that closes keeps its key here, so it comes back in its old place when it opens again.
  */
-export const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
 const storedOrder = storedJson(SIDEBAR_ORDER_STORAGE_KEY, stringList);
 
 function readOrder(): string[] {
@@ -53,7 +51,7 @@ export function separatorKey(id: string): string {
     return `separator:${id}`;
 }
 
-export const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
+const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
 const storedSeparators = storedJson(
     SIDEBAR_SEPARATORS_STORAGE_KEY,
     z.array(z.unknown()).transform((items) =>

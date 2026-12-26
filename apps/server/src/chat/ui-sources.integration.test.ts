@@ -246,7 +246,7 @@ test('an open diff refuses a revision that is none, an option in its place and a
     const access = await host.capture(info());
     await expect(host.diff!(info(), access, { path: 'a.md', from: 'no-such-branch' })).rejects.toMatchObject({
         reason: 'target-unavailable',
-        message: 'no-such-branch is not a commit in this repository.'
+        message: 'no-such-branch does not name a commit in this repository.'
     });
     await expect(host.diff!(info(), access, { path: 'a.md', from: '--output=leak.txt' })).rejects.toMatchObject({ reason: 'target-unavailable' });
     await expect(host.diff!(info(), access, { path: 'escaped/secret.md', to: 'HEAD' })).rejects.toMatchObject({ reason: 'outside-project' });

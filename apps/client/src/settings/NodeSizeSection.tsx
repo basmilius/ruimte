@@ -18,6 +18,12 @@ const SEARCH_ID = 'views.nodeSizes';
 
 const SIDES: readonly NodeSide[] = ['w', 'h'];
 
+function nextOf(pending: Partial<Record<NodeSide, string>>): { side: NodeSide; draft: string } | undefined {
+    const side = SIDES.find((candidate) => pending[candidate] !== undefined);
+
+    return side === undefined ? undefined : { side, draft: pending[side]! };
+}
+
 interface NodeSizeRowProps {
     endpoint: Endpoint;
     kind: NodeKind;
@@ -30,7 +36,9 @@ function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRo
     const { t } = useTranslation('settings');
     const [drafts, setDrafts] = useState<Partial<Record<NodeSide, string>>>({});
     const [resetting, setResetting] = useState(false);
-    // Enter saves and the blur after it would save the same draft again before the machine answered.
+    // The drafts the machine has yet to answer for, one save at a time since each sends both sides. Enter saves, and the
+    // blur after it finds its draft here already.
+    const pending = useRef<Partial<Record<NodeSide, string>>>({});
     const saving = useRef(false);
     const name = t(`shell:nodeKinds.${kind}`);
     const builtIn = NODE_SIZE[kind];
@@ -55,30 +63,41 @@ function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRo
               });
 
     const forget = (side: NodeSide): void => {
+        delete pending.current[side];
         setDrafts(({ [side]: _gone, ...rest }) => rest);
+    };
+
+    const send = async (side: NodeSide, draft: string): Promise<void> => {
+        const reading = readNodeSide(draft, side);
+        // Read as each save starts, since the one before it may have changed the other side.
+        const stored = useServers.getState().byEndpoint[endpoint.id]?.nodeSizes?.[kind] ?? builtIn;
+        if (reading.ok && reading.value !== stored[side]) {
+            await setDefaultSize(endpoint.id, kind, storedNodeSize(kind, { ...stored, [side]: reading.value }));
+        }
+        if (pending.current[side] === draft) {
+            delete pending.current[side];
+        }
+        // A draft typed meanwhile stays, to be saved when the person leaves its field.
+        setDrafts((before) => {
+            const { [side]: held, ...rest } = before;
+            return held === draft ? rest : before;
+        });
     };
 
     const save = async (side: NodeSide): Promise<void> => {
         const draft = drafts[side];
-        if (draft === undefined || saving.current) {
+        if (draft === undefined || !readNodeSide(draft, side).ok) {
             return;
         }
-        const reading = readNodeSide(draft, side);
-        if (!reading.ok) {
-            return;
-        }
-        const size = { ...current, [side]: reading.value };
-        if (size.w === current.w && size.h === current.h) {
-            forget(side);
+        pending.current[side] = draft;
+        if (saving.current) {
             return;
         }
         saving.current = true;
-        try {
-            await setDefaultSize(endpoint.id, kind, storedNodeSize(kind, size));
-        } finally {
-            saving.current = false;
-            forget(side);
+        for (let next = nextOf(pending.current); next !== undefined; next = nextOf(pending.current)) {
+            await send(next.side, next.draft);
         }
+        saving.current = false;
     };
 
     const leave = (side: NodeSide): void => {
@@ -103,6 +122,7 @@ function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRo
 
     const reset = async (): Promise<void> => {
         setResetting(true);
+        pending.current = {};
         setDrafts({});
         try {
             await setDefaultSize(endpoint.id, kind, null);

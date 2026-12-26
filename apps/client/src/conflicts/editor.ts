@@ -1,4 +1,5 @@
 import type { MergeBlockKind, MergeSpan } from '@adecore/merge';
+import { invertedEffects } from '@codemirror/commands';
 import { EditorState, StateEffect, StateField, type Extension, type Text, type TransactionSpec } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { replacementOf } from '@/conflicts/conflict-model';
@@ -34,7 +35,8 @@ export function spansOf(doc: Text, spans: readonly MergeSpan[]): LiveSpan[] {
 /*
  * Every block's place while the file is edited. CodeMirror maps the positions through each change,
  * so a block keeps its place whatever is typed above it, and a change that lands inside an open
- * conflict settles that conflict: writing the answer by hand is answering it.
+ * conflict settles that conflict: writing the answer by hand is answering it. A span ends where the
+ * line after it starts, so what is typed there belongs to that line, unless there is no such line.
  */
 export const spansField = StateField.define<LiveSpan[]>({
     create: () => [],
@@ -42,10 +44,11 @@ export const spansField = StateField.define<LiveSpan[]>({
         let next = spans;
         if (transaction.docChanged) {
             next = next.map((span) => {
+                const takesEnd = span.from === span.to || span.to === transaction.startState.doc.length;
                 let settled = span.settled;
                 if (!settled && span.kind === 'conflict') {
                     transaction.changes.iterChangedRanges((from, to) => {
-                        if (from >= span.from && to <= span.to) {
+                        if (from >= span.from && to <= span.to && (from < span.to || takesEnd)) {
                             settled = true;
                         }
                     });
@@ -54,7 +57,7 @@ export const spansField = StateField.define<LiveSpan[]>({
                     ...span,
                     settled,
                     from: transaction.changes.mapPos(span.from, -1),
-                    to: transaction.changes.mapPos(span.to, 1)
+                    to: transaction.changes.mapPos(span.to, takesEnd ? 1 : -1)
                 };
             });
         }
@@ -69,6 +72,11 @@ export const spansField = StateField.define<LiveSpan[]>({
         return next;
     }
 });
+
+/* An undo puts every span back as it was before the edit, so a conflict whose answer is undone is open again. */
+const undoneSpans: Extension = invertedEffects.of((transaction) =>
+    transaction.docChanged || transaction.effects.some((effect) => effect.is(settleBlock)) ? [setSpans.of(transaction.startState.field(spansField))] : []
+);
 
 const LINE_CLASS: Record<Exclude<MergeBlockKind, 'stable'>, string> = {
     ours: 'cm-merge-ours',
@@ -101,7 +109,7 @@ const mergeDecorations: Extension = EditorView.decorations.compute([spansField],
 
 /* The merge splits lines on `\n` alone, so a lone `\r` is a character inside a line; an editor that
    breaks on it shifts every span after it and writes the file back changed. */
-export const conflictEditing: Extension = [EditorState.lineSeparator.of('\n'), spansField, mergeDecorations];
+export const conflictEditing: Extension = [EditorState.lineSeparator.of('\n'), spansField, undoneSpans, mergeDecorations];
 
 /* The block the cursor is in, so the panes below the editor follow what a person is reading. */
 export function blockAt(state: EditorState, position: number): number | null {
@@ -113,7 +121,7 @@ export function blockAt(state: EditorState, position: number): number | null {
     return null;
 }
 
-export function spanOf(state: EditorState, block: number): LiveSpan | undefined {
+function spanOf(state: EditorState, block: number): LiveSpan | undefined {
     return state.field(spansField).find((span) => span.block === block);
 }
 

@@ -1,4 +1,4 @@
-import { bothLines, sideLines, wandLines, type MergeSide } from '@adecore/merge';
+import { bothLines, sideLines, wandLines } from '@adecore/merge';
 import { Button, ButtonGroup, CloseButton, ContextMenu, Dialog, EmptyState, FormError, Icon, IconButton, ScrollArea, messageOf } from '@adecore/ui';
 import type { GitConflictFile, GitConflictsResult, GitOperation } from '@ruimte/contracts';
 import clsx from 'clsx';
@@ -27,11 +27,8 @@ import { DiffRowMenuItems } from '@/files/DiffRowMenuItems';
 import { basenameOf } from '@/paths/file-path';
 import { useToasts } from '@/state/toasts';
 import { fireAndForget } from '@/transport-api/transport';
-import { useTransport } from '@/workspace/context';
 import { nextActionId } from '@/worktree-rules/git-actions';
 import { conflictsDialog } from '@/worktrees/dialogs';
-
-type Reading = { cwd: string; answer: GitConflictsResult } | { cwd: string; failure: string };
 
 /* What is being asked of an agent right now, so the header can say it and the button can stop it. */
 interface AiRun {
@@ -42,20 +39,41 @@ interface AiRun {
 }
 
 /*
+ * The window around the conflicts. Each checkout asked for gets a component of its own, so an answer or a write still
+ * out for the one before lands in what that one read and never in the same path here.
+ */
+export function ConflictOverlay() {
+    const request = conflictsDialog.useRequest();
+    // The last one asked for, which stays drawn while the window closes.
+    const [shown, setShown] = useState(request);
+    if (request !== null && request !== shown) {
+        setShown(request);
+    }
+
+    return (
+        <Dialog.Root open={request !== null} onOpenChange={(next) => !next && conflictsDialog.set(null)}>
+            <Dialog.Popup className="flex h-[760px] w-[min(1180px,94vw)] flex-col overflow-hidden p-0">
+                {shown !== null && <Conflicts key={`${shown.cwd}\u0000${shown.path ?? ''}`} cwd={shown.cwd} path={shown.path ?? null} />}
+            </Dialog.Popup>
+        </Dialog.Root>
+    );
+}
+
+/*
  * Resolving what a pull, a merge or a rebase left behind. The merged file is the one editable side,
  * with every conflict marked where it sits; the two versions it came from are under it, a button
  * each. Nothing is written until a file is marked resolved, and the operation itself is only
  * finished or taken back from the row at the bottom. The React Compiler leaves this as written (a try
  * with a finally), so its memos stay by hand.
  */
-export function ConflictOverlay() {
+function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly path: string | null }) {
     const { t } = useTranslation(['conflicts', 'common']);
-    const request = conflictsDialog.useRequest((request) => request);
-    const cwd = request?.cwd ?? null;
-    const transport = useTransport();
     const status = useGitStatus(cwd);
-    const [reading, setReading] = useState<Reading | null>(null);
-    const [activePath, setActivePath] = useState<string | null>(null);
+    /* The last list the machine answered with, which a later read that fails leaves standing. */
+    const [answer, setAnswer] = useState<GitConflictsResult | null>(null);
+    const [listFailure, setListFailure] = useState<string | null>(null);
+    const [unread, setUnread] = useState<{ path: string; failure: string } | null>(null);
+    const [activePath, setActivePath] = useState<string | null>(startPath);
     const [held, setHeld] = useState<{ path: string; file: ConflictFile } | null>(null);
     const [loading, setLoading] = useState(false);
     const [current, setCurrent] = useState<number | null>(null);
@@ -68,9 +86,8 @@ export function ConflictOverlay() {
     const files = useRef(new Map<string, ConflictFile>());
     const drafts = useRef(new Map<string, ConflictDraft>());
     const editor = useRef<EditorHandle | null>(null);
+    const asking = useRef<string | null>(null);
 
-    const answer = reading !== null && reading.cwd === cwd && 'answer' in reading ? reading.answer : null;
-    const failure = reading !== null && reading.cwd === cwd && 'failure' in reading ? reading.failure : null;
     const list: readonly GitConflictFile[] = answer?.files ?? [];
 
     /* The unmerged files as one word, so the list is read again when that changes and not on every keystroke. */
@@ -82,38 +99,32 @@ export function ConflictOverlay() {
     const errorText = useCallback((error: unknown): string => messageOf(error, t('failed')), [t]);
 
     const read = useCallback((): void => {
-        if (cwd === null) {
-            return;
-        }
         perform('git.conflicts', { repository: cwd })
-            .then((next) => setReading({ cwd, answer: next }))
-            .catch((error: unknown) => setReading({ cwd, failure: errorText(error) }));
+            .then((next) => {
+                setAnswer(next);
+                setListFailure(null);
+            })
+            .catch((error: unknown) => setListFailure(errorText(error)));
     }, [cwd, errorText]);
 
-    /* A fresh opening starts on the file it was pointed at, and forgets what was read for the one
-       before it: the checkout may be another machine's. */
-    useEffect(() => {
-        files.current.clear();
-        drafts.current.clear();
-        // The caches are refs, which a render may not touch, and they go together with the state they fed.
-        // oxlint-disable-next-line react/set-state-in-effect
-        setHeld(null);
-        setOpen({});
-        setRun(null);
-        setActivePath(request?.path ?? null);
-    }, [cwd, request?.path]);
+    // Nobody sees what an agent answers once the window is gone.
+    useEffect(
+        () => () => {
+            if (asking.current !== null) {
+                cancelGitRunAction(asking.current);
+                asking.current = null;
+            }
+        },
+        []
+    );
 
-    useEffect(() => {
-        if (cwd !== null) {
-            read();
-        }
-    }, [cwd, signature, read]);
+    useEffect(() => read(), [signature, read]);
 
     // The file in hand, or the first one left once the one before it was resolved.
     const activeFile = activePath !== null && list.some((file) => file.path === activePath) ? activePath : (list[0]?.path ?? null);
 
     useEffect(() => {
-        if (cwd === null || activeFile === null) {
+        if (activeFile === null) {
             // The file in hand comes from the cache or from the request below, and both are answered here.
             // oxlint-disable-next-line react/set-state-in-effect
             setHeld(null);
@@ -137,7 +148,7 @@ export function ConflictOverlay() {
             })
             .catch((error: unknown) => {
                 if (!cancelled) {
-                    setReading({ cwd, failure: errorText(error) });
+                    setUnread({ path: activeFile, failure: errorText(error) });
                 }
             })
             .finally(() => {
@@ -148,9 +159,10 @@ export function ConflictOverlay() {
         return () => {
             cancelled = true;
         };
-    }, [transport, cwd, activeFile, errorText]);
+    }, [cwd, activeFile, errorText]);
 
     const file = held !== null && held.path === activeFile ? held.file : null;
+    const failure = listFailure ?? (file === null && unread !== null && unread.path === activeFile ? unread.failure : null);
     const conflicts = file === null ? [] : conflictIndexes(file);
     const openHere = activeFile === null ? 0 : (open[activeFile] ?? conflicts.length);
     const block = file !== null && current !== null ? (file.blocks[current] ?? null) : null;
@@ -200,9 +212,6 @@ export function ConflictOverlay() {
     /* One file answered by the CLI on the machine. The proposals land as edits a person can undo,
        read and take back, since this is a proposal and not a commit. */
     const askOne = async (target: ConflictFile, actionId: string): Promise<number> => {
-        if (cwd === null) {
-            return 0;
-        }
         const result = await perform('git.proposeResolution', { repository: cwd, path: target.path, run: actionId });
         const usable = usableBlocks(target, result.blocks);
         // Read when the answer lands, not when it was asked for: the file on screen may have changed since.
@@ -220,10 +229,7 @@ export function ConflictOverlay() {
         return usable.length;
     };
 
-    const fileFor = async (path: string): Promise<ConflictFile | null> => {
-        if (cwd === null) {
-            return null;
-        }
+    const fileFor = async (path: string): Promise<ConflictFile> => {
         const known = files.current.get(path);
         if (known !== undefined) {
             return known;
@@ -236,31 +242,43 @@ export function ConflictOverlay() {
 
     const ask = async (paths: readonly string[]): Promise<void> => {
         const actionId = nextActionId();
+        asking.current = actionId;
         setBusy(true);
         let answered = 0;
         try {
             for (const [index, path] of paths.entries()) {
                 setRun({ actionId, done: index, total: paths.length, path });
                 const target = await fileFor(path);
-                if (target === null || target.whole) {
+                if (asking.current !== actionId) {
+                    return;
+                }
+                if (target.whole) {
                     continue;
                 }
                 answered += await askOne(target, actionId);
+                if (asking.current !== actionId) {
+                    return;
+                }
             }
             useToasts.getState().show({ title: answered === 0 ? t('ai.none') : t('ai.done', { count: answered }), kind: 'success' });
         } catch (error: unknown) {
-            showFailure(t('ai.failed'), errorText(error));
+            if (asking.current === actionId) {
+                showFailure(t('ai.failed'), errorText(error));
+            }
         } finally {
+            asking.current = null;
             setRun(null);
             setBusy(false);
         }
     };
 
+    const close = (): void => conflictsDialog.set(null);
     const cache = (): ConflictCache => ({ files: files.current, drafts: drafts.current });
     const readerOf = (repository: string) => (path: string) => perform('git.conflict', { repository, path });
 
-    /* A file read again after a refusal: the editor takes it up only when what it draws changed. */
+    /* A file read again after a refusal: the editor takes it up only when what it draws changed, and a conflict that came back open counts again. */
     const showReread = (): void => {
+        setOpen((previous) => ({ ...previous, ...Object.fromEntries([...drafts.current].map(([path, draft]) => [path, openInDraft(draft).length])) }));
         setHeld((previous) => {
             const fresh = previous === null ? undefined : files.current.get(previous.path);
             return previous === null || fresh === undefined || fresh.blocks === previous.file.blocks ? previous : { path: previous.path, file: fresh };
@@ -269,9 +287,6 @@ export function ConflictOverlay() {
 
     /* One file written as it stands and staged, which is what takes it out of the list. */
     const write = async (path: string): Promise<void> => {
-        if (cwd === null) {
-            return;
-        }
         await writeConflict(cache(), path, {
             resolve: (target, content, hash) => perform('git.resolveConflict', { repository: cwd, path: target, content, take: null, hash }),
             read: readerOf(cwd)
@@ -298,9 +313,6 @@ export function ConflictOverlay() {
 
     /* One side of a file nobody merges line by line, or the file itself taken out. */
     const take = async (path: string, side: 'ours' | 'theirs' | 'delete'): Promise<void> => {
-        if (cwd === null) {
-            return;
-        }
         setBusy(true);
         try {
             await perform('git.resolveConflict', { repository: cwd, path, content: null, take: side, hash: files.current.get(path)?.hash ?? null });
@@ -320,9 +332,6 @@ export function ConflictOverlay() {
     };
 
     const finish = async (action: 'continue' | 'abort', operation: GitOperation): Promise<void> => {
-        if (cwd === null) {
-            return;
-        }
         setBusy(true);
         try {
             const result = await perform('git.operation', { repository: cwd, step: action, run: nextActionId() });
@@ -331,13 +340,13 @@ export function ConflictOverlay() {
             const title =
                 action === 'abort' ? t('finish.aborted', { operation }) : left > 0 ? t('finish.more', { count: left }) : t('finish.done', { operation });
             useToasts.getState().show({ title, kind: 'success' });
-            if (left === 0) {
-                conflictsDialog.set(null);
-            } else {
+            if (left > 0) {
                 files.current.clear();
                 drafts.current.clear();
                 setActivePath(null);
                 read();
+            } else if (conflictsDialog.get()?.cwd === cwd) {
+                close();
             }
         } catch (error: unknown) {
             showFailure(t('finish.failed'), errorText(error));
@@ -346,7 +355,6 @@ export function ConflictOverlay() {
         }
     };
 
-    const close = (): void => conflictsDialog.set(null);
     const operation = answer?.operation ?? status?.operation ?? null;
     const left = list.length;
     const textFiles = list.filter((entry) => entry.kind === 'text').map((entry) => entry.path);
@@ -354,137 +362,146 @@ export function ConflictOverlay() {
     const ready = list.filter((entry) => open[entry.path] === 0).map((entry) => entry.path);
 
     return (
-        <Dialog.Root open={request !== null} onOpenChange={(next) => !next && close()}>
-            <Dialog.Popup
-                className="flex h-[760px] w-[min(1180px,94vw)] flex-col overflow-hidden p-0"
-                onKeyDown={(event) => {
-                    if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-                        event.preventDefault();
-                        go(event.key === 'ArrowDown' ? 1 : -1);
-                    }
-                }}
-            >
-                <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-                    <Dialog.Title>{operation === null ? t('title.plain') : t(`title.${operation}`)}</Dialog.Title>
-                    {answer !== null && <span className="truncate text-xs text-text-muted">{t('sides', { ours: answer.ours, theirs: answer.theirs })}</span>}
-                    <span className="grow" />
-                    {run !== null && (
-                        <span className="flex items-center gap-2 text-xs text-text-muted">
-                            <Icon icon={LoaderCircle} size={12} className="animate-spin" />
-                            {t('ai.working', { path: basenameOf(run.path), done: run.done + 1, total: run.total })}
-                            <Button size="xs" onClick={() => cancelGitRunAction(run.actionId)}>
-                                {t('common:action.cancel')}
-                            </Button>
-                        </span>
+        // Takes the focus of a click beside a control, so its own keys still reach it.
+        <div
+            tabIndex={-1}
+            className="flex min-h-0 grow flex-col outline-none"
+            onKeyDown={(event) => {
+                if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                    event.preventDefault();
+                    go(event.key === 'ArrowDown' ? 1 : -1);
+                }
+            }}
+        >
+            <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+                <Dialog.Title>{operation === null ? t('title.plain') : t(`title.${operation}`)}</Dialog.Title>
+                {answer !== null && <span className="truncate text-xs text-text-muted">{t('sides', { ours: answer.ours, theirs: answer.theirs })}</span>}
+                <span className="grow" />
+                {run !== null && (
+                    <span className="flex items-center gap-2 text-xs text-text-muted">
+                        <Icon icon={LoaderCircle} size={12} className="animate-spin" />
+                        {t('ai.working', { path: basenameOf(run.path), done: run.done + 1, total: run.total })}
+                        <Button size="xs" onClick={() => cancelGitRunAction(run.actionId)}>
+                            {t('common:action.cancel')}
+                        </Button>
+                    </span>
+                )}
+                <ButtonGroup render={<span />}>
+                    <IconButton icon={ChevronUp} size="sm" label={t('nav.previous')} disabled={conflicts.length === 0} onClick={() => go(-1)} />
+                    <IconButton icon={ChevronDown} size="sm" label={t('nav.next')} disabled={conflicts.length === 0} onClick={() => go(1)} />
+                </ButtonGroup>
+                <IconButton
+                    icon={Wand2}
+                    size="sm"
+                    label={wandable === 0 ? t('wand.nothing') : t('wand.tip', { count: wandable })}
+                    disabled={wandable === 0 || busy}
+                    onClick={wand}
+                />
+                <IconButton
+                    icon={Sparkles}
+                    size="sm"
+                    label={t('ai.file')}
+                    disabled={busy || file === null || file.whole}
+                    onClick={() => void ask(activeFile === null ? [] : [activeFile])}
+                />
+                <Button size="sm" disabled={busy || textFiles.length === 0} onClick={() => void ask(textFiles)}>
+                    {t('ai.all', { count: textFiles.length })}
+                </Button>
+                <CloseButton label={t('common:action.close')} onClick={close} />
+            </header>
+
+            <div className="flex min-h-0 grow">
+                <FileList cwd={cwd} list={list} known={answer !== null} open={open} activeFile={activeFile} busy={busy} onPick={setActivePath} />
+
+                <div className="flex min-w-0 grow flex-col">
+                    {failure !== null && <FormError className="border-b border-border px-3 py-2">{failure}</FormError>}
+                    {answer === null ? (
+                        failure === null && (
+                            <EmptyState className="grow" busy>
+                                {t('list.loading')}
+                            </EmptyState>
+                        )
+                    ) : list.length === 0 ? (
+                        <EmptyState className="grow" icon={Check} title={t('empty.title')}>
+                            {operation === null ? t('empty.plain') : t(`empty.${operation}`)}
+                        </EmptyState>
+                    ) : file === null ? (
+                        <EmptyState className="grow" busy={loading}>
+                            {loading ? t('loading') : t('list.pick')}
+                        </EmptyState>
+                    ) : file.whole ? (
+                        <WholeFile
+                            file={file}
+                            ours={answer?.ours ?? ''}
+                            theirs={answer?.theirs ?? ''}
+                            busy={busy}
+                            onTake={(side) => void take(file.path, side)}
+                        />
+                    ) : (
+                        <>
+                            <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
+                                <span className="truncate text-xs text-text-muted">{file.path}</span>
+                                <span className="grow" />
+                                <span className="text-xs text-text-faint tabular-nums">{t('counter', { open: openHere, total: conflicts.length })}</span>
+                            </div>
+                            <ConflictEditor file={file} held={() => drafts.current.get(file.path) ?? null} onChange={onDraft} onReady={onReady} />
+                            <div className="h-52 shrink-0 border-t border-border">
+                                <ConflictSides
+                                    block={block}
+                                    ours={answer?.ours ?? ''}
+                                    theirs={answer?.theirs ?? ''}
+                                    settled={settled}
+                                    onTake={(side) => current !== null && block !== null && apply(current, sideLines(block, side))}
+                                    onBoth={(first) => current !== null && block !== null && apply(current, bothLines(block, first))}
+                                />
+                            </div>
+                        </>
                     )}
-                    <ButtonGroup render={<span />}>
-                        <IconButton icon={ChevronUp} size="sm" label={t('nav.previous')} disabled={conflicts.length === 0} onClick={() => go(-1)} />
-                        <IconButton icon={ChevronDown} size="sm" label={t('nav.next')} disabled={conflicts.length === 0} onClick={() => go(1)} />
-                    </ButtonGroup>
-                    <IconButton
-                        icon={Wand2}
-                        size="sm"
-                        label={wandable === 0 ? t('wand.nothing') : t('wand.tip', { count: wandable })}
-                        disabled={wandable === 0 || busy}
-                        onClick={wand}
-                    />
-                    <IconButton
-                        icon={Sparkles}
-                        size="sm"
-                        label={t('ai.file')}
-                        disabled={busy || file === null || file.whole}
-                        onClick={() => void ask(activeFile === null ? [] : [activeFile])}
-                    />
-                    <Button size="sm" disabled={busy || textFiles.length === 0} onClick={() => void ask(textFiles)}>
-                        {t('ai.all', { count: textFiles.length })}
-                    </Button>
-                    <CloseButton label={t('common:action.close')} onClick={close} />
-                </header>
-
-                <div className="flex min-h-0 grow">
-                    <FileList cwd={cwd} list={list} open={open} activeFile={activeFile} busy={busy} onPick={setActivePath} />
-
-                    <div className="flex min-w-0 grow flex-col">
-                        {failure !== null && <FormError className="border-b border-border px-3 py-2">{failure}</FormError>}
-                        {list.length === 0 ? (
-                            <EmptyState className="grow" icon={Check} title={t('empty.title')}>
-                                {operation === null ? t('empty.plain') : t(`empty.${operation}`)}
-                            </EmptyState>
-                        ) : file === null ? (
-                            <EmptyState className="grow" busy={loading}>
-                                {loading ? t('loading') : t('list.pick')}
-                            </EmptyState>
-                        ) : file.whole ? (
-                            <WholeFile
-                                file={file}
-                                ours={answer?.ours ?? ''}
-                                theirs={answer?.theirs ?? ''}
-                                busy={busy}
-                                onTake={(side) => void take(file.path, side)}
-                            />
-                        ) : (
-                            <>
-                                <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
-                                    <span className="truncate text-xs text-text-muted">{file.path}</span>
-                                    <span className="grow" />
-                                    <span className="text-xs text-text-faint tabular-nums">{t('counter', { open: openHere, total: conflicts.length })}</span>
-                                </div>
-                                <ConflictEditor file={file} held={() => drafts.current.get(file.path) ?? null} onChange={onDraft} onReady={onReady} />
-                                <div className="h-52 shrink-0 border-t border-border">
-                                    <ConflictSides
-                                        block={block}
-                                        ours={answer?.ours ?? ''}
-                                        theirs={answer?.theirs ?? ''}
-                                        settled={settled}
-                                        onTake={(side: MergeSide) => current !== null && block !== null && apply(current, sideLines(block, side))}
-                                        onBoth={(first: MergeSide) => current !== null && block !== null && apply(current, bothLines(block, first))}
-                                    />
-                                </div>
-                            </>
-                        )}
-                    </div>
                 </div>
+            </div>
 
-                <footer className="flex h-12 shrink-0 items-center gap-2 border-t border-border px-3">
-                    <span className="text-xs text-text-muted">{left === 0 ? t('footer.done') : t('footer.left', { count: left })}</span>
-                    <span className="grow" />
-                    {operation !== null && (
-                        <Button variant="ghost" disabled={busy} onClick={() => void finish('abort', operation)}>
-                            <Icon icon={Ban} size={14} />
-                            {t(`footer.abort.${operation}`)}
-                        </Button>
-                    )}
-                    {ready.length > 1 && (
-                        <Button variant="secondary" disabled={busy} onClick={() => void save(ready)}>
-                            {t('footer.resolveAll', { count: ready.length })}
-                        </Button>
-                    )}
-                    {file !== null && !file.whole && (
-                        <Button variant="secondary" disabled={busy || openHere > 0} onClick={() => void save([file.path])}>
-                            {t('footer.resolve')}
-                        </Button>
-                    )}
-                    {operation !== null && (
-                        <Button variant="primary" disabled={busy || left > 0} onClick={() => void finish('continue', operation)}>
-                            {t(`footer.continue.${operation}`)}
-                        </Button>
-                    )}
-                </footer>
-            </Dialog.Popup>
-        </Dialog.Root>
+            <footer className="flex h-12 shrink-0 items-center gap-2 border-t border-border px-3">
+                <span className="text-xs text-text-muted">{answer !== null && (left === 0 ? t('footer.done') : t('footer.left', { count: left }))}</span>
+                <span className="grow" />
+                {operation !== null && (
+                    <Button variant="ghost" disabled={busy} onClick={() => void finish('abort', operation)}>
+                        <Icon icon={Ban} size={14} />
+                        {t(`footer.abort.${operation}`)}
+                    </Button>
+                )}
+                {ready.length > 1 && (
+                    <Button variant="secondary" disabled={busy} onClick={() => void save(ready)}>
+                        {t('footer.resolveAll', { count: ready.length })}
+                    </Button>
+                )}
+                {file !== null && !file.whole && (
+                    <Button variant="secondary" disabled={busy || openHere > 0} onClick={() => void save([file.path])}>
+                        {t('footer.resolve')}
+                    </Button>
+                )}
+                {operation !== null && (
+                    <Button variant="primary" disabled={busy || answer === null || left > 0} onClick={() => void finish('continue', operation)}>
+                        {t(`footer.continue.${operation}`)}
+                    </Button>
+                )}
+            </footer>
+        </div>
     );
 }
 
 function FileList({
     cwd,
     list,
+    known,
     open,
     activeFile,
     busy,
     onPick
 }: {
-    readonly cwd: string | null;
+    readonly cwd: string;
     readonly list: readonly GitConflictFile[];
+    /* Whether the machine answered yet, so an empty list says there is nothing only when that is so. */
+    readonly known: boolean;
     readonly open: Readonly<Record<string, number>>;
     readonly activeFile: string | null;
     readonly busy: boolean;
@@ -500,7 +517,7 @@ function FileList({
                 className="flex w-64 shrink-0 flex-col border-r border-border"
                 onContextMenu={(event) => {
                     const path = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-conflict-path]')?.dataset.conflictPath ?? null;
-                    if (path === null || cwd === null) {
+                    if (path === null) {
                         event.preventBaseUIHandler();
                         return;
                     }
@@ -508,7 +525,7 @@ function FileList({
                 }}
             >
                 <ScrollArea className="grow" viewportClassName="py-1">
-                    {list.length === 0 && <EmptyState>{t('list.none')}</EmptyState>}
+                    {known && list.length === 0 && <EmptyState>{t('list.none')}</EmptyState>}
                     {list.map((entry) => {
                         const remaining = open[entry.path];
                         return (
@@ -538,7 +555,7 @@ function FileList({
                 </ScrollArea>
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
-                {cwd !== null && menuPath !== null && <DiffRowMenuItems cwd={cwd} path={menuPath} gone={false} onOpenChanges={() => onPick(menuPath)} />}
+                {menuPath !== null && <DiffRowMenuItems cwd={cwd} path={menuPath} gone={false} onOpenChanges={() => onPick(menuPath)} />}
             </ContextMenu.Popup>
         </ContextMenu.Root>
     );

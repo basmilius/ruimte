@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { readFontStacks } from '@/canvas-model/drawing-palette';
+import type { Camera } from '@/canvas-model/math';
 import { isWritten, useDrawing, useDrawingStore } from '@/state/drawing';
 import { HANDLE_HIT_SIZE } from './handle-hit';
 
@@ -22,12 +23,6 @@ const CURSOR: Record<string, string> = {
     sw: 'nesw-resize',
     w: 'ew-resize'
 };
-
-interface Camera {
-    x: number;
-    y: number;
-    zoom: number;
-}
 
 function toScreen(camera: Camera, x: number, y: number): { left: number; top: number } {
     return {
@@ -111,6 +106,7 @@ const EDITOR_MIN_WIDTH = 40;
 function TextEditor({ element, camera }: { element: WrittenElement; camera: Camera }) {
     const drawingStore = useDrawingStore();
     const ref = useRef<HTMLTextAreaElement>(null);
+    const [height] = useState(element.h);
     const [box, setBox] = useState(() => fitTextBox(element));
     const note = element.kind === 'note';
     const frame = writingFrameOf(element);
@@ -123,18 +119,24 @@ function TextEditor({ element, camera }: { element: WrittenElement; camera: Came
     const commit = (): void => {
         const value = ref.current?.value ?? '';
         const state = drawingStore.getState();
-        if (value !== element.text) {
-            state.updateText(element.id, value);
-            if (note || value.trim() !== '') {
-                // The box follows the glyphs, so a hit test and a selection frame the text itself.
-                state.updateElement(element.id, fitTextBox(element, value), false);
-            }
+
+        if (note && element.h !== height) {
+            // What grew while typing is in no history step, so the step below has to start from the sheet as it was.
+            state.updateElement(element.id, { h: height }, false);
         }
+
+        state.updateText(element.id, value);
+
+        if (value !== element.text && (note || value.trim() !== '')) {
+            // The box follows the glyphs, so a hit test and a selection frame the text itself.
+            state.updateElement(element.id, fitTextBox({ ...element, h: height }, value), false);
+        }
+
         state.setEditingText(null);
     };
 
     const grow = (value: string): void => {
-        const fitted = fitTextBox(element, value);
+        const fitted = fitTextBox({ ...element, h: height }, value);
         setBox(fitted);
         if (note && fitted.h !== element.h) {
             drawingStore.getState().updateElement(element.id, fitted, false);
@@ -165,7 +167,7 @@ function TextEditor({ element, camera }: { element: WrittenElement; camera: Came
             // The letters are tools out here; inside the editor they are letters.
             onKeyDown={(e) => {
                 e.stopPropagation();
-                if (e.key === 'Escape') {
+                if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     commit();
                 }

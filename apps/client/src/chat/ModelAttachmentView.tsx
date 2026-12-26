@@ -17,9 +17,9 @@ const NO_WEBGL: Phase = { kind: 'no-webgl' };
 // A frame this far below the thread's edge starts loading, so a model scrolled into view is mostly there.
 const LOAD_AHEAD = '300px';
 
-/* Whether the element came near the screen once; a page without an observer counts it as there at once. */
+/* Whether the element came near the screen once. */
 function useSeenOnce(ref: React.RefObject<HTMLElement | null>): boolean {
-    const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+    const [seen, setSeen] = useState(false);
 
     useEffect(() => {
         const element = ref.current;

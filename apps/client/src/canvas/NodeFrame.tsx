@@ -1,8 +1,7 @@
 import { useSubagentTrail } from '@adecore/agents-react/chat';
 import { SubagentTitleCrumb } from '@adecore/agents-react/chat/ui';
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { ButtonGroup, ErrorBoundary, Pill, messageOf, Tooltip, FileIcon, Icon, IconButton, Input, ContextMenu, tintStyle } from '@adecore/ui';
-import { MAX_TITLE_LENGTH } from '@ruimte/actions';
+import { ButtonGroup, ErrorBoundary, Pill, messageOf, Tooltip, FileIcon, Icon, IconButton, ContextMenu, tintStyle } from '@adecore/ui';
 import { notePaperOf, type CanvasNodeKind, type ProjectNode } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, CirclePower, CircleX, Crosshair, GitBranch, Hand, Shrink, X, type LucideIcon } from 'lucide-react';
@@ -16,7 +15,7 @@ import { WorkingMark } from '@/attention/WorkingMark';
 import { useBrowserDisplayTitle } from '@/browser/title';
 import { accentColor, accentHeaderStyle, accentShades, notePaperClass, notePaperFill } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
-import { useHeldWhileVisible, useNodeInViewport, useRenderZoom } from '@/canvas/culling';
+import { useHeldWhileVisible, useRenderZoom } from '@/canvas/culling';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { useGhostLanding } from '@/canvas/ghost-landing';
 import { NodeMenuPopup } from '@/canvas/NodeMenu';
@@ -50,6 +49,7 @@ import { useEndpointId } from '@/state/current-endpoint';
 import { useCellHasFocus } from '@/state/document';
 import { useEndpointIdOfMachine } from '@/state/endpoints';
 import { useEndpointOfNode } from '@/state/keys';
+import { useNodeInViewport } from '@/state/node-in-view';
 import { useProject } from '@/state/project';
 import { selectedIds } from '@/state/selection';
 import { useChildTask } from '@/state/tasks';
@@ -60,6 +60,7 @@ import { Favicon } from '@/surface/Favicon';
 import { resetTitle } from '@/surface/nodes/node-host';
 import { fixedSlot, FileToolbarSlotProvider } from '@/surface/panels/file-toolbar-slot';
 import { useUnsavedStoredPath } from '@/surface/panels/use-unsaved';
+import { RenameInput } from '@/surface/RenameInput';
 import { SnoozeMenuItems } from '@/surface/Snooze';
 import { StatusDot } from '@/surface/StatusDot';
 import { showsTaskMark } from '@/tasks/task-mark';
@@ -187,42 +188,20 @@ function Title({ id, title, editing, muted, onDone }: { id: string; title: strin
 
 function TitleField({ id, title, onDone }: { id: string; title: string; onDone: () => void }) {
     const canvasStore = useCanvasStore();
-    // An automatic title may arrive while the field is open, and the field goes on showing this one.
-    const [opened] = useState(title);
 
     return (
-        <Input
-            autoFocus
-            defaultValue={opened}
-            maxLength={MAX_TITLE_LENGTH}
-            size="sm"
-            className="min-w-0 grow font-medium"
+        <RenameInput
+            value={title}
+            className="font-medium"
             onPointerDown={(e) => e.stopPropagation()}
-            onFocus={(e) => e.currentTarget.select()}
-            onBlur={(e) => {
-                const next = e.currentTarget.value.trim();
-                // Sending the old name would pin it against automatic titles. An empty field is not a name: it hands the node back to whatever named it before.
-                if (next !== opened.trim()) {
-                    if (next) {
-                        renameNodeAction(canvasStore.getState().viewId, id, next);
-                    } else {
-                        resetTitle(id);
-                    }
+            onDone={(next) => {
+                if (next) {
+                    renameNodeAction(canvasStore.getState().viewId, id, next);
+                } else if (next === null) {
+                    // An empty field is not a name: it hands the node back to whatever named it before.
+                    resetTitle(id);
                 }
                 onDone();
-            }}
-            onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.nativeEvent.isComposing) {
-                    return;
-                }
-                if (e.key === 'Enter') {
-                    e.currentTarget.blur();
-                }
-                if (e.key === 'Escape') {
-                    e.currentTarget.value = opened;
-                    e.currentTarget.blur();
-                }
             }}
         />
     );
@@ -607,7 +586,6 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                             // isolate: a body's own z-indexes, like a chat's composer at z-10, stay under the size readout.
                             'relative isolate min-h-0 contain-[layout_style_paint]',
                             folded ? 'shrink-0' : 'grow',
-                            // A thread reads at the node's own 14px, over the 22px a chat gives its prose.
                             kind?.bodyClass
                         )}
                         /* Folded, the body keeps the height it had under the header, where the frame cuts it off:

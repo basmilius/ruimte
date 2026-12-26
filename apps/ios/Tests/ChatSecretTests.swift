@@ -1,5 +1,4 @@
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -107,7 +106,7 @@ final class ChatSecretTests: XCTestCase {
     }
 
     func testTheStoreKeepsOnlyTheCardsItCanReadForTheirChat() throws {
-        let store = ProposalStore(client: SecretMachine())
+        let store = ProposalStore(client: ScriptedMachine())
         store.setSecrets(
             SecretRequests(
                 requests: .array([
@@ -120,8 +119,7 @@ final class ChatSecretTests: XCTestCase {
     }
 
     func testASavedCardIsHidden() async throws {
-        let machine = SecretMachine()
-        machine.reply = .object(["accepted": .bool(true)])
+        let machine = ScriptedMachine([.secretSave: { _ in .object(["accepted": .bool(true)]) }])
         let card = try request("s1").decoded(as: SecretRequest.self)
         let answers = ChatSecretAnswers()
         answers.update([card])
@@ -129,13 +127,13 @@ final class ChatSecretTests: XCTestCase {
         let saved = await answers.save(card, values: [SecretRequest.singleFieldName: "sk_test_1"], client: machine)
 
         XCTAssertTrue(saved)
-        XCTAssertEqual(machine.sent.map(\.0), [.secretSave])
+        XCTAssertEqual(machine.requests, [.secretSave])
         XCTAssertTrue(answers.cards.isEmpty)
     }
 
     func testACardThatWasGoneSaysSo() async throws {
-        let machine = SecretMachine()
-        machine.reply = .object(["accepted": .bool(false)])
+        let refused = JSONValue.object(["accepted": .bool(false)])
+        let machine = ScriptedMachine([.secretSave: { _ in refused }, .secretDecline: { _ in refused }])
         let card = try request("s1").decoded(as: SecretRequest.self)
         let answers = ChatSecretAnswers()
         answers.update([card])
@@ -145,8 +143,8 @@ final class ChatSecretTests: XCTestCase {
         XCTAssertEqual(answers.errors["s1"], "Already answered or expired")
 
         await answers.decline(card, client: machine)
-        XCTAssertEqual(machine.sent.last?.0, .secretDecline)
-        XCTAssertEqual(machine.sent.last?.1, .object(["requestId": .string("s1")]))
+        XCTAssertEqual(machine.sent.last?.type, .secretDecline)
+        XCTAssertEqual(machine.sent.last?.payload, .object(["requestId": .string("s1")]))
         XCTAssertEqual(answers.cards, [card])
     }
 
@@ -173,21 +171,5 @@ final class ChatSecretTests: XCTestCase {
                 "Stripe key · Saved", "Stripe key · Declined", "Stripe key · Not answered in time",
                 "Stripe key · No longer needed",
             ])
-    }
-}
-
-@MainActor private final class SecretMachine: MachineRequesting, MachineFeatures {
-    var reply: JSONValue = .object([:])
-    private(set) var sent: [(WireRequest, JSONValue)] = []
-
-    func answers(_ type: WireRequest) -> Bool { true }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        sent.append((type, payload))
-        return reply
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        {}
     }
 }

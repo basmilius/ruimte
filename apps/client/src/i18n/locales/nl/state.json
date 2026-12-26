@@ -25,6 +25,9 @@
         "downloading": "Downloaden",
         "ready": "Klaar om te installeren"
     },
+    "releaseNotes": {
+        "missing": "De notities bij versie {{version}} zijn er nog niet"
+    },
     "taskEdge": {
         "open": "taak",
         "done": "klaar",

@@ -59,19 +59,18 @@ export function CanvasChapter({ step }: { readonly step: number }) {
                             shown={step >= 1}
                             text="The form resets its state before the request resolves, so a failed submit clears the email. I'll keep the values until the server answers."
                         />
-                        {step >= 2 && (
-                            <div>
-                                <Reveal shown={step >= 2}>
-                                    <ToolRow tool="read" label="Read" detail="src/SignupForm.tsx" />
-                                </Reveal>
-                                <Reveal shown={step >= 2} delay={0.4}>
-                                    <ToolRow tool="edit" label="Edit" detail="src/SignupForm.tsx" live={step === 2} />
-                                </Reveal>
-                                <Reveal shown={step >= 6}>
-                                    <ToolRow tool="bash" label="Ran" detail='git commit -m "fix: keep signup values"' />
-                                </Reveal>
-                            </div>
-                        )}
+                        {/* Mounted before its rows, since a row that mounts already shown skips its entrance; hidden while empty, so it adds no gap. */}
+                        <div className="empty:hidden">
+                            <Reveal shown={step >= 2}>
+                                <ToolRow tool="read" label="Read" detail="src/SignupForm.tsx" />
+                            </Reveal>
+                            <Reveal shown={step >= 2} delay={0.4}>
+                                <ToolRow tool="edit" label="Edit" detail="src/SignupForm.tsx" live={step === 2} />
+                            </Reveal>
+                            <Reveal shown={step >= 6}>
+                                <ToolRow tool="bash" label="Ran" detail='git commit -m "fix: keep signup values"' />
+                            </Reveal>
+                        </div>
                         <Reveal shown={step >= 6} delay={0.5} className="text-[14px] leading-[21px] text-text">
                             <Typed shown={step >= 6} words speed={22} text="Committed. The email now survives a failed submit." />
                         </Reveal>
@@ -90,7 +89,7 @@ export function CanvasChapter({ step }: { readonly step: number }) {
             </CanvasNode>
 
             <PromptDrawer shown={waiting} width={540} inset="px-4">
-                <PromptStack title="Fix signup" status="needs-you" meta="Claude · chat · 12:05">
+                <PromptStack title="Fix signup" meta="Claude · chat · 12:05">
                     <ApprovalCard cwd="~/acme-web" command='git commit -m "fix: keep signup values"' pressed={step === 5} />
                 </PromptStack>
             </PromptDrawer>

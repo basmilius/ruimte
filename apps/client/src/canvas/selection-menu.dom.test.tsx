@@ -9,9 +9,10 @@ import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
 import { provideViewHomes } from '@/state/view-homes';
 import { windowWorkspace } from '@/workspace/window';
-import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
+import { frameOf, menuItem, openCanvasPage, openContextMenu, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, openSubmenu, pressKey, until } from '../../testing/dom';
+import { buttonWithText, dialog, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 
@@ -52,8 +53,10 @@ async function select(ids: string[]): Promise<void> {
     await act(async () => mainCanvas().select(ids));
 }
 
-function frameOf(id: string): HTMLElement {
-    return canvas.page.host.querySelector(`[data-node-id="${id}"]`)!;
+async function moveTo(nodeId: string, target: string, submenu = 'Move to'): Promise<void> {
+    await openContextMenu(frameOf(canvas, nodeId));
+    await openSubmenu(submenu);
+    await clickOn(menuItem(target));
 }
 
 function viewOf(id: string): ProjectView | undefined {
@@ -66,23 +69,11 @@ function idsOn(viewId: string): string[] {
 }
 
 function savedIdsOn(viewId: string): string[] {
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === viewId);
-    return view?.kind === 'canvas' ? (view.nodes ?? []).map((node) => node.id) : [];
+    return savedNodes(machine, viewId).map((node) => node.id);
 }
 
 function toast(title: string) {
     return useToasts.getState().toasts.find((each) => each.title === title);
-}
-
-function button(text: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((each) => each.textContent?.trim() === text) ?? null;
-}
-
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
 }
 
 async function undoKey(): Promise<void> {
@@ -107,7 +98,7 @@ beforeEach(() => {
 
 afterEach(async () => {
     await canvas.close();
-    moveToDialog.close();
+    moveToDialog.set(null);
     useToasts.setState({ toasts: [] });
 });
 
@@ -115,14 +106,14 @@ describe('Move to in the menus of a canvas', () => {
     test('a right-click on a selected node offers the whole selection, with its count', async () => {
         await open();
         await select(['a', 'b', 'chat']);
-        await openContextMenu(frameOf('b'));
+        await openContextMenu(frameOf(canvas, 'b'));
         expect(menuItem('Move 3 items to')).not.toBeNull();
     });
 
     test('a right-click on a node outside the selection offers that node alone', async () => {
         await open();
         await select(['a', 'b']);
-        await openContextMenu(frameOf('c'));
+        await openContextMenu(frameOf(canvas, 'c'));
         expect(menuItem('Move to')).not.toBeNull();
         expect(menuItem('items to')).toBeNull();
     });
@@ -142,7 +133,7 @@ describe('Move to in the menus of a canvas', () => {
     test('lists New canvas first, then the other canvases without the source and without hidden ones', async () => {
         await open();
         await select(['a', 'b']);
-        await openContextMenu(frameOf('a'));
+        await openContextMenu(frameOf(canvas, 'a'));
         await openSubmenu('Move 2 items to');
         const menus = document.querySelectorAll('[role="menu"]');
         const rows = [...menus[menus.length - 1]!.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent?.trim());
@@ -154,9 +145,7 @@ describe('a new canvas for a move', () => {
     test('asks for a name, starting from the title of a group picked alone; Escape makes nothing', async () => {
         await open();
         await select(['group']);
-        await openContextMenu(frameOf('group'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('New canvas…'));
+        await moveTo('group', 'New canvas…');
         await until(() => dialog() !== null);
         const field = dialog()!.querySelector('input')!;
         expect(field.value).toBe('Release');
@@ -168,20 +157,13 @@ describe('a new canvas for a move', () => {
         expect(machine.requests('project.save')).toHaveLength(0);
     });
 
-    // Waits on the canvas.moveToView handler (TC-4).
     test('Enter moves the pick to a canvas made in the same save', async () => {
         await open();
         await select(['a', 'b']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move 2 items to');
-        await clickOn(menuItem('New canvas…'));
+        await moveTo('a', 'New canvas…', 'Move 2 items to');
         await until(() => dialog() !== null);
         const field = dialog()!.querySelector('input')!;
-        await act(async () => {
-            const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-            setter.call(field, 'Split');
-            field.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(field, 'Split');
         await pressKey(field, 'Enter');
         await until(() => dialog() === null);
         const made = useDocument.getState().views.find((view) => view.name === 'Split');
@@ -195,9 +177,7 @@ describe('a new canvas for a move', () => {
     test('Enter shows a line drawn while the name was typed, and moves only once that was read', async () => {
         await open();
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('New canvas…'));
+        await moveTo('a', 'New canvas…');
         await until(() => dialog() !== null);
         expect(dialog()!.textContent).not.toContain('no longer reads');
         await act(async () => mainCanvas().addEdge('a', 'chat'));
@@ -219,23 +199,18 @@ describe('a design that moves between a private and a shared canvas', () => {
         await open([{ ...MAIN, nodes: [...MAIN.nodes, design] }, OTHER]);
         await act(async () => useDocument.getState().setShared('other', true));
         await select(['d']);
-        await openContextMenu(frameOf('d'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('d', 'Other');
         await until(() => dialog() !== null);
         expect(dialog()!.textContent).toContain('The canvas is shared');
         expect(dialog()!.textContent).toContain('The folder of the design "Pricing" moves from .ruimte/private/designs/pricing to .ruimte/designs/pricing.');
     });
 });
 
-// Everything below waits on the canvas.moveToView handler (TC-3, TC-4).
 describe('moving to a canvas the project has', () => {
     test('saves the pick on the target in one change, ending no session, and stays on the source', async () => {
         await open();
         await select(['a', 'chat']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move 2 items to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other', 'Move 2 items to');
         await until(() => toast('Moved 2 items to "Other"') !== undefined);
 
         expect(useDocument.getState().activeViewId).toBe('main');
@@ -251,13 +226,11 @@ describe('moving to a canvas the project has', () => {
     test('asks before a line to what stays is dropped, and Cancel changes nothing', async () => {
         await open([{ ...MAIN, edges: [LINE_TO_CHAT] }, OTHER]);
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => dialog() !== null);
         expect(dialog()!.textContent).toContain('the agent no longer reads the node at the other end');
 
-        await clickOn(button('Cancel'));
+        await clickOn(buttonWithText('Cancel'));
         await until(() => dialog() === null);
         expect(idsOn('main')).toContain('a');
         expect(idsOn('other')).toEqual(['o']);
@@ -266,15 +239,13 @@ describe('moving to a canvas the project has', () => {
     test('Undo in the toast puts everything back, the line included', async () => {
         await open([{ ...MAIN, edges: [LINE_TO_CHAT] }, OTHER]);
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => dialog() !== null);
-        await clickOn(button('Move'));
+        await clickOn(buttonWithText('Move'));
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         expect(idsOn('other')).toContain('a');
 
-        await clickOn(button('Undo'));
+        await clickOn(buttonWithText('Undo'));
         await until(() => idsOn('main').includes('a'));
         expect(idsOn('other')).toEqual(['o']);
         const main = viewOf('main');
@@ -284,12 +255,10 @@ describe('moving to a canvas the project has', () => {
     test('Open canvas shows the target with what moved selected', async () => {
         await open();
         await select(['a', 'b']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move 2 items to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other', 'Move 2 items to');
         await until(() => toast('Moved 2 items to "Other"') !== undefined);
 
-        await clickOn(button('Open canvas'));
+        await clickOn(buttonWithText('Open canvas'));
         await until(() => useDocument.getState().activeViewId === 'other');
         await until(() => defaultCanvases.peek('other')?.getState().selection.length === 2);
         expect(defaultCanvases.peek('other')!.getState().selection).toEqual(['a', 'b']);
@@ -298,15 +267,13 @@ describe('moving to a canvas the project has', () => {
     test('Open canvas for a canvas another window has only brings that window to the front', async () => {
         await open();
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         const reached: string[] = [];
         provideViewHomes({ elsewhere: (viewId) => viewId === 'other', reach: (viewId) => reached.push(viewId) });
         const waits = spyOn(defaultCanvases, 'subscribeShape');
         try {
-            await clickOn(button('Open canvas'));
+            await clickOn(buttonWithText('Open canvas'));
             expect(reached).toEqual(['other']);
             expect(waits).not.toHaveBeenCalled();
             expect(useDocument.getState().activeViewId).toBe('main');
@@ -322,9 +289,7 @@ describe('moving to a canvas the project has', () => {
             throw new Error('The project file is invalid');
         });
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Could not move to "Other"') !== undefined);
         expect(idsOn('main')).toContain('a');
         expect(idsOn('other')).toEqual(['o']);
@@ -335,9 +300,7 @@ describe('the undo key after a move', () => {
     test('takes the move back as one step of the canvas, and its toast goes with it', async () => {
         await open();
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
 
         await undoKey();
@@ -352,9 +315,7 @@ describe('the undo key after a move', () => {
     test('still takes the move back once its toast is gone, and the redo key makes it again', async () => {
         await open();
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         await act(async () => useToasts.setState({ toasts: [] }));
 
@@ -374,9 +335,7 @@ describe('the undo key after a move', () => {
     test('says why when the move can no longer be taken back, and leaves it', async () => {
         await open([MAIN, OTHER]);
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         // The moved note is deleted on its new canvas, which is in no cell.
         await act(async () => {
@@ -398,9 +357,7 @@ describe('the undo key after a move', () => {
     test('brings a deleted view back first, as before, and the move after it', async () => {
         await open([MAIN, OTHER, { ...OTHER, id: 'spare', name: 'Spare', nodes: [] }]);
         await select(['a']);
-        await openContextMenu(frameOf('a'));
-        await openSubmenu('Move to');
-        await clickOn(menuItem('Other'));
+        await moveTo('a', 'Other');
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         await act(async () => deleteViewAction('spare'));
         await until(() => toast('Deleted view "Spare"') !== undefined);

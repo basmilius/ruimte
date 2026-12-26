@@ -65,7 +65,7 @@ export type GitErrorCode =
 
 export class GitError extends CodedError<GitErrorCode> {}
 
-// A branch name or a subject may hold anything but a control character, so this one never appears inside a field.
+// Git refuses a control character in a ref name but keeps one in a subject, so a subject is the last field of its format and joined back.
 export const FIELD = '\u001f';
 
 /* Ends a process started `detached` and whatever it started. Windows has no process groups, so there taskkill walks the tree. */
@@ -206,11 +206,19 @@ export interface GitDirs {
     readonly common: string;
 }
 
+/* The git folders of the checkout at `root`, both absolute, as git answers now. */
+export async function readGitDirs(root: string): Promise<GitDirs | null> {
+    const printed = (await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
+    const [own, common] = (printed ?? []).map((line) => nativePath(line.trim()));
+
+    return own && common ? { own, common } : null;
+}
+
 const gitDirsCache = new Map<string, GitDirs>();
 
 /*
- * The git folders of the checkout at `root`, both absolute. A root keeps them while its own folder is there, so git
- * is asked once per root; a worktree removed and made again under the same path asks again.
+ * `readGitDirs`, remembered. A root keeps its folders while its own one is there, so git is asked once per root; a
+ * worktree removed and made again under the same path asks again.
  */
 export async function gitDirsOf(root: string): Promise<GitDirs | null> {
     const cached = gitDirsCache.get(root);
@@ -219,15 +227,11 @@ export async function gitDirsOf(root: string): Promise<GitDirs | null> {
         return cached;
     }
 
-    const printed = (await readGit(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
-    const [own, common] = (printed ?? []).map((line) => nativePath(line.trim()));
+    const dirs = await readGitDirs(root);
 
-    if (!own || !common) {
-        return null;
+    if (dirs !== null) {
+        gitDirsCache.set(root, dirs);
     }
-
-    const dirs = { own, common };
-    gitDirsCache.set(root, dirs);
 
     return dirs;
 }
@@ -284,7 +288,18 @@ export async function verifyRev(rev: string, cwd: string): Promise<string | null
     return (await readGit(['rev-parse', '--verify', '--quiet', '--end-of-options', rev], cwd))?.trim() || null;
 }
 
-export interface StreamOptions {
+/* The commit a ref, tag or commit id names, or an error that says which name failed. */
+export async function pinCommit(cwd: string, ref: string): Promise<string> {
+    const commit = await verifyRev(`${ref}^{commit}`, cwd);
+
+    if (commit === null) {
+        throw new GitError('ref-not-found', `${ref} does not name a commit in this repository.`);
+    }
+
+    return commit;
+}
+
+interface StreamOptions {
     env?: Record<string, string>;
     /* Every line git wrote, stdout and stderr both, trimmed and never empty. */
     onLine?(line: string): void;

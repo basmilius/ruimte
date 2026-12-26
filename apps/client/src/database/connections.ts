@@ -28,7 +28,7 @@ import {
 import { windowProjectFollower } from '@/database/window-project';
 import { endpointKey } from '@/state/keys';
 import { useToasts } from '@/state/toasts';
-import { isConnectionError, TransportError, type Transport, fireAndForget } from '@/transport-api/transport';
+import { isConnectionError, orNull, TransportError, type Transport } from '@/transport-api/transport';
 
 export type ConnectionsStatus = 'idle' | 'loading' | 'ready' | 'failed';
 
@@ -46,8 +46,8 @@ interface DatabaseConnectionsState {
     saveError: string | null;
     /* The saved password of each connection by id, with the address it was saved for, as this window knows them. Never in `saved` or `local`. */
     passwords: Record<string, BoundPassword>;
-    /* What agents may do with each connection, by id, where a person set it; one that is not in it is `read`. */
-    agentAccess: Record<string, DatabaseAgentAccess>;
+    /* What agents may do with each connection, by id, where a person set it; one that is not in it is `read`. Null until the machine said. */
+    agentAccess: Record<string, DatabaseAgentAccess> | null;
 }
 
 export interface ConnectionsTarget {
@@ -71,7 +71,7 @@ const INITIAL: DatabaseConnectionsState = {
     local: null,
     saveError: null,
     passwords: {},
-    agentAccess: {}
+    agentAccess: null
 };
 
 type SecretRead = { connection: DatabaseConnection; secret: string | null } | { connection: DatabaseConnection; error: unknown };
@@ -220,18 +220,18 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             return;
         }
         handed = text;
+        const answer = await orNull('database.passwords', of.transport.request('database.passwords', { projectId: of.projectId, passwords: listed }));
         // A failed hand-over leaves the agent without passwords; the next change of the list sends them again.
-        await fireAndForget('database.passwords', of.transport.request('database.passwords', { projectId: of.projectId, passwords: listed }));
+        if (answer === null && handed === text) {
+            handed = null;
+        }
     };
 
     const readAgentAccess = async (of: ConnectionsTarget): Promise<void> => {
-        try {
-            const answer = await of.transport.request('database.agentAccess', { projectId: of.projectId });
-            if (target === of) {
-                store.setState({ agentAccess: answer.access });
-            }
-        } catch {
-            // A failed ask leaves the dialog as it was.
+        // A failed ask leaves the dialog as it was.
+        const answer = await orNull('database.agentAccess', of.transport.request('database.agentAccess', { projectId: of.projectId }));
+        if (answer !== null && target === of) {
+            store.setState({ agentAccess: answer.access });
         }
     };
 
@@ -308,6 +308,8 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
         saving = true;
         const sent = version;
         const local = state.local;
+        // Awaited once `saving` is over: a change from elsewhere that comes meanwhile has no save left to find it.
+        let rest: Promise<void> | undefined;
         try {
             // The check comes with the database package, which a workspace loads only once a database surface asks for it.
             const { isSavable } = await import('@/database/savable');
@@ -323,7 +325,7 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             }
             const settled = version === sent && local.every(isSavable);
             store.setState({ rev: answer.rev, saved: answer.connections, saveError: null, ...(settled ? { local: null } : {}) });
-            await handPasswords(of);
+            rest = handPasswords(of);
         } catch (error: unknown) {
             if (target !== of) {
                 return;
@@ -331,20 +333,18 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
             if (error instanceof TransportError && error.code === 'rev-conflict') {
                 store.setState({ local: null, saveError: null });
                 sayConflict();
-                await load();
-                return;
+                rest = load();
+            } else {
+                store.setState({ saveError: messageOf(error) });
             }
-            store.setState({ saveError: messageOf(error) });
-            return;
         } finally {
             if (target === of) {
                 saving = false;
             }
         }
-        // What was edited while this save was on its way goes next, against the rev it answered.
-        if (target === of && version !== sent && store.getState().local !== null) {
-            await flush();
-        }
+        // What was edited while this save was on its way goes next, also when the machine refused this one.
+        const next = version !== sent && store.getState().local !== null ? flush() : undefined;
+        await Promise.all([rest, next]);
     };
 
     const onChanged = (event: DatabaseConnectionsChangedEvent): void => {
@@ -407,6 +407,8 @@ export function createDatabaseConnections(deps: ConnectionsDeps): DatabaseConnec
                 // against the rev it was made on, which finds out on its own whether the list moved on.
                 next.transport.subscribeStatus((status) => {
                     if (status === 'open') {
+                        // The machine keeps the passwords in memory only, so one that restarted has none.
+                        handed = null;
                         void (store.getState().local === null ? load() : flush());
                     }
                 })
@@ -487,7 +489,11 @@ export function useWithheldPasswords(): Readonly<Record<string, WithheldPassword
     return withheldPasswords(connections, passwords);
 }
 
-/* The connections as the views type them. The machine checks every config whole before it opens one, so the views get them as the files hold them. */
+/* A connection as the views type it. The machine checks every config whole before it opens one, so the views get them as the files hold them. */
+export function asViewConnection(connection: DatabaseConnection): Connection {
+    return connection as unknown as Connection;
+}
+
 export function asViewConnections(connections: readonly DatabaseConnection[]): readonly Connection[] {
     return connections as unknown as readonly Connection[];
 }

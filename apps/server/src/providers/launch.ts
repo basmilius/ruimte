@@ -1,6 +1,7 @@
 import { cliExecutable, type CliMcpServer, type ChatProvider } from '@adecore/agents/providers';
 import { resumeCommandFor, type AgentKind, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
 import { MCP_SERVER } from '../ruimte-mcp.ts';
+import { shellQuoteAlways } from '../shell-quote.ts';
 
 /* Where a line is built from: the provider of each kind, which says how its CLI takes a mode, a model and a server. */
 export interface LaunchProviders {
@@ -22,13 +23,9 @@ export function launchedMode(launch: AgentLaunch | null): RuntimeMode {
     return launch.runtimeMode ?? (launch.resume ? 'supervised' : DEFAULT_RUNTIME_MODE);
 }
 
-export function quote(value: string): string {
-    return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /* A `-c` stays a bare word; every value is quoted. */
 function quoted(args: readonly string[]): string[] {
-    return args.map((arg) => (arg === '-c' ? arg : quote(arg)));
+    return args.map((arg) => (arg === '-c' ? arg : shellQuoteAlways(arg)));
 }
 
 /*
@@ -71,7 +68,7 @@ function launchFlags(provider: ChatProvider, launch: AgentLaunch, runtimeMode: R
     const flags = [...alwaysFlags(provider, mcp), ...(runtimeMode === undefined ? [] : (terminal?.modeArgs?.[runtimeMode] ?? []))];
 
     if (launch.model && terminal?.modelFlag) {
-        flags.push(terminal.modelFlag, quote(launch.model));
+        flags.push(terminal.modelFlag, shellQuoteAlways(launch.model));
     }
 
     return flags;
@@ -100,7 +97,7 @@ export function terminalCommand(providers: LaunchProviders, launch: AgentLaunch,
     }
 
     if (firstPrompt) {
-        parts.push(...provider.firstPromptArgs(firstPrompt).map(quote));
+        parts.push(...provider.firstPromptArgs(firstPrompt).map(shellQuoteAlways));
     }
 
     return parts.join(' ');

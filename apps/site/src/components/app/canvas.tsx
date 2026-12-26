@@ -1,14 +1,14 @@
 'use client';
 
-import { FileText, Globe, LayoutGrid, Maximize2, MessageSquare, PenTool, Smartphone, StickyNote, Terminal, Workflow, X, type LucideIcon } from 'lucide-react';
+import { FileText, Globe, LayoutGrid, Maximize2, MessageSquare, PenTool, Smartphone, StickyNote, Terminal, X, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { siClaude } from 'simple-icons';
 import { EASE } from '../film/playback.ts';
 import { markerPath, type Rect, routeBetween } from './edge-route.ts';
 
-export type NodeKind = 'terminal' | 'chat' | 'browser' | 'file' | 'drawing' | 'diagram' | 'note' | 'device' | 'group';
-export type AgentStatus = 'running' | 'needs-you' | 'idle' | 'error' | 'exited';
+type NodeKind = 'terminal' | 'chat' | 'browser' | 'file' | 'drawing' | 'note' | 'device' | 'group';
+export type AgentStatus = 'running' | 'needs-you' | 'idle';
 
 const KIND_ICON: Record<NodeKind, LucideIcon> = {
     terminal: Terminal,
@@ -16,7 +16,6 @@ const KIND_ICON: Record<NodeKind, LucideIcon> = {
     browser: Globe,
     file: FileText,
     drawing: PenTool,
-    diagram: Workflow,
     note: StickyNote,
     device: Smartphone,
     group: LayoutGrid
@@ -25,17 +24,13 @@ const KIND_ICON: Record<NodeKind, LucideIcon> = {
 const STATUS_LABEL: Record<AgentStatus, string> = {
     running: 'Running',
     'needs-you': 'Needs you',
-    idle: 'Idle',
-    error: 'Error',
-    exited: 'Session ended'
+    idle: 'Idle'
 };
 
 const STATUS_CLASS: Record<AgentStatus, string> = {
     running: 'bg-status-running',
     'needs-you': 'bg-status-needs-you',
-    idle: 'bg-status-idle',
-    error: 'bg-status-error',
-    exited: 'bg-text-faint'
+    idle: 'bg-status-idle'
 };
 
 export function StatusDot({ status, className = '' }: { readonly status: AgentStatus; readonly className?: string }) {
@@ -137,7 +132,7 @@ export function CanvasNode({
     );
 }
 
-export type EdgeLook = 'context' | 'plain' | 'target' | 'task';
+type EdgeLook = 'context' | 'plain' | 'target' | 'task';
 
 const LOOKS: Record<EdgeLook, { readonly tail: 'dot' | 'point'; readonly head: 'dot' | 'chevron'; readonly accent: boolean; readonly dashed: boolean }> = {
     context: { tail: 'point', head: 'dot', accent: true, dashed: false },

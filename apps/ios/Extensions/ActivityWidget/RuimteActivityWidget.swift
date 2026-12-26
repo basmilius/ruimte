@@ -94,7 +94,7 @@ private struct ActivityCompactIndicator: View {
     let presentation: ActivityPresentation
 
     var body: some View {
-        LucideIcon(presentation.singleAgent?.icon ?? presentation.statusIcon, size: 16)
+        LucideIcon(presentation.singleAgent?.icon ?? presentation.countIcon, size: 16)
             .foregroundStyle(presentation.color)
             .frame(width: 18, height: 18)
             .accessibilityLabel(presentation.singleAgent?.title ?? presentation.title)
@@ -243,10 +243,6 @@ struct ActivityPresentation {
             ? .activityStale
             : state.phase == .done ? .activityDone : waiting > 0 ? .activityNeedsYou : .activityRunning
     }
-    var statusIcon: LucideIconName {
-        if state.phase == .done { return .check }
-        return waiting > 0 ? .circleAlert : .loaderCircle
-    }
     var title: String {
         if stale { return String(localized: "Waiting for an update") }
         if state.phase == .done { return String(localized: "Work finished") }
@@ -262,7 +258,7 @@ struct ActivityPresentation {
     var headline: String {
         if stale { return String(localized: "Last known status") }
         if state.phase == .done { return String(localized: "Work finished") }
-        if waiting > 0 { return String(localized: "\(Int(waiting)) needs you", comment: "Agents waiting on a person") }
+        if waiting > 0 { return String(localized: "\(Int(waiting)) need you") }
         return String(localized: "\(Int(working)) working")
     }
     var countIcon: LucideIconName {

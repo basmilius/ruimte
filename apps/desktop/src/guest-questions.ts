@@ -1,8 +1,10 @@
 import { createGestureGate, type GestureGate } from '@adecore/shell';
 import { clipText } from '@ruimte/contracts';
+import type { DialogQuestion } from './dialog-question';
+import { isDutch } from './is-dutch';
 
 /* As much of a guest's web contents as the questions use, so a test hands in a plainer one. */
-export interface QuestionedGuest {
+interface QuestionedGuest {
     on(event: 'input-event', listener: (event: unknown, input: { type: string }) => void): unknown;
     on(event: 'will-prevent-unload', listener: (event: { preventDefault(): void }) => void): unknown;
 }
@@ -137,18 +139,8 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
     }
 }
 
-interface GuestQuestion {
-    type: 'question';
-    /* The first button is the yes. */
-    buttons: string[];
-    defaultId: number;
-    cancelId: number;
-    message: string;
-    detail: string;
-}
-
-export function leaveQuestion(language: string | undefined): GuestQuestion {
-    const dutch = language?.split('-')[0] === 'nl';
+export function leaveQuestion(language: string | undefined): DialogQuestion {
+    const dutch = isDutch(language);
 
     return {
         type: 'question',
@@ -167,8 +159,8 @@ function shownAddress(url: string): string {
 }
 
 /* `app` is the app that opens the address as the system names it (`Mail.app` on macOS), or empty when it names none. */
-export function openAppQuestion(language: string | undefined, app: string, link: AppLink): GuestQuestion {
-    const dutch = language?.split('-')[0] === 'nl';
+export function openAppQuestion(language: string | undefined, app: string, link: AppLink): DialogQuestion {
+    const dutch = isDutch(language);
     const site = URL.parse(link.from)?.host || (dutch ? 'Deze pagina' : 'This page');
     const name = app.replace(/\.app$/, '') || (dutch ? 'een andere app' : 'another app');
 

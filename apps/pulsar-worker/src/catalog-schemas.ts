@@ -61,7 +61,7 @@ function catalogOf<Entry extends z.ZodType<{ slug: string; profile: string }>>(e
 }
 
 // `/v1/models/catalog`, as Ruimte 0.9.0 read it.
-export const CATALOG_SCHEMA_V1 = catalogOf(EntryV1Schema);
+const CATALOG_SCHEMA_V1 = catalogOf(EntryV1Schema);
 
 // `/v2/models/catalog`, as `@adecore/agent-contracts` 0.40.5 has it.
 export const CATALOG_SCHEMA_V2 = catalogOf(EntryV2Schema);

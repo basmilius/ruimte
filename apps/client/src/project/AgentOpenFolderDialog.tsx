@@ -1,16 +1,16 @@
 import { PromptDialog } from '@adecore/ui';
 import { FolderOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useAgentFolderAsk } from '@/project/agent-asks';
+import { agentFolderAsk } from '@/project/agent-asks';
 import { openFolderAction } from '@/project/open-actions';
 
 /* The confirmation an agent's `project_open` of a folder raised; the person's answer is their own open of the folder. */
 export function AgentOpenFolderDialog() {
     const { t } = useTranslation(['project', 'common']);
-    const ask = useAgentFolderAsk((s) => s.ask);
+    const ask = agentFolderAsk.useRequest();
 
     const open = (): void => {
-        useAgentFolderAsk.setState({ ask: null });
+        agentFolderAsk.set(null);
 
         if (ask !== null) {
             openFolderAction(ask.endpointId, ask.folder, false);
@@ -25,7 +25,7 @@ export function AgentOpenFolderDialog() {
             confirmLabel={t('common:action.open')}
             confirmIcon={FolderOpen}
             onConfirm={open}
-            onOpenChange={() => useAgentFolderAsk.setState({ ask: null })}
+            onOpenChange={() => agentFolderAsk.set(null)}
         />
     );
 }

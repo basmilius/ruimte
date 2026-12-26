@@ -33,7 +33,7 @@ enum RoutineApproval {
         do {
             _ = try await client.request(answer == .approve ? .routineApprove : .routineDecline, payload: payload)
             return true
-        } catch MachineClientError.server(code: "digest-stale", _) {
+        } catch let error as MachineClientError where error.code == .digestStale {
             return false
         }
     }
@@ -45,8 +45,7 @@ enum RoutineApproval {
                 ? String(localized: "Added through the project file") : String(localized: "Changed outside Ruimte")
         }
         let title = VisibleText.of(madeBy.title)
-        // The daemon's `isExternalActor`: an external MCP client, which has no chat.
-        if madeBy.chatId.hasPrefix("external-") {
+        if isExternalActor(madeBy.chatId) {
             return String(localized: "Added by \(title)", comment: "%@ is the name of an external MCP client")
         }
         return String(localized: "Added by an agent in \"\(title)\"", comment: "%@ is the title of a chat")

@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
 import { TunnelStateSchema, type TunnelState } from '@ruimte/contracts';
+import { describeSeeded, pick, random, type Random } from '../testing/seeded.ts';
 import { CloudflareError, type CloudflareFetch } from './cloudflare-api.ts';
 import type { CloudflaredProcess } from './cloudflared-runner.ts';
 import { TunnelConfigError } from './tunnel-config.ts';
@@ -38,26 +38,6 @@ const PATHS = ['/', '/api/x', '/static/a.js'] as const;
 const WRITER_PATHS = ['^/api', '.*', '^/$', '^/static'] as const;
 
 type Rule = Record<string, unknown>;
-type Random = () => number;
-
-/* mulberry32: small, and the same numbers for the same seed everywhere. */
-function random(seed: number): Random {
-    let state = seed >>> 0;
-
-    return () => {
-        state = (state + 0x6d2b79f5) >>> 0;
-
-        let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-
-        mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-
-        return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-    };
-}
-
-function pick<T>(next: Random, items: readonly T[]): T {
-    return items[Math.floor(next() * items.length)]!;
-}
 
 function meantOn(row: StoredRow): boolean {
     return row.enabled && row.leaving !== true;
@@ -172,7 +152,7 @@ function hasOurRecord(world: Ground, hostname: string): boolean {
     return world.cloudflare.records.some((record) => record.name === hostname && record.comment === MARKER);
 }
 
-/* Invariant 2: a write of Ruimte's never serves a row the person meant off or is taking off, on any path. */
+/* A write of Ruimte's never serves a row the person meant off or is taking off, on any path. */
 function checkWrite(world: Ground, tunnelId: string, ingress: readonly Rule[]): void {
     const stored = world.disk.value;
 
@@ -199,7 +179,7 @@ function checkWrite(world: Ground, tunnelId: string, ingress: readonly Rule[]): 
 }
 
 /*
- * Invariant 9: a DNS record of Ruimte's goes out (made, or proxied again) only while the first rule Cloudflare takes for
+ * A DNS record of Ruimte's goes out (made, or proxied again) only while the first rule Cloudflare takes for
  * its hostname on every path, as Ruimte last read it, is Ruimte's own rule for that row: its 404 or its serving rule,
  * never a rule of someone else's or nothing. A person's rule with a path on the hostname itself may come first only
  * while Ruimte's rule serves.
@@ -314,8 +294,7 @@ function boot(world: Ground): Pick<World, 'service' | 'runner'> {
         discover: async () => [],
         changed: () => undefined,
         random: (bytes) => String((world.counter += 1)).padStart(bytes * 2, '0'),
-        log: () => undefined,
-        stopWaitMs: 50
+        log: () => undefined
     });
 
     return { service, runner };
@@ -505,7 +484,7 @@ function intents(world: World): Map<string, Intent> {
 }
 
 /*
- * Invariant 3: only a person's step changes the intent of a row it targets; any other row may only leave by a Remove or
+ * Only a person's step changes the intent of a row it targets; any other row may only leave by a Remove or
  * unlink, or go when Ruimte forgets a tunnel deleted in the dashboard. Nothing Cloudflare says turns a row off.
  */
 function checkIntent(
@@ -593,7 +572,7 @@ function healthyRows(world: World): Set<string> {
     );
 }
 
-/* Invariant 7: a failed DNS read or a fault that may pass never takes a healthy row off the air. */
+/* A failed DNS read or a fault that may pass never takes a healthy row off the air. */
 function checkAvailable(world: World, healthy: ReadonlySet<string>): void {
     const tunnel = tunnelOf(world);
 
@@ -614,7 +593,10 @@ function checkAvailable(world: World, healthy: ReadonlySet<string>): void {
     }
 }
 
-/* Invariants 1, 5 and 8, on what the screen shows after the step settled. */
+/*
+ * What the screen shows after the step settled: a row shown off is not served, a row shown on that is not served has a
+ * reason, and at most one child runs, only for a row that is on or served.
+ */
 async function checkState(world: World): Promise<void> {
     const state: TunnelState = await world.service.state();
     const parsed = TunnelStateSchema.safeParse(state);
@@ -666,7 +648,7 @@ async function checkState(world: World): Promise<void> {
     }
 }
 
-/* Invariant 10: Try again or the network coming back starts the listener the person turned on while its port is free. */
+/* Try again or the network coming back starts the listener the person turned on while its port is free. */
 function checkListener(world: World): void {
     if (world.disk.value?.mcp.enabled === true && !world.portTaken && !world.listener.on) {
         world.problems.push('left the MCP listener down after a retry while its port is free');
@@ -674,7 +656,7 @@ function checkListener(world: World): void {
 }
 
 /*
- * Invariant 11: after Try again, or the network coming back while the listener was down, with no fault, a token Cloudflare
+ * After Try again, or the network coming back while the listener was down, with no fault, a token Cloudflare
  * takes, a tunnel and the listener's port free, the MCP row meant on with its record is served by Ruimte's own rule, and
  * the child runs unless something else runs the tunnel.
  */
@@ -709,7 +691,7 @@ function checkMcpServed(world: World): void {
     }
 }
 
-/* Invariant 4: what a finished Remove or unlink took off is gone from Cloudflare, as far as Ruimte knows it. */
+/* What a finished Remove or unlink took off is gone from Cloudflare, as far as Ruimte knows it. */
 function checkGone(world: World, tunnelId: string, hostnames: readonly string[]): void {
     // A tunnel deleted in the dashboard took its rules along.
     const known = world.cloudflare.tunnels.some((tunnel) => tunnel.id === tunnelId) ? (world.known.get(tunnelId) ?? []) : [];
@@ -739,7 +721,7 @@ function serviceOf(world: World, row: StoredRow): string | null {
 }
 
 /*
- * Invariant 6, at rest after a Try again without faults: Cloudflare serves exactly what the person meant. A row meant on
+ * At rest after a Try again without faults: Cloudflare serves exactly what the person meant. A row meant on
  * has its record and serves its port on every path a person's own rule with a path on its hostname leaves to it, a row
  * meant off serves nothing, nothing is still leaving, and no record or rule of this machine is left without a row.
  */
@@ -816,7 +798,7 @@ function checkConverged(world: World, state: TunnelState): void {
         }
     }
 
-    // Invariant 5 the other way: with something live and no other runner, the child runs.
+    // The other way around from `checkState`: with something live and no other runner, the child runs.
     const live = state.rows.some((row) => row.enabled && (row.kind === 'dev' ? !deniedRow(world, row) : world.listener.on));
 
     if (tunnel !== undefined && live && tunnel.connections === 0 && world.runner.running === 0) {
@@ -1159,17 +1141,4 @@ async function sequence(seed: number): Promise<string[]> {
     return world.problems.length === 0 ? [] : [`seed ${seed}: ${[...new Set(world.problems)].join('; ')}\n  after ${world.log.join('\n  ')}`];
 }
 
-const only = process.env.RUIMTE_SEED === undefined ? null : Number(process.env.RUIMTE_SEED);
-const batches = only === null ? Array.from({ length: Math.ceil(SEQUENCES / BATCH) }, (_, batch) => batch * BATCH) : [only];
-
-describe('TunnelService under seeded steps and faults', () => {
-    test.each(batches)('keeps its invariants from seed %i on', async (first) => {
-        const failures: string[] = [];
-
-        for (let seed = first; seed < first + (only === null ? BATCH : 1); seed++) {
-            failures.push(...(await sequence(seed)));
-        }
-
-        expect(failures).toEqual([]);
-    });
-});
+describeSeeded('TunnelService under seeded steps and faults', SEQUENCES, BATCH, sequence);

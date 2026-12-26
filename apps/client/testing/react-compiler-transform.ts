@@ -17,7 +17,8 @@ const cache = new CompilerCache();
 
 const compiled = new Map<string, Promise<string>>();
 
-async function compile(path: string): Promise<string> {
+/* On a thread of `pool` when one is given and still in use, and on this one otherwise. */
+async function compile(path: string, pool?: CompilerPool): Promise<string> {
     const code = await Bun.file(path).text();
     if (!compiledByReactCompiler(path) || !MAY_HOLD_REACT.test(code)) {
         return code;
@@ -26,8 +27,16 @@ async function compile(path: string): Promise<string> {
     if (cached !== null) {
         return cached.code ?? code;
     }
+
+    const pooled = (await pool?.compile(code, path)) ?? null;
+
+    if (pooled !== null) {
+        return kept(path, code, pooled);
+    }
+
     // Loaded only once a test reaches a module the cache lacks, so a warm run skips Babel.
     const { compileWithBabel } = await import('../react-compiler-babel');
+
     return kept(path, code, await compileWithBabel(code, path));
 }
 
@@ -63,7 +72,7 @@ export async function compileReactSourcesAhead(): Promise<void> {
         for (const root of roots) {
             for (const file of ownModules(root, '**/*.{ts,tsx}')) {
                 if (compiledByReactCompiler(file) && !compiled.has(file)) {
-                    const code = compileOn(pool, file);
+                    const code = compile(file, pool);
                     compiled.set(file, code);
                     pending.push(code);
                 }
@@ -114,19 +123,6 @@ function* ownModules(root: string, pattern: string): Generator<string> {
             yield join(root, file);
         }
     }
-}
-
-async function compileOn(pool: CompilerPool, path: string): Promise<string> {
-    const code = await Bun.file(path).text();
-    if (!MAY_HOLD_REACT.test(code)) {
-        return code;
-    }
-    const cached = await cache.read(path, code);
-    if (cached !== null) {
-        return cached.code ?? code;
-    }
-    const result = await pool.compile(code, path);
-    return result === null ? compile(path) : kept(path, code, result);
 }
 
 const STOCK_RUNTIME = /(from\s*)(["'])react\/compiler-runtime\2/g;

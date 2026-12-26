@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { BinaryFrameAssembler, FrameAssembler, isBinaryPiece, splitFrame } from '@ruimte/contracts';
 import { RTCPeerConnection, type RTCDataChannel } from 'werift';
 import { directChannel, fromWerift, type DirectChannel } from '../src/pulsar/data-channel.ts';
+import { iceGathered } from '../src/testing/ice-gathered.ts';
 
 /*
  * How long a small frame takes there and back while a file moves over the same direct connection, with the
@@ -33,23 +34,6 @@ const LINKS: Link[] = [
     { name: '40 ms, 20 Mbit/s, 1% loss', delayMs: 20, bitsPerSecond: 20_000_000, loss: 0.01 }
 ];
 
-function gathered(peer: RTCPeerConnection): Promise<void> {
-    return new Promise((resolve) => {
-        if (peer.iceGatheringState === 'complete') {
-            resolve();
-
-            return;
-        }
-
-        const subscription = peer.iceGatheringStateChange.subscribe((state) => {
-            if (state === 'complete') {
-                subscription.unSubscribe();
-                resolve();
-            }
-        });
-    });
-}
-
 /* The daemon's end: answers a probe at once, a request with a piece and an uploaded piece with its acknowledgement, as `fs.writePiece` is. */
 async function daemon(): Promise<void> {
     const peer = new RTCPeerConnection({});
@@ -74,7 +58,7 @@ async function daemon(): Promise<void> {
         void (async () => {
             await peer.setRemoteDescription({ type: 'offer', sdp: message.sdp });
             await peer.setLocalDescription(await peer.createAnswer());
-            await gathered(peer);
+            await iceGathered(peer);
             process.send?.({ kind: 'answer', sdp: peer.localDescription!.sdp } satisfies DaemonMessage);
         })();
     });
@@ -113,7 +97,7 @@ function shaped(link: Link, send: (data: Buffer) => void): (data: Buffer) => voi
     };
 }
 
-async function relayEnd(onData: (data: Buffer) => void): Promise<Shaper & { socket: { send(data: Buffer, port: number, address: string): void } }> {
+async function relayEnd(onData: (data: Buffer) => void): Promise<Shaper> {
     let target: { address: string; port: number } | null = null;
     const socket = await Bun.udpSocket({
         socket: {
@@ -123,7 +107,6 @@ async function relayEnd(onData: (data: Buffer) => void): Promise<Shaper & { sock
 
     return {
         port: socket.port,
-        socket,
         forward: (data) => {
             if (target !== null) {
                 socket.send(data, target.port, target.address);
@@ -212,7 +195,7 @@ async function run(link: Link, mode: Mode, bytes: number): Promise<Result> {
     const transfer = two ? peer.createDataChannel('transfer', { ordered: true }) : probe;
 
     await peer.setLocalDescription(await peer.createOffer());
-    await gathered(peer);
+    await iceGathered(peer);
 
     const offer = throughRelay(peer.localDescription!.sdp, seenByDaemon.port);
 

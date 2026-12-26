@@ -8,23 +8,12 @@ import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { taskOf } from '../../testing/task';
 
 const LEAD: ProjectView = { kind: 'chat', id: 'lead', name: 'Release plan', node: {} };
 const HELPER: ProjectView = { kind: 'chat', id: 'helper', name: 'Changelog draft', node: {} };
 
-const TASK: Task = {
-    id: 'task-changelog',
-    projectId: 'project',
-    parentId: LEAD.id,
-    childId: HELPER.id,
-    title: 'Draft the changelog',
-    prompt: 'Draft the changelog',
-    status: 'open',
-    result: null,
-    createdAt: 1,
-    settledAt: null,
-    wake: 'pending'
-};
+const TASK = taskOf('task-changelog', { parentId: LEAD.id, childId: HELPER.id, title: 'Draft the changelog' });
 
 let workspace: FakeWorkspace;
 let page: Mounted;

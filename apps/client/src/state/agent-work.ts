@@ -19,14 +19,9 @@ export function chatWorking(chat: Pick<ChatState, 'info'> | undefined): boolean 
     return chat !== undefined && chatActivity(chat.info) === 'working';
 }
 
-/* A chat between turns whose CLI still runs subagents or a workflow in the background. Waiting on a person outranks it. */
-function chatDelegating(chat: Pick<ChatState, 'info'> | undefined): boolean {
-    return chat !== undefined && chatActivity(chat.info) === 'delegating';
-}
-
 /*
- * The same, widened by what a node shows: a child agent it gave a task still open, and below that a
- * command or monitor left running. Not for staying awake, since a dev server in the background never ends.
+ * What goes on for a chat between turns: subagents or a workflow of its CLI, or a child agent whose task is
+ * still open, and below that a command or monitor left running. Waiting on a person outranks it.
  */
 function chatWaitsOnWork(chat: Pick<ChatState, 'info'> | undefined, openChildren: number): AgentWork | null {
     if (chat?.info.status !== 'idle') {
@@ -40,10 +35,6 @@ function chatWaitsOnWork(chat: Pick<ChatState, 'info'> | undefined, openChildren
     }
 
     return activity === 'background' ? 'background' : null;
-}
-
-export function agentsWorking(sessions: SessionsByKey, chats: ChatStatuses): boolean {
-    return Object.values(sessions).some(sessionWorking) || Object.values(chats).some((chat) => chatWorking(chat) || chatDelegating(chat));
 }
 
 /*

@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, opendir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, opendir, readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
+import { writeAtomic } from '@adecore/utils/fs';
 import { isBelow, isWithin } from '@adecore/utils/path';
 import { bestEffort } from '../best-effort.ts';
 import type { Reclaimed } from '../maintenance/maintenance.ts';
@@ -64,11 +64,8 @@ export interface EvictionInput {
     budget: number;
 }
 
-type GroupReason = 'stubs' | 'vanished' | 'emptied' | 'abandoned' | 'budget';
-
 /* The files that go together, and the manifest that goes last. */
-export interface Group {
-    reason: GroupReason;
+interface Group {
     files: string[];
     manifest: string | null;
     bytes: number;
@@ -119,11 +116,11 @@ export function planEviction(input: EvictionInput): EvictionPlan {
     const taken = new Set<string>();
     const remove: Group[] = [];
 
-    const groupOf = (reason: GroupReason, owner: CacheOwner): Group => {
+    const groupOf = (owner: CacheOwner): Group => {
         const files = owner.files.filter((name) => CACHE_FILE_NAME.test(name) && sizes.has(name) && !taken.has(name));
         const bytes = [...files, owner.manifest].reduce((total, name) => total + (sizes.get(name)?.size ?? 0), 0);
 
-        return { reason, files, manifest: owner.manifest, bytes };
+        return { files, manifest: owner.manifest, bytes };
     };
 
     const take = (group: Group): void => {
@@ -141,7 +138,7 @@ export function planEviction(input: EvictionInput): EvictionPlan {
         const commit = owner.kind === 'stubs' ? stubsCommitOf(owner.path, input.stubsRoot) : null;
 
         if (commit !== null && !input.keptStubs.includes(commit) && input.probes[owner.path] === 'missing') {
-            take(groupOf('stubs', owner));
+            take(groupOf(owner));
         }
     }
 
@@ -152,18 +149,17 @@ export function planEviction(input: EvictionInput): EvictionPlan {
 
         const sighting = sightings[owner.path];
         const vanished = sighting !== undefined && sighting.count >= SIGHTINGS_MIN_COUNT && sighting.lastMs - sighting.firstMs >= SIGHTINGS_MIN_SPAN_MS;
+        const emptied = owner.files.every((name) => !sizes.has(name));
 
-        if (vanished && !isKnown(owner.path, input.knownFolders)) {
-            take(groupOf('vanished', owner));
-        } else if (owner.files.every((name) => !sizes.has(name))) {
-            take(groupOf('emptied', owner));
+        if (emptied || (vanished && !isKnown(owner.path, input.knownFolders))) {
+            take(groupOf(owner));
         }
     }
 
     if (!input.live.anyProcess) {
         for (const entry of input.entries) {
             if (TEMPORARY_NAME.test(entry.name) && !taken.has(entry.name)) {
-                take({ reason: 'abandoned', files: [entry.name], manifest: null, bytes: entry.size });
+                take({ files: [entry.name], manifest: null, bytes: entry.size });
             }
         }
     }
@@ -173,12 +169,12 @@ export function planEviction(input: EvictionInput): EvictionPlan {
     if (total > input.budget) {
         const candidates: Array<{ usedMs: number; group: Group }> = idle
             .filter((owner) => !taken.has(owner.manifest))
-            .map((owner) => ({ usedMs: owner.lastUsedMs, group: groupOf('budget', owner) }));
+            .map((owner) => ({ usedMs: owner.lastUsedMs, group: groupOf(owner) }));
 
         if (!input.live.anyProcess) {
             for (const entry of input.entries) {
                 if (CACHE_FILE_NAME.test(entry.name) && !named.has(entry.name) && !taken.has(entry.name)) {
-                    candidates.push({ usedMs: entry.mtimeMs, group: { reason: 'budget', files: [entry.name], manifest: null, bytes: entry.size } });
+                    candidates.push({ usedMs: entry.mtimeMs, group: { files: [entry.name], manifest: null, bytes: entry.size } });
                 }
             }
         }
@@ -292,7 +288,7 @@ function ownerOf(manifest: string, text: string): CacheOwner | null {
 }
 
 /* One `opendir` of the top level, bounded; never a recursive scan. */
-async function listCache(folder: string, signal?: AbortSignal): Promise<Listing> {
+async function listCache(folder: string, signal: AbortSignal): Promise<Listing> {
     const listing: Listing = { entries: [], owners: [], unreadableOwner: false };
     let directory;
 
@@ -307,7 +303,7 @@ async function listCache(folder: string, signal?: AbortSignal): Promise<Listing>
     for await (const dirent of directory) {
         seen += 1;
 
-        if (signal?.aborted || seen > MAX_ENTRIES) {
+        if (signal.aborted || seen > MAX_ENTRIES) {
             break;
         }
 
@@ -346,11 +342,8 @@ async function readSightings(file: string): Promise<Sightings> {
 }
 
 async function writeSightings(file: string, roots: Sightings): Promise<void> {
-    const partial = `${file}.${randomUUID()}.tmp`;
-
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(partial, JSON.stringify({ format: SIGHTINGS_FORMAT, roots }));
-    await rename(partial, file);
+    await writeAtomic(file, JSON.stringify({ format: SIGHTINGS_FORMAT, roots }));
 }
 
 export interface PhpCacheSweepOptions {
@@ -392,6 +385,11 @@ export async function sweepPhpCache(options: PhpCacheSweepOptions, now: number, 
 
     return cache.hold(async () => {
         const listing = await listCache(folder, signal);
+
+        // A listing cut short misses owners, whose sightings would be forgotten and start over.
+        if (signal.aborted) {
+            return reclaimed;
+        }
 
         const plan = planEviction({
             ...listing,

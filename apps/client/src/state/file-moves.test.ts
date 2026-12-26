@@ -89,6 +89,20 @@ describe('moving a file', () => {
         expect(useFiles.getState().caret).toMatchObject({ key: '/p/c.ts' });
     });
 
+    test('over a file that is open closes the tab of that file and keeps the one that moved', async () => {
+        const { transport } = machine();
+        useTextDrafts.setState({ rows: {} });
+        useFiles.setState({
+            tabs: [
+                { key: '/p/a.ts', path: '/p/a.ts', pinned: false },
+                { key: '/p/b.ts', path: '/p/b.ts', pinned: true }
+            ]
+        });
+        await moveFile(transport, 'm', 'p1', '/p/a.ts', '/p/b.ts', { edits: false, overwrite: true });
+        expect(useFiles.getState().tabs).toEqual([{ key: '/p/b.ts', path: '/p/b.ts', pinned: false }]);
+        expect(useDocument.getState().activeViewId).toBe('/p/b.ts');
+    });
+
     test('moves nothing when what is unsaved in it cannot be saved', async () => {
         const { asked, transport } = machine();
         useTextDrafts.setState({ rows: { 'm:/p/a.ts': row('changed') } });

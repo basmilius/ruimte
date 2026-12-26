@@ -28,7 +28,11 @@ export function useOutputThreadCards(scopeId: string, chatId: string): readonly 
     // Output survives a clear; only versions from the conversation still in this thread belong here.
     const from = itemTimes.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...itemTimes);
     const saved = artifacts
-        .flatMap((summary) => read[summary.artifactId] ?? [{ artifact: summary, version: summary.latest, latest: true }])
+        .flatMap((summary) => {
+            const versions = summary.versionCount > 1 ? read[summary.artifactId] : undefined;
+
+            return versions ?? [{ artifact: summary, version: summary.latest, latest: true }];
+        })
         .filter((entry) => entry.version.provenance.chatId === chatId && entry.version.createdAt >= from);
     const groups = groupsBetweenItems(saved, itemTimes);
     const shape = `${scopeId}\n\n${groups

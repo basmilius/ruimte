@@ -1,117 +1,37 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
-import { AttachmentStore, ChatStore } from '@adecore/agents/chat';
-import { OutboxWorker, oweResume, resumeRunHandler, resumeRunParked } from '@adecore/agents/coordination';
-import { fakeClaude, inProcess, type InProcessCli, ManualClock } from '@adecore/agents/testing';
+import { ChatStore } from '@adecore/agents/chat';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ChatInfo, ChatItem, ProjectContent } from '@ruimte/contracts';
-import { testChatManager } from '../chat/chat-manager-test-helpers.ts';
-import { ChatManager, RESUME_PROMPT } from '../chat/chat-manager.ts';
+import { RESUME_PROMPT } from '../chat/chat-manager.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import { ProviderRegistry } from '../providers/registry.ts';
-import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
-import { releasedProject } from '../testing/test-daemon.ts';
-import { untilChecked } from '../until-test-helpers.ts';
-import { refusingHandlers } from './outbox-test-helpers.ts';
-import { OutboxStore, type OutboxWork } from './outbox.ts';
+import { canvasContent } from '../testing/canvas-content.ts';
+import { bootTestDaemon, releasedProject, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 
-const providers = new ProviderRegistry({ detect: async () => ({ installed: true, version: '0.0.0' }) });
+const CANVAS = canvasContent([{ id: 'chat-child', kind: 'chat', title: 'Child', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }]);
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [{ id: 'chat-child', kind: 'chat', title: 'Child', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }],
-                texts: [],
-                edges: [],
-                layouts: []
-            },
-            // A chat that is a view of its own rather than a node. The index places it the same way.
-            { kind: 'chat', id: 'chat-view', name: 'Chat', node: { provider: 'claude' } }
-        ]
-    };
-}
-
-/* One run of the daemon over a home. What it loads from disk, the chats and the outbox that owes their resumes. */
-interface Daemon {
-    chats: ChatManager;
-    outbox: OutboxStore;
-    worker: OutboxWorker<OutboxWork>;
-    claude: InProcessCli;
-    until(check: () => boolean): Promise<void>;
-    stop(): Promise<void>;
-}
+/* Beside the canvas a chat that is a view of its own rather than a node, which the index places the same way. */
+const CONTENT: ProjectContent = {
+    ...CANVAS,
+    views: [...CANVAS.views, { kind: 'chat', id: 'chat-view', name: 'Chat', node: { provider: 'claude' } }]
+};
 
 let root: string;
 let home: string;
 let folder: string;
 let projects: ProjectStore;
 let clock: ManualClock;
-let running: Daemon[];
+let running: TestDaemon[];
 
 beforeEach(async () => {
-    ({ root, home, folder, store: projects } = await releasedProject('ruimte-resume-run-', content()));
+    ({ root, home, folder, store: projects } = await releasedProject('ruimte-resume-run-', CONTENT));
     clock = new ManualClock();
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    projects.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, projects, root));
 
-async function boot(): Promise<Daemon> {
-    const outbox = new OutboxStore(home);
-    await outbox.load();
-    const claude = inProcess(fakeClaude);
-    const attachments = new AttachmentStore(home);
-    // Declared before the chats, which ask it to owe a resume while they load.
-    const box: { worker: OutboxWorker<OutboxWork> | null } = { worker: null };
-    const chats = testChatManager({
-        ...OPEN_BOUNDS,
-        providers,
-        store: new ChatStore(home, { attachments: attachments }),
-        attachments,
-        spawn: (options) => claude.spawn(options),
-        env: { PATH: process.env.PATH, HOME: home },
-        onInterruptedRun: oweResume({
-            projectOf: (chatId) => projects.index.locate(chatId)?.projectId ?? null,
-            entries: () => outbox.list(),
-            enqueue: (projectId, target, work) => box.worker!.enqueue(projectId, target, work)
-        })
-    });
-    const worker = new OutboxWorker({
-        store: outbox,
-        clock,
-        handlers: refusingHandlers({ 'resume-run': resumeRunHandler(chats.core) }),
-        onParked: resumeRunParked(chats.core)
-    });
-    box.worker = worker;
-    const { until, recheck } = untilChecked();
-    chats.core.observe(recheck);
-    const daemon: Daemon = {
-        chats,
-        outbox,
-        worker,
-        claude,
-        until,
-        stop: async () => {
-            worker.stop();
-            // The order the daemon's own shutdown takes. Every thread down before anything is awaited.
-            chats.core.persistAllSync();
-            await chats.core.shutdown();
-            for (const info of chats.core.list()) {
-                chats.core.get(info.chatId)?.dispose();
-            }
-        }
-    };
+async function boot(): Promise<TestDaemon> {
+    const daemon = await bootTestDaemon({ home, store: projects, clock });
     running.push(daemon);
     return daemon;
 }
@@ -123,10 +43,9 @@ function isConfirmed(turn: ChatItem | undefined): boolean {
 /* The first daemon. The child is in the middle of a turn when it goes down. */
 async function interruptChild(chatId = 'chat-child'): Promise<{ turnId: string; agentSessionId: string }> {
     const daemon = await boot();
-    daemon.worker.start();
-    await daemon.chats.core.create({ chatId, cwd: folder, provider: 'claude' });
-    await daemon.chats.core.send(chatId, 'slow');
-    const session = daemon.chats.core.get(chatId)!;
+    await daemon.chats.create({ chatId, cwd: folder, provider: 'claude' });
+    await daemon.chats.send(chatId, 'slow');
+    const session = daemon.chats.get(chatId)!;
     // A prompt the CLI did not confirm yet would be sent again instead of resumed.
     await daemon.until(() => session.info.activeTurnId !== null && isConfirmed(session.thread.get(session.info.activeTurnId)));
     const turnId = session.info.activeTurnId!;
@@ -136,11 +55,11 @@ async function interruptChild(chatId = 'chat-child'): Promise<{ turnId: string; 
     return { turnId, agentSessionId };
 }
 
-function turnOf(daemon: Daemon, turnId: string, chatId = 'chat-child'): ChatItem | undefined {
-    return daemon.chats.core.get(chatId)?.thread.get(turnId);
+function turnOf(daemon: TestDaemon, turnId: string, chatId = 'chat-child'): ChatItem | undefined {
+    return daemon.chats.get(chatId)?.thread.get(turnId);
 }
 
-async function untilTurnDone(daemon: Daemon, turnId: string, chatId = 'chat-child'): Promise<void> {
+async function untilTurnDone(daemon: TestDaemon, turnId: string, chatId = 'chat-child'): Promise<void> {
     await daemon.until(() => (turnOf(daemon, turnId, chatId) as { state?: string } | undefined)?.state === 'done');
 }
 
@@ -149,12 +68,11 @@ describe('resume-run', () => {
         const { turnId, agentSessionId } = await interruptChild();
 
         const daemon = await boot();
-        daemon.worker.start();
-        await daemon.chats.core.recoverInterrupted();
+        await daemon.recovered('chat-child');
         await untilTurnDone(daemon, turnId);
         await daemon.worker.settled();
 
-        const session = daemon.chats.core.get('chat-child')!;
+        const session = daemon.chats.get('chat-child')!;
         expect(turnOf(daemon, turnId)).toMatchObject({ state: 'done', attempt: 2 });
         expect(session.info).toMatchObject({ status: 'idle', activeTurnId: null, agentSessionId });
         const argv = daemon.claude.started[0]!.argv;
@@ -168,7 +86,7 @@ describe('resume-run', () => {
         expect(daemon.outbox.list()).toEqual([]);
 
         // Run again (a restart between the work and the removal of its entry), it starts nothing.
-        await daemon.chats.core.resumeRun('chat-child', turnId, 2);
+        await daemon.chats.resumeRun('chat-child', turnId, 2);
         expect(daemon.claude.started).toHaveLength(1);
     });
 
@@ -176,13 +94,12 @@ describe('resume-run', () => {
         const { turnId, agentSessionId } = await interruptChild('chat-view');
 
         const daemon = await boot();
-        daemon.worker.start();
-        await daemon.chats.core.recoverInterrupted();
+        await daemon.recovered('chat-view');
         await untilTurnDone(daemon, turnId, 'chat-view');
         await daemon.worker.settled();
 
         expect(turnOf(daemon, turnId, 'chat-view')).toMatchObject({ state: 'done', attempt: 2 });
-        expect(daemon.chats.core.get('chat-view')?.info).toMatchObject({ status: 'idle', activeTurnId: null, agentSessionId });
+        expect(daemon.chats.get('chat-view')?.info).toMatchObject({ status: 'idle', activeTurnId: null, agentSessionId });
         const argv = daemon.claude.started[0]!.argv;
         expect(argv).toContain(`--resume=${agentSessionId}`);
         expect(daemon.outbox.list()).toEqual([]);
@@ -208,9 +125,9 @@ describe('resume-run', () => {
         await new ChatStore(home).write('chat-elsewhere', info, [turn]);
 
         const daemon = await boot();
-        await daemon.chats.core.recoverInterrupted();
+        await daemon.recovered('chat-elsewhere');
 
-        const session = daemon.chats.core.get('chat-elsewhere')!;
+        const session = daemon.chats.get('chat-elsewhere')!;
         expect(session.thread.get('turn-1')).toMatchObject({ state: 'aborted' });
         expect(session.thread.list().find((item) => item.kind === 'note')).toMatchObject({
             level: 'warning',

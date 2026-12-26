@@ -40,7 +40,7 @@ export interface ChannelRun {
     busy: PhaseData;
 }
 
-export interface Fixture {
+interface Fixture {
     busyCommand: string;
     replyIntervalMs: number;
     quietIntervalMs: number;
@@ -81,7 +81,7 @@ export function percentiles(samples: readonly number[]): Percentiles {
         return EMPTY;
     }
     const sorted = samples.toSorted((left, right) => left - right);
-    const at = (percent: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((percent / 100) * sorted.length) - 1))]!;
+    const at = (percent: number): number => sorted[Math.ceil((percent / 100) * sorted.length) - 1]!;
     return { n: sorted.length, p50: at(50), p95: at(95), p99: at(99), max: sorted[sorted.length - 1]! };
 }
 
@@ -158,9 +158,8 @@ export function renderReport(run: Run, env: Environment): string {
     lines.push('', '### The busy terminal', '', '| Channel | Output MB/s | Frames/s | Resyncs | Gate pauses |', '| --- | ---: | ---: | ---: | ---: |');
     for (const channel of run.channels) {
         const { busy } = channel;
-        const seconds = Math.max(busy.seconds, 1e-9);
         lines.push(
-            `| ${channel.channel} | ${(busy.busyBytes / 1024 / 1024 / seconds).toFixed(2)} | ${(busy.busyFrames / seconds).toFixed(0)} | ${busy.resyncs} | ${busy.pauses} |`
+            `| ${channel.channel} | ${(busy.busyBytes / 1024 / 1024 / busy.seconds).toFixed(2)} | ${(busy.busyFrames / busy.seconds).toFixed(0)} | ${busy.resyncs} | ${busy.pauses} |`
         );
     }
     lines.push(

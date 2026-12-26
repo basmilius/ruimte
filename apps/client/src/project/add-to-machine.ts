@@ -117,11 +117,6 @@ function isEnvFile(path: string): boolean {
 // What a file is copied with when its machine did not say: only its owner reads it.
 const PRIVATE_MODE = 0o600;
 
-// Group and others may read it, which is what a machine that writes 0644 gives every file anyway.
-function readableByAll(mode: number): boolean {
-    return (mode & 0o044) === 0o044;
-}
-
 /* The ignored files as the list shows them: `.env*` checked, links and anything over the limit never copied. */
 export function copyCandidates(listed: GitIgnoredFilesResult): CopyCandidate[] {
     return listed.files.map((file) => {
@@ -132,13 +127,11 @@ export function copyCandidates(listed: GitIgnoredFilesResult): CopyCandidate[] {
 
 export type CopyOutcome =
     | { path: string; copied: true }
-    | { path: string; copied: false; reason: 'binary' | 'too-large' | 'link' | 'private' | 'failed'; message?: string };
+    | { path: string; copied: false; reason: 'binary' | 'too-large' | 'link' | 'failed'; message?: string };
 
 interface CopyIo {
     read(path: string): Promise<FsReadContent>;
     write(path: string, text: string, mode: number): Promise<void>;
-    /* Whether the machine written to makes a file with the bits it is given; one that does not makes every file 0644. */
-    keepsMode: boolean;
 }
 
 function joined(root: string, path: string): string {
@@ -148,8 +141,7 @@ function joined(root: string, path: string): string {
 /*
  * Copies text files from one checkout into its clone through the client: read on the one machine,
  * written on the other with the permission bits it has here, one at a time so a large list never holds
- * every file in memory. A file that is not text, too large, private to a machine that would widen it,
- * or fails says so and the rest go on.
+ * every file in memory. A file that is not text, too large or fails says so and the rest go on.
  */
 export async function copyIgnoredFiles(
     files: readonly CopyCandidate[],
@@ -169,9 +161,6 @@ export async function copyIgnoredFiles(
 async function copyOne(file: CopyCandidate, from: string, to: string, io: CopyIo): Promise<CopyOutcome> {
     if (file.skip !== null) {
         return { path: file.path, copied: false, reason: file.skip };
-    }
-    if (!io.keepsMode && !readableByAll(file.mode)) {
-        return { path: file.path, copied: false, reason: 'private' };
     }
     try {
         const read = await io.read(joined(from, file.path));

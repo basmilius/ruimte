@@ -3,8 +3,6 @@ import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 
 const LAST_PROJECT_KEY = 'ruimte.lastProject';
 
-export type LastProjectStorage = KeyValueStorage;
-
 /* The last project the window had open, which is what a cold start opens again. */
 interface LastProject {
     endpointId: string;
@@ -26,7 +24,7 @@ function isLastProject(value: unknown): value is LastProject {
  * which can only have been this machine's. A record with a project per machine and no `last` says
  * nothing about which of them was on screen, so it opens nothing.
  */
-export function readLastProject(storage: LastProjectStorage | null): LastProject | null {
+export function readLastProject(storage: KeyValueStorage | null): LastProject | null {
     const raw = storage?.getItem(LAST_PROJECT_KEY) ?? null;
     if (raw === null) {
         return null;
@@ -43,12 +41,12 @@ export function readLastProject(storage: LastProjectStorage | null): LastProject
     return raw === '' ? null : { endpointId: LOCAL_ENDPOINT_ID, projectId: raw };
 }
 
-function write(storage: LastProjectStorage | null, last: LastProject | null): void {
+function write(storage: KeyValueStorage | null, last: LastProject | null): void {
     storage?.setItem(LAST_PROJECT_KEY, JSON.stringify({ last }));
 }
 
 /* The project the window has open now; null once that project on that machine is closed. */
-export function rememberProject(endpointId: string, projectId: string | null, storage: LastProjectStorage | null = browserStorage()): void {
+export function rememberProject(endpointId: string, projectId: string | null, storage: KeyValueStorage | null = browserStorage()): void {
     if (projectId !== null) {
         write(storage, { endpointId, projectId });
         return;
@@ -56,13 +54,4 @@ export function rememberProject(endpointId: string, projectId: string | null, st
     if (readLastProject(storage)?.endpointId === endpointId) {
         write(storage, null);
     }
-}
-
-/* An endpoint that moves onto its daemon id keeps the project it had open (`rekeyEndpoint`). */
-export function rekeyLastProject(oldId: string, newId: string, storage: LastProjectStorage | null = browserStorage()): void {
-    const last = readLastProject(storage);
-    if (last?.endpointId !== oldId) {
-        return;
-    }
-    write(storage, { endpointId: newId, projectId: last.projectId });
 }

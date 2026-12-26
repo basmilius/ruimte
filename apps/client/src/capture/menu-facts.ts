@@ -1,6 +1,6 @@
 import { canRecord, canTakeScreenshots } from '@/capture/availability';
 import { isRecording } from '@/capture/flow';
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 
 declare module '@/commands/menu-context' {
     interface MenuFacts {
@@ -9,6 +9,6 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function captureFacts(_host: MenuHost): Pick<MenuFacts, 'capture'> {
+export function captureFacts(): Pick<MenuFacts, 'capture'> {
     return { capture: { screenshot: canTakeScreenshots(), video: canRecord(), recording: isRecording() } };
 }

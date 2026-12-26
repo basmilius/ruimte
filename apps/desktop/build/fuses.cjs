@@ -76,4 +76,4 @@ async function applyFuses(context) {
     }
 }
 
-module.exports = { FUSES, applyFuses, fuseProblems, readFuseWire };
+module.exports = { applyFuses, fuseProblems, readFuseWire };

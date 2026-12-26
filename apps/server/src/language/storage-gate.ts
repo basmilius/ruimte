@@ -18,10 +18,8 @@ export class StorageGate {
             await this.held;
         }
 
-        let release!: () => void;
-        this.held = new Promise<void>((resolve) => {
-            release = resolve;
-        });
+        const { promise, resolve: release } = Promise.withResolvers<void>();
+        this.held = promise;
 
         try {
             return await work();

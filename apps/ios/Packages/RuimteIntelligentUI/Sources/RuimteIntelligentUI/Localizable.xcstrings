@@ -1,0 +1,16 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "The machine returned an invalid image destination." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De machine gaf een ongeldige bestemming voor de afbeelding terug."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -168,7 +168,6 @@ function CaptureTab({ screenshot, video }: CaptureAbility) {
                             />
                         }
                     />
-                    <SettingSwitchRow id="views.capture.pointer" setting="capturePointer" />
                     <SettingsRow
                         searchId="views.capture.scale"
                         label={t('views.capture.scale.label')}

@@ -1,4 +1,4 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { terminalHasFind, terminalHasKeyboard } from '@/terminal/xterm';
 
 declare module '@/commands/menu-context' {
@@ -10,6 +10,6 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function terminalFacts(_host: MenuHost): Pick<MenuFacts, 'terminalKeys' | 'terminalFind'> {
+export function terminalFacts(): Pick<MenuFacts, 'terminalKeys' | 'terminalFind'> {
     return { terminalKeys: terminalHasKeyboard(), terminalFind: terminalHasFind() };
 }

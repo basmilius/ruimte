@@ -5,8 +5,8 @@ export const PERIOD_SECONDS = 60;
 
 /*
  * Requests per minute for the routes that sign, mint or verify something. A person signs in once and
- * asks for a statement per connection attempt, and the daemon's reconnect loop tops out at one attempt
- * per 10 seconds, so these are only ever met by a script.
+ * asks for a statement per connection attempt, and a client's reconnect loop slows down to one attempt
+ * every 5 to 10 seconds, so these are only ever met by a script.
  */
 export const LIMITS = {
     loginIp: 20,

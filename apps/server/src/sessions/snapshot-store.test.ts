@@ -44,7 +44,7 @@ describe('snapshot and restore', () => {
         await harness.create('r1');
         harness.adapter.forSession('r1').emit('survives\r\n');
 
-        const schedule = scheduleSnapshots(harness.manager, harness.snapshots, 60_000);
+        const schedule = scheduleSnapshots(harness.manager, harness.snapshots);
         await schedule.flush();
         schedule.stop();
         expect(await harness.snapshots.read('r1')).toContain('survives');
@@ -81,7 +81,7 @@ describe('snapshot and restore', () => {
         })(harness.home);
         await harness.create('loud');
         await harness.create('quiet');
-        const schedule = scheduleSnapshots(harness.manager, store, 60_000);
+        const schedule = scheduleSnapshots(harness.manager, store);
         try {
             await schedule.flush();
             expect(written.sort()).toEqual(['loud', 'quiet']);
@@ -112,7 +112,7 @@ describe('snapshot and restore', () => {
         })(harness.home);
         await harness.create('r1');
         harness.adapter.forSession('r1').emit('kept\r\n');
-        const schedule = scheduleSnapshots(harness.manager, store, 60_000);
+        const schedule = scheduleSnapshots(harness.manager, store);
         try {
             await expect(schedule.flush()).rejects.toThrow('disk full');
             await schedule.flush();
@@ -134,7 +134,7 @@ describe('snapshot and restore', () => {
         })(harness.home);
         await harness.create('r1');
         harness.adapter.forSession('r1').emit('doomed\r\n');
-        const schedule = scheduleSnapshots(harness.manager, store, 60_000);
+        const schedule = scheduleSnapshots(harness.manager, store);
         try {
             const pass = schedule.flush();
             await writing.promise;
@@ -186,9 +186,9 @@ describe('snapshot and restore', () => {
                 return Promise.resolve([{ sessionId: 't1', screen: `pass ${asked.length}`, deleted: () => false, unsaved: () => undefined }]);
             }
         };
-        const schedule = scheduleSnapshots(source, harness.snapshots, 20);
+        const schedule = scheduleSnapshots(source, harness.snapshots);
         try {
-            jest.advanceTimersByTime(19);
+            jest.advanceTimersByTime(9_999);
             expect(asked).toEqual([]);
             jest.advanceTimersByTime(1);
             expect(asked).toEqual([false]);

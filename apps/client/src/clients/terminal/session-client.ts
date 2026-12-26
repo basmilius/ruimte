@@ -94,10 +94,11 @@ export class SessionClient {
         }
     }
 
-    async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<void> {
+    /* Answers whether the session is new; false for one that was there already or that is only followed. */
+    private async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<boolean> {
         this.opens.set(nodeId, options);
         if (options.follow === true) {
-            return;
+            return false;
         }
         try {
             const info = await this.transport.request('session.create', {
@@ -112,11 +113,13 @@ export class SessionClient {
             this.sink.setAccount(nodeId, info.account);
             this.sink.setShell(nodeId, info.shell);
             this.setHeld(nodeId, info.heldCommand);
+            return true;
         } catch (e) {
             // The shell of a previous mount (or a previous tab) is still running; that is the whole point.
             if (!(e instanceof TransportError && e.code === 'session-exists')) {
                 throw e;
             }
+            return false;
         }
     }
 
@@ -142,7 +145,7 @@ export class SessionClient {
                 return null;
             }
             // A resize meanwhile updated the entry; the attach claims the PTY, so the grid of the mount would undo it.
-            return await this.attach(nodeId, registered.grid);
+            return await this.attachWith(nodeId, registered.grid, () => this.listSessions());
         } catch (e) {
             if (isConnectionError(e)) {
                 return null;
@@ -150,14 +153,6 @@ export class SessionClient {
             this.unregister(nodeId, registered, attachment);
             throw e;
         }
-    }
-
-    /*
-     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
-     * written before the screen would be wiped by it. What the list says about the session follows.
-     */
-    attach(nodeId: string, grid: Grid | null): Promise<SessionAttachResult | null> {
-        return this.attachWith(nodeId, grid, () => this.listSessions());
     }
 
     /* A preview shares the stream, never another snapshot that could consume a renderer's pending output. */
@@ -244,7 +239,7 @@ export class SessionClient {
         this.setHeld(nodeId, undefined);
     }
 
-    async resumeAgent(nodeId: string): Promise<void> {
+    private async resumeAgent(nodeId: string): Promise<void> {
         try {
             await this.transport.request('agent.resume', { sessionId: nodeId });
         } catch {
@@ -320,7 +315,11 @@ export class SessionClient {
                 void sessions();
                 return;
             }
-            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions)).finally(() => void sessions());
+            // A list asked for before a session was created does not have it, and would read as one without an agent or a held command.
+            const created = (): void => {
+                listed = null;
+            };
+            void this.mounted.reattachAll((nodeId, entry) => this.reattach(nodeId, entry, sessions, created)).finally(() => void sessions());
             return;
         }
         // The server drops every attachment with the connection; old replies and releases belong to that connection only.
@@ -331,9 +330,11 @@ export class SessionClient {
         this.mounted.detachAll((nodeId) => this.sink.setAttached(nodeId, false));
     }
 
-    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>): Promise<void> {
+    private async reattach(nodeId: string, entry: Mounted, sessions: () => Promise<MachineSession[] | null>, created: () => void): Promise<void> {
         const attachment = this.register(nodeId, entry);
-        await this.ensure(nodeId, { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow }, entry.grid);
+        if (await this.ensure(nodeId, { cwd: entry.cwd, command: entry.command, agent: entry.agent, follow: entry.follow }, entry.grid)) {
+            created();
+        }
         // The node may have left the canvas while the create was on the wire, or mounted again with an open of its own.
         if (!this.isCurrent(nodeId, entry, attachment)) {
             return;
@@ -346,7 +347,11 @@ export class SessionClient {
         this.screenHandlers.fanOut(nodeId, result);
     }
 
-    /* Null when the node left while the attach was on the wire. */
+    /*
+     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
+     * written before the screen would be wiped by it. What the list says about the session follows.
+     * Null when the node left while the attach was on the wire.
+     */
     private async attachWith(nodeId: string, grid: Grid | null, sessions: () => Promise<MachineSession[] | null>): Promise<SessionAttachResult | null> {
         if (this.disposed) {
             return null;

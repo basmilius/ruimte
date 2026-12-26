@@ -97,6 +97,10 @@ export function parseResolution(output: string): { index: number; lines: string[
         if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || !Array.isArray(lines)) {
             continue;
         }
+        // A model that repeats a conflict would otherwise count as having answered another one.
+        if (answers.some((answer) => answer.index === index)) {
+            continue;
+        }
         if (lines.every((line) => typeof line === 'string')) {
             answers.push({ index, lines: lines as string[] });
         }

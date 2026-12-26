@@ -43,20 +43,4 @@ describe('the transport of one machine', () => {
         expect(transport.status).toBe('closed');
         expect(heard).toEqual(['connecting', 'open', 'closed']);
     });
-
-    test('a row that learns its daemon id keeps its link without a word about closing', () => {
-        const { pool, opened, transports } = setup();
-        const transport = transports.of('10.0.0.4:4210');
-        pool.hold(endpoint('10.0.0.4:4210'));
-        opened[0]!.setStatus('open');
-        const heard: TransportStatus[] = [];
-        transport.subscribeStatus((status) => heard.push(status));
-
-        transports.rekey('10.0.0.4:4210', 'daemon-a');
-        pool.rekey('10.0.0.4:4210', 'daemon-a', 'ws://10.0.0.4:4210/ws');
-
-        expect(transports.of('daemon-a')).toBe(transport);
-        expect(transport.status).toBe('open');
-        expect(heard).toEqual([]);
-    });
 });

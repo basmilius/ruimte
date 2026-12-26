@@ -1,10 +1,11 @@
 import { startingSelection, useChatPreferences } from '@adecore/agents-react/chat';
-import { AgentIcon, modelName } from '@adecore/agents-react/providers';
+import { modelName } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
 import { Icon, SectionLabel } from '@adecore/ui';
 import { pickerGroupsOf, type ProviderInfo } from '@ruimte/contracts';
 import { ChevronRight, Bot, LoaderCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { AgentMark } from '@/agents/AgentMark';
 import { useUi } from '@/state/ui';
 import { useDetectProviders } from '@/transport/provider-detection';
 import { availableAgents } from '../state/agent-availability';
@@ -38,7 +39,7 @@ export function ProviderRows({ onPick }: { onPick(provider: ProviderInfo): void 
                                     aria-hidden
                                     className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-sunken dark:bg-field dark:inset-ring dark:inset-ring-field-border"
                                 >
-                                    <AgentIcon kind={provider.kind} size={20} className={provider.kind === 'claude' ? 'text-chart-claude' : undefined} />
+                                    <AgentMark kind={provider.kind} size={20} />
                                 </span>
                                 <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5">
                                     <span className="max-w-full text-sm font-medium break-words text-text">{provider.name}</span>

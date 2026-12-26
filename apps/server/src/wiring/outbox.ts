@@ -72,10 +72,6 @@ export class OutboxLink {
         this.observers.enqueued(work);
     }
 
-    wake(chatId: string): void {
-        this.worker.wake(chatId);
-    }
-
     /* Owes the chat the turn that tells it how a person answered its card; a chat no project holds is owed nothing. */
     async oweAnswer(chatId: string, answer: { text: string; label: string }): Promise<void> {
         const projectId = this.projectOf(chatId);
@@ -199,7 +195,7 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         madeBy: (nodeId) => lineage.madeBy(nodeId),
         enqueue,
         alert: (target, nodeId, title, body) => deps.alert(target, nodeId, title, body),
-        wake: (chatId) => link.wake(chatId),
+        wake: (chatId) => worker.wake(chatId),
         // The same answer the chat itself gives as its turn ends, so a task pauses exactly while a retry is owed.
         retryAt: (chatId, turn, items) => (deps.resumeAtReset() && chats.get(chatId)?.info.resumeAtReset !== false ? limitResumeAt(items, turn, now()) : null),
         now

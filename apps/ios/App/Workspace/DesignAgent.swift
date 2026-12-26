@@ -27,7 +27,7 @@ final class DesignAgentFolders {
     /// meanwhile.
     func ask(project: String, agent: String) async {
         guard folders[agent] == nil, !asking.contains(agent), !project.isEmpty,
-            (client as? MachineFeatures)?.answers(.designAgent) == true
+            client.machineAnswers(.designAgent)
         else { return }
         asking.insert(agent)
         defer { asking.remove(agent) }

@@ -6,6 +6,7 @@ import { makeChatFixture, retire } from '../chat/chat-manager.fixture.test.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { ChatRecorder } from '../chat/chat-test-helpers.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
+import { settle as flush } from '../testing/settle.ts';
 import { BeforeStartLaunches, BeforeStartStore, SETUP_LIMIT_MS, type BeforeStartDeps } from './before-start.ts';
 import type { WorktreeRun } from './runner.ts';
 import { LaunchError, type ResolvedLaunch } from './store.ts';
@@ -167,13 +168,6 @@ function notes(): string[] {
     return recorder.ofKind('note').map((note) => note.text);
 }
 
-/* Everything that waits on nothing but promises has run after this. */
-async function flush(): Promise<void> {
-    for (let i = 0; i < 50; i += 1) {
-        await Promise.resolve();
-    }
-}
-
 /* Checked again whenever the preparation starts a limit or a run, so a test waits exactly as long as that takes. */
 async function until(check: () => boolean): Promise<void> {
     while (!check()) {
@@ -244,6 +238,27 @@ describe('a chat that opens in a new worktree', () => {
         expect(notes()).toContain('Install ended with exit code 0. It ran in your worktree before you started.');
     });
 
+    test('starts and hears why when the worktrees cannot be read by the time its turn comes', async () => {
+        await choose();
+        workOn = false;
+        await open();
+
+        const [entry] = entries;
+
+        setup = new BeforeStartLaunches({
+            ...deps(),
+            worktreesOf: async () => {
+                throw new Error('git was killed');
+            }
+        });
+        await workOff(entry!);
+
+        expect(entries).toEqual([]);
+        expect(runs).toEqual([]);
+        expect(manager.core.get('chat-1')?.isRelocating).toBe(false);
+        expect(notes()).toContain('The launch chosen to prepare this worktree did not start: git was killed');
+    });
+
     test('a message a person sends meanwhile waits too', async () => {
         await choose();
         await open();
@@ -290,6 +305,19 @@ describe('a chat that opens in a new worktree', () => {
         await untilRuns(2);
         runs[1]!.end();
         await Promise.all(working);
+    });
+
+    test('a worktree made and prepared while the task runs elsewhere stays prepared', async () => {
+        worktrees = [{ path: WORKTREE, projectId: 'p1', madeAt: MADE_AT }];
+        await choose();
+        await open();
+        await untilRuns(1);
+        store.markPrepared('p1', OTHER, MADE_AT);
+        runs[0]!.end();
+        await Promise.all(working);
+
+        expect(store.isPrepared(WORKTREE, MADE_AT)).toBe(true);
+        expect(store.isPrepared(OTHER, MADE_AT)).toBe(true);
     });
 
     test('two chats in one worktree wait for the same run', async () => {

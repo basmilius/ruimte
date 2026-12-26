@@ -25,9 +25,31 @@ extension AppStorage {
     }
 }
 
+/// The raw values are stored on every install, so they never change.
+enum AppAppearance: String, CaseIterable {
+    case system, light, dark
+
+    var label: String {
+        switch self {
+        case .system: String(localized: "System")
+        case .light: String(localized: "Light")
+        case .dark: String(localized: "Dark")
+        }
+    }
+
+    /// Nil follows the system.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 /// The settings more than one screen reads. A name here is stored on every install, so it never changes.
 enum Settings {
-    static let appearance = DefaultsKey(name: "ruimte.ios.appearance", fallback: "system")
+    static let appearance = DefaultsKey(name: "ruimte.ios.appearance", fallback: AppAppearance.system)
     static let terminalFontSize = DefaultsKey(name: "ruimte.ios.terminalFontSize", fallback: 14.0)
     static let terminalKeyBarHidden = DefaultsKey(name: "ruimte.ios.terminalKeyBarHidden", fallback: false)
     static let showHiddenFiles = DefaultsKey(name: "ruimte.ios.showHiddenFiles", fallback: false)

@@ -149,7 +149,6 @@
                 "place": "Screenshot op het canvas zetten",
                 "noCanvas": "Open eerst een canvas.",
                 "placeUnsupported": "De machine van dit project kan geen screenshot van een andere machine bewaren.",
-                "placeTooLarge": "De screenshot is te groot voor een canvas op een andere machine.",
                 "failed": "Kon de screenshot niet maken",
                 "record": "Schermopname",
                 "start": "Opnemen",
@@ -204,7 +203,6 @@
                     "placeholder": "Testbeeld",
                     "file": "Bestand"
                 },
-                "pickFile": "Bestand kiezen…",
                 "file": "Toont",
                 "note": "De app herstart de eerste keer dat je een beeld kiest."
             }

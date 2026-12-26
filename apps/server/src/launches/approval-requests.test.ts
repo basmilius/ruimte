@@ -1,15 +1,14 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatEvent, LaunchApproval, LaunchStartResult } from '@ruimte/contracts';
-import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { MAX_CARDS, MAX_CARDS_PER_CHAT } from '../proposal-cards.ts';
-import type { SessionEvent } from '../wire.ts';
+import { cardFakes, chatEvent, type CardFakes } from '../testing/card-fakes.ts';
 import { LAUNCH_APPROVAL_CARD_MS, LaunchApprovalRequests, MAX_PROJECT_CARDS, type ApprovalStartOptions, type HeldStart } from './approval-requests.ts';
 import { launchDigest, type ResolvedLaunch } from './store.ts';
 
-let timers: ManualTimers;
-let holds: Map<string, Set<string>>;
+let timers: CardFakes['timers'];
+let heldKeys: CardFakes['heldKeys'];
 let published: LaunchApproval[][];
-let woken: Array<{ chatId: string; text: string; label: string }>;
+let woken: CardFakes['woken'];
 let launches: Map<string, ResolvedLaunch>;
 let starts: Array<{ launchId: string; restart: boolean; options: ApprovalStartOptions }>;
 let startResult: () => Promise<LaunchStartResult>;
@@ -51,25 +50,11 @@ function edit(launchId: string, command: string): void {
     launches.set(launchId, { ...launches.get(launchId)!, command, approved: false });
 }
 
-function heldKeys(chatId: string): string[] {
-    return [...(holds.get(chatId) ?? [])];
-}
-
-function chatEvent(chatId: string, event: ChatEvent): SessionEvent {
-    return { event: 'chat.event', payload: { chatId, event } } as SessionEvent;
-}
-
-function deferred<T = void>(): { promise: Promise<T>; resolve(value: T): void } {
-    const { promise, resolve } = Promise.withResolvers<T>();
-
-    return { promise, resolve };
-}
-
 beforeEach(() => {
-    timers = new ManualTimers();
-    holds = new Map();
+    const fakes = cardFakes();
+
+    ({ timers, woken, heldKeys } = fakes);
     published = [];
-    woken = [];
     launches = new Map([
         ['dev', resolved('dev')],
         ['tests', resolved('tests')],
@@ -114,13 +99,7 @@ beforeEach(() => {
                 return startResult();
             }
         },
-        chats: {
-            hold: (chatId, key) => holds.set(chatId, new Set([...(holds.get(chatId) ?? []), key])),
-            release: (chatId, key) => holds.get(chatId)?.delete(key)
-        },
-        answered: (chatId, wake) => woken.push({ chatId, ...wake }),
-        now: () => timers.now,
-        timers
+        ...fakes.ports
     });
     cards.subscribe('client', (event) => {
         if (event.event === 'launch.approvals') {
@@ -404,7 +383,7 @@ describe("a person's answer", () => {
     });
 
     test('a chat that goes while a yes on its card does not go through hands the card to the next chat', async () => {
-        const gate = deferred();
+        const gate = Promise.withResolvers<void>();
         reading = () => gate.promise;
         const requestId = cards.held(held('dev', 'chat-1'))!;
         cards.held(held('dev', 'chat-2'));
@@ -421,7 +400,7 @@ describe("a person's answer", () => {
     });
 
     test('a project that closes while the yes approves starts nothing, and the card is gone', async () => {
-        const gate = deferred();
+        const gate = Promise.withResolvers<void>();
         approving = () => gate.promise;
         const requestId = cards.held(held('dev', 'chat-1'))!;
         const answer = cards.approve(requestId);
@@ -437,7 +416,7 @@ describe("a person's answer", () => {
     });
 
     test('a project that closes while the yes reads the launches approves nothing', async () => {
-        const gate = deferred();
+        const gate = Promise.withResolvers<void>();
         const requestId = cards.held(held('dev', null))!;
         reading = () => gate.promise;
         const answer = cards.approve(requestId);
@@ -451,7 +430,7 @@ describe("a person's answer", () => {
     });
 
     test('a card whose hour ran out while a yes was under way goes once that yes did not go through', async () => {
-        const gate = deferred();
+        const gate = Promise.withResolvers<void>();
         approving = () => gate.promise;
         const requestId = cards.held(held('dev', 'chat-1'))!;
         const answer = cards.approve(requestId);
@@ -468,7 +447,7 @@ describe("a person's answer", () => {
     });
 
     test('a chat that goes while its yes starts the launch is not woken', async () => {
-        const gate = deferred<LaunchStartResult>();
+        const gate = Promise.withResolvers<LaunchStartResult>();
         startResult = () => gate.promise;
         const requestId = cards.held(held('dev', 'chat-1'))!;
         cards.held(held('dev', 'chat-2'));

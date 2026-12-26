@@ -1,7 +1,7 @@
 import { storage, type Json } from '@ruimte/extension/client';
 
 /* A blob of the app that held some fields of the extension before it had a key of its own. */
-export interface SharedBefore {
+interface SharedBefore {
     key: string;
     fields: readonly string[];
 }

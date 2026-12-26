@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { MAPS_URL, type MapsTicket } from '@ruimte/pulsar';
 import { MapTickets, mapSourceFor } from '@/chat/map-source';
+import { settleAll } from '../../testing/settle';
 
 const HOUR = 3_600_000;
 
@@ -10,17 +11,21 @@ let answer: () => Promise<MapsTicket>;
 let timers: Array<{ at: number; run: () => void; id: number }>;
 let nextTimer: number;
 
-function ticket(expiresAt: number, mark = 'a'): MapsTicket {
-    return { ticket: `${'S'.repeat(43)}.${expiresAt}.${mark.repeat(43)}`, expiresAt };
+/* A ticket the address book issues at `issuedAt` on its own clock. */
+function ticket(issuedAt: number, mark = 'a', lifetime = HOUR): MapsTicket {
+    const expiresAt = issuedAt + lifetime;
+
+    return { ticket: `${'S'.repeat(43)}.${expiresAt}.${mark.repeat(43)}`, expiresAt, issuedAt };
 }
 
-function tickets(): MapTickets {
+/* `clock` is what the client reads; the timers and the address book keep the right time. */
+function tickets(clock = () => now): MapTickets {
     return new MapTickets({
         fetchTicket: () => {
             asked++;
             return answer();
         },
-        now: () => now,
+        now: clock,
         timers: {
             after: (run, ms) => {
                 const id = nextTimer++;
@@ -45,15 +50,9 @@ async function advance(ms: number): Promise<void> {
         timers = timers.filter((timer) => timer.id !== due.id);
         now = Math.max(now, due.at);
         due.run();
-        await settle();
+        await settleAll();
     }
     now = end;
-}
-
-async function settle(): Promise<void> {
-    for (let i = 0; i < 5; i++) {
-        await Promise.resolve();
-    }
 }
 
 beforeEach(() => {
@@ -61,7 +60,7 @@ beforeEach(() => {
     asked = 0;
     timers = [];
     nextTimer = 1;
-    answer = async () => ticket(now + HOUR);
+    answer = async () => ticket(now);
 });
 
 describe('the tickets a page holds', () => {
@@ -85,7 +84,7 @@ describe('the tickets a page holds', () => {
         await advance(HOUR - 5 * 60_000 - 1);
         expect(asked).toBe(1);
         expect(held.header()).toBe(first);
-        answer = async () => ticket(now + HOUR, 'b');
+        answer = async () => ticket(now, 'b');
         await advance(2);
         expect(asked).toBe(2);
         expect(held.header()).not.toBe(first);
@@ -98,9 +97,9 @@ describe('the tickets a page holds', () => {
         const held = tickets();
         await held.ensure();
         now += HOUR + 1;
-        answer = async () => ticket(now + HOUR, 'c');
+        answer = async () => ticket(now, 'c');
         expect(held.header()).toBeNull();
-        await settle();
+        await settleAll();
         expect(held.header()).toStartWith('Bearer ');
         expect(asked).toBe(2);
     });
@@ -120,7 +119,7 @@ describe('the tickets a page holds', () => {
         await advance(60_000);
         expect(asked).toBe(3);
         // The second failure in a row waits twice as long.
-        answer = async () => ticket(now + HOUR, 'd');
+        answer = async () => ticket(now, 'd');
         await advance(60_000);
         expect(asked).toBe(3);
         await advance(60_000);
@@ -150,12 +149,12 @@ describe('the tickets a page holds', () => {
         const held = tickets();
         held.subscribe(() => {});
         await advance(0);
-        expect(held.state()).toEqual({ state: 'failed', since: now });
+        expect(held.state().state).toBe('failed');
         for (let i = 0; i < 20; i++) {
             await held.ensure();
         }
         expect(asked).toBe(1);
-        answer = async () => ticket(now + HOUR);
+        answer = async () => ticket(now);
         await advance(60_000);
         expect(asked).toBe(2);
         expect(held.state().state).toBe('ready');
@@ -183,31 +182,8 @@ describe('the tickets a page holds', () => {
 });
 
 describe('a clock that is wrong', () => {
-    const serverNow = (): number => now;
-
-    function stamped(issuedAt: number, mark = 'a'): MapsTicket {
-        return { ...ticket(issuedAt + HOUR, mark), issuedAt };
-    }
-
     test('hours ahead of the address book still gets a ticket that lasts, renewed once near its end and never in a loop', async () => {
-        const ahead = 3 * HOUR;
-        const skewed = new MapTickets({
-            fetchTicket: () => {
-                asked++;
-                return Promise.resolve(stamped(serverNow()));
-            },
-            now: () => now + ahead,
-            timers: {
-                after: (run, ms) => {
-                    const id = nextTimer++;
-                    timers.push({ at: now + ms, run, id });
-                    return id;
-                },
-                cancel: (handle) => {
-                    timers = timers.filter((timer) => timer.id !== handle);
-                }
-            }
-        });
+        const skewed = tickets(() => now + 3 * HOUR);
         skewed.subscribe(() => {});
         await advance(0);
         expect(asked).toBe(1);
@@ -222,7 +198,7 @@ describe('a clock that is wrong', () => {
 
     test('behind the address book, a ticket does not outlive what it lasts', async () => {
         const behind = new MapTickets({
-            fetchTicket: () => Promise.resolve(stamped(now + 3 * HOUR)),
+            fetchTicket: () => Promise.resolve(ticket(now + 3 * HOUR)),
             now: () => now,
             timers: { after: () => 0, cancel: () => {} }
         });
@@ -233,7 +209,7 @@ describe('a clock that is wrong', () => {
     });
 
     test('a ticket that arrives almost over is renewed no sooner than half a minute later, not at once', async () => {
-        answer = async () => ({ ...ticket(now + 1_000), issuedAt: now });
+        answer = async () => ticket(now, 'a', 1_000);
         const held = tickets();
         held.subscribe(() => {});
         await advance(0);
@@ -255,10 +231,10 @@ describe('the account a ticket belongs to', () => {
         const held = tickets();
         held.setIdentity('account-1');
         void held.ensure();
-        answer = async () => ticket(now + HOUR, 'y');
+        answer = async () => ticket(now, 'y');
         held.setIdentity('account-2');
-        release(ticket(now + HOUR, 'x'));
-        await settle();
+        release(ticket(now, 'x'));
+        await settleAll();
         expect(held.state().state).toBe('none');
         // Reading a header starts the new account's own ask.
         expect(held.header()).toBeNull();
@@ -278,8 +254,8 @@ describe('the account a ticket belongs to', () => {
         held.setIdentity('account-1');
         void held.ensure();
         held.setIdentity(null);
-        release(ticket(now + HOUR, 'x'));
-        await settle();
+        release(ticket(now, 'x'));
+        await settleAll();
         expect(held.header()).toBeNull();
         held.setIdentity('account-1');
         expect(held.header()).toBeNull();
@@ -302,8 +278,8 @@ describe('the account a ticket belongs to', () => {
         void held.ensure();
         held.setIdentity('account-3');
         fail();
-        await settle();
-        answer = async () => ticket(now + HOUR, 'z');
+        await settleAll();
+        answer = async () => ticket(now, 'z');
         await held.ensure();
         expect(held.header()).toContain('z'.repeat(43));
     });

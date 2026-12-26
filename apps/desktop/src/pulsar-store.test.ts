@@ -51,10 +51,29 @@ describe('fileSessionStore', () => {
         expect(await fileSessionStore(path, fakeCipher(false)).read()).toBeNull();
     });
 
+    test.each([
+        ['a sign-out', null],
+        ['another sign-in', { ...session, account: { ...session.account, id: 'account-2' } }]
+    ])('%s without encryption removes the session an earlier start left on disk', async (_case, next) => {
+        await fileSessionStore(path, fakeCipher()).write(session);
+
+        const store = fileSessionStore(path, fakeCipher(false));
+
+        await store.write(next);
+
+        expect(await store.read()).toEqual(next);
+        expect(await fileSessionStore(path, fakeCipher()).read()).toBeNull();
+    });
+
     test('a file that will not decrypt or parse is no session', async () => {
         await fileSessionStore(path, fakeCipher()).write(session);
         writeFileSync(path, 'not encrypted at all');
         expect(await fileSessionStore(path, fakeCipher()).read()).toBeNull();
+    });
+
+    test('a file that is there and cannot be read is an error, not a signed-out app', async () => {
+        mkdirSync(path, { recursive: true });
+        await expect(fileSessionStore(path, fakeCipher()).read()).rejects.toThrow('EISDIR');
     });
 });
 

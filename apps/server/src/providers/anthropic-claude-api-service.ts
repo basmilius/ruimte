@@ -1,11 +1,4 @@
-import {
-    ClaudeApiSettingsSchema,
-    DEFAULT_CLAUDE_API_SETTINGS,
-    type ClaudeApiConfigurePayload,
-    type ClaudeApiSettings,
-    type ClaudeApiStatus,
-    type ModelInfo
-} from '@ruimte/contracts';
+import { ClaudeApiSettingsSchema, DEFAULT_CLAUDE_API_SETTINGS, type ClaudeApiSettings, type ModelInfo } from '@ruimte/contracts';
 import { HOME_FOLDERS } from '@ruimte/service/home';
 import { z } from 'zod';
 import { KeyedApiService, type ApiFetch, type CatalogContent } from './keyed-api-service.ts';
@@ -106,11 +99,8 @@ function anthropicHeaders(key: string): Record<string, string> {
     return { 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json' };
 }
 
-/*
- * A sentence for an HTTP status. A 400 carries Anthropic's own words, clipped, since "your credit balance is too low" is
- * the one a person needs; every other status gets a fixed sentence and its body is never read.
- */
-export function anthropicHttpError(status: number, message?: string): Error {
+/* A sentence for an HTTP status, never the body, which may quote the request. */
+export function anthropicHttpError(status: number): Error {
     switch (status) {
         case 401:
             return new Error('Anthropic rejected the API key.');
@@ -122,10 +112,6 @@ export function anthropicHttpError(status: number, message?: string): Error {
             return new Error('Anthropic rate limit reached. Wait before trying again.');
         case 529:
             return new Error('Anthropic is overloaded. Try again in a moment.');
-    }
-
-    if (status === 400 && message !== undefined && message.trim() !== '') {
-        return new Error(`Anthropic refused the request: ${message.trim().slice(0, 300)}`);
     }
 
     return new Error(`Anthropic request failed (HTTP ${status}).`);
@@ -152,8 +138,7 @@ export class AnthropicClaudeApiService extends KeyedApiService<ClaudeApiSettings
                 notLoaded: 'The Claude API is not loaded on this machine.',
                 enterKey: 'Enter an Anthropic API key.',
                 noModels: 'Anthropic returned no models for this key.',
-                unreadableKey: 'The Claude API key could not be read and counts as missing',
-                unloggedCall: 'A Claude API call could not be added to the usage log'
+                unreadableKey: 'The Claude API key could not be read and counts as missing'
             }
         });
         this.claude = claude;
@@ -176,19 +161,6 @@ export class AnthropicClaudeApiService extends KeyedApiService<ClaudeApiSettings
         const allowed = this.models.find((entry) => entry.id === model)?.max_tokens;
 
         return allowed ? Math.min(this.settings.maxOutputTokens, allowed) : this.settings.maxOutputTokens;
-    }
-
-    /* What `anthropic.configure` asks. The key is checked before the settings sent along are kept, so a rejected key changes nothing. */
-    async apply({ apiKey, settings }: ClaudeApiConfigurePayload): Promise<ClaudeApiStatus> {
-        if (settings === undefined) {
-            return await this.configure(apiKey);
-        }
-
-        if (apiKey !== undefined) {
-            await this.configure(apiKey);
-        }
-
-        return await this.setSettings(settings);
     }
 
     /* Every page of the list, newest first as Anthropic sends it, without the retired models. A wrong key is a 401. */

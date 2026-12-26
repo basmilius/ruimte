@@ -1,5 +1,5 @@
 import { FsWritePayloadSchema } from '@ruimte/contracts';
-import { median } from './bench';
+import { assertMedianWithin } from '../../../../scripts/performance/budget';
 import { withProjectFixture } from './project-fixture';
 import { measureRestore } from './restore';
 
@@ -83,7 +83,5 @@ await withProjectFixture({ projects: 1, views: content === 'file' ? 2 : 0, loose
     });
     console.log(JSON.stringify({ benchmark: 'workspace-load', content, assetDelayMs, result }, null, 2));
     const measured = result.samples.map((sample) => (content !== 'empty' ? (sample.probe as { contentMs: number }).contentMs : sample.readyMs));
-    if (median(measured) > Number(process.env.BENCH_MAX_LOAD_MS ?? Infinity)) {
-        throw new Error('Workspace loading exceeded its timing budget');
-    }
+    assertMedianWithin(measured, 'BENCH_MAX_LOAD_MS', 'Workspace loading exceeded its timing budget');
 });

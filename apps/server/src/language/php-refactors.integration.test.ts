@@ -3,14 +3,22 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { applyTextEdits, fileUriToPath, planWorkspaceEdit, type CodeAction, type DocumentSnapshot, type Position, type WorkspaceEdit } from '@adecore/lsp';
+import {
+    applyTextEdits,
+    fileUriToPath,
+    pathToFileUri,
+    planWorkspaceEdit,
+    type CodeAction,
+    type DocumentSnapshot,
+    type Position,
+    type WorkspaceEdit
+} from '@adecore/lsp';
 import type { LanguageRequestResult } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
-import type { SessionEvent } from '../wire.ts';
 import { LanguageHost } from './host.ts';
-import { NativePolicy, phpLanguageServerCheckout } from './native.ts';
+import { nativeProgramFile, NativePolicy, phpLanguageServerCheckout } from './native.ts';
 import { spawnLanguageProcess } from './runtime.ts';
-import { eventually, positionOf } from './test-integration.ts';
+import { eventually, positionOf, serverReady } from './test-integration.ts';
 
 /*
  * The refactors of the standalone PHP server through the Ruimte host, on a small project written to a temporary folder. It runs the
@@ -18,8 +26,8 @@ import { eventually, positionOf } from './test-integration.ts';
  */
 
 const checkout = phpLanguageServerCheckout(false);
-const BINARY =
-    checkout === null ? '' : join(checkout.folder, 'target', 'release', process.platform === 'win32' ? 'php-language-server.exe' : 'php-language-server');
+const PROGRAM = nativeProgramFile('php-native', process.platform);
+const BINARY = checkout === null ? '' : join(checkout.folder, 'target', 'release', PROGRAM);
 const STUBS_ROOT = join(process.env.RUIMTE_DEV_HOME ?? join(homedir(), '.ruimte-dev'), 'language-servers', 'php-native', 'storage', 'stubs');
 const stubs = existsSync(STUBS_ROOT) ? readdirSync(STUBS_ROOT).find((commit) => existsSync(join(STUBS_ROOT, commit, '.complete'))) : undefined;
 const runnable = existsSync(BINARY) && stubs !== undefined;
@@ -108,13 +116,12 @@ const FILES: Record<string, string> = {
 let base = '';
 let project = '';
 let host: LanguageHost;
-const events: SessionEvent[] = [];
 const exits: Promise<unknown>[] = [];
 const texts = new Map<string, string>();
 const versions = new Map<string, number>();
 
 function uriOf(path: string): string {
-    return `file://${join(project, path)}`;
+    return pathToFileUri(join(project, path));
 }
 
 function ask(path: string, method: string, params: unknown): Promise<LanguageRequestResult> {
@@ -132,7 +139,6 @@ async function open(path: string): Promise<string> {
 /* The client's side of an edit the daemon hands over: an editor takes it, tells the daemon what changed, and says it made it. */
 function makeEditor(): void {
     host.subscribe('c1', (event) => {
-        events.push(event);
         if (event.event !== 'language.edit') {
             return;
         }
@@ -174,20 +180,24 @@ describe.skipIf(!runnable)('the refactors of the PHP server of Ruimte', () => {
         // What Install leaves: the marker, the stubs, and a checkout whose build is the binary that is there already.
         const root = join(base, 'home', 'language-servers');
         const checkout = join(base, 'checkout');
-        await mkdir(join(checkout, 'target', 'release'), { recursive: true });
-        await symlink(BINARY, join(checkout, 'target', 'release', 'php-language-server'));
+        const executable = join(checkout, 'target', 'release', PROGRAM);
+        const version = '0.0.0-test';
+        await mkdir(dirname(executable), { recursive: true });
+        await symlink(BINARY, executable);
         await mkdir(join(root, 'php-native', 'storage', 'stubs'), { recursive: true });
         await symlink(join(STUBS_ROOT, stubs!), join(root, 'php-native', 'storage', 'stubs', stubs!));
+        await mkdir(join(root, 'php-native', 'versions', 'dev'), { recursive: true });
         await writeFile(
-            join(root, 'php-native', 'installed.json'),
-            JSON.stringify({ versions: { 'php-language-server': '0.0.0-test' }, source: 'dev', stubs, installedAt: 1 })
+            join(root, 'php-native', 'versions', 'dev', 'installed.json'),
+            JSON.stringify({ versions: { 'php-language-server': version }, version, source: 'dev', stubs, executable, installedAt: 1 })
         );
+        await writeFile(join(root, 'php-native', 'current.json'), JSON.stringify({ current: 'dev' }));
         host = new LanguageHost({
             root,
             folderOf: (projectId) => (projectId === 'p1' ? project : null),
             holders: () => ['c1'],
             machineHome: new MachineHome(join(base, 'home')),
-            native: new NativePolicy({ checkouts: { 'php-native': { folder: checkout, version: '0.0.0-test', stubsCommit: stubs! } } }),
+            native: new NativePolicy({ checkouts: { 'php-native': { folder: checkout, version, stubsCommit: stubs! } } }),
             spawn: (spec) => {
                 const child = spawnLanguageProcess(spec);
                 exits.push(child.exited);
@@ -196,11 +206,7 @@ describe.skipIf(!runnable)('the refactors of the PHP server of Ruimte', () => {
         });
         makeEditor();
         const billing = await open('src/Services/Billing.php');
-        await eventually(
-            'the server ready',
-            async () => (await host.status('p1')).find((status) => status.server === 'php-native')?.state,
-            (state) => state === 'ready'
-        );
+        await serverReady(host, 'p1', 'php-native');
         await eventually(
             'the index of the project',
             () => ask('src/Services/Billing.php', 'textDocument/hover', { position: positionOf(billing, 'User $user', 1) }),

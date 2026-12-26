@@ -1,5 +1,6 @@
 import type { ProjectFiles, StagedFile } from '@adecore/editor-react';
 import { messageOf } from '@adecore/ui';
+import { isPathBelow } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { basenameOf } from '@/paths/file-path';
 import { draftPathsUnder, forgetDeleted, moveFile } from '@/state/file-moves';
@@ -57,7 +58,7 @@ export function draftFiles(endpointId: string, transport: Transport, projectId: 
             return false;
         }
     };
-    /* Paths that took an unsaved draft along in a move, with what the move left on disk: the mtime of a read from before it is out of date. */
+    /* Paths that took an unsaved draft along in a move, with what its save left on disk: the mtime of a read from before it is out of date. */
     const savedByMove = new Map<string, NonNullable<StagedFile['disk']>>();
     const diskOf = (file: StagedFile): StagedFile['disk'] => {
         const moved = savedByMove.get(file.path);
@@ -88,29 +89,23 @@ export function draftFiles(endpointId: string, transport: Transport, projectId: 
         },
         supportsOverwrite: true,
         rename: async (from, to, options) => {
-            try {
-                const unsaved = draftPathsUnder(endpointId, from, true);
-                await moveFile(transport, endpointId, projectId, from, to, { edits: false, focus: true, overwrite: options?.overwrite }, drafts);
-                if (options?.overwrite) {
-                    // The replaced file went to the trash, so what is open on it must not keep its text or write it back.
-                    forgetDeleted(endpointId, to, drafts);
+            const saved = new Map<string, NonNullable<StagedFile['disk']>>();
+            const stop = drafts.onWritten((endpoint, path, disk) => {
+                if (endpoint === endpointId && (path === from || isPathBelow(from, path))) {
+                    saved.set(to + path.slice(from.length), disk);
                 }
-                await Promise.all(
-                    unsaved.map(async (path) => {
-                        const moved = to + path.slice(from.length);
-                        try {
-                            const read = await transport.request('fs.read', { path: moved });
-                            if (read.kind === 'text') {
-                                savedByMove.set(moved, { text: read.text, mtime: read.mtime });
-                            }
-                        } catch {
-                            // Without a read the save goes against the mtime it had.
-                        }
-                    })
-                );
+            });
+            try {
+                await moveFile(transport, endpointId, projectId, from, to, { edits: false, focus: true, overwrite: options?.overwrite }, drafts);
+                // From the saves and not from a read of the new place, where somebody else may have written since.
+                for (const [path, disk] of saved) {
+                    savedByMove.set(path, disk);
+                }
                 return null;
             } catch (error) {
                 return messageOf(error);
+            } finally {
+                stop();
             }
         },
         create: async (path, text, options) => {

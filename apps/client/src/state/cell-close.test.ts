@@ -1,7 +1,9 @@
 import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { ProjectCanvasView } from '@ruimte/contracts';
 import { cellViewIds } from '@/layout/split';
 import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
+import { tabsOfCells } from '../../testing/document-layout';
+import { canvasOf } from '../../testing/project-fixtures';
+import { settleAll } from '../../testing/settle';
 import { closeCellGuarded, closeCellsRightOfGuarded, closeOtherCellsGuarded } from './cell-close.ts';
 import { currentEndpointId } from './current-endpoint';
 import { useDocument } from './document.ts';
@@ -16,14 +18,6 @@ afterAll(() => {
     saves.mockRestore();
 });
 
-function canvas(id: string): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] };
-}
-
-function cells(): string[][] {
-    return (useDocument.getState().layout?.columns ?? []).flatMap((column) => column.cells.map(cellViewIds));
-}
-
 function leaveUnsaved(...paths: string[]): void {
     useTextDrafts.setState({
         rows: Object.fromEntries(
@@ -32,23 +26,16 @@ function leaveUnsaved(...paths: string[]): void {
     });
 }
 
-/* Lets the save a close waits on and the close after it run. */
-async function settle(): Promise<void> {
-    for (let turn = 0; turn < 8; turn += 1) {
-        await Promise.resolve();
-    }
-}
-
 describe('closing cells through the guards of their loose tabs', () => {
     beforeEach(() => {
-        useFiles.setState({ projectId: null, tabs: [], focusRequest: null, recent: [], unsubmitted: {}, discarding: null });
+        useFiles.setState({ tabs: [], focusRequest: null, unsubmitted: {}, discarding: null });
         useTextDrafts.setState({ rows: {} });
         useUnsavedClose.setState({ pending: null });
         saves.mockReset();
         saves.mockResolvedValue(true);
         useDocument
             .getState()
-            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvas('a'), canvas('b'), canvas('c')] }, { activeViewId: 'a', views: {} });
+            .load({ version: 3, rev: 1, name: 'p', color: '#000', views: [canvasOf('a'), canvasOf('b'), canvasOf('c')] }, { activeViewId: 'a', views: {} });
         useDocument.getState().splitFocused('right', 'b');
         useFiles.getState().open('/p/one.ts', 5);
         // The second file joins the first as a tab, the way a drag does.
@@ -59,7 +46,7 @@ describe('closing cells through the guards of their loose tabs', () => {
         leaveUnsaved('/p/one.ts');
         expect(await closeCellGuarded({ column: 1, cell: 0 })).toBe(true);
         expect(saves).toHaveBeenCalledTimes(1);
-        expect(cells()).toEqual([['a']]);
+        expect(tabsOfCells()).toEqual([['a']]);
         expect(useFiles.getState().tabs).toEqual([]);
     });
 
@@ -67,11 +54,11 @@ describe('closing cells through the guards of their loose tabs', () => {
         saves.mockResolvedValue(false);
         leaveUnsaved('/p/one.ts');
         const closing = closeCellGuarded({ column: 1, cell: 0 });
-        await settle();
+        await settleAll();
         expect(useUnsavedClose.getState().pending?.paths).toEqual(['/p/one.ts']);
         dismissClose();
         expect(await closing).toBe(false);
-        expect(cells()).toEqual([['a'], ['/p/one.ts', '/p/two.ts']]);
+        expect(tabsOfCells()).toEqual([['a'], ['/p/one.ts', '/p/two.ts']]);
         expect(useFiles.getState().tabs.map((tab) => tab.key)).toEqual(['/p/one.ts', '/p/two.ts']);
     });
 
@@ -79,7 +66,7 @@ describe('closing cells through the guards of their loose tabs', () => {
         const id = useDocument.getState().addDatabaseView('orders', { connectionId: 'shop', schema: 'shop', table: 'orders', mode: 'data' });
         useFiles.getState().setUnsubmitted(id, true);
         const closing = closeCellGuarded(useDocument.getState().layout!.focus);
-        await settle();
+        await settleAll();
         expect(useFiles.getState().discarding).toBe(id);
         useFiles.getState().cancelDiscard();
         expect(await closing).toBe(false);
@@ -94,12 +81,12 @@ describe('closing cells through the guards of their loose tabs', () => {
         useFiles.getState().confirmDiscard();
         expect(useFiles.getState().unsubmitted[id]).toBeUndefined();
         expect(useDocument.getState().views.some((view) => view.id === id)).toBe(true);
-        expect(cells().flat()).not.toContain(id);
+        expect(tabsOfCells().flat()).not.toContain(id);
     });
 
     test('a cell of a view of the project closes as it always did', async () => {
         expect(await closeCellGuarded({ column: 0, cell: 0 })).toBe(true);
-        expect(cells()).toEqual([['/p/one.ts', '/p/two.ts']]);
+        expect(tabsOfCells()).toEqual([['/p/one.ts', '/p/two.ts']]);
     });
 
     test('closing the last host saves its files before leaving the empty screen', async () => {
@@ -116,12 +103,12 @@ describe('closing cells through the guards of their loose tabs', () => {
         useDocument.getState().closeCellAt({ column: 0, cell: 0 });
         useFiles.getState().setUnsubmitted(ORDERS.key, true);
         const closing = closeCellGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         useFiles.getState().cancelDiscard();
         expect(await closing).toBe(false);
-        expect(cells()).toEqual([[ORDERS.key]]);
+        expect(tabsOfCells()).toEqual([[ORDERS.key]]);
         const again = closeCellGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         useFiles.getState().confirmDiscard();
         expect(await again).toBe(true);
         expect(useDocument.getState().layout).toBeNull();
@@ -139,30 +126,30 @@ describe('closing cells through the guards of their loose tabs', () => {
         saves.mockResolvedValue(false);
         leaveUnsaved('/p/two.ts');
         const closing = closeOtherCellsGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         dismissClose();
         expect(await closing).toBe(false);
-        expect(cells()).toHaveLength(2);
+        expect(tabsOfCells()).toHaveLength(2);
         const again = closeOtherCellsGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         useUnsavedClose.getState().pending!.run();
         dismissClose();
         expect(await again).toBe(true);
-        expect(cells()).toEqual([['a']]);
+        expect(tabsOfCells()).toEqual([['a']]);
     });
 
     test('closing the cells to the right goes through the same guards', async () => {
         useFiles.getState().show({ tabs: [...useFiles.getState().tabs, ORDERS], active: ORDERS.key }, 5);
         useFiles.getState().setUnsubmitted(ORDERS.key, true);
         const closing = closeCellsRightOfGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         useFiles.getState().cancelDiscard();
         expect(await closing).toBe(false);
-        expect(cells()).toEqual([['a'], [ORDERS.key]]);
+        expect(tabsOfCells()).toEqual([['a'], [ORDERS.key]]);
         const again = closeCellsRightOfGuarded({ column: 0, cell: 0 });
-        await settle();
+        await settleAll();
         useFiles.getState().confirmDiscard();
         expect(await again).toBe(true);
-        expect(cells()).toEqual([['a']]);
+        expect(tabsOfCells()).toEqual([['a']]);
     });
 });

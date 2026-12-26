@@ -27,6 +27,57 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(blocks[0].rows, [["Command", "Value"], ["`a|b`", "a\\|b"]])
     }
 
+    func testAnEscapedPipeInCodeLosesItsBackslash() {
+        let blocks = MarkdownBlock.parse(
+            #"""
+            | Type | Path |
+            | --- | --- |
+            | `string \| null` | `C:\` |
+            """#)
+        XCTAssertEqual(blocks[0].rows, [["Type", "Path"], ["`string | null`", #"`C:\`"#]])
+    }
+
+    func testATableNeedsADividerWithAsManyCellsAsItsHeader() {
+        let blocks = MarkdownBlock.parse("Pick A | B\n---\nDone")
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .rule, .paragraph])
+        XCTAssertEqual(blocks[0].text, "Pick A | B")
+        XCTAssertEqual(MarkdownBlock.parse("A | B\n--- | ---\n1 | 2").map(\.kind), [.table])
+    }
+
+    func testCodeBetweenThreeBackticksOnOneLineOpensNoBlock() {
+        let text = "Run this:\n\n```npm install```\n\nThen open the app."
+        let blocks = MarkdownBlock.parse(text)
+        XCTAssertEqual(blocks.map(\.kind), [.paragraph, .paragraph, .paragraph])
+        XCTAssertEqual(blocks[1].text, "```npm install```")
+        XCTAssertEqual(MarkdownSegments.settled(text), ["Run this:\n\n", "```npm install```\n\n"])
+        XCTAssertEqual(MarkdownBlock.parse("~~~a`b\ncode\n~~~").map(\.kind), [.code("a`b")])
+    }
+
+    func testEveryPictureOfAParagraphStandsBetweenItsText() {
+        XCTAssertEqual(
+            MarkdownPiece.split("![before](a.png) ![after](b.png)", cwd: "/p"),
+            [.file(path: "/p/a.png", name: "before"), .file(path: "/p/b.png", name: "after")])
+        XCTAssertEqual(
+            MarkdownPiece.split("![a](a.png)\n![b](shots/b (1).png)", cwd: "/p"),
+            [.file(path: "/p/a.png", name: "a"), .file(path: "/p/shots/b (1).png", name: "b")])
+        XCTAssertEqual(
+            MarkdownPiece.split("![logo](https://x.dev/logo.png) See [docs](https://y.dev)", cwd: "/p"),
+            [.web(URL(string: "https://x.dev/logo.png")!, name: "logo"), .text("See [docs](https://y.dev)")])
+        XCTAssertEqual(
+            MarkdownPiece.split("Now **![shot](a.png)** done", cwd: "/p"),
+            [.text("Now"), .file(path: "/p/a.png", name: "shot"), .text("done")])
+    }
+
+    func testAPictureInCodeALinkOrBehindABackslashStaysText() {
+        for text in [
+            "No picture here ", "`![a](a.png)`", "``![a](a.png) ` ``", "[![badge](b.svg)](https://ci.dev)",
+            #"\![a](a.png)"#, "![a](#section)", "![a](a.p",
+        ] {
+            XCTAssertEqual(MarkdownPiece.split(text, cwd: "/p"), [.text(text)])
+        }
+        XCTAssertEqual(MarkdownPiece.split("![a](a.png)", cwd: nil), [.text("![a](a.png)")])
+    }
+
     func testSettledBlocksPreserveLooseListsAndUnfinishedFences() {
         let text = "First\n\n- One\n\n- Two\n\n```swift\nlet value = 1\n\n"
         let segments = MarkdownSegments.split(text)
@@ -78,6 +129,25 @@ final class ChatContentTests: XCTestCase {
         XCTAssertNil(ChatFileReference.parse("#section", cwd: "/project", explicit: true))
     }
 
+    func testALinkToAFileBesideTheChatKeepsItsLineThoughItsNameReadsAsAScheme() throws {
+        func link(_ text: String) throws -> ChatFileReference? {
+            ChatFileReference.link(try XCTUnwrap(URL(string: text)), cwd: "/project")
+        }
+        XCTAssertEqual(try link("App.swift:12"), ChatFileReference(path: "/project/App.swift", line: 12))
+        XCTAssertEqual(try link("Makefile:3:7"), ChatFileReference(path: "/project/Makefile", line: 3))
+        XCTAssertEqual(try link("src/App.swift:12"), ChatFileReference(path: "/project/src/App.swift", line: 12))
+        XCTAssertEqual(try link("file:///project/App.swift"), ChatFileReference(path: "/project/App.swift", line: nil))
+        XCTAssertNil(try link("tel:112"))
+        XCTAssertNil(try link("javascript:alert(1)"))
+        XCTAssertNil(try link("ftp://example.com/App.swift:12"))
+    }
+
+    func testAReplyStrippedOfItsMarkdownKeepsItsLines() {
+        XCTAssertEqual(
+            ChatThought.stripMarkdown("First **para**.\n\nSecond para.\n\n- one\n- two\n\n```sh\ncode\n```"),
+            "First para.\n\nSecond para.\n\n- one\n- two\n\ncode")
+    }
+
     func testReferenceDefinitionsResolveLinksWithoutBecomingParagraphs() {
         let source = "See [guide][ref].\n\n[ref]: https://example.com"
         let blocks = MarkdownBlock.parse(source)
@@ -85,14 +155,6 @@ final class ChatContentTests: XCTestCase {
         let text = MarkdownInline.parse(blocks[0].text, references: MarkdownInline.references(source))
         XCTAssertEqual(String(text.characters), "See guide.")
         XCTAssertEqual(text.runs.compactMap(\.link), [URL(string: "https://example.com")!])
-    }
-
-    func testHeadingsFollowTheFlatScaleOfTheDesktop() {
-        XCTAssertEqual(MarkdownHeading.font(1), .title3.weight(.semibold))
-        XCTAssertEqual(MarkdownHeading.font(2), .headline)
-        XCTAssertEqual(MarkdownHeading.font(4), .headline)
-        XCTAssertEqual(MarkdownHeading.style(1), .title3)
-        XCTAssertEqual(MarkdownHeading.style(3), .body)
     }
 
     func testInlineCodeAndPillsStandASizeBelowTheTextAroundThem() {

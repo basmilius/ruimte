@@ -79,41 +79,20 @@ struct TerminalHeldSheet: View {
     let close: () -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
-                    Text("It runs only once you approve it:")
-                        .font(.subheadline)
-                        .foregroundStyle(MobileStyle.muted)
-                    Text(verbatim: "$ \(VisibleText.of(held.command))")
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
-                    VStack(spacing: MobileSpacing.small) {
-                        Button("Run") {
-                            close()
-                            held.run()
-                        }
-                        .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
-                        .disabled(!held.enabled)
-                        Button("Cancel", action: close)
-                            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-                    }
-                    .padding(.top, MobileSpacing.xSmall)
-                }
-                .padding(.horizontal, MobileSpacing.large)
-                .padding(.bottom, MobileSpacing.large)
-            }
-            .navigationTitle("Run a command from the project file?")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CloseButton(action: close) }
-            }
+        ProjectCommandApprovalSheet(
+            intro: "It runs only once you approve it:", confirm: "Run", enabled: held.enabled, cancel: close
+        ) {
+            close()
+            held.run()
+        } commands: {
+            Text(verbatim: "$ \(VisibleText.of(held.command))")
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
         }
-        .presentationDetents([.medium, .large])
     }
 }
 

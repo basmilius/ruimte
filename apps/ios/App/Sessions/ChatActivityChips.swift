@@ -217,7 +217,7 @@ struct ChatActivityChips: View {
                         Text(ChatSubagents.title(item))
                         if !detail.isEmpty { Text(detail) }
                     } icon: {
-                        Image(lucide: asks ? "message-circle-question-mark" : Self.icon(word), size: 16)
+                        Image(lucide: asks ? "message-circle-question-mark" : word.icon, size: 16)
                     }
                 }
                 .disabled(!asks && !ChatSubagents.canOpen(item))
@@ -304,16 +304,6 @@ struct ChatActivityChips: View {
                 failure = ChatActivityFailure(
                     title: String(localized: "Could not stop the task"), message: error.localizedDescription)
             }
-        }
-    }
-
-    private static func icon(_ word: SubagentStatusWord) -> String {
-        switch word {
-        case .running: "loader-circle"
-        case .paused: "circle-pause"
-        case .done: "circle-check"
-        case .failed: "circle-x"
-        case .cancelled: "circle-slash"
         }
     }
 

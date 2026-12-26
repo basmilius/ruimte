@@ -1,14 +1,7 @@
-import type { EditMenuParams } from '@ruimte/desktop-bridge';
+import { selectionLabel, webSearchUrl, type EditMenuParams } from '@ruimte/desktop-bridge';
 
 /* Which guest a right-click came from, so the client draws a preview's menu without a page's history. */
 export type GuestKind = 'browser' | 'preview';
-
-/* What the client may ask the shell to do on a guest page, as `BrowserContextAction` in `@ruimte/desktop-bridge` before it is checked. */
-export interface BrowserContextAction {
-    webContentsId: number;
-    action: string;
-    payload?: { url?: string; x?: number; y?: number };
-}
 
 /* A sealed preview only reads: nothing it is asked to do may download, inspect or leave for the system browser. */
 const PREVIEW_ACTIONS: ReadonlySet<string> = new Set(['copy', 'select-all', 'copy-image']);
@@ -27,14 +20,6 @@ export function guestActionAllowed(action: string, guest: GuestKind | 'machine')
 
 /* So the menu cannot run off the screen. */
 const SPELLING_SUGGESTIONS = 5;
-
-/* As in the client's own menu. */
-const SEARCH_URL = 'https://www.google.com/search?q=';
-
-function menuLabel(text: string): string {
-    const line = text.trim().replace(/\s+/g, ' ');
-    return line.length > 24 ? `${line.slice(0, 24)}…` : line;
-}
 
 interface EditableMenuActions {
     replaceMisspelling: (word: string) => void;
@@ -78,9 +63,9 @@ export function editableMenuTemplate(
     if (platform === 'darwin' && params.selectionText !== '') {
         // Electron has no dictionary or search roles; macOS adds Share and Services through the frame.
         const openExternal = actions.openExternal;
-        template.push({ type: 'separator' }, { label: `Look Up "${menuLabel(params.selectionText)}"`, click: () => actions.lookUp() });
+        template.push({ type: 'separator' }, { label: `Look Up "${selectionLabel(params.selectionText)}"`, click: () => actions.lookUp() });
         if (openExternal) {
-            template.push({ label: 'Search with Google', click: () => openExternal(`${SEARCH_URL}${encodeURIComponent(params.selectionText)}`) });
+            template.push({ label: 'Search with Google', click: () => openExternal(webSearchUrl(params.selectionText)) });
         }
     }
     const inspect = actions.inspect;
@@ -112,26 +97,18 @@ export function editMenuPayload(params: Electron.ContextMenuParams, platform: No
     };
 }
 
-export function contextMenuPayload(webContentsId: number, guest: GuestKind, params: Electron.ContextMenuParams, external = true) {
+export function contextMenuPayload(webContentsId: number, guest: GuestKind, params: Electron.ContextMenuParams, external: boolean) {
     return {
         webContentsId,
         guest,
-        // Sent only when false, so a client that does not know the field draws what it always drew.
-        ...(external ? {} : { external }),
+        external,
         x: params.x,
         y: params.y,
         linkURL: params.linkURL,
         linkText: params.linkText,
         srcURL: params.srcURL,
         mediaType: params.mediaType,
-        isEditable: params.isEditable,
         selectionText: params.selectionText,
-        editFlags: {
-            canCut: params.editFlags.canCut,
-            canCopy: params.editFlags.canCopy,
-            canPaste: params.editFlags.canPaste,
-            canSelectAll: params.editFlags.canSelectAll
-        },
-        pageURL: params.pageURL
+        editFlags: { canCopy: params.editFlags.canCopy }
     };
 }

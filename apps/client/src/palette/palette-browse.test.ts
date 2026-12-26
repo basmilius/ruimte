@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { Machine } from '@ruimte/pulsar';
 import { mergeMachines } from '@/machines/machine-list';
-import type { Endpoint } from '@/state/endpoints';
 import type { ConnectionState } from '@/transport-api/transport';
+import { accountMachine, openedMachine } from '../../testing/known-machines';
 import {
     browseBack,
     browseMachines,
@@ -29,6 +28,10 @@ describe('folderPresence', () => {
     test('a path ending in a separator is answered by exists alone', () => {
         expect(folderPresence('~/projects/', listing, '/')).toBe('there');
         expect(folderPresence('~/nope/', { entries: [], exists: false }, '/')).toBe('missing');
+    });
+
+    test('a bare tilde is home itself, which is listed as a whole', () => {
+        expect(folderPresence('~', listing, '/')).toBe('there');
     });
 
     test('without a separator the last segment has to be a name that came back, exactly', () => {
@@ -128,35 +131,7 @@ describe('browseStart', () => {
     });
 });
 
-const KEY = 'A'.repeat(43);
-
-function opened(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
-    return {
-        id,
-        label: `Row ${id}`,
-        httpBaseUrl: '',
-        wsBaseUrl: '',
-        reachability: 'public',
-        daemonId: id,
-        daemonPublicKey: KEY,
-        pairedBy: 'statement',
-        ...overrides
-    };
-}
-
-function record(id: string, overrides: Partial<Machine> = {}): Machine {
-    return {
-        id,
-        name: `Account ${id}`,
-        icon: null,
-        publicKey: KEY,
-        brokerUrl: 'wss://broker.example.com',
-        lastSeenAt: null,
-        ...overrides
-    };
-}
-
-const localRow = opened('local', {
+const localRow = openedMachine('local', {
     label: 'This machine',
     httpBaseUrl: 'http://127.0.0.1:4210',
     wsBaseUrl: 'ws://127.0.0.1:4210',
@@ -171,8 +146,8 @@ const NO_LINK: ConnectionState = { status: 'closed', attempts: 0, retryAt: null,
 describe('browseMachines', () => {
     test('every machine the client knows, deduplicated with the account, the one it is pointed at first and then this machine', () => {
         const entries = mergeMachines({
-            endpoints: [opened('studio'), localRow],
-            accountMachines: [record('studio'), record('home'), record('attic')],
+            endpoints: [openedMachine('studio'), localRow],
+            accountMachines: [accountMachine('studio'), accountMachine('home'), accountMachine('attic')],
             showLocal: true
         });
         const rows = browseMachines(entries, 'studio');
@@ -184,40 +159,35 @@ describe('browseMachines', () => {
 
 describe('machineLink', () => {
     const entries = mergeMachines({
-        endpoints: [opened('studio'), opened('fresh', { needsStatement: true }), localRow],
-        accountMachines: [record('attic'), record('cellar', { brokerUrl: null })],
+        endpoints: [openedMachine('studio'), openedMachine('fresh', { needsStatement: true }), localRow],
+        accountMachines: [accountMachine('attic'), accountMachine('cellar', { brokerUrl: null })],
         showLocal: true
     });
     const byId = (id: string) => entries.find((entry) => entry.id === id)!;
 
     test('a machine that answers says nothing beside its dot', () => {
-        const link = machineLink(byId('studio'), OPEN, null);
+        const link = machineLink(byId('studio'), OPEN);
         expect(link).toEqual({ kind: 'open' });
         expect(linkHint(link)).toBeUndefined();
         expect(linkDot(link)).toBe('bg-status-idle');
     });
 
     test('a machine not dialed yet says how it is reached, or that nothing outside its network can', () => {
-        expect(linkHint(machineLink(byId('attic'), NO_LINK, null))).toBe('Connects through your account');
-        expect(linkHint(machineLink(byId('cellar'), NO_LINK, null))).toBe('On its own network only');
-        expect(linkHint(machineLink(byId('fresh'), NO_LINK, null))).toBe('Connects through your account');
-        expect(linkHint(machineLink(byId('studio'), NO_LINK, null))).toBe('Connects through your account');
-        expect(linkHint(machineLink(byId('home'), NO_LINK, null))).toBe('Not connected');
+        expect(linkHint(machineLink(byId('attic'), NO_LINK))).toBe('Connects through your account');
+        expect(linkHint(machineLink(byId('cellar'), NO_LINK))).toBe('On its own network only');
+        expect(linkHint(machineLink(byId('fresh'), NO_LINK))).toBe('Connects through your account');
+        expect(linkHint(machineLink(byId('studio'), NO_LINK))).toBe('Connects through your account');
+        expect(linkHint(machineLink(byId('home'), NO_LINK))).toBe('Not connected');
     });
 
     test('a link under way or one that failed says so, with the reason the attempt gave', () => {
-        expect(linkHint(machineLink(byId('studio'), { status: 'connecting', attempts: 0, retryAt: null }, null))).toBe('Connecting…');
-        const failed = machineLink(byId('studio'), { status: 'closed', attempts: 2, retryAt: 1, failure: 'ICE failed' }, null);
+        expect(linkHint(machineLink(byId('studio'), { status: 'connecting', attempts: 0, retryAt: null }))).toBe('Connecting…');
+        const failed = machineLink(byId('studio'), { status: 'closed', attempts: 2, retryAt: 1, failure: 'ICE failed' });
         expect(linkHint(failed)).toBe('Not reachable: ICE failed');
         expect(linkDot(failed)).toBe('bg-status-error');
-        expect(linkHint(machineLink(byId('studio'), { status: 'closed', attempts: 1, retryAt: 1, failure: null }, null))).toBe(
+        expect(linkHint(machineLink(byId('studio'), { status: 'closed', attempts: 1, retryAt: 1, failure: null }))).toBe(
             'Not reachable: That machine is not answering'
         );
-    });
-
-    test('the wait a person started speaks before what the pool knows', () => {
-        expect(machineLink(byId('attic'), NO_LINK, { state: 'connecting' })).toEqual({ kind: 'connecting' });
-        expect(machineLink(byId('attic'), NO_LINK, { state: 'failed', reason: 'Refused' })).toEqual({ kind: 'failed', reason: 'Refused' });
     });
 });
 

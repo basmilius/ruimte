@@ -9,11 +9,13 @@ public enum WireConstants {
     public static let pushHKDFSalt: String = "pulsar-push-encryption-v1"
     public static let bytesReadMaxBytes: Double = 33554432
     public static let chatModelMaxBytes: Int = 52428800
+    public static let chatRequestsPerChat: Int = 8
+    public static let chatAttachmentsMaxCount: Int = 8
+    public static let chatAttachmentsMaxBytes: Int = 10485760
     public static let bytesReplyKind: Int = 1
     public static let bytesReplyMaxBytes: Int = 278528
     public static let directChannelLabel: String = "ruimte"
     public static let directPieceChars: Int = 16000
-    public static let directBinaryPieceBytes: Int = 65536
     public static let directCompression: String = "deflate-raw"
     public static let directPingIdleMs: Double = 2000
     public static let directPingTimeoutMs: Double = 10000
@@ -21,7 +23,6 @@ public enum WireConstants {
     public static let addressBookURL: String = "https://pulsar.ruimte.app"
     public static let appRedirectURI: String = "ruimte://pulsar/callback"
     public static let accountDeleteWord: String = "DELETE"
-    public static let statementPublicKeys: [String] = ["8Z2XUxof6KwRqMW-QjvpONNclpj_5bn811INsr_Lb9k"]
 }
 
 public struct AccessRequestPayload: Codable, Sendable, Equatable {
@@ -2736,31 +2737,6 @@ public enum DirectVerdictFrame: Codable, Sendable, Equatable {
     private enum Tag: String, CodingKey { case value = "type" }
 }
 
-public struct ServerPingPayload: Codable, Sendable, Equatable {
-
-
-    public init() {
-
-    }
-
-    public init(from decoder: Decoder) throws {
-        _ = try WireSchema.validate("ServerHelloPayloadSchema", JSONValue(from: decoder))
-        _ = try decoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        _ = encoder.container(keyedBy: CodingKeys.self)
-
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case unused
-    }
-}
-
-public typealias ServerHelloPayload = ServerPingPayload
-
 public struct ServerHelloResult: Codable, Sendable, Equatable {
     public let `version`: String
     public let `platform`: String
@@ -3189,8 +3165,9 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
     public let `expiresAt`: Int64
     public let `timeSensitive`: Bool?
     public let `resetsAt`: Int64?
+    public let `event`: PushAlertContentEvent?
 
-    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil) {
+    public init(`kind`: PushAlertContentKind, `target`: PushAlertContentTarget, `nodeId`: String, `title`: String, `body`: String, `requestId`: String? = nil, `choices`: [PushAlertContentChoicesItem]? = nil, `expiresAt`: Int64, `timeSensitive`: Bool? = nil, `resetsAt`: Int64? = nil, `event`: PushAlertContentEvent? = nil) {
         self.`kind` = `kind`
         self.`target` = `target`
         self.`nodeId` = `nodeId`
@@ -3201,6 +3178,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         self.`expiresAt` = `expiresAt`
         self.`timeSensitive` = `timeSensitive`
         self.`resetsAt` = `resetsAt`
+        self.`event` = `event`
     }
 
     public init(from decoder: Decoder) throws {
@@ -3216,6 +3194,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         `expiresAt` = try container.decode(Int64.self, forKey: .`expiresAt`)
         `timeSensitive` = try container.decodeIfPresent(Bool.self, forKey: .`timeSensitive`)
         `resetsAt` = try container.decodeIfPresent(Int64.self, forKey: .`resetsAt`)
+        `event` = try container.decodeIfPresent(PushAlertContentEvent.self, forKey: .`event`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -3230,6 +3209,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
         try container.encodeIfPresent(`timeSensitive`, forKey: .`timeSensitive`)
         try container.encodeIfPresent(`resetsAt`, forKey: .`resetsAt`)
+        try container.encodeIfPresent(`event`, forKey: .`event`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -3243,6 +3223,7 @@ public struct PushAlertContent: Codable, Sendable, Equatable {
         case `expiresAt` = "expiresAt"
         case `timeSensitive` = "timeSensitive"
         case `resetsAt` = "resetsAt"
+        case `event` = "event"
     }
 }
 
@@ -3293,6 +3274,14 @@ public enum PushAlertContentChoicesItemKind: String, CaseIterable, Codable, Send
     case `allow` = "allow"
     case `remember` = "remember"
     case `deny` = "deny"
+}
+
+public enum PushAlertContentEvent: String, CaseIterable, Codable, Sendable, Equatable {
+    case `question` = "question"
+    case `alert` = "alert"
+    case `limit` = "limit"
+    case `error` = "error"
+    case `finished` = "finished"
 }
 
 public enum PushEnvelope: Codable, Sendable, Equatable {
@@ -13887,28 +13876,6 @@ public struct GitConflictDetail: Codable, Sendable, Equatable {
     }
 }
 
-public struct GitResolveResult: Codable, Sendable, Equatable {
-    public let `remaining`: Int64
-
-    public init(`remaining`: Int64) {
-        self.`remaining` = `remaining`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `remaining` = try container.decode(Int64.self, forKey: .`remaining`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`remaining`, forKey: .`remaining`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `remaining` = "remaining"
-    }
-}
-
 public struct GitResolveAiResult: Codable, Sendable, Equatable {
     public let `blocks`: [GitResolveAiBlock]
     public let `note`: String?
@@ -14122,8 +14089,9 @@ public struct GitCommit: Codable, Sendable, Equatable {
     public let `refs`: [String]
     public let `authorEmail`: String?
     public let `remoteRefs`: [String]?
+    public let `body`: String?
 
-    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil) {
+    public init(`hash`: String, `shortHash`: String, `subject`: String, `author`: String, `at`: Int64, `committedAt`: Int64? = nil, `refs`: [String], `authorEmail`: String? = nil, `remoteRefs`: [String]? = nil, `body`: String? = nil) {
         self.`hash` = `hash`
         self.`shortHash` = `shortHash`
         self.`subject` = `subject`
@@ -14133,6 +14101,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         self.`refs` = `refs`
         self.`authorEmail` = `authorEmail`
         self.`remoteRefs` = `remoteRefs`
+        self.`body` = `body`
     }
 
     public init(from decoder: Decoder) throws {
@@ -14146,6 +14115,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         `refs` = try container.decode([String].self, forKey: .`refs`)
         `authorEmail` = try container.decodeIfPresent(String.self, forKey: .`authorEmail`)
         `remoteRefs` = try container.decodeIfPresent([String].self, forKey: .`remoteRefs`)
+        `body` = try container.decodeIfPresent(String.self, forKey: .`body`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -14159,6 +14129,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         try container.encode(`refs`, forKey: .`refs`)
         try container.encodeIfPresent(`authorEmail`, forKey: .`authorEmail`)
         try container.encodeIfPresent(`remoteRefs`, forKey: .`remoteRefs`)
+        try container.encodeIfPresent(`body`, forKey: .`body`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -14171,6 +14142,7 @@ public struct GitCommit: Codable, Sendable, Equatable {
         case `refs` = "refs"
         case `authorEmail` = "authorEmail"
         case `remoteRefs` = "remoteRefs"
+        case `body` = "body"
     }
 }
 
@@ -17131,28 +17103,6 @@ public struct VoiceProject: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case `id` = "id"
         case `name` = "name"
-    }
-}
-
-public struct VoiceStopResult: Codable, Sendable, Equatable {
-    public let `stopped`: Bool
-
-    public init(`stopped`: Bool) {
-        self.`stopped` = `stopped`
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        `stopped` = try container.decode(Bool.self, forKey: .`stopped`)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(`stopped`, forKey: .`stopped`)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case `stopped` = "stopped"
     }
 }
 

@@ -1,16 +1,10 @@
-import { NODE_ACCENT_NAMES, type NodeAccent } from './node-defaults.ts';
+import { isNodeAccent, type NodeAccent } from './node-defaults.ts';
 import { isCanvasView, type ProjectFlags, type ProjectView } from './project.ts';
-
-const KNOWN_FLAG_COLORS: ReadonlySet<string> = new Set(NODE_ACCENT_NAMES);
-
-export function isFlagColor(value: string): value is NodeAccent {
-    return KNOWN_FLAG_COLORS.has(value);
-}
 
 /* The flag on a view or a node as this version can paint it; a color it does not know reads as none. */
 export function flagOf(flags: ProjectFlags | undefined, id: string): NodeAccent | null {
     const color = flags?.[id];
-    return color !== undefined && isFlagColor(color) ? color : null;
+    return isNodeAccent(color) ? color : null;
 }
 
 /* The same map with these ids flagged in one color, or unflagged with null; null when nothing changes. */

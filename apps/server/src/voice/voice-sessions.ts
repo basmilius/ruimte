@@ -26,8 +26,6 @@ interface StartRecord {
 interface VoiceSessionsDeps extends Omit<VoiceSessionDeps, 'emit' | 'places'> {
     index: Pick<ProjectIndex, 'folderOf' | 'viewsOf'>;
     projects: Pick<ProjectStore, 'list'>;
-    /* A fresh session id; the daemon's, never a client's. */
-    newId?: () => string;
 }
 
 function startKey(clientId: string, sceneId: string, startId: string): string {
@@ -92,7 +90,7 @@ export class VoiceSessions {
                 return Promise.reject(new CodedError('unknown-project', 'This machine has no project of that id'));
             }
         }
-        const sessionId = (this.#deps.newId ?? (() => crypto.randomUUID()))();
+        const sessionId = crypto.randomUUID();
         const { index, projects } = this.#deps;
         const session = new VoiceSession(
             { sessionId, payload, owner: { clientId: client.id, sceneId: payload.sceneId }, place },
@@ -174,10 +172,6 @@ export class VoiceSessions {
     /* On shutdown: every session ends at OpenAI before the daemon goes. */
     async stopAll(): Promise<void> {
         await Promise.all([...this.#sessions.values()].map((session) => this.#stopSession(session)));
-    }
-
-    get size(): number {
-        return this.#sessions.size;
     }
 
     #goOnWithoutLink(session: VoiceSession): void {

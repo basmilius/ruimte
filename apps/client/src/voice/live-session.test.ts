@@ -14,7 +14,11 @@ class FakeChannel extends EventTarget {
     }
 
     receive(event: LiveEvent): void {
-        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
+        this.receiveText(JSON.stringify(event));
+    }
+
+    receiveText(data: string): void {
+        this.dispatchEvent(new MessageEvent('message', { data }));
     }
 
     close(): void {
@@ -148,6 +152,15 @@ describe('the machine route of the development harness', () => {
         expect(session.send({ type: 'session.thinking.append' })).toBe(false);
         session.close();
         expect(peer.channel.sent).toEqual([]);
+    });
+
+    test('passes over what is no event and hears the next one', () => {
+        const { peer, heard } = harness();
+        peer.channel.receiveText('{');
+        peer.channel.receiveText('null');
+        peer.channel.receiveText('{"delta":"Hello"}');
+        peer.channel.receive({ type: 'session.output_transcript.delta', delta: 'Hello' });
+        expect(heard.map((event) => event.type)).toEqual(['session.output_transcript.delta']);
     });
 
     test('a stop before the machine answered names the start', async () => {

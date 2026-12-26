@@ -51,9 +51,8 @@ interface Attempt {
 
 /*
  * The daemon's end of every direct connection. It answers offers and nothing else: the client is the
- * side that knows it wants a channel, and the side a broker will route from. Where a signal came from
- * is none of its business; `receive` takes one and a function that sends the reply back the same way,
- * so the socket that carries them today and the broker that will tomorrow both fit.
+ * side that knows it wants a channel. A signal comes over a socket, the broker or the door on the local
+ * network, and `receive` takes the function that sends the reply back the same way.
  */
 export class DirectPeers {
     private readonly options: DirectPeersOptions;
@@ -96,11 +95,6 @@ export class DirectPeers {
                 // This side never offers, so an answer belongs to nothing here.
                 return;
         }
-    }
-
-    /* How many attempts and channels are alive; for tests and diagnostics. */
-    get size(): number {
-        return this.attempts.size;
     }
 
     closeAll(): void {
@@ -274,7 +268,7 @@ export class DirectPeers {
         const answerMs = Math.round(attempt.answeredAt - attempt.startedAt);
         const channelMs = Math.round(channelAt - attempt.answeredAt);
         const handshakeMs = Math.round(performance.now() - channelAt);
-        const compressionLabel = channel.compression === DIRECT_STREAM_COMPRESSION ? ', deflate-stream' : channel.deflating ? ', deflate' : '';
+        const compressionLabel = channel.compression === DIRECT_STREAM_COMPRESSION ? ', deflate-stream' : channel.compression !== null ? ', deflate' : '';
         const { ipv4, ipv6 } = attempt.offered;
         const routedLabel = attempt.routedAt === null ? '' : `, ICE ${Math.round(attempt.routedAt - attempt.answeredAt)} ms`;
         const route = `offered ${ipv4} IPv4 and ${ipv6} IPv6, ${selectedRoute(attempt.peer)}${routedLabel}`;
@@ -327,11 +321,7 @@ function countRoutes(offered: Attempt['offered'], candidates: string): void {
 }
 
 function nominatedPair(peer: RTCPeerConnection) {
-    try {
-        return peer.iceTransports[0]?.connection.nominated ?? null;
-    } catch {
-        return null;
-    }
+    return peer.iceTransports[0]?.connection.nominated ?? null;
 }
 
 /* What kind of route the connection took, for the log, which never gets an address. */

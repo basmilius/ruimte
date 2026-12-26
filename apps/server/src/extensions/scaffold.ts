@@ -1,14 +1,19 @@
 import { EXTENSION_API_VERSION, ExtensionManifestSchema } from '@ruimte/contracts';
 import { VERSION } from '../version.ts';
 
+const PARTS = ['client', 'server', 'both'] as const;
+const SURFACES = ['panel', 'node', 'view', 'card', 'none'] as const;
+
 export interface ScaffoldAnswers {
     name: string;
     id: string;
     description: string;
-    parts: 'client' | 'server' | 'both';
-    surface: 'panel' | 'node' | 'view' | 'card' | 'none';
+    parts: (typeof PARTS)[number];
+    surface: (typeof SURFACES)[number];
     git: boolean;
 }
+
+type Surface = Exclude<ScaffoldAnswers['surface'], 'none'>;
 
 /* The major of React the client draws extensions with, which a test holds to `apps/client/package.json`. */
 export const CLIENT_REACT_MAJOR = 19;
@@ -48,14 +53,14 @@ function quoted(text: string): string {
     return `'${JSON.stringify(text).slice(1, -1).replaceAll('\\"', '"').replaceAll("'", "\\'")}'`;
 }
 
-const DEFINE: Readonly<Record<'panel' | 'node' | 'view' | 'card', (title: string) => string>> = {
+const DEFINE: Readonly<Record<Surface, (title: string) => string>> = {
     panel: (title) => `definePanel({ id: 'main', title: ${quoted(title)}, icon: 'package', component: () => import('./Main') });`,
     node: (title) => `defineNode({ id: 'main', title: ${quoted(title)}, icon: 'package', component: () => import('./Main') });`,
     view: (title) => `defineView({ id: 'main', title: ${quoted(title)}, component: () => import('./Main') });`,
     card: (title) => `defineSidebarCard({ id: 'main', title: ${quoted(title)}, component: () => import('./Main') });`
 };
 
-const FUNCTION_OF: Readonly<Record<'panel' | 'node' | 'view' | 'card', string>> = {
+const FUNCTION_OF: Readonly<Record<Surface, string>> = {
     panel: 'definePanel',
     node: 'defineNode',
     view: 'defineView',
@@ -81,22 +86,15 @@ export default function Main() {
 `;
 }
 
-const KIND_OF: Readonly<Record<'panel' | 'node' | 'view' | 'card', string>> = {
+const KIND_OF: Readonly<Record<Surface, string>> = {
     panel: 'panel',
     node: 'node',
     view: 'view',
     card: 'sidebarCard'
 };
 
-const HOST_LOOKUP: Readonly<Record<'panel' | 'node' | 'view' | 'card', string>> = {
-    panel: 'panel',
-    node: 'node',
-    view: 'view',
-    card: 'card'
-};
-
 /* An example test for each part, run by `bun run test` against the test host. */
-function exampleTest(surface: 'panel' | 'node' | 'view' | 'card' | null, withServer: boolean, name: string): string {
+function exampleTest(surface: Surface | null, withServer: boolean, name: string): string {
     const testing = [...(surface === null ? [] : ['createTestHost']), ...(withServer ? ['createTestServer'] : [])];
     const imports = ["import { describe, expect, test } from 'bun:test';", `import { ${testing.join(', ')} } from '@ruimte/extension/testing';`];
     const tests: string[] = [];
@@ -105,7 +103,7 @@ function exampleTest(surface: 'panel' | 'node' | 'view' | 'card' | null, withSer
         tests.push(`    test('defines its ${KIND_OF[surface]}', async () => {
         const host = await createTestHost();
 
-        expect(host.${HOST_LOOKUP[surface]}('main')).toMatchObject({ title: ${quoted(name)} });
+        expect(host.${surface}('main')).toMatchObject({ title: ${quoted(name)} });
     });`);
     }
 
@@ -121,9 +119,6 @@ function exampleTest(surface: 'panel' | 'node' | 'view' | 'card' | null, withSer
     return `${imports.join('\n')}\n\ndescribe(${quoted(name)}, () => {\n${tests.join('\n\n')}\n});\n`;
 }
 
-const PARTS: readonly string[] = ['client', 'server', 'both'];
-const SURFACES: readonly string[] = ['panel', 'node', 'view', 'card', 'none'];
-
 export function scaffoldProblem(answers: ScaffoldAnswers): string | null {
     if (!PARTS.includes(answers.parts)) {
         return `--parts is client, server or both, not ${answers.parts}`;
@@ -131,6 +126,10 @@ export function scaffoldProblem(answers: ScaffoldAnswers): string | null {
 
     if (!SURFACES.includes(answers.surface)) {
         return `--surface is panel, node, view, card or none, not ${answers.surface}`;
+    }
+
+    if (answers.parts === 'client' && answers.surface === 'none') {
+        return '--parts client needs a --surface: panel, node, view or card';
     }
 
     const manifest = ExtensionManifestSchema.safeParse(JSON.parse(scaffoldFiles(answers)['manifest.json'] ?? '{}'));
@@ -144,7 +143,7 @@ export function scaffoldFolder(answers: ScaffoldAnswers): string {
 }
 
 export function scaffoldFiles(answers: ScaffoldAnswers): Record<string, string> {
-    const withClient = answers.parts !== 'server' && answers.surface !== 'none';
+    const surface = answers.parts === 'server' || answers.surface === 'none' ? null : answers.surface;
     const withServer = answers.parts !== 'client';
     const files: Record<string, string> = {
         '.gitignore': GITIGNORE,
@@ -185,9 +184,7 @@ export function scaffoldFiles(answers: ScaffoldAnswers): Record<string, string> 
         )}\n`
     };
 
-    if (withClient && answers.surface !== 'none') {
-        const surface = answers.surface;
-
+    if (surface !== null) {
         files['client/index.ts'] = `import { ${FUNCTION_OF[surface]} } from '@ruimte/extension/client';\n\n${DEFINE[surface](answers.name)}\n`;
         files['client/Main.tsx'] = mainComponent(withServer, answers.name);
     }
@@ -202,8 +199,6 @@ export default defineServer({
 });
 `;
     }
-
-    const surface = withClient && answers.surface !== 'none' ? answers.surface : null;
 
     if (surface !== null || withServer) {
         files['test/extension.test.ts'] = exampleTest(surface, withServer, answers.name);

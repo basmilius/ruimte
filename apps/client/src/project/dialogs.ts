@@ -1,6 +1,6 @@
 import { lazyDialog } from '@adecore/ui';
 import { create } from 'zustand';
-import { useAgentCloseAsk, useAgentFolderAsk } from '@/project/agent-asks';
+import { agentCloseAsk, agentFolderAsk } from '@/project/agent-asks';
 import { createDialogState, createFlagState } from '@/registry/dialog-state';
 import type { DialogContribution } from '@/registry/dialogs';
 
@@ -31,15 +31,15 @@ const MoveChatDialog = lazyDialog(
 const AgentCloseDialog = lazyDialog(
     () => import('@/project/AgentCloseDialog'),
     'AgentCloseDialog',
-    useAgentCloseAsk,
-    (state) => state.ask !== null
+    agentCloseAsk.store,
+    (state) => state.request !== null
 );
 
 const AgentOpenFolderDialog = lazyDialog(
     () => import('@/project/AgentOpenFolderDialog'),
     'AgentOpenFolderDialog',
-    useAgentFolderAsk,
-    (state) => state.ask !== null
+    agentFolderAsk.store,
+    (state) => state.request !== null
 );
 
 export const PROJECT_DIALOGS: readonly DialogContribution[] = [
@@ -60,7 +60,7 @@ const renamingStore = create<{ viewId: string | null }>(() => ({ viewId: null })
 
 /*
  * The sidebar row the caret is in, which is how a new heading opens. No dialog: a rename in the sidebar leaves
- * the drawing keys and every other key that waits on a dialog (`anyDialogOpen`) alone, as it always did.
+ * the drawing keys and every other key that waits on a dialog (`anyDialogOpen`) alone.
  */
 export const renamingView = {
     useViewId: (): string | null => renamingStore((state) => state.viewId),

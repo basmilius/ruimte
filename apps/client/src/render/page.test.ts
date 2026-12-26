@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_MARGIN_MM, pageLayout, rowsTallerThanPage } from './page';
+import { pageLayout, rowsTallerThanPage } from './page';
 
 describe('a page', () => {
     test('is A4 portrait with the default margin unless asked otherwise', () => {
         const page = pageLayout();
 
-        expect(page).toMatchObject({ size: 'A4', orientation: 'portrait', margins: 'default', widthMm: 210, heightMm: 297, marginMm: DEFAULT_MARGIN_MM });
-        // 210 mm at 96 dpi.
-        expect(page.widthPx).toBe(793.701);
-        expect(page.heightPx).toBe(1122.52);
+        expect(page).toMatchObject({ size: 'A4', orientation: 'portrait', margins: 'default' });
+        // 180 by 267 mm at 96 dpi.
         expect(page.contentWidthPx).toBe(680);
         expect(page.contentHeightPx).toBe(1009);
     });
@@ -18,23 +16,19 @@ describe('a page', () => {
         ['Letter', 215.9, 279.4],
         ['Legal', 215.9, 355.6]
     ] as const)('knows %s in millimeters', (size, width, height) => {
-        const page = pageLayout({ size });
-
-        expect(page.widthMm).toBe(width);
-        expect(page.heightMm).toBe(height);
+        expect(pageLayout({ size }).css).toContain(`@page { size: ${width}mm ${height}mm; margin: 15mm; }`);
     });
 
     test('Letter is 8.5 by 11 inches, so 816 by 1056 pixels', () => {
         const page = pageLayout({ size: 'Letter', margins: 'none' });
 
-        expect([page.widthPx, page.heightPx]).toEqual([816, 1056]);
         expect([page.contentWidthPx, page.contentHeightPx]).toEqual([816, 1056]);
     });
 
     test('turns on its side in landscape, margins and all', () => {
         const page = pageLayout({ orientation: 'landscape' });
 
-        expect([page.widthMm, page.heightMm]).toEqual([297, 210]);
+        expect(page.css).toContain('@page { size: 297mm 210mm; margin: 15mm; }');
         expect(page.contentWidthPx).toBe(Math.floor(((297 - 30) / 25.4) * 96));
     });
 

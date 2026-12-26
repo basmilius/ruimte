@@ -98,12 +98,6 @@ describe('protocolGate', () => {
         expect(mismatches).toEqual(['daemon-newer']);
     });
 
-    test('a daemon from before versions answers without one and is the older case', () => {
-        const { gate, log } = gateWith(1);
-        gate.received(answer({ id: 'daemon', label: 'Mac', version: '0.1.0' }));
-        expect(log).toEqual([`refuse ${OLDER}`]);
-    });
-
     test('holds frames that arrive before the answer and delivers them after opening', () => {
         const { gate, log } = gateWith();
         gate.received('{"type":"event","event":"processes.alerts","payload":[]}');

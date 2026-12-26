@@ -154,11 +154,6 @@ struct PortHTTPDirection {
 
     init(isRequest: Bool) { self.isRequest = isRequest }
 
-    var isOpaque: Bool {
-        if case .opaque = state { return true }
-        return false
-    }
-
     mutating func becomeOpaque() {
         state = .opaque
     }
@@ -296,8 +291,7 @@ struct PortHTTPHead {
         copy.fields = fields.compactMap { field in
             switch field.name.lowercased() {
             case "host": return (field.name, port == 80 ? "localhost" : "localhost:\(port)")
-            case "origin", "referer":
-                return (field.name, Self.swap(field.value, from: PortStandIn.host, to: "localhost"))
+            case "origin", "referer": return (field.name, Self.shownAddress(field.value))
             case "proxy-authorization", "proxy-connection": return nil
             default: return field
             }
@@ -323,7 +317,6 @@ struct PortHTTPHead {
     /// A cookie the dev server scopes to loopback is scoped to the stand-in, or WebKit drops it and a sign-in never
     /// sticks. The first part is the cookie's own name and value, never an attribute.
     private static func standInCookie(_ value: String) -> String {
-        let loopback: Set<String> = ["localhost", "127.0.0.1", "[::1]", "::1"]
         let parts = value.split(separator: ";", omittingEmptySubsequences: false)
         return parts.enumerated().map { index, part in
             let attribute = part.trimmingCharacters(in: .whitespaces)
@@ -332,7 +325,7 @@ struct PortHTTPHead {
             else { return String(part) }
             let domain = attribute[attribute.index(after: equals)...].trimmingCharacters(in: .whitespaces)
             let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
-            guard loopback.contains(bare.lowercased()) else { return String(part) }
+            guard BrowserLoopback.isLoopback(host: bare) else { return String(part) }
             return " Domain=\(PortStandIn.host)"
         }.joined(separator: ";")
     }
@@ -341,12 +334,10 @@ struct PortHTTPHead {
         Data((([startLine] + fields.map { "\($0.name): \($0.value)" }).joined(separator: "\r\n") + "\r\n\r\n").utf8)
     }
 
-    private static func swap(_ value: String, from: String, to: String) -> String {
-        guard let url = URL(string: value), url.host(percentEncoded: false)?.lowercased() == from,
-            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        else { return value }
-        components.host = to
-        return components.string ?? value
+    private static func shownAddress(_ value: String) -> String {
+        // Any other address keeps its own text, which going through a URL could re-encode.
+        guard let url = URL(string: value), PortStandIn.isStandIn(url) else { return value }
+        return PortStandIn.shown(url).absoluteString
     }
 
     private static func standInAddress(_ value: String) -> String {

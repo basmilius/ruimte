@@ -7,10 +7,11 @@ import {
     sessionKindOfView,
     viewChats,
     type ProjectNode,
+    type ProjectSidebarView,
     type ProjectView
 } from '@ruimte/contracts';
 import { useRef, useSyncExternalStore } from 'react';
-import { defaultCanvases, liveCanvas, subscribeCanvases, type CanvasNode } from '@/state/canvas';
+import { defaultCanvases, loadedCanvas, subscribeCanvases, type CanvasNode } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import type { StatusOf } from '@/state/sessions';
 
@@ -41,9 +42,8 @@ export function nodesOfView(view: ProjectView): readonly CanvasNode[] {
     if (!isCanvasView(view)) {
         return NO_NODES;
     }
-    const canvas = liveCanvas(view.id);
-    // An editor made for a cell holds nothing until its view is loaded into it.
-    return canvas === null || canvas.viewId !== view.id ? view.nodes : listOf(canvas.order, canvas.nodes);
+    const canvas = loadedCanvas(view.id);
+    return canvas === null ? view.nodes : listOf(canvas.order, canvas.nodes);
 }
 
 /* A node as the whole project sees it: enough to have a status and a name, never a place. */
@@ -60,6 +60,11 @@ export function nodeRefsOfView(view: ProjectView): readonly ProjectNodeRef[] {
         return [{ id: view.id, kind: sessionKindOfView(view), title: view.name }];
     }
     return nodeRefsOf(nodesOfView(view));
+}
+
+/* Every node a compact row of the sidebar stands for: the ones it holds, and its own when the view is one node. */
+export function nodesOfRow(row: ProjectSidebarView): ProjectSidebarView['nodes'] {
+    return row.self === null ? row.nodes : [...row.nodes, row.self];
 }
 
 /* Nodes in the words the status needs: a design node counts as each chat it holds, on the machine the node runs on; a list without one stays as it is. */

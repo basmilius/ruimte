@@ -64,6 +64,8 @@ struct UiLinkFace {
     let suffix: String?
     let full: String
     let mono: Bool
+    /// What the menu of a chip copies, under the name it gives it.
+    let copy: (title: String, text: String)
 
     init(_ node: UiNode, label: String?) {
         switch node.type {
@@ -76,6 +78,7 @@ struct UiLinkFace {
             suffix = line
             full = path + (line ?? "")
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Diff", "Change":
             let path = node.string("path") ?? ""
             icon = "file-diff"
@@ -83,6 +86,7 @@ struct UiLinkFace {
             suffix = nil
             full = path
             mono = false
+            copy = (String(localized: "Copy path"), full)
         case "Commit":
             let sha = node.string("sha") ?? ""
             icon = "git-commit-horizontal"
@@ -90,6 +94,7 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? sha
             mono = true
+            copy = (String(localized: "Copy hash"), sha)
         default:
             let id = node.string("id") ?? ""
             icon = "square-dashed"
@@ -97,6 +102,7 @@ struct UiLinkFace {
             suffix = nil
             full = label ?? id
             mono = false
+            copy = (String(localized: "Copy name"), full)
         }
     }
 
@@ -131,8 +137,17 @@ struct UiLinkFace {
     }
 }
 
+extension View {
+    /// Says in a popover why a link stayed text or did not open.
+    func uiReason(_ reason: Binding<String?>) -> some View {
+        popover(isPresented: reason.isPresent()) {
+            Text(reason.wrappedValue ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
 /// A run of prose with the tags and links that stand in it, as one text that wraps like a paragraph. Links the agent
-/// wrote open only HTTP(S), through the host; anything else stays text.
+/// wrote open only HTTP(S); anything else stays text.
 struct UiInlineRun: View {
     let nodes: [UiNode]
     let parent: String
@@ -158,9 +173,7 @@ struct UiInlineRun: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .environment(\.openURL, OpenURLAction(handler: handle))
-                .popover(isPresented: $reason.isPresent()) {
-                    Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-                }
+                .uiReason($reason)
                 .modifier(UiBrowserSheet(url: $browsing))
         }
     }
@@ -242,11 +255,7 @@ struct UiInlineRun: View {
             return .handled
         }
         guard let external = UiLinkDestination.externalURL(url.absoluteString) else { return .discarded }
-        if let open = context.host.openURL {
-            open(external)
-        } else {
-            browsing = external
-        }
+        browsing = external
         return .handled
     }
 }
@@ -310,8 +319,8 @@ struct UiLinkChip: View {
                 .accessibilityValue(status?.word ?? "")
                 .accessibilityHint(context.host.open == nil ? "" : String(localized: "Opens in the project"))
                 .contextMenu {
-                    Button(String(localized: "Copy path"), lucideIcon: "copy") {
-                        UIPasteboard.general.string = face.full
+                    Button(face.copy.title, lucideIcon: "copy") {
+                        UIPasteboard.general.string = face.copy.text
                     }
                 }
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
@@ -331,9 +340,7 @@ struct UiLinkChip: View {
                 }
             }
         }
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 }
 
@@ -361,8 +368,7 @@ struct UiLinkRow: View {
     }
 }
 
-/// An address the agent wrote, in an in-app browser when the host has no way of its own to open it. Nothing loads
-/// before the tap.
+/// An address the agent wrote, in an in-app browser. Nothing loads before the tap.
 struct UiBrowserSheet: ViewModifier {
     @Binding var url: URL?
 

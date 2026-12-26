@@ -173,7 +173,6 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(state.offset(geometry: .init(contentHeight: 1120, height: 600), readingAnchor: nil), 520)
         XCTAssertEqual(
             state.offset(geometry: .init(contentHeight: 1120, height: 350, bottomInset: 20), readingAnchor: nil), 790)
-        XCTAssertEqual(state.offset(geometry: .init(contentHeight: 1120, height: 600), readingAnchor: nil), 520)
     }
 
     func testNewMessagesCannotTakeOverAnActiveDragOrResumeFollowingForAReader() {
@@ -200,7 +199,6 @@ final class ChatScrollTests: XCTestCase {
         let after = anchor.offset(inset: 40) { _ in 840 }
         XCTAssertEqual(
             state.offset(geometry: .init(contentHeight: 2000, height: 600, topInset: 40), readingAnchor: after), 835)
-        XCTAssertEqual(840 - 835 - 40, -35)
     }
 
     func testAReaderWhoseFirstRowFoldedAwayKeepsTheirPlaceByTheNextRowOnScreen() {

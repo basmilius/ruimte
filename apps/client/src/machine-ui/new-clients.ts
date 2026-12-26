@@ -31,7 +31,7 @@ export function clientsSince(sessions: readonly AuthSession[], watermark: number
 }
 
 /* The Access tab of this machine's detail in the settings, where the person can revoke the client. */
-export function openMachineAccess(endpointId: string): void {
+function openMachineAccess(endpointId: string): void {
     useUi.getState().setSettings({ open: true, section: 'machines', target: `machines.machine.access:${endpointId}` });
 }
 

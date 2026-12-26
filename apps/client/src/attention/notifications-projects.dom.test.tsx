@@ -10,8 +10,10 @@ import { enterWorkspace } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
+import { fakeNotifications, type RaisedNotification } from '../../testing/fake-notification';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { recordPlayed, soundsSettled } from '../../testing/sounds';
 import { startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
 
@@ -26,29 +28,11 @@ const THERE_SHOWN_LOCK = `ruimte-shown-project-${endpointKey(ENDPOINT, THERE.pro
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
-let shown: FakeNotification[];
+let shown: RaisedNotification[];
 let played: string[];
 let infos: ChatInfo[];
 let locks: FakeLocks;
 let stops: (() => void)[];
-
-class FakeNotification {
-    static permission = 'granted';
-    onclick: (() => void) | null = null;
-    closed = false;
-    readonly title: string;
-    readonly options: NotificationOptions;
-
-    constructor(title: string, options: NotificationOptions) {
-        this.title = title;
-        this.options = options;
-        shown.push(this);
-    }
-
-    close(): void {
-        this.closed = true;
-    }
-}
 
 /* The locks of the windows of this app, where a test holds one as another window. */
 class FakeLocks {
@@ -85,26 +69,18 @@ function replaceGlobal(target: object, name: string, value: unknown): void {
     });
 }
 
-async function settled(): Promise<void> {
-    await import('./sound-urls');
-
-    for (let i = 0; i < 40; i++) {
-        await Promise.resolve();
-    }
-}
-
 async function status(patch: Partial<ChatInfo>): Promise<void> {
     const info = chatInfoOf('review', patch);
     infos = [info];
     machine.emit('chat.status', { chatId: 'review', info });
-    await settled();
+    await soundsSettled();
 }
 
 async function terminal(agent: Partial<AgentInfo> | null): Promise<void> {
     const info: AgentInfo | null =
         agent === null ? null : { kind: 'codex', status: 'idle', live: true, agentSessionId: 'cli', transcriptPath: null, updatedAt: 1, ...agent };
     machine.emit('session.status', { sessionId: 'build', agent: info });
-    await settled();
+    await soundsSettled();
 }
 
 async function waits(createdAt = 1): Promise<void> {
@@ -121,7 +97,7 @@ async function waits(createdAt = 1): Promise<void> {
         ]
     });
     jest.advanceTimersByTime(1_000);
-    await settled();
+    await soundsSettled();
 }
 
 function bodies(): (string | undefined)[] {
@@ -130,11 +106,12 @@ function bodies(): (string | undefined)[] {
 
 async function start(): Promise<void> {
     stops.push(startAgentNotifications(() => 0));
-    await settled();
+    await soundsSettled();
 }
 
 beforeEach(async () => {
-    shown = [];
+    const fake = fakeNotifications();
+    shown = fake.raised;
     played = [];
     infos = [];
     stops = [];
@@ -166,9 +143,9 @@ beforeEach(async () => {
 
     jest.useFakeTimers();
     stops.push(() => jest.useRealTimers());
-    stops.push(setSoundPorts({ play: async (url) => void played.push(url.slice(url.lastIndexOf('/sounds/') + 8)), now: () => 0 }));
-    replaceGlobal(window, 'Notification', FakeNotification);
-    replaceGlobal(globalThis, 'Notification', FakeNotification);
+    stops.push(setSoundPorts({ play: recordPlayed(played), now: () => 0 }));
+    replaceGlobal(window, 'Notification', fake.Notification);
+    replaceGlobal(globalThis, 'Notification', fake.Notification);
     replaceGlobal(navigator, 'locks', locks);
     replaceGlobal(document, 'hasFocus', () => false);
 });
@@ -253,9 +230,9 @@ describe('an agent in an open project that is not on screen', () => {
         expect(shown).toHaveLength(1);
 
         await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
-        await settled();
+        await soundsSettled();
         jest.advanceTimersByTime(5_000);
-        await settled();
+        await soundsSettled();
 
         expect(useProject.getState().current?.projectId).toBe(THERE.projectId);
         expect(shown).toHaveLength(1);
@@ -329,7 +306,7 @@ describe('several windows', () => {
         expect(shown).toHaveLength(3);
 
         await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
-        await settled();
+        await soundsSettled();
         await status({ status: 'running' });
         await status({ status: 'idle' });
         expect(shown).toHaveLength(4);

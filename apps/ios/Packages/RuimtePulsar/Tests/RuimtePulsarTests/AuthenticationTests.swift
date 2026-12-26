@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import RuimtePulsar
@@ -16,10 +17,10 @@ private actor FakeSessionAPI: SessionAPI {
     private var generation = 0
     private var publicKey: String?
     private var refreshToken: String?
-    private let gate: RefreshGate?
-    private let exchangeGate: RefreshGate?
+    private let gate: RequestGate?
+    private let exchangeGate: RequestGate?
 
-    init(gate: RefreshGate? = nil, exchangeGate: RefreshGate? = nil) {
+    init(gate: RequestGate? = nil, exchangeGate: RequestGate? = nil) {
         self.gate = gate
         self.exchangeGate = exchangeGate
     }
@@ -84,38 +85,6 @@ private struct VaultHarness {
     }
 }
 
-private actor RefreshGate {
-    private var opened = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var arrivals: [CheckedContinuation<Void, Never>] = []
-    private var arrived = false
-
-    func wait() async {
-        arrived = true
-        let arrivals = arrivals
-        self.arrivals = []
-        for arrival in arrivals { arrival.resume() }
-        if !opened {
-            await withCheckedContinuation { waiters.append($0) }
-        }
-    }
-
-    func waitForArrival() async {
-        if !arrived {
-            await withCheckedContinuation { arrivals.append($0) }
-        }
-    }
-
-    func open() {
-        opened = true
-        let continuations = waiters
-        waiters = []
-        for continuation in continuations {
-            continuation.resume()
-        }
-    }
-}
-
 @Suite("Authentication")
 struct AuthenticationTests {
     @Test func urlSessionCancellationRemainsCancellationInsteadOfANetworkFailure() async {
@@ -140,7 +109,7 @@ struct AuthenticationTests {
     }
 
     @MainActor @Test func cancelDuringExchangeDoesNotKeepTheSession() async throws {
-        let gate = RefreshGate()
+        let gate = RequestGate()
         let harness = VaultHarness(api: FakeSessionAPI(exchangeGate: gate))
         let store = harness.store
         let vault = harness.vault()
@@ -159,7 +128,7 @@ struct AuthenticationTests {
     }
 
     @Test func parallelRefreshesSpendTheTokenOnce() async throws {
-        let gate = RefreshGate()
+        let gate = RequestGate()
         let api = FakeSessionAPI(gate: gate)
         let vault = VaultHarness(api: api).vault()
         _ = try await vault.exchange(authLogin)
@@ -172,7 +141,7 @@ struct AuthenticationTests {
     }
 
     @Test func signOutDiscardsALateRefresh() async throws {
-        let gate = RefreshGate()
+        let gate = RequestGate()
         let harness = VaultHarness(api: FakeSessionAPI(gate: gate))
         let store = harness.store
         let vault = harness.vault()
@@ -194,7 +163,7 @@ struct AuthenticationTests {
         #expect(second?.accessToken == "access-2")
         #expect(store.read()?.refreshToken == String(repeating: "2", count: 43))
         let restarted = harness.vault()
-        #expect(try await restarted.restore()?.account == authAccount)
+        #expect(try await restarted.restore() == authAccount)
         #expect(try await restarted.refresh()?.accessToken == "access-3")
     }
 
@@ -235,6 +204,29 @@ struct AuthenticationTests {
         #expect(store.read() == nil)
         #expect(await api.endedTokens == ["access-1"])
         #expect(try await vault.accessToken() == nil)
+    }
+
+    @Test func signOutWithAnExpiredTokenEndsTheSessionWithAFreshOne() async throws {
+        let api = FakeSessionAPI()
+        let key = DeviceKey()
+        let now = Mutex(authNow)
+        let vault = SessionVault(
+            client: api, store: MemorySessionStore(), signer: { key }, now: { now.withLock { $0 } })
+        _ = try await vault.exchange(authLogin)
+        now.withLock { $0 = authNow + 900_000 }
+        try await vault.signOut()
+        #expect(await api.endedTokens == ["access-2"])
+    }
+
+    @Test func signOutWithAClockAheadEndsTheSessionWithTheTokenAtHand() async throws {
+        let api = FakeSessionAPI()
+        let key = DeviceKey()
+        let vault = SessionVault(
+            client: api, store: MemorySessionStore(), signer: { key }, now: { authNow + 900_000 })
+        _ = try await vault.exchange(authLogin)
+        await api.setFailure("clock-skew")
+        try await vault.signOut()
+        #expect(await api.endedTokens == ["access-1"])
     }
 
     @Test func pkceRFC7636AndExactCallback() throws {
@@ -366,27 +358,26 @@ struct AuthenticationTests {
     }
 
     @Test func typeScriptSessionSigningFixtures() throws {
-        let url = try #require(Bundle.module.url(forResource: "wire", withExtension: "json"))
-        let root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let cases = try #require(root["signatures"] as? [[String: Any]])
-        let purposes = try #require(root["purposes"] as? [String: String])
+        let root = try wireFixture()
+        let cases = try #require(root["signatures"]?.arrayValue)
+        let purposes = try #require(root["purposes"]?.objectValue).compactMapValues(\.stringValue)
         #expect(purposes == SigningPurposes.all)
         for fixture in cases {
-            let kind = try #require(fixture["kind"] as? String)
-            let arguments = try #require(fixture["args"] as? [Any])
-            let expected = try #require(fixture["expected"] as? String)
+            let kind = try #require(fixture["kind"]?.stringValue)
+            let arguments = try #require(fixture["args"]?.arrayValue)
+            let expected = try #require(fixture["expected"]?.stringValue)
             let actual: String
             switch kind {
             case "sessionKey":
                 actual = try SigningBytes.sessionKey(
-                    code: #require(arguments[0] as? String), publicKey: #require(arguments[1] as? String))
+                    code: #require(arguments[0].stringValue), publicKey: #require(arguments[1].stringValue))
             case "sessionRefresh":
                 actual = try SigningBytes.sessionRefresh(
-                    token: #require(arguments[0] as? String), issuedAt: #require(arguments[1] as? NSNumber).int64Value)
+                    token: #require(arguments[0].stringValue), issuedAt: Int64(#require(arguments[1].numberValue)))
             case "accessRequest":
                 actual = try SigningBytes.accessRequest(
-                    machineID: #require(arguments[0] as? String), publicKey: #require(arguments[1] as? String),
-                    nonce: #require(arguments[2] as? String))
+                    machineID: #require(arguments[0].stringValue), publicKey: #require(arguments[1].stringValue),
+                    nonce: #require(arguments[2].stringValue))
             default:
                 // The transport tests build the rest and fail on a kind that nobody builds (`WireFixtureTests`).
                 #expect(purposes[kind] != nil, "\(kind) has no purpose")
@@ -396,13 +387,11 @@ struct AuthenticationTests {
             #expect(expected.hasPrefix((try #require(purposes[kind])) + "\n"))
             #expect(Data(actual.utf8) == Data(expected.utf8))
         }
-        let crypto = try #require(root["crypto"] as? [[String: String]])
-        for fixture in crypto {
-            let encodedSeed = try #require(fixture["seed"])
-            let seed = try #require(Base64URL.decode(encodedSeed))
-            let publicKey = try #require(fixture["publicKey"])
-            let message = try #require(fixture["message"])
-            let signature = try #require(fixture["signature"])
+        for fixture in try #require(root["crypto"]?.arrayValue) {
+            let seed = try #require(fixture["seed"]?.stringValue.flatMap(Base64URL.decode))
+            let publicKey = try #require(fixture["publicKey"]?.stringValue)
+            let message = try #require(fixture["message"]?.stringValue)
+            let signature = try #require(fixture["signature"]?.stringValue)
             let key = try DeviceKey(rawRepresentation: seed)
             #expect(key.publicKey == publicKey)
             // CryptoKit may randomize Ed25519 signatures; compatibility is verification over identical bytes.

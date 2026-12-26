@@ -18,9 +18,9 @@ export function isAgentKind(kind: CanvasNodeKind): boolean {
     return kind === 'terminal' || kind === 'chat' || kind === 'design';
 }
 
-// A text's first line is its name in the list an agent sees.
-function titleOf(text: string): string {
-    return text.split('\n')[0]?.trim().slice(0, 60) || 'Text';
+/* A text's first line is its name, to a person who points at it and in the list an agent sees; empty when that line is blank. */
+export function canvasTextName(text: string): string {
+    return text.split('\n')[0]!.trim().slice(0, 60);
 }
 
 /* The things at one end of a line: one for most, every chat of a design node, none for a node with nothing to read in it. */
@@ -40,7 +40,7 @@ function sourcesOf(
 
 export function sourceOf(node: ProjectNode | undefined, text: ProjectText | undefined, folder: string | null): ContextSource | null {
     if (text) {
-        return { id: text.id, kind: 'text', title: titleOf(text.text), text: text.text };
+        return { id: text.id, kind: 'text', title: canvasTextName(text.text) || 'Text', text: text.text };
     }
     if (!node) {
         return null;

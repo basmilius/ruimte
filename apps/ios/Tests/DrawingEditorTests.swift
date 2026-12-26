@@ -22,7 +22,8 @@ import UIKit
                 samples: [
                     DrawingSample(point: CGPoint(x: -20, y: 30), pressure: 0.2),
                     DrawingSample(point: CGPoint(x: 10, y: -10), pressure: 0.9),
-                ], color: "blue", width: 4))
+                ], style: DrawingStyle(stroke: "blue", strokeWidth: 4)))
+        #expect(stroke.text("stroke") == "blue" && stroke.number("strokeWidth") == 4)
         #expect(stroke.number("x") == -20)
         #expect(stroke.number("y") == -10)
         #expect(
@@ -84,7 +85,7 @@ import UIKit
                 samples: [
                     DrawingSample(point: CGPoint(x: 10, y: 20), pressure: 0.3),
                     DrawingSample(point: CGPoint(x: 30, y: 40), pressure: 0.8),
-                ], color: "ink", width: 2))
+                ], style: DrawingStyle()))
         let resized = DrawingGeometry.scaled(
             stroke, from: CGRect(x: 10, y: 20, width: 20, height: 20), to: CGRect(x: 100, y: 200, width: 40, height: 60)
         )

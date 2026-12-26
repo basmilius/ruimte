@@ -23,7 +23,7 @@ enum SessionEnding {
     static func terminals(in item: ProjectItem) -> [String] { sessions(in: item, kind: "terminal") }
 
     /// What a delete says about the sessions going with it, ahead of what it says about the rest; nil without any.
-    static func warning(chats: Int, terminals: Int = 0, agents: Int) -> String? {
+    static func warning(chats: Int, terminals: Int, agents: Int?) -> String? {
         var parts: [String] = []
         if chats > 0 {
             parts.append(String(localized: "Its \(chats) chats end on this machine, and their conversations are gone."))
@@ -33,7 +33,7 @@ enum SessionEnding {
                 String(localized: "Its \(terminals) terminals end on this machine, with everything running in them."))
         }
         guard !parts.isEmpty else { return nil }
-        if agents > 0 { parts.append(ChatSubagents.endsAgentsWarning(agents)) }
+        if agents != 0 { parts.append(ChatSubagents.endsAgentsWarning(agents)) }
         return parts.joined(separator: " ")
     }
 
@@ -70,7 +70,6 @@ enum SessionEnding {
             case .terminal:
                 _ = try await client.request(.sessionKill, payload: .object(["sessionId": .string(session.id)]))
             }
-        } catch MachineClientError.server(code: "chat-not-found", message: _) {
-        } catch MachineClientError.server(code: "session-not-found", message: _) {}
+        } catch let error as MachineClientError where error.code == .chatNotFound || error.code == .sessionNotFound {}
     }
 }

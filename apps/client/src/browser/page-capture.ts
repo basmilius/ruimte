@@ -6,9 +6,9 @@
 
 export type PageCaptureKind = 'screenshot' | 'video';
 
-export interface PageCapture {
+interface PageCapture {
     /* What this window can take of a page now. */
-    ability(): { screenshot: boolean; video: boolean };
+    ability(): Record<PageCaptureKind, boolean>;
 
     /* Opens the picker with the page of this node or view already chosen. */
     open(kind: PageCaptureKind, pageId: string): void;

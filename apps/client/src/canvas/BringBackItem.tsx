@@ -1,17 +1,20 @@
 import { ContextMenu, Icon, messageOf } from '@adecore/ui';
 import type { ProjectNode } from '@ruimte/contracts';
 import { GitPullRequestArrow } from 'lucide-react';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
 import { nameOf } from '@/machines/machine-list';
 import { useMachineEntry } from '@/machines/use-machine-entry';
 import { bringBack } from '@/project/bring-back';
-import { endpointOfNode } from '@/state/keys';
+import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useWorkspace } from '@/workspace/connections';
 import { useTransport } from '@/workspace/context';
 import { worktreeMergeDialog } from '@/worktrees/dialogs';
+
+/* The nodes whose work is on its way here, by `endpointKey`. Not kept in the item, which goes with the menu on the click. */
+const useBringingBack = create<{ keys: readonly string[] }>(() => ({ keys: [] }));
 
 /*
  * "Bring back to this machine" in the menu of a node that works on another machine: its branch comes
@@ -24,7 +27,8 @@ export function BringBackItem({ node }: { node: ProjectNode }) {
     const there = useTransport();
     const project = useProject((s) => s.current);
     const entry = useMachineEntry(endpointOfNode(node, ''));
-    const [busy, setBusy] = useState(false);
+    const key = endpointKey(endpointOfNode(node, ''), node.id);
+    const busy = useBringingBack((s) => s.keys.includes(key));
     const machine = nameOf(entry);
     if (
         workspace === null ||
@@ -38,7 +42,7 @@ export function BringBackItem({ node }: { node: ProjectNode }) {
     const { cwd } = node;
 
     const run = async (): Promise<void> => {
-        setBusy(true);
+        useBringingBack.setState((s) => ({ keys: [...s.keys, key] }));
         const toast = useToasts.getState().show({ kind: 'progress', title: t('bringBack.working', { what: node.title, machine }) });
         try {
             const result = await bringBack({
@@ -71,7 +75,7 @@ export function BringBackItem({ node }: { node: ProjectNode }) {
                 description: messageOf(e, t('bringBack.failedDescription', { machine }))
             });
         } finally {
-            setBusy(false);
+            useBringingBack.setState((s) => ({ keys: s.keys.filter((each) => each !== key) }));
         }
     };
 

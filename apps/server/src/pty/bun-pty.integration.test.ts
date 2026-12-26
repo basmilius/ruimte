@@ -47,7 +47,7 @@ describe('BunPtyAdapter under a SessionManager', () => {
         await manager.create({ sessionId: 'size', cols: 80, rows: 24, shell: 'powershell.exe', args: ['-NoLogo', '-NoProfile'], cwd: home });
         await manager.attach('size', 'c1', 80, 24);
         await waitFor(() => recorder.output.includes('PS '), 'the prompt');
-        manager.resize('size', 100, 30);
+        manager.resize('size', 100, 30, 'c1');
         manager.write('size', "'width' + $Host.UI.RawUI.WindowSize.Width + 'x'\r");
         await waitFor(() => recorder.output.includes('width100x'), 'the width after a resize');
     });
@@ -57,7 +57,7 @@ describe('BunPtyAdapter under a SessionManager', () => {
         await start('size');
         // A loaded runner may still be starting the shell, so the grid changes once it prompts.
         await waitFor(() => recorder.output.includes('$ '), 'the prompt');
-        manager.resize('size', 100, 30);
+        manager.resize('size', 100, 30, 'c1');
         manager.write('size', 'stty size\n');
         await waitFor(() => recorder.output.includes('30 100'), 'stty after resize').catch((error: Error) => {
             throw new Error(`${error.message}; the shell wrote ${JSON.stringify(recorder.output)}`);

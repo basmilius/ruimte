@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { writeAtomic } from '@adecore/utils/fs';
 import { compareVersions, isVersion, type Release, type ReleaseNotesState } from '@ruimte/desktop-bridge';
 
-export const RELEASES_URL = 'https://api.github.com/repos/basmilius/ruimte/releases?per_page=20';
+const RELEASES_URL = 'https://api.github.com/repos/basmilius/ruimte/releases?per_page=20';
 
 // The line GitHub's generated notes end with. It is a link, not a note, so it moves next to the date.
 const FULL_CHANGELOG = /\s*\*\*Full Changelog:?\*\*:?\s*(https?:\/\/\S+)\s*$/;

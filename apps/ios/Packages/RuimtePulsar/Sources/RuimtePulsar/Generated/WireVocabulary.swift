@@ -28,9 +28,6 @@ public enum WireVocabulary {
     /// `DeviceToggleSettingSchema`.
     public static let deviceToggleSettings: [String] = ["reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver"]
 
-    /// `IOS_SIMULATOR_TOOLS`: what a simulator that announces no tools can do.
-    public static let iosSimulatorTools: [String] = ["openUrl", "launchApp", "terminateApp", "appearance", "textSize", "liquidGlass", "colorFilter", "reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver", "location", "clearLocation", "permissions", "push"]
-
     /// `DevicePermissionSchema`.
     public static let devicePermissions: [String] = ["camera", "microphone", "photos", "contacts", "calendar", "reminders", "location", "motion", "media-library", "faceid"]
 

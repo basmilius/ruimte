@@ -43,7 +43,10 @@ import SwiftUI
         }
     }
 
-    var isNew: Bool { draft.fresh }
+    var isNew: Bool { draft.fresh && !isGone }
+
+    /// The launch was deleted elsewhere, which starting over finds out.
+    var isGone: Bool { !drafts.contains { $0.id == draftID } }
 
     /// A root the checkouts no longer list still reads as itself until the person picks another.
     var roots: [String] {
@@ -75,9 +78,7 @@ import SwiftUI
         failure = nil
         conflict = false
         do {
-            try await store.save(
-                LaunchEditing.saved(drafts), baseRev: baseRev,
-                imported: LaunchEditing.importedIDs(drafts, existing: store.document?.launches ?? []))
+            try await store.save(LaunchEditing.saved(drafts), baseRev: baseRev)
             return true
         } catch {
             conflict = error as? LaunchSaveFailure == .conflict
@@ -116,14 +117,25 @@ struct LaunchEditorSheet: View {
     var body: some View {
         NavigationStack {
             MobileForm {
-                form
+                if model.isGone {
+                    ContentUnavailableView(String(localized: "This launch was removed"), lucideIcon: "rocket")
+                } else {
+                    form
+                }
             }
             .navigationTitle(model.isNew ? "New launch" : "Edit launch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // Swiping the sheet away leaves the launch as it was, as the design has no Cancel.
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { Task { if await model.save() { dismiss() } } }.disabled(model.busy)
+                    Button("Done") {
+                        if model.isGone {
+                            dismiss()
+                        } else {
+                            Task { if await model.save() { dismiss() } }
+                        }
+                    }
+                    .disabled(model.busy)
                 }
             }
         }
@@ -288,7 +300,7 @@ struct LaunchEditorSheet: View {
 }
 
 /// What the machine found in the project, each with the command it becomes; nothing is saved until the import, which
-/// counts as the person's approval on this machine.
+/// approves none of them: the first run asks.
 struct LaunchImportSheet: View {
     let store: ProjectLaunches
     @State private var offered: [LaunchSuggestion]?
@@ -308,7 +320,7 @@ struct LaunchImportSheet: View {
             MobileForm {
                 Section {
                     Text(
-                        "Ruimte saves nothing until you import. What you import counts as your approval on this machine."
+                        "Ruimte saves nothing until you import. Before a launch first runs, this machine asks for your approval."
                     )
                     .font(.caption).foregroundStyle(MobileStyle.muted)
                     if let failure {

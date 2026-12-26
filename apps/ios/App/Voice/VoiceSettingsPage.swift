@@ -138,7 +138,9 @@ private struct VoiceMachineRows: View {
         switch voice.keys[session.machine.id] {
         case true?: return String(localized: "Set")
         case false?: return String(localized: "Not set")
-        case nil: return String(localized: "Checking")
+        case nil:
+            return voice.uncheckedKeys.contains(session.machine.id)
+                ? String(localized: "Could not check") : String(localized: "Checking")
         }
     }
 }

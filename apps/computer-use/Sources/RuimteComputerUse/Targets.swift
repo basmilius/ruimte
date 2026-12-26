@@ -35,6 +35,14 @@ enum Targets {
         guard let query = query?.trimmingCharacters(in: .whitespaces), !query.isEmpty else {
             throw AgentError("no app given; pass a name, bundle id or pid from `cu apps`")
         }
+        guard let app = try running(query) else {
+            throw AgentError("no running app matches \"\(query)\"; run `cu apps` to list them, or start it with `cu open`")
+        }
+        return app
+    }
+
+    /// Nil when no running app matches. Several that share the name are an error, since only a pid tells them apart.
+    static func running(_ query: String) throws -> NSRunningApplication? {
         let apps = regularApps()
         if let pid = Int32(query), let match = apps.first(where: { $0.processIdentifier == pid }) {
             return match
@@ -43,19 +51,22 @@ enum Targets {
         if let match = apps.first(where: { $0.bundleIdentifier?.lowercased() == wanted }) {
             return match
         }
-        let bareName = wanted.hasSuffix(".app") ? String(wanted.dropLast(4)) : wanted
+        let bare = bareName(query)
         // The bundle's file name stays English when the menu bar name is localized ("Rekenmachine" is Calculator.app).
         let byName = apps.filter { app in
-            name(app).lowercased() == bareName || app.bundleURL?.deletingPathExtension().lastPathComponent.lowercased() == bareName
+            name(app).lowercased() == bare || app.bundleURL?.deletingPathExtension().lastPathComponent.lowercased() == bare
         }
         if byName.count > 1 {
             let pids = byName.map { String($0.processIdentifier) }.joined(separator: ", ")
             throw AgentError("more than one running app is called \"\(query)\" (pids \(pids)); pass a pid instead")
         }
-        if let match = byName.first {
-            return match
-        }
-        throw AgentError("no running app matches \"\(query)\"; run `cu apps` to list them, or start it with `cu open`")
+        return byName.first
+    }
+
+    /// One rule for running and installed apps, so a query finds the same app either way.
+    private static func bareName(_ query: String) -> String {
+        let name = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }
 
     static func descriptor(_ app: NSRunningApplication) -> [String: Any] {
@@ -102,16 +113,8 @@ enum Targets {
 
     /// Whether the app has a normal window that the window server knows and does not show: on another Space or minimized.
     static func hasWindowElsewhere(_ pid: pid_t) -> Bool {
-        let list = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        return list.contains { entry in
-            guard (entry[kCGWindowOwnerPID as String] as? Int) == Int(pid),
-                  (entry[kCGWindowLayer as String] as? Int) == 0,
-                  (entry[kCGWindowIsOnscreen as String] as? Bool) != true,
-                  let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: bounds) else {
-                return false
-            }
-            return frame.width > 50 && frame.height > 50
+        WindowCapture.stack(includingOtherSpaces: true).contains {
+            $0.pid == pid && $0.layer == 0 && !$0.onScreen && $0.frame.width > 50 && $0.frame.height > 50
         }
     }
 
@@ -149,14 +152,11 @@ enum Targets {
 
     static func describe(_ element: AXUIElement) -> String {
         let summary = AX.summary(element)
-        var text = summary["role"] as? String ?? "an element"
-        if let label = summary["label"] as? String {
-            text += " \"\(label)\""
+        let text = AX.roleAndLabel(summary)
+        guard let window = summary["window"] as? String else {
+            return text
         }
-        if let window = summary["window"] as? String {
-            text += " in window \"\(window)\""
-        }
-        return text
+        return "\(text) in window \"\(window)\""
     }
 
     private static let applicationFolders = [
@@ -170,7 +170,7 @@ enum Targets {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: query) {
             return url
         }
-        let wanted = query.lowercased().hasSuffix(".app") ? String(query.lowercased().dropLast(4)) : query.lowercased()
+        let wanted = bareName(query)
         let manager = FileManager.default
         let bundles = applicationFolders.flatMap { folder in
             ((try? manager.contentsOfDirectory(atPath: folder)) ?? [])

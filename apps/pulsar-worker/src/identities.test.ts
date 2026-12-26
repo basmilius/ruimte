@@ -1,14 +1,14 @@
 import type { Database } from 'bun:sqlite';
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { generateKeyPairSync } from 'node:crypto';
 import type { Env } from './env.ts';
 import { resolveAccount, unlinkIdentity } from './identities.ts';
 import { createSession } from './sessions.ts';
+import { newPair } from './test/accounts.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const NOW = 1_900_000_000_000;
 const account = { id: 'account', provider: 'github' as const, login: 'someone', displayName: null };
-const sessionKey = generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x!;
+const sessionKey = newPair().publicKey;
 let sqlite: Database;
 let db: D1Database;
 

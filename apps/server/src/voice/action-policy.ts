@@ -37,7 +37,6 @@ interface VoiceRefusal {
 
 /* What Voice of one session may run through the daemon's registry, checked before every call and again before a confirmation. */
 export interface VoicePolicy {
-    readonly actions: ReadonlySet<ActionName>;
     check(name: string, input: Readonly<Record<string, unknown>>): VoiceRefusal | null;
 }
 
@@ -53,7 +52,6 @@ function given(value: unknown): boolean {
 export function voicePolicy(): VoicePolicy {
     const actions: ReadonlySet<ActionName> = new Set(DAEMON_VOICE_ACTIONS.map((action) => action.name));
     return {
-        actions,
         check(name, input) {
             const rule = VOICE_FIELD_RULES[name];
             if (!actions.has(name as ActionName) || rule === undefined) {

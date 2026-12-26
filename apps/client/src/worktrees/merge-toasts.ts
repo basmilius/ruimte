@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import type { Worktree, WorktreeMergeResult } from '@ruimte/contracts';
+import type { WorktreeMergeResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { perform } from '@/action-port/perform';
 import { cancelGitRunAction } from '@/action-port/person-actions';
@@ -11,9 +11,9 @@ import { conflictsDialog } from '@/worktrees/dialogs';
 import { mergedDescription, notMergedAfter, runMerges, targetCheckout, type MergeOutcome, type MergeRun } from '@/worktrees/worktree-merge';
 
 /*
- * Runs the merges with a toast each that follows the daemon's progress, and ends every refusal with
- * the one thing a person can do next: merge into the branch the project folder is on, stash their
- * own change and try again, or take a conflicting merge back.
+ * Runs the merges with a toast each that follows the daemon's progress. A conflict gets a button to the
+ * conflicts overlay, and of the refusals only the two with a known way out get one: merge into the branch
+ * the project folder is on, or stash their own change and try again.
  */
 export async function mergeWithToasts(transport: Transport, folder: string, runs: readonly MergeRun[], done: () => void): Promise<void> {
     const toasts = new Map<string, string>();
@@ -131,7 +131,7 @@ function toastOf(
             action: {
                 label: i18next.t('shell:merge.stashAndRetry'),
                 run: () =>
-                    void stashTarget(transport, folder, outcome.worktree)
+                    void stashTarget(transport, folder, run)
                         .then(() => retry(run, {}))
                         .catch((error: unknown) =>
                             useToasts.getState().show({
@@ -146,12 +146,18 @@ function toastOf(
     return base;
 }
 
-async function stashTarget(transport: Transport, folder: string, worktree: Worktree): Promise<void> {
+async function stashTarget(transport: Transport, folder: string, { worktree, payload }: MergeRun): Promise<void> {
     const [status, list] = await Promise.all([transport.request('git.status', { cwd: folder }), transport.request('git.worktree-list', { repo: folder })]);
-    const cwd = targetCheckout(folder, status.branch, list.worktrees, worktree.from?.branch);
+    // A member of a set carries no `from`, but the list of its own repository does.
+    const from = worktree.from ?? list.worktrees.find((entry) => entry.path === worktree.path)?.from;
+    // A worktree made by hand has none at all, and the machine merges that one into the local branch of the base.
+    const into = payload.into ?? from?.branch ?? status.base?.replace(/^origin\//, '');
+    const cwd = targetCheckout(folder, status.branch, list.worktrees, into);
+
     if (cwd === null) {
-        throw new Error(i18next.t('shell:merge.notCheckedOut', { branch: worktree.from?.branch ?? i18next.t('shell:merge.targetBranch') }));
+        throw new Error(i18next.t('shell:merge.notCheckedOut', { branch: into ?? i18next.t('shell:merge.targetBranch') }));
     }
+
     await perform('git.stash', { repository: cwd, message: `Before merging ${worktree.branch}`, run: nextActionId() });
 }
 

@@ -68,19 +68,20 @@ describe('when a visitor comes', () => {
         expect(seen).toEqual(['second', 'first']);
     });
 
-    test('one clock for two canvases, and none once the last one goes', () => {
+    test('one clock for two canvases, none once the last one goes, and one again for the next canvas', () => {
         const { clock, advance, pending } = fakeClock();
         const visitor = createVisitor(clock);
         const stopFirst = visitor.host(() => true);
         const stopSecond = visitor.host(() => true);
         expect(pending()).toBe(1);
         stopFirst();
-        expect(visitor.scheduled()).toBe(true);
+        expect(pending()).toBe(1);
         stopSecond();
-        expect(visitor.scheduled()).toBe(false);
         expect(pending()).toBe(0);
         advance(VISIT_GAP_MS.max);
         expect(pending()).toBe(0);
+        visitor.host(() => true);
+        expect(pending()).toBe(1);
     });
 });
 

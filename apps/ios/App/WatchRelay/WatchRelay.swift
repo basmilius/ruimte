@@ -47,7 +47,7 @@ import os
         inbox = WatchInbox(runtime: runtime)
         voice = WatchVoiceRelay(runtime: runtime)
         desk = WatchDesk(machines: WatchAccountMachines(runtime: runtime), ledger: WatchLedger(defaults: .standard))
-        desk.landed = { type in (UsageCounter.answering(type) ?? .messageSent).count() }
+        desk.landed = { type in AppUsage.count(UsageCounter.answering(type) ?? .messageSent) }
         desk.linked = { [weak self] in self?.mark($0, .linkUp) }
         desk.answered = { [weak self] in self?.mark($0, .answered) }
     }
@@ -286,10 +286,6 @@ import os
             }
         #endif
     }
-}
-
-extension UsageCounter {
-    @MainActor fileprivate func count() { AppUsage.count(self) }
 }
 
 /// The machines of the signed-in account, linked for one command at a time. A machine sends no push to a client with

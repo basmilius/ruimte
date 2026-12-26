@@ -1,5 +1,5 @@
 import { EndpointLeaveAccountResultSchema, MACHINE_LEAVE_ACCOUNT_PATH } from '@ruimte/contracts';
-import { askLocalDaemon, commandIo, homeSecret, otherHome, tooOld, type LocalDaemonOptions } from './local-daemon.ts';
+import { askLocalDaemon, commandIo, homeSecret, otherHome, tooOld, unreadable, type LocalDaemonOptions } from './local-daemon.ts';
 
 export type LogoutOptions = LocalDaemonOptions;
 
@@ -9,12 +9,12 @@ export type LogoutOptions = LocalDaemonOptions;
  */
 export async function runLogout(options: LogoutOptions): Promise<number> {
     const { out, err } = commandIo(options);
-    const secret = await homeSecret(options);
-    if (secret === null) {
-        err(`No Ruimte machine has started with ${options.home} as its home. Start one first.`);
+    const key = await homeSecret(options, `No Ruimte machine has started with ${options.home} as its home. Start one first.`);
+    if ('problem' in key) {
+        err(key.problem);
         return 1;
     }
-    const response = await askLocalDaemon(options, secret, MACHINE_LEAVE_ACCOUNT_PATH, { method: 'POST' });
+    const response = await askLocalDaemon(options, key.secret, MACHINE_LEAVE_ACCOUNT_PATH, { method: 'POST' });
     if (!response) {
         err(`No Ruimte machine answers on port ${options.port}. Start one first.`);
         return 1;
@@ -29,7 +29,7 @@ export async function runLogout(options: LogoutOptions): Promise<number> {
     }
     const parsed = EndpointLeaveAccountResultSchema.safeParse(await response.json().catch(() => null));
     if (!parsed.success) {
-        err(`The machine on port ${options.port} answered with something this command cannot read.`);
+        err(unreadable(options.port));
         return 1;
     }
     const { revoked } = parsed.data;

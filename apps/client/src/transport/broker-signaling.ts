@@ -12,6 +12,7 @@ import {
 } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import type { ClientKey } from '@/endpoint/client-key';
+import { systemClock, type RaceClock } from './route-race';
 import { closeQuietly, withAccess, type SignalingOpener } from './signaling';
 
 /*
@@ -23,13 +24,6 @@ export const BROKER_IDLE_MS = 15_000;
 
 /* How long a socket that sat idle has to answer. The network may have changed under it without a close. */
 export const BROKER_REUSE_ANSWER_MS = 3_000;
-
-type After = (ms: number, run: () => void) => () => void;
-
-function systemAfter(ms: number, run: () => void): () => void {
-    const timer = setTimeout(run, ms);
-    return () => clearTimeout(timer);
-}
 
 interface Member {
     ready(iceServers: IceServer[]): void;
@@ -77,9 +71,9 @@ function secondsOf(ms: number): number {
 export class BrokerSockets {
     private readonly open = new Map<string, Shared>();
     private readonly createSocket: (url: string) => WebSocket;
-    private readonly after: After;
+    private readonly after: RaceClock['after'];
 
-    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url), after: After = systemAfter) {
+    constructor(createSocket: (url: string) => WebSocket = (url) => new WebSocket(url), after: RaceClock['after'] = systemClock.after) {
         this.createSocket = createSocket;
         this.after = after;
     }
@@ -207,12 +201,6 @@ export class BrokerSockets {
                 refused: (frame) => {
                     if (frame.id !== undefined && frame.id === shared.iceRequestId) {
                         // A broker that could not hand out servers still signals; the attempt goes on with STUN alone.
-                        shared.reusable = false;
-                        settleIce([], null);
-                        return;
-                    }
-                    if (frame.type === 'error' && frame.code === 'bad-frame' && frame.id === undefined && shared.iceRequestId !== null) {
-                        // A broker from before `ice` refuses the frame without its id and keeps the socket.
                         shared.reusable = false;
                         settleIce([], null);
                         return;

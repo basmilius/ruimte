@@ -1,5 +1,5 @@
 import { shortcutText, type Shortcut } from '@adecore/ui';
-import { matchesExtensionShortcut } from '@/extensions/action-shortcuts';
+import { extensionShortcut } from '@/extensions/action-shortcuts';
 import type { ShortcutGroup, ShortcutRow } from '@/settings/shortcuts';
 import { defaultKeyOf, type RowId } from '@/surface/shortcut-overrides';
 import { BROWSER_KEEPS, MAC_BROWSER_KEEPS } from '@/surface/shortcuts';
@@ -16,15 +16,7 @@ function signature(key: Shortcut, apple: boolean): string {
 }
 
 export function extensionUsesKey(extensionShortcuts: readonly string[], key: Shortcut, apple: boolean): boolean {
-    const event = {
-        key: key.key.toLowerCase(),
-        metaKey: apple ? key.mod || key.meta : key.meta,
-        ctrlKey: apple ? key.ctrl : key.mod || key.ctrl,
-        shiftKey: key.shift,
-        altKey: key.alt
-    };
-
-    return extensionShortcuts.some((candidate) => matchesExtensionShortcut(candidate, event, apple));
+    return extensionShortcuts.some((candidate) => sameKey(extensionShortcut(candidate, key.key), key, apple));
 }
 
 export function sameKey(one: Shortcut, other: Shortcut, apple: boolean): boolean {

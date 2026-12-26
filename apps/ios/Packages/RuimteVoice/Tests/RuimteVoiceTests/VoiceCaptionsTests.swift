@@ -26,8 +26,7 @@ private func parse(_ text: String) -> LiveServiceEvent { LiveServiceEvent.parse(
         #expect(parse(#"{"type":"response.function_call_arguments.delta","delta":"{"}"#) == .ignored)
     }
 
-    @Test func theStartAndAFailureOfTheSessionAreTheirOwnEvents() {
-        #expect(parse(#"{"type":"session.started"}"#) == .started)
+    @Test func aFailureOfTheSessionIsItsOwnEvent() {
         #expect(parse(#"{"type":"session.error","error":{"message":"no"}}"#) == .failed)
     }
 

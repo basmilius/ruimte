@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { act } from 'react';
+import { BUILT_INS_DISABLED_KEY, defineBuiltIn } from '@/extensions/built-ins';
 import { ExtensionsPane } from '@/extensions/ExtensionsPane';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { useToasts } from '@/state/toasts';
@@ -18,7 +19,6 @@ function buttonNamed(root: ParentNode, name: string): HTMLButtonElement | undefi
 
 /* Opens the pack in "Install from disk" and returns the packs that reached the desktop's install. */
 async function previewPack(manifest: Record<string, unknown>): Promise<Uint8Array[]> {
-    const pack = { files: { 'manifest.json': Buffer.from(JSON.stringify(manifest)).toString('base64') } };
     const installs: Uint8Array[] = [];
 
     windowWithBridge.ruimteDesktop = {
@@ -27,17 +27,7 @@ async function previewPack(manifest: Record<string, unknown>): Promise<Uint8Arra
             install: async (bytes: Uint8Array) => void installs.push(bytes)
         }
     };
-    await mounted.render(<ExtensionsPane />);
-    await clickOn(buttonNamed(mounted.host, 'Install from disk') ?? null);
-    await until(() => mounted.host.querySelector('input[type="file"]') !== null);
-
-    const input = mounted.host.querySelector<HTMLInputElement>('input[type="file"]');
-    const file = new File([Bun.gzipSync(JSON.stringify(pack))], 'local.rex');
-
-    Object.defineProperty(input, 'files', { value: [file], configurable: true });
-    await act(async () => {
-        input?.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    await chooseFile(manifest);
     await until(() => mounted.host.textContent?.includes(String(manifest.version)) ?? false);
 
     return installs;
@@ -56,6 +46,26 @@ afterEach(async () => {
     await mounted.unmount();
     windowWithBridge.ruimteDesktop = before;
     useInstalledExtensions.setState({ installed: [], failures: {} });
+});
+
+test('shows for each built-in whether that one is on, also right after another', async () => {
+    const takeOuts = ['Dawn', 'Dusk'].map((name) => defineBuiltIn({ manifest: { id: `acme.${name.toLowerCase()}`, name, version: '1.0.0', api: 1 } }));
+    const toggle = () => mounted.host.querySelector('[role="switch"]');
+
+    try {
+        await mounted.render(<ExtensionsPane />);
+        await clickOn(buttonNamed(mounted.host, 'Dawn') ?? null);
+        await clickOn(toggle());
+
+        expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+
+        await clickOn(buttonNamed(mounted.host, 'Dusk') ?? null);
+
+        expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    } finally {
+        takeOuts.forEach((takeOut) => takeOut());
+        localStorage.removeItem(BUILT_INS_DISABLED_KEY);
+    }
 });
 
 function manifestOf(permissions: Record<string, string>) {
@@ -77,6 +87,30 @@ async function chooseFile(manifest: object): Promise<void> {
         input?.dispatchEvent(new Event('change', { bubbles: true }));
     });
 }
+
+test('says why an extension could not be turned off or removed, and keeps it on screen', async () => {
+    const reasons = () =>
+        useToasts
+            .getState()
+            .toasts.filter((toast) => toast.title.startsWith('From the store could not be'))
+            .map((toast) => [toast.title, toast.description]);
+    const refuse = async () => {
+        throw new Error('index.json could not be written');
+    };
+
+    windowWithBridge.ruimteDesktop = { extensions: { list: async () => INSTALLED, setEnabled: refuse, remove: refuse } };
+    await mounted.render(<ExtensionsPane />);
+    await clickOn(buttonNamed(mounted.host, 'From the store') ?? null);
+    await clickOn(mounted.host.querySelector('[role="switch"]'));
+    await clickOn(buttonNamed(mounted.host, 'Remove') ?? null);
+    await until(() => reasons().length === 2);
+
+    expect(reasons().toSorted()).toEqual([
+        ['From the store could not be changed', 'index.json could not be written'],
+        ['From the store could not be removed', 'index.json could not be written']
+    ]);
+    expect(buttonNamed(mounted.host, 'Remove')).toBeDefined();
+});
 
 describe('installing from a file', () => {
     test('shows what the pack is and asks for before it installs it', async () => {

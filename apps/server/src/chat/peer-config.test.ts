@@ -7,7 +7,8 @@ import { projectOverlays } from '../projects/overlays.ts';
 import type { PeerLinks } from '../projects/peer-links.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
+import { sayAndSettle } from './lead-chat-test-helpers.ts';
 
 let root: string;
 let folder: string;
@@ -38,9 +39,8 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-async function say(chatId: string): Promise<void> {
-    await daemon.chats.send(chatId, 'hello');
-    await daemon.until(() => daemon.chats.get(chatId)?.info.activeTurnId === null && turnsOf(daemon, chatId).length === 1);
+function say(chatId: string): Promise<void> {
+    return sayAndSettle(daemon, chatId, 'hello');
 }
 
 describe('the configuration a chat CLI loads from its folder', () => {
@@ -72,10 +72,10 @@ describe('the configuration a chat CLI loads from its folder', () => {
         // The strict flag keeps the servers on the line, so Ruimte's own stays, with the token's variable and never the token.
         const command = daemon.chatCommands.at(-1)!;
         expect(command[command.indexOf('--mcp-config') + 1]).toBe(
-            '{"mcpServers":{"ruimte":{"type":"http","url":"http://127.0.0.1:4210/mcp","headers":{"Authorization":"Bearer ${RUIMTE_CONTEXT_TOKEN}"}}}}'
+            '{"mcpServers":{"ruimte":{"type":"http","url":"http://127.0.0.1:1/mcp","headers":{"Authorization":"Bearer ${RUIMTE_CONTEXT_TOKEN}"}}}}'
         );
         expect(command).toContain('--allowedTools=mcp__ruimte__*');
-        expect(daemon.chatEnvs.at(-1)).toMatchObject({ RUIMTE_MCP_URL: 'http://127.0.0.1:4210/mcp', RUIMTE_CONTEXT_TOKEN: expect.any(String) });
+        expect(daemon.chatEnvs.at(-1)).toMatchObject({ RUIMTE_MCP_URL: 'http://127.0.0.1:1/mcp', RUIMTE_CONTEXT_TOKEN: expect.any(String) });
     });
 
     test('an agent that a peer chat opened never loads them either, however deep', async () => {

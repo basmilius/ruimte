@@ -13,7 +13,7 @@ public struct ChatHistory {
 
     public init() {}
 
-    /// A page from a machine before paging is the whole thread, so it has no history and nothing outside it.
+    /// A nil page is a reset: the thread starts over, so nothing stands outside it.
     public mutating func replace(
         history page: ChatHistoryPage?, pending requests: [ChatItem], subagents before: [ChatSubagentItem] = [],
         workflows calls: [ChatToolItem] = []

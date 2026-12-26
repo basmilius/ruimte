@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { GatedHost, turnOver, type Plan } from './lifecycle-harness.ts';
+import { turnOver } from '../testing/settle.ts';
+import { GatedHost, type Plan } from './lifecycle-harness.ts';
 
 const hosts: GatedHost[] = [];
 

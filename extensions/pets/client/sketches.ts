@@ -1,9 +1,9 @@
-import { cloud, snore, type Cell, type DrawnSprite, type Parts, type PetPose } from './pixel';
+import { bow, cloud, crossEye, emptyParts, snore, type Cell, type DrawnSprite, type Parts, type PetPose } from './pixel';
 
 /*
  * The figures of the pet catalog past the four first ones: each drawn from its shape, in a palette of
  * its own, and moved by the rig of that shape. The buddies of Claude and Codex, the fox and the frog
- * keep their own code (`buddies.ts`, `animals.ts`), so they move as they always did.
+ * have code of their own (`buddies.ts`, `animals.ts`), each with a motion no rig here has.
  */
 
 /* Pixel art is drawn into a 2D canvas that no theme reaches, so these are colors as such, not tokens. */
@@ -18,18 +18,15 @@ export interface PetPalette {
 
 export interface PetDesign {
     id: string;
-    shape: string;
+    shape: keyof typeof MOTION_RIGS;
     palette: PetPalette;
 }
-
-type Pose = PetPose;
 
 /* A shape at rest. `partsOf` moves it per pose; only the shapes with a sleep of their own are drawn asleep here. */
 function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts {
     const colors = pet.palette;
     const silhouette: Cell[] = [];
     const details: Cell[] = [];
-    const base = sleeping ? 2 : 0;
 
     const add = (target: Cell[], x: number, y: number, w: number, h: number, color: string): void => {
         target.push({ x, y, w, h, color });
@@ -37,7 +34,7 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
     const body = (x: number, y: number, w: number, h: number, color = colors.body): void => add(silhouette, x, y, w, h, color);
     const detail = (x: number, y: number, w = 1, h = 1, color = colors.shade): void => add(details, x, y, w, h, color);
     const eye = (x: number, y: number, color = colors.ink): void => {
-        detail(x, y, sleeping ? 2 : 1, 1, color);
+        detail(x, y, 1, 1, color);
     };
     const feet = (left = 6, right = 14): void => {
         body(left, 14, 3, 3);
@@ -45,29 +42,29 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
         detail(left, 16, 3, 1);
         detail(right, 15, 3, 1);
     };
-    const face = (x = 10, y = 7): void => {
+    const face = (x: number, y: number): void => {
         eye(x, y);
         eye(x + 5, y);
         detail(x + 2, y + 3, 2, 1, colors.shade);
     };
     const roundBody = (): void => {
-        body(6, 8 + base, 11, 8 - base);
-        body(8, 6 + base, 7, 2);
-        detail(7, 10 + base, 2, 3, colors.light);
+        body(6, 8, 11, 8);
+        body(8, 6, 7, 2);
+        detail(7, 10, 2, 3, colors.light);
         feet();
     };
-    const quad = (ear = true): void => {
-        body(5, 10 + base, 10, 5 - base);
-        body(13, 6 + base, 6, 6);
-        body(18, 9 + base, 2, 2, colors.light);
+    const quad = (ear: boolean): void => {
+        body(5, 10, 10, 5);
+        body(13, 6, 6, 6);
+        body(18, 9, 2, 2, colors.light);
 
         if (ear) {
-            body(13, 4 + base, 2, 3);
-            body(17, 4 + base, 2, 3);
+            body(13, 4, 2, 3);
+            body(17, 4, 2, 3);
         }
 
-        eye(17, 8 + base);
-        detail(19, 9 + base, 1, 1, colors.ink);
+        eye(17, 8);
+        detail(19, 9, 1, 1, colors.ink);
         feet();
     };
 
@@ -220,17 +217,17 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
             break;
         }
         case 'ufo':
-            body(8, 5 + base, 9, 5, colors.light);
-            body(6, 8 + base, 13, 5);
-            body(3, 10 + base, 19, 2);
-            detail(8, 12 + base, 9, 1);
-            detail(8, 6 + base, 3, 1, '#e6f6f9');
-            eye(11, 8 + base);
-            eye(15, 8 + base);
+            body(8, 5, 9, 5, colors.light);
+            body(6, 8, 13, 5);
+            body(3, 10, 19, 2);
+            detail(8, 12, 9, 1);
+            detail(8, 6, 3, 1, '#e6f6f9');
+            eye(11, 8);
+            eye(15, 8);
             body(6, 14, 2, 3, colors.shade);
             body(17, 14, 2, 2, colors.shade);
-            detail(5, 11 + base, 2, 1, colors.accent);
-            detail(18, 11 + base, 2, 1, colors.accent);
+            detail(5, 11, 2, 1, colors.accent);
+            detail(18, 11, 2, 1, colors.accent);
             break;
         case 'visor':
         case 'robot':
@@ -238,38 +235,37 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
         case 'relay':
         case 'cyclops':
         case 'seedbot':
-            body(6, 4 + base, 12, 10 - base);
+            body(6, 4, 12, 10);
             body(4, 8, 2, 3);
             body(18, 8, 2, 3);
-            detail(7, 4 + base, 10, 1, colors.light);
-            detail(16, 5 + base, 2, 8 - base);
-            feet();
+            detail(7, 4, 10, 1, colors.light);
+            detail(16, 5, 2, 8);
 
             if (pet.shape === 'cyclops') {
-                body(8, 2 + base, 3, 2, colors.light);
-                body(11, 3 + base, 3, 1, colors.light);
-                detail(9, 7 + base, 6, 4, colors.outline);
-                detail(11, 8 + base, 2, 2, colors.ink);
+                body(8, 2, 3, 2, colors.light);
+                body(11, 3, 3, 1, colors.light);
+                detail(9, 7, 6, 4, colors.outline);
+                detail(11, 8, 2, 2, colors.ink);
             } else if (pet.shape === 'visor') {
-                detail(7, 7 + base, 10, 4, colors.outline);
-                detail(8, 8 + base, 3, 2, colors.light);
-                detail(13, 8 + base, 3, 2, colors.light);
-                body(5, 2 + base, 1, 3);
-                body(18, 2 + base, 1, 3);
+                detail(7, 7, 10, 4, colors.outline);
+                detail(8, 8, 3, 2, colors.light);
+                detail(13, 8, 3, 2, colors.light);
+                body(5, 2, 1, 3);
+                body(18, 2, 1, 3);
             } else if (pet.shape === 'seedbot') {
-                body(12, 1 + base, 2, 3, '#6a8c55');
-                body(14, 1 + base, 3, 2, '#a8bb7b');
-                face(8, 8 + base);
+                body(12, 1, 2, 3, '#6a8c55');
+                body(14, 1, 3, 2, '#a8bb7b');
+                face(8, 8);
             } else {
-                detail(8, 7 + base, 8, 4, colors.outline);
-                eye(9, 8 + base, colors.accent);
-                eye(14, 8 + base, colors.accent);
+                detail(8, 7, 8, 4, colors.outline);
+                eye(9, 8, colors.accent);
+                eye(14, 8, colors.accent);
 
                 if (pet.shape === 'robot') {
-                    body(11, 1 + base, 2, 2, colors.accent);
+                    body(11, 1, 2, 2, colors.accent);
                 } else if (pet.shape === 'nanobot') {
-                    body(11, 1 + base, 1, 3, colors.light);
-                    body(10, 1 + base, 3, 1, colors.accent);
+                    body(11, 1, 1, 3, colors.light);
+                    body(10, 1, 3, 1, colors.accent);
                     detail(4, 9, 1, 1, colors.accent);
                     detail(19, 9, 1, 1, colors.accent);
                 } else {
@@ -281,19 +277,19 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
             break;
         case 'bee':
         case 'firefly':
-            body(6, 5 + base, 4, 4, '#d8edf0');
-            body(11, 4 + base, 4, 4, '#d8edf0');
-            body(5, 9 + base, 12, 5);
-            body(14, 7 + base, 5, 6);
-            detail(8, 9 + base, 2, 5, colors.outline);
-            detail(12, 9 + base, 2, 5, colors.outline);
-            eye(17, 9 + base);
-            body(17, 5 + base, 1, 2);
+            body(6, 5, 4, 4, '#d8edf0');
+            body(11, 4, 4, 4, '#d8edf0');
+            body(5, 9, 12, 5);
+            body(14, 7, 5, 6);
+            detail(8, 9, 2, 5, colors.outline);
+            detail(12, 9, 2, 5, colors.outline);
+            eye(17, 9);
+            body(17, 5, 1, 2);
             feet(7, 14);
 
             if (pet.shape === 'firefly') {
-                detail(5, 10 + base, 4, 3, '#e2e997');
-                detail(6, 10 + base, 2, 1, '#fbf5bf');
+                detail(5, 10, 4, 3, '#e2e997');
+                detail(6, 10, 2, 1, '#fbf5bf');
             }
 
             break;
@@ -302,36 +298,36 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
         case 'hamster':
         case 'astronaut':
             roundBody();
-            body(7, 4 + base, 9, 6);
+            body(7, 4, 9, 6);
             body(4, 10, 2, 4);
             body(17, 10, 2, 4);
-            detail(8, 9 + base, 7, 5 - base, colors.light);
+            detail(8, 9, 7, 5, colors.light);
 
             if (pet.shape === 'penguin') {
-                detail(8, 5 + base, 7, 4, '#d7e6ee');
-                detail(8, 6 + base, 3, 2, '#506c94');
-                detail(12, 6 + base, 3, 2, '#506c94');
-                detail(11, 9 + base, 2, 1, '#d4ab63');
+                detail(8, 5, 7, 4, '#d7e6ee');
+                detail(8, 6, 3, 2, '#506c94');
+                detail(12, 6, 3, 2, '#506c94');
+                detail(11, 9, 2, 1, '#d4ab63');
             } else if (pet.shape === 'owl') {
-                body(6, 2 + base, 2, 3);
-                body(15, 2 + base, 2, 3);
-                detail(7, 5 + base, 4, 4, colors.light);
-                detail(12, 5 + base, 4, 4, colors.light);
-                eye(9, 7 + base);
-                eye(13, 7 + base);
-                detail(11, 9 + base, 1, 2, colors.shade);
+                body(6, 2, 2, 3);
+                body(15, 2, 2, 3);
+                detail(7, 5, 4, 4, colors.light);
+                detail(12, 5, 4, 4, colors.light);
+                eye(9, 7);
+                eye(13, 7);
+                detail(11, 9, 1, 2, colors.shade);
                 detail(9, 12, 1, 1);
                 detail(13, 13, 1, 1);
             } else if (pet.shape === 'hamster') {
-                body(6, 3 + base, 3, 3, colors.accent);
-                body(14, 3 + base, 3, 3, colors.accent);
-                detail(6, 9 + base, 3, 2, '#eccda7');
-                detail(15, 9 + base, 3, 2, '#eccda7');
-                face(9, 7 + base);
+                body(6, 3, 3, 3, colors.accent);
+                body(14, 3, 3, 3, colors.accent);
+                detail(6, 9, 3, 2, '#eccda7');
+                detail(15, 9, 3, 2, '#eccda7');
+                face(9, 7);
             } else {
-                body(4, 7 + base, 2, 7 - base, '#7097be');
-                detail(8, 5 + base, 7, 4, '#314c64');
-                detail(9, 5 + base, 3, 1, '#a2ccd7');
+                body(4, 7, 2, 7, '#7097be');
+                detail(8, 5, 7, 4, '#314c64');
+                detail(9, 5, 3, 1, '#a2ccd7');
                 detail(10, 11, 4, 2, '#7599c4');
             }
 
@@ -347,31 +343,31 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
             quad(pet.shape !== 'llama');
 
             if (pet.shape === 'cat') {
-                body(2, 6 + base, 2, 8);
+                body(2, 6, 2, 8);
                 body(3, 12, 3, 2);
                 detail(13, 10, 2, 1, colors.light);
-                detail(14, 5 + base, 1, 2, colors.accent);
+                detail(14, 5, 1, 2, colors.accent);
 
                 if (pet.id === 'soot') {
                     detail(14, 15, 3, 1, '#d2c9b0');
-                    eye(17, 8 + base, '#f0d38a');
+                    eye(17, 8, '#f0d38a');
                 }
             } else if (pet.shape === 'dog') {
-                body(2, 8 + base, 2, 5);
-                body(13, 6 + base, 2, 6, '#9b7657');
+                body(2, 8, 2, 5);
+                body(13, 6, 2, 6, '#9b7657');
                 detail(17, 11, 2, 1, '#9b7657');
             } else if (pet.shape === 'deer') {
-                body(12, 3 + base, 2, 2);
-                body(18, 3 + base, 3, 2);
+                body(12, 3, 2, 2);
+                body(18, 3, 3, 2);
                 detail(6, 11, 1, 1, colors.light);
                 detail(9, 12, 1, 1, colors.light);
                 detail(11, 10, 1, 1, colors.light);
             } else if (pet.shape === 'llama') {
-                body(13, 5 + base, 4, 8);
-                body(13, 2 + base, 7, 4);
-                body(14, 1 + base, 1, 2);
-                body(18, 1 + base, 1, 2);
-                eye(18, 4 + base);
+                body(13, 5, 4, 8);
+                body(13, 2, 7, 4);
+                body(14, 1, 1, 2);
+                body(18, 1, 1, 2);
+                eye(18, 4);
                 detail(6, 10, 1, 1, colors.shade);
                 detail(9, 12, 1, 1, colors.shade);
             } else if (pet.shape === 'beaver') {
@@ -380,150 +376,149 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
                 detail(18, 11, 1, 2, '#f3e6c7');
                 detail(20, 11, 1, 2, '#f3e6c7');
             } else {
-                body(1, 9 + base, 3, 5);
+                body(1, 9, 3, 5);
                 body(3, 12, 4, 2);
-                detail(1, 9 + base, 2, 2, colors.light);
+                detail(1, 9, 2, 2, colors.light);
 
                 if (pet.shape === 'raccoon' || pet.shape === 'redpanda') {
-                    detail(14, 8 + base, 5, 2, colors.outline);
-                    eye(17, 8 + base, colors.light);
+                    detail(14, 8, 5, 2, colors.outline);
+                    eye(17, 8, colors.light);
                     detail(2, 12, 2, 1, colors.outline);
                     detail(4, 13, 2, 1, colors.outline);
-                    detail(14, 10 + base, 2, 1, colors.light);
+                    detail(14, 10, 2, 1, colors.light);
                 } else {
-                    detail(14, 10 + base, 4, 2, colors.light);
+                    detail(14, 10, 4, 2, colors.light);
                     detail(13, 12, 5, 1, colors.accent);
                 }
             }
 
             break;
         case 'squirrel':
-            body(2, 5 + base, 5, 9);
-            body(3, 3 + base, 5, 4);
-            body(5, 5 + base, 3, 5);
-            detail(4, 5 + base, 1, 6, colors.light);
+            body(2, 5, 5, 9);
+            body(3, 3, 5, 4);
+            body(5, 5, 3, 5);
+            detail(4, 5, 1, 6, colors.light);
             body(8, 10, 7, 6);
-            body(12, 5 + base, 6, 6);
-            body(13, 3 + base, 2, 2);
-            body(17, 3 + base, 1, 3);
-            eye(16, 7 + base);
-            body(17, 9 + base, 3, 2, colors.light);
+            body(12, 5, 6, 6);
+            body(13, 3, 2, 2);
+            body(17, 3, 1, 3);
+            eye(16, 7);
+            body(17, 9, 3, 2, colors.light);
             feet(8, 14);
             break;
         case 'hedgehog':
-            body(3, 8 + base, 12, 7 - base, colors.shade);
-            body(5, 6 + base, 8, 2, colors.shade);
-            body(3, 6 + base, 2, 3, colors.outline);
-            body(7, 4 + base, 2, 3, colors.outline);
-            body(12, 5 + base, 2, 3, colors.outline);
-            body(14, 10 + base, 5, 5 - base, colors.light);
-            body(18, 12 + base, 3, 2, colors.light);
-            eye(17, 11 + base);
-            detail(20, 12 + base, 1, 1, colors.ink);
-            detail(6, 9 + base, 1, 2, colors.light);
-            detail(10, 8 + base, 1, 2, colors.body);
+            body(3, 8, 12, 7, colors.shade);
+            body(5, 6, 8, 2, colors.shade);
+            body(3, 6, 2, 3, colors.outline);
+            body(7, 4, 2, 3, colors.outline);
+            body(12, 5, 2, 3, colors.outline);
+            body(14, 10, 5, 5, colors.light);
+            body(18, 12, 3, 2, colors.light);
+            eye(17, 11);
+            detail(20, 12, 1, 1, colors.ink);
+            detail(6, 9, 1, 2, colors.light);
+            detail(10, 8, 1, 2, colors.body);
             feet();
             break;
         case 'hummingbird':
         case 'raven':
         case 'parakeet':
         case 'windbird':
-            body(7, 9 + base, 9, 6 - base);
-            body(12, 5 + base, 6, 6);
-            body(4, 12 + base, 4, 2);
+            body(7, 9, 9, 6);
+            body(12, 5, 6, 6);
+            body(4, 12, 4, 2);
             body(2, 14, 4, 2);
-            body(17, 7 + base, pet.shape === 'hummingbird' ? 6 : 3, 1, colors.accent);
-            body(7, 8 + base, 5, 3, colors.shade);
-            eye(16, 6 + base);
+            body(17, 7, pet.shape === 'hummingbird' ? 6 : 3, 1, colors.accent);
+            body(7, 8, 5, 3, colors.shade);
+            eye(16, 6);
             body(10, 15, 1, 2, colors.shade);
             body(14, 15, 1, 2, colors.shade);
 
             if (pet.shape === 'parakeet') {
                 body(5, 13, 2, 4, '#5a83ab');
-                detail(13, 9 + base, 3, 2, colors.light);
-                detail(16, 8 + base, 1, 1, '#4b6ca7');
+                detail(13, 9, 3, 2, colors.light);
+                detail(16, 8, 1, 1, '#4b6ca7');
             } else if (pet.shape === 'raven') {
-                detail(8, 10 + base, 1, 3, colors.light);
-                body(17, 8 + base, 3, 1, colors.shade);
+                detail(8, 10, 1, 3, colors.light);
+                body(17, 8, 3, 1, colors.shade);
             } else if (pet.shape === 'windbird') {
-                body(3, 6 + base, 4, 2, '#e6b66c');
-                body(1, 9 + base, 6, 2, '#ecc886');
+                body(3, 6, 4, 2, '#e6b66c');
+                body(1, 9, 6, 2, '#ecc886');
                 body(3, 12, 4, 2, '#e6b66c');
             }
 
             break;
         case 'octopus':
-            body(7, 5 + base, 11, 8 - base);
-            body(9, 3 + base, 7, 3);
+            body(7, 5, 11, 8);
+            body(9, 3, 7, 3);
             body(5, 12, 3, 4);
             body(9, 12, 2, 5);
             body(14, 12, 2, 5);
             body(18, 11, 2, 5);
-            detail(8, 5 + base, 2, 3, colors.light);
-            face(10, 8 + base);
+            detail(8, 5, 2, 3, colors.light);
+            face(10, 8);
             break;
         case 'axolotl':
-            body(7, 6 + base, 11, 7);
+            body(7, 6, 11, 7);
             body(8, 12, 9, 3);
-            body(4, 6 + base, 2, 6, colors.shade);
-            body(19, 6 + base, 2, 6, colors.shade);
-            body(2, 5 + base, 3, 1, colors.accent);
-            body(2, 8 + base, 3, 1, colors.accent);
-            body(2, 11 + base, 3, 1, colors.accent);
-            body(21, 5 + base, 2, 1, colors.accent);
-            body(21, 8 + base, 2, 1, colors.accent);
-            body(21, 11 + base, 2, 1, colors.accent);
-            face(9, 8 + base);
+            body(4, 6, 2, 6, colors.shade);
+            body(19, 6, 2, 6, colors.shade);
+            body(2, 5, 3, 1, colors.accent);
+            body(2, 8, 3, 1, colors.accent);
+            body(2, 11, 3, 1, colors.accent);
+            body(21, 5, 2, 1, colors.accent);
+            body(21, 8, 2, 1, colors.accent);
+            body(21, 11, 2, 1, colors.accent);
+            face(9, 8);
             feet(8, 15);
             break;
         case 'turtle':
-            body(4, 9 + base, 12, 6 - base);
-            body(6, 7 + base, 8, 3);
-            body(17, 10 + base, 5, 4, colors.light);
-            detail(7, 9 + base, 3, 2);
-            detail(11, 11 + base, 3, 2);
+            body(4, 9, 12, 6);
+            body(6, 7, 8, 3);
+            body(17, 10, 5, 4, colors.light);
+            detail(7, 9, 3, 2);
+            detail(11, 11, 3, 2);
             detail(4, 14, 12, 1);
-            eye(20, 11 + base);
+            eye(20, 11);
             feet(6, 16);
             break;
         case 'ray':
-            body(9, 7 + base, 7, 7 - base);
-            body(6, 9 + base, 13, 4);
-            body(3, 10 + base, 3, 2);
-            body(19, 10 + base, 3, 2);
+            body(9, 7, 7, 7);
+            body(6, 9, 13, 4);
+            body(3, 10, 3, 2);
+            body(19, 10, 3, 2);
             body(11, 14, 2, 3);
-            detail(7, 12 + base, 11, 1, colors.light);
-            face(9, 9 + base);
+            detail(7, 12, 11, 1, colors.light);
+            face(9, 9);
             break;
         case 'alien':
-            body(7, 6 + base, 11, 6);
+            body(7, 6, 11, 6);
             body(9, 11, 7, 4);
-            body(7, 2 + base, 2, 5);
-            body(16, 2 + base, 2, 5);
-            detail(7, 2 + base, 2, 2, colors.light);
-            detail(16, 2 + base, 2, 2, colors.light);
-            eye(8, 3 + base);
-            eye(16, 3 + base);
-            detail(11, 9 + base, 3, 1, colors.outline);
+            body(7, 2, 2, 5);
+            body(16, 2, 2, 5);
+            detail(7, 2, 2, 2, colors.light);
+            detail(16, 2, 2, 2, colors.light);
+            eye(8, 3);
+            eye(16, 3);
+            detail(11, 9, 3, 1, colors.outline);
             feet(8, 15);
             break;
         case 'comet':
-            body(12, 8 + base, 8, 7 - base);
-            body(10, 10 + base, 2, 3);
-            body(3, 4 + base, 3, 2, '#d88655');
-            body(6, 6 + base, 3, 2, '#e8ab65');
-            body(9, 8 + base, 3, 2, '#efd18f');
-            detail(15, 9 + base, 3, 1, colors.light);
-            eye(14, 11 + base);
-            eye(18, 11 + base);
-            feet(13, 18);
+            body(12, 8, 8, 7);
+            body(10, 10, 2, 3);
+            body(3, 4, 3, 2, '#d88655');
+            body(6, 6, 3, 2, '#e8ab65');
+            body(9, 8, 3, 2, '#efd18f');
+            detail(15, 9, 3, 1, colors.light);
+            eye(14, 11);
+            eye(18, 11);
             break;
         case 'rover':
-            body(4, 10 + base, 16, 4);
-            body(13, 5 + base, 2, 5);
-            body(11, 3 + base, 8, 3, colors.light);
-            detail(16, 4 + base, 2, 1, colors.ink);
-            body(7, 7 + base, 4, 3, '#7899ba');
+            body(4, 10, 16, 4);
+            body(13, 5, 2, 5);
+            body(11, 3, 8, 3, colors.light);
+            detail(16, 4, 2, 1, colors.ink);
+            body(7, 7, 4, 3, '#7899ba');
             body(5, 15, 3, 2, colors.outline);
             body(11, 15, 3, 2, colors.outline);
             body(17, 15, 3, 2, colors.outline);
@@ -533,40 +528,40 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
             break;
         case 'snail':
             body(3, 14, 17, 2, colors.light);
-            body(5, 7 + base, 9, 7 - base);
-            body(7, 5 + base, 5, 2);
-            detail(7, 8 + base, 5, 1, colors.outline);
-            detail(7, 9 + base, 1, 3, colors.outline);
-            detail(8, 11 + base, 4, 1, colors.outline);
-            detail(11, 9 + base, 1, 2, colors.outline);
-            body(17, 9 + base, 3, 6, colors.light);
-            body(16, 6 + base, 1, 4, colors.light);
-            body(20, 6 + base, 1, 4, colors.light);
-            eye(16, 6 + base);
-            eye(20, 6 + base);
+            body(5, 7, 9, 7);
+            body(7, 5, 5, 2);
+            detail(7, 8, 5, 1, colors.outline);
+            detail(7, 9, 1, 3, colors.outline);
+            detail(8, 11, 4, 1, colors.outline);
+            detail(11, 9, 1, 2, colors.outline);
+            body(17, 9, 3, 6, colors.light);
+            body(16, 6, 1, 4, colors.light);
+            body(20, 6, 1, 4, colors.light);
+            eye(16, 6);
+            eye(20, 6);
             break;
         case 'crab':
-            body(7, 10 + base, 11, 5 - base);
-            body(3, 7 + base, 3, 6);
-            body(20, 7 + base, 3, 6);
-            body(2, 5 + base, 2, 3);
-            body(5, 5 + base, 2, 3);
-            body(19, 5 + base, 2, 3);
-            body(22, 5 + base, 2, 3);
-            body(9, 7 + base, 1, 3, colors.light);
-            body(15, 7 + base, 1, 3, colors.light);
-            eye(9, 7 + base);
-            eye(15, 7 + base);
+            body(7, 10, 11, 5);
+            body(3, 7, 3, 6);
+            body(20, 7, 3, 6);
+            body(2, 5, 2, 3);
+            body(5, 5, 2, 3);
+            body(19, 5, 2, 3);
+            body(22, 5, 2, 3);
+            body(9, 7, 1, 3, colors.light);
+            body(15, 7, 1, 3, colors.light);
+            eye(9, 7);
+            eye(15, 7);
             feet();
             break;
         case 'mushroom':
-            body(9, 9 + base, 7, 7 - base, '#eddec1');
-            body(4, 7 + base, 17, 4);
-            body(6, 4 + base, 13, 3);
-            body(9, 2 + base, 7, 2);
-            detail(7, 5 + base, 3, 2, '#f0e5c9');
-            detail(15, 6 + base, 3, 2, '#f0e5c9');
-            detail(12, 3 + base, 2, 1, '#f0e5c9');
+            body(9, 9, 7, 7, '#eddec1');
+            body(4, 7, 17, 4);
+            body(6, 4, 13, 3);
+            body(9, 2, 7, 2);
+            detail(7, 5, 3, 2, '#f0e5c9');
+            detail(15, 6, 3, 2, '#f0e5c9');
+            detail(12, 3, 2, 1, '#f0e5c9');
             eye(10, 12);
             eye(14, 12);
             feet(8, 15);
@@ -576,51 +571,50 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
         case 'sunflower':
             body(7, 12, 11, 4, '#b78262');
             body(6, 11, 13, 2, '#d2a079');
-            body(11, 5 + base, 3, 6 - base, '#6e9461');
+            body(11, 5, 3, 6, '#6e9461');
 
             if (pet.shape === 'sprout') {
-                body(6, 3 + base, 5, 3);
-                body(14, 2 + base, 5, 3);
-                detail(7, 4 + base, 3, 1, colors.light);
+                body(6, 3, 5, 3);
+                body(14, 2, 5, 3);
+                detail(7, 4, 3, 1, colors.light);
             } else if (pet.shape === 'cactus') {
-                body(10, 3 + base, 5, 8 - base);
-                body(6, 6 + base, 2, 4);
+                body(10, 3, 5, 8);
+                body(6, 6, 2, 4);
                 body(8, 8, 2, 2);
-                body(17, 5 + base, 2, 4);
-                body(15, 7 + base, 2, 2);
-                detail(11, 4 + base, 1, 2, colors.light);
-                body(13, 2 + base, 3, 2, '#d18eab');
+                body(17, 5, 2, 4);
+                body(15, 7, 2, 2);
+                detail(11, 4, 1, 2, colors.light);
+                body(13, 2, 3, 2, '#d18eab');
             } else {
-                body(8, 2 + base, 9, 6);
-                body(6, 4 + base, 13, 2);
-                body(11, 2 + base, 3, 8);
-                detail(9, 3 + base, 7, 4, '#77573e');
-                detail(10, 4 + base, 1, 1, '#f3deb0');
-                detail(14, 4 + base, 1, 1, '#f3deb0');
-                body(7, 8 + base, 4, 2, '#88a66b');
+                body(8, 2, 9, 6);
+                body(6, 4, 13, 2);
+                body(11, 2, 3, 8);
+                detail(9, 3, 7, 4, '#77573e');
+                detail(10, 4, 1, 1, '#f3deb0');
+                detail(14, 4, 1, 1, '#f3deb0');
+                body(7, 8, 4, 2, '#88a66b');
             }
 
             eye(9, 13, '#4d362c');
             eye(15, 13, '#4d362c');
-            feet(8, 15);
             break;
         case 'bat':
         case 'moth':
-            body(10, 6 + base, 5, 9 - base);
-            body(3, 6 + base, 6, 6);
-            body(16, 6 + base, 6, 6);
+            body(10, 6, 5, 9);
+            body(3, 6, 6, 6);
+            body(16, 6, 6, 6);
             body(5, 12, 4, 2);
             body(16, 12, 4, 2);
-            body(2, 5 + base, 2, 4);
-            body(21, 5 + base, 2, 4);
-            body(10, 3 + base, 1, 3);
-            body(14, 3 + base, 1, 3);
-            eye(11, 7 + base, colors.light);
-            eye(14, 7 + base, colors.light);
+            body(2, 5, 2, 4);
+            body(21, 5, 2, 4);
+            body(10, 3, 1, 3);
+            body(14, 3, 1, 3);
+            eye(11, 7, colors.light);
+            eye(14, 7, colors.light);
 
             if (pet.shape === 'moth') {
-                detail(5, 7 + base, 2, 2, colors.light);
-                detail(18, 7 + base, 2, 2, colors.light);
+                detail(5, 7, 2, 2, colors.light);
+                detail(18, 7, 2, 2, colors.light);
                 detail(6, 11, 2, 1, colors.accent);
                 detail(17, 11, 2, 1, colors.accent);
             } else {
@@ -628,29 +622,28 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
                 detail(17, 10, 4, 1, colors.shade);
             }
 
-            feet(10, 14);
             break;
         case 'moonrabbit':
             roundBody();
-            body(8, 5 + base, 9, 6);
-            body(8, 2 + base, 2, 4);
-            body(14, 2 + base, 2, 4);
-            detail(9, 3 + base, 1, 2, colors.accent);
-            detail(15, 3 + base, 1, 2, colors.accent);
-            face(9, 7 + base);
-            detail(12, 5 + base, 2, 1, '#e8d79a');
+            body(8, 5, 9, 6);
+            body(8, 2, 2, 4);
+            body(14, 2, 2, 4);
+            detail(9, 3, 1, 2, colors.accent);
+            detail(15, 3, 1, 2, colors.accent);
+            face(9, 7);
+            detail(12, 5, 2, 1, '#e8d79a');
             break;
         case 'twinstar':
-            body(5, 7 + base, 5, 6);
-            body(3, 9 + base, 9, 2);
-            body(7, 5 + base, 1, 10);
-            body(15, 7 + base, 5, 6, colors.light);
-            body(13, 9 + base, 9, 2, colors.light);
-            body(17, 5 + base, 1, 10, colors.light);
-            eye(6, 9 + base);
-            eye(9, 9 + base);
-            eye(16, 9 + base);
-            eye(19, 9 + base);
+            body(5, 7, 5, 6);
+            body(3, 9, 9, 2);
+            body(7, 5, 1, 10);
+            body(15, 7, 5, 6, colors.light);
+            body(13, 9, 9, 2, colors.light);
+            body(17, 5, 1, 10, colors.light);
+            eye(6, 9);
+            eye(9, 9);
+            eye(16, 9);
+            eye(19, 9);
             body(8, 15, 10, 2, colors.shade);
             break;
     }
@@ -658,7 +651,7 @@ function sketchPartsOf(pet: PetDesign, sleeping: boolean, frame: number): Parts 
     return { silhouette, details, props: [] };
 }
 
-type MotionKind = 'step' | 'hop' | 'waddle' | 'fly' | 'hover' | 'paddle' | 'ripple' | 'glide' | 'roll' | 'pot-hop' | 'scuttle';
+type MotionKind = 'step' | 'hop' | 'waddle' | 'fly' | 'hover' | 'ripple' | 'glide' | 'roll';
 
 interface MotionRig {
     kind: MotionKind;
@@ -666,7 +659,7 @@ interface MotionRig {
     anchor: [number, number];
 }
 
-const MOTION_RIGS: Record<string, MotionRig> = {
+const MOTION_RIGS = {
     rabbit: {
         kind: 'hop',
         eyes: [[18, 8]],
@@ -843,7 +836,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 4]
     },
     axolotl: {
-        kind: 'paddle',
+        kind: 'ripple',
         eyes: [
             [9, 8],
             [14, 8]
@@ -893,7 +886,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [9, 6]
     },
     crab: {
-        kind: 'scuttle',
+        kind: 'step',
         eyes: [
             [9, 7],
             [15, 7]
@@ -901,7 +894,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 10]
     },
     mushroom: {
-        kind: 'pot-hop',
+        kind: 'hop',
         eyes: [
             [10, 12],
             [14, 12]
@@ -909,7 +902,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 3]
     },
     sprout: {
-        kind: 'pot-hop',
+        kind: 'hop',
         eyes: [
             [9, 13],
             [15, 13]
@@ -917,7 +910,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 6]
     },
     cactus: {
-        kind: 'pot-hop',
+        kind: 'hop',
         eyes: [
             [9, 13],
             [15, 13]
@@ -925,7 +918,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 4]
     },
     sunflower: {
-        kind: 'pot-hop',
+        kind: 'hop',
         eyes: [
             [10, 4],
             [14, 4]
@@ -949,7 +942,7 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         anchor: [12, 5]
     },
     whale: {
-        kind: 'paddle',
+        kind: 'ripple',
         eyes: [[18, 10]],
         anchor: [16, 7]
     },
@@ -981,34 +974,27 @@ const MOTION_RIGS: Record<string, MotionRig> = {
         eyes: [[18, 7]],
         anchor: [17, 4]
     }
-};
-
-function rigOf(pet: PetDesign): MotionRig {
-    return (
-        MOTION_RIGS[pet.shape] ?? {
-            kind: 'step',
-            eyes: [],
-            anchor: [12, 4]
-        }
-    );
-}
+} satisfies Record<string, MotionRig>;
 
 function closedEyes(parts: Parts, pet: PetDesign, eyes: [number, number][]): void {
     for (const [x, y] of eyes) {
-        const original = [...parts.details].reverse().find((part) => part.x === x && part.y === y && part.h <= 2);
+        const original = parts.details.findLast((part) => part.x === x && part.y === y && part.h <= 2);
         const ink = original?.color ?? pet.palette.ink;
         parts.details.push({ x, y, w: 2, h: 1, color: ink });
     }
 }
 
-function whaleParts(pet: PetDesign, pose: Pose, frame: number): Parts {
+/* How far a swimming whale is off its line, frame by frame; its bow moves along with it. */
+const WHALE_BOB = [0, 0, -1, -1, -1, 0, 1, 1] as const;
+
+function whaleParts(pet: PetDesign, pose: PetPose, frame: number): Parts {
     const colors = pet.palette;
-    const parts: Parts = { silhouette: [], details: [], props: [] };
+    const parts = emptyParts();
     const phase = frame % 8;
     const wave = [0, -1, -2, -1, 0, 1, 2, 1][phase];
-    const resting = pose === 'sleep' || pose === 'stopped';
+    const resting = pose === 'sleep';
     const cruising = pose === 'walk';
-    const lift = cruising ? [0, 0, -1, -1, -1, 0, 1, 1][phase] : 0;
+    const lift = cruising ? WHALE_BOB[phase] : 0;
     const tail = resting ? 1 : cruising ? wave : Math.sign(wave);
     const bodyY = resting ? 10 : 7 + lift;
     const bodyHeight = resting ? 6 : 7;
@@ -1043,15 +1029,15 @@ function whaleParts(pet: PetDesign, pose: Pose, frame: number): Parts {
     return parts;
 }
 
-function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
-    const rig = rigOf(pet);
+function partsOf(pet: PetDesign, pose: PetPose, frame: number): Parts {
+    const rig: MotionRig = MOTION_RIGS[pet.shape];
     const phase = frame % 8;
     const wave = [0, -1, -1, 0, 1, 1, 0, 0][phase];
     const hop = [0, -1, -2, -1][phase % 4];
     const plants = ['sprout', 'cactus', 'sunflower'].includes(pet.shape);
-    const machines = ['visor', 'robot', 'nanobot', 'relay', 'cyclops', 'seedbot', 'astronaut'].includes(pet.shape);
     const birds = ['raven', 'hummingbird', 'parakeet', 'windbird'].includes(pet.shape);
     const nativeBuddy = ['visor', 'robot', 'nanobot', 'relay', 'cyclops', 'seedbot'].includes(pet.shape);
+    const machines = nativeBuddy || pet.shape === 'astronaut';
     const ownSleep = ['rabbit', 'fluffy-cat', 'tabby-cat'].includes(pet.shape) && pose === 'sleep';
     const parts =
         pet.shape === 'whale'
@@ -1059,24 +1045,11 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
             : sketchPartsOf(pet, ownSleep, ownSleep ? frame % 2 : 0);
 
     if (nativeBuddy) {
-        parts.silhouette = parts.silhouette.filter((part) => part.y < 14);
-        parts.details = parts.details.filter((part) => part.y < 14);
-
         for (let index = 0; index < 4; index++) {
             const x = 7 + index * 3;
             const lift = pose === 'walk' && index % 2 === phase % 2 ? 1 : pose === 'wait' && index === 3 ? phase % 2 : 0;
             parts.details.push({ x, y: 14, w: 1, h: 3 - lift, color: pet.palette.outline }, { x, y: 14, w: 1, h: 2 - lift, color: pet.palette.body });
         }
-    }
-
-    if (plants) {
-        parts.silhouette = parts.silhouette.filter((part) => part.y < 14);
-        parts.details = parts.details.filter((part) => part.y < 15);
-    }
-
-    if (['comet', 'bat', 'moth'].includes(pet.shape)) {
-        parts.silhouette = parts.silhouette.filter((part) => part.y < 14);
-        parts.details = parts.details.filter((part) => part.y < 14);
     }
 
     if (((pose === 'stand' && phase === 6) || pose === 'sleep') && pet.shape !== 'whale' && !ownSleep) {
@@ -1089,7 +1062,7 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
     };
 
     if (pose === 'walk' && pet.shape !== 'whale' && !nativeBuddy) {
-        if (rig.kind === 'step' || rig.kind === 'waddle' || rig.kind === 'scuttle') {
+        if (rig.kind === 'step' || rig.kind === 'waddle') {
             transform((part) => {
                 if (part.y >= 14) {
                     const front = part.x >= 12;
@@ -1102,7 +1075,7 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
 
                 return { ...part, x: part.x + sway, y: part.y + tail };
             });
-        } else if (rig.kind === 'hop' || rig.kind === 'pot-hop') {
+        } else if (rig.kind === 'hop') {
             transform((part) => ({
                 ...part,
                 y: part.y + hop + (part.y < 8 && phase % 4 === 3 ? 1 : 0),
@@ -1124,7 +1097,7 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
 
                 return { ...part, y: part.y + (wing ? wings : Math.min(0, wave)), h: wing ? Math.max(1, part.h + (phase % 4 < 2 ? -1 : 1)) : part.h };
             });
-        } else if (rig.kind === 'ripple' || rig.kind === 'paddle') {
+        } else if (rig.kind === 'ripple') {
             transform((part) => {
                 const appendage = pet.shape === 'ray' ? part.x <= 6 || part.x >= 19 : part.y >= 11 && part.w <= 3;
                 const delayed = [0, -1, 0, 1, 1, 0, -1, 0][(phase + Math.floor(part.x / 4)) % 8];
@@ -1243,17 +1216,17 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
 
     let [anchorX, anchorY] = rig.anchor;
 
-    if (pose === 'walk' && (rig.kind === 'hop' || rig.kind === 'pot-hop')) {
+    if (pose === 'walk' && rig.kind === 'hop') {
         anchorY += hop;
     } else if (pose === 'walk' && pet.shape === 'whale') {
-        anchorY += [0, 0, -1, -1, -1, 0, 1, 1][phase];
+        anchorY += WHALE_BOB[phase];
     } else if (pose === 'sleep') {
         anchorY = ownSleep || pet.shape === 'whale' ? 10 : nativeBuddy ? anchorY + 1 : plants ? anchorY + 2 : 5 + Math.round(anchorY * 0.7);
     } else if (pose === 'stand' && phase >= 4 && anchorY >= 5 && anchorY < 12) {
         anchorY++;
     }
 
-    if (pose === 'walk' && rig.kind === 'waddle' && !nativeBuddy) {
+    if (pose === 'walk' && rig.kind === 'waddle') {
         anchorX += phase % 4 < 2 ? -1 : 1;
     }
 
@@ -1276,33 +1249,18 @@ function partsOf(pet: PetDesign, pose: Pose, frame: number): Parts {
     anchorX = Math.max(4, Math.min(21, anchorX));
     anchorY = Math.max(2, Math.min(14, anchorY));
 
-    parts.bow = [
-        { x: anchorX - 4, y: anchorY - 2, w: 3, h: 3, tone: 'base' },
-        { x: anchorX + 1, y: anchorY - 2, w: 3, h: 3, tone: 'base' },
-        { x: anchorX - 1, y: anchorY - 1, w: 2, h: 2, tone: 'base' },
-        { x: anchorX - 4, y: anchorY - 2, w: 1, h: 1, tone: 'light' },
-        { x: anchorX + 1, y: anchorY - 2, w: 1, h: 1, tone: 'light' },
-        { x: anchorX - 3, y: anchorY - 1, w: 1, h: 1, tone: 'shade' },
-        { x: anchorX + 2, y: anchorY - 1, w: 1, h: 1, tone: 'shade' },
-        { x: anchorX - 1, y: anchorY - 1, w: 2, h: 2, tone: 'shade' }
-    ];
+    parts.bow = bow(anchorX, anchorY);
 
     if (pose === 'stopped') {
         const eyes: [number, number][] = rig.eyes.length > 0 ? rig.eyes : pet.shape === 'astronaut' ? [[11, 7]] : pet.shape === 'rover' ? [[16, 4]] : [];
 
         for (const [x, y] of eyes) {
-            const original = [...parts.details].reverse().find((part) => part.x === x && part.y === y && part.w <= 2 && part.h <= 2);
+            const original = parts.details.findLast((part) => part.x === x && part.y === y && part.w <= 2 && part.h <= 2);
             const color = pet.shape === 'astronaut' ? '#c5e3dc' : (original?.color ?? pet.palette.ink);
             parts.details = parts.details.filter(
                 (part) => !(part.w <= 2 && part.h <= 2 && part.x >= x - 1 && part.x <= x + 1 && part.y >= y - 1 && part.y <= y + 1)
             );
-            parts.details.push(
-                { x: x - 1, y: y - 1, w: 1, h: 1, color },
-                { x: x + 1, y: y - 1, w: 1, h: 1, color },
-                { x, y, w: 1, h: 1, color },
-                { x: x - 1, y: y + 1, w: 1, h: 1, color },
-                { x: x + 1, y: y + 1, w: 1, h: 1, color }
-            );
+            parts.details.push(...crossEye(x, y, color));
         }
 
         const left = Math.min(...parts.silhouette.map((part) => part.x)) - 1;

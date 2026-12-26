@@ -3,8 +3,8 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// What a person does to the branches and stashes of one repository, and the questions in between. The Branches
-/// segment and the page of all branches share it, so a switch asks the same thing in both places.
+/// What a person does to the branches and stashes of one repository, and the questions in between. The branch
+/// sheet and the page of all branches use it, so a switch asks the same thing in both places.
 @MainActor @Observable final class GitBranchActions {
     let repositories: GitRepositories
     let refs = GitRefsState()
@@ -103,7 +103,8 @@ struct GitBranchRow: View {
     var body: some View {
         let name = ref.name
         let isCurrent = ref.current
-        let elsewhere = ref.worktree
+        // The machine names the checkout itself as the worktree of the branch that is out.
+        let elsewhere = isCurrent ? nil : ref.worktree
         Button {
             Task { await actions.switchTo(client: client, branch: name) }
         } label: {
@@ -128,7 +129,9 @@ struct GitBranchRow: View {
     }
 
     private func detail(isCurrent: Bool, elsewhere: String?) -> String? {
-        if let elsewhere { return String(localized: "Checked out in \((elsewhere as NSString).lastPathComponent)") }
+        if let elsewhere {
+            return String(localized: "Checked out in \(MachinePath(inferring: elsewhere).name(elsewhere))")
+        }
         if isCurrent, let checkout = actions.checkout {
             var parts: [String] = []
             if checkout.ahead > 0 { parts.append("↑\(checkout.ahead)") }
@@ -202,8 +205,7 @@ struct GitBranchDialogs: ViewModifier {
             }
             .alert(
                 actions.confirmation?.title ?? "",
-                isPresented: Binding(
-                    get: { actions.confirmation != nil }, set: { if !$0 { actions.confirmation = nil } }),
+                isPresented: $actions.confirmation.isPresent(),
                 presenting: actions.confirmation
             ) { pending in
                 Button(pending.confirmLabel, role: .destructive) {
@@ -233,7 +235,7 @@ struct GitBranchesPage: View {
             if actions.repositories.busy {
                 GitBusyRow(text: actions.repositories.progress ?? String(localized: "Working"))
             }
-            if let problem = actions.repositories.problem {
+            if let problem = actions.repositories.problem ?? actions.refs.problem {
                 Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
             }
             Picker("Show", selection: $remotes) {
@@ -242,7 +244,7 @@ struct GitBranchesPage: View {
             }.pickerStyle(.segmented)
             if actions.refs.loading && actions.refs.refs.isEmpty {
                 MobileLoadingRow(String(localized: "Loading")).frame(maxWidth: .infinity).padding()
-            } else if shown.isEmpty {
+            } else if shown.isEmpty && actions.refs.problem == nil {
                 ContentUnavailableView(String(localized: "No branches"), lucideIcon: "git-branch")
             }
             ForEach(shown, id: \.name) { ref in

@@ -1,7 +1,8 @@
-import type { ProjectFiles } from '@adecore/editor-react';
 import { applyContentChanges, type ContentChange } from '@adecore/lsp';
-import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
-import { TransportError, type ConnectionState, type Transport, type TransportStatus } from '@/transport-api/transport';
+import type { RequestMap, RequestType } from '@ruimte/contracts';
+import { TransportError, type ConnectionState } from '@/transport-api/transport';
+import { EventLink } from '../../testing/event-link';
+import type { DraftProjectFiles } from './project-files';
 
 interface Call {
     type: string;
@@ -13,8 +14,7 @@ interface Call {
  * owns each document's version the way the daemon does, so what the client does about a refused
  * change can be asserted against it. Requests the test wants to answer itself go through `answers`.
  */
-export class FakeLanguageTransport implements Transport {
-    status: TransportStatus = 'open';
+export class FakeLanguageTransport extends EventLink {
     /* What `endpoint.info` said the machine answers; a test lists the new requests it expects the machine to know. */
     connection: ConnectionState = { status: 'open', attempts: 0, retryAt: null, features: [] };
     calls: Call[] = [];
@@ -26,8 +26,6 @@ export class FakeLanguageTransport implements Transport {
     /* Held replies, released by a test to decide their order against events and changes. */
     private gates: Array<() => void> = [];
     private holdNext = false;
-    private readonly handlers = new Map<string, Set<(value: never) => void>>();
-    private readonly statusListeners = new Set<(status: TransportStatus) => void>();
 
     async request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
         this.calls.push({ type, payload });
@@ -40,29 +38,6 @@ export class FakeLanguageTransport implements Transport {
         }
         await Promise.resolve();
         return result as RequestMap[T]['result'];
-    }
-
-    on<E extends EventType>(event: E, handler: (payload: EventMap[E]) => void): () => void {
-        const handlers = this.handlers.get(event) ?? new Set();
-        handlers.add(handler as (value: never) => void);
-        this.handlers.set(event, handlers);
-        return () => {
-            handlers.delete(handler as (value: never) => void);
-        };
-    }
-
-    subscribeStatus(listener: (status: TransportStatus) => void): () => void {
-        this.statusListeners.add(listener);
-        return () => this.statusListeners.delete(listener);
-    }
-
-    emit<E extends EventType>(event: E, payload: EventMap[E]): void {
-        this.handlers.get(event)?.forEach((handler) => handler(payload as never));
-    }
-
-    setStatus(status: TransportStatus): void {
-        this.status = status;
-        this.statusListeners.forEach((listener) => listener(status));
     }
 
     /* The next request is answered only when `release` says so, though the daemon has already acted on it. */
@@ -128,12 +103,17 @@ export class FakeLanguageTransport implements Transport {
     }
 }
 
-/* The project files of a test: the given paths read back their text, every other path is missing, and nothing is written. */
-export function readOnlyFiles(texts: Record<string, string>): ProjectFiles {
+/* The project files of a test: the given paths read back their text, every other path is missing, none has unsaved text, and nothing is written. */
+export function readOnlyFiles(texts: Record<string, string> = {}): DraftProjectFiles {
     return {
         read: async (path) => (path in texts ? { text: texts[path]!, mtime: 1 } : null),
         stage: () => undefined,
         save: async () => null,
-        rename: async () => null
+        rename: async () => null,
+        watchUnsaved: () => () => undefined
     };
+}
+
+export function at(line: number, character: number): { line: number; character: number } {
+    return { line, character };
 }

@@ -48,18 +48,20 @@ function textOf(element: Element): string {
     return (element.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-/* The innermost element that says `text`, preferring one a person presses or types in. */
+/* The innermost element that says `text`, preferring one a person presses or types in, and one that says nothing else. */
 function findIn(container: HTMLElement, text: string, preferred: string): HTMLElement | null {
-    const saying = (element: Element): boolean => textOf(element).includes(text) || element.getAttribute('aria-label') === text;
-    const among = [...container.querySelectorAll<HTMLElement>(preferred)].filter(saying);
+    for (const selector of [preferred, '*']) {
+        const elements = [...container.querySelectorAll<HTMLElement>(selector)];
+        const exact = elements.filter((element) => textOf(element) === text || element.getAttribute('aria-label') === text);
+        const saying = exact.length > 0 ? exact : elements.filter((element) => textOf(element).includes(text));
+        const innermost = saying.find((element) => !saying.some((other) => other !== element && element.contains(other)));
 
-    if (among.length > 0) {
-        return among.at(-1) ?? null;
+        if (innermost !== undefined) {
+            return innermost;
+        }
     }
 
-    const all = [...container.querySelectorAll<HTMLElement>('*')].filter(saying);
-
-    return all.find((element) => ![...element.children].some(saying)) ?? null;
+    return null;
 }
 
 function fieldIn(container: HTMLElement, name: string): HTMLInputElement | HTMLTextAreaElement | null {

@@ -13,9 +13,10 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { projectNodes } from '@/state/view-nodes';
-import { nextWaiting, projectWaiting, useWaitingSince, type Waiting } from '@/state/waiting';
+import { compareSince, nextWaiting, projectWaiting, useWaitingSince, type Waiting } from '@/state/waiting';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { sidebarMachineSnapshot } from '../project/sidebar-projects';
+import { currentCardWaits } from './card-waits';
 
 interface ProjectWait extends Waiting {
     endpointId: string;
@@ -38,7 +39,8 @@ function openProjectWaits(): ProjectWait[] {
     const currentKey = endpointKey(endpointId, current.projectId);
     const tabs = useSettings.getState().projectNavigation === 'tabs' ? useWindowTabs.getState().tabs.keys : [currentKey];
     const nodes = projectNodes();
-    const live = projectWaiting();
+    const cardWaits = currentCardWaits();
+    const live = projectWaiting(cardWaits);
     const snoozes = useSnoozes.getState().byKey;
     const delegated = { tasks: useTasks.getState().byEndpoint, sessions: useSessions.getState().byKey, chats: useChats.getState().statusByKey };
     const waits: ProjectWait[] = [];
@@ -69,21 +71,21 @@ function openProjectWaits(): ProjectWait[] {
         }
 
         for (const node of sidebarWaitingNodes([...background.views, ...(background.drawn ?? [])], snapshot.statuses, delegated, project.endpointId, snoozes)) {
+            const nodeKey = endpointKey(project.endpointId, node.id);
+            const seen = node.kind === 'terminal' ? useWaitingSince.getState().byKey.get(nodeKey) : undefined;
+
             waits.push({
                 id: JSON.stringify([project.endpointId, project.id, node.id]),
                 endpointId: project.endpointId,
                 projectId: project.id,
                 nodeId: node.id,
-                since:
-                    (node.kind === 'terminal' ? useWaitingSince.getState().byKey.get(endpointKey(project.endpointId, node.id)) : undefined) ??
-                    snapshot.waitingSince[`${node.kind}:${node.id}`] ??
-                    Infinity,
+                since: Math.min(seen ?? snapshot.waitingSince[`${node.kind}:${node.id}`] ?? Infinity, cardWaits.get(nodeKey) ?? Infinity),
                 title: `${background.summary.name} / ${node.title}`
             });
         }
     }
 
-    return waits.sort((before, next) => (before.since === next.since ? 0 : before.since < next.since ? -1 : 1));
+    return waits.sort((before, next) => compareSince(before.since, next.since));
 }
 
 /* The oldest wait across this window's observed tabs; a second press advances, while an in-flight switch consumes no new visit. */
@@ -117,7 +119,7 @@ export function revealNextWaiting(): boolean {
                 return;
             }
 
-            if (projectWaiting().some((entry) => entry.id === target.nodeId)) {
+            if (projectWaiting(currentCardWaits()).some((entry) => entry.id === target.nodeId)) {
                 revealNode(target.nodeId);
                 bringPromptToFront(target.nodeId);
             }

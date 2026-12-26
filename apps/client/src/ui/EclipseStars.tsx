@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTheme } from '@/state/theme';
-import { starsOf } from '@/ui/eclipse-stars';
+import { starsOf, type Star } from '@/ui/eclipse-stars';
 import Galaxy from '@/ui/galaxy/Galaxy';
 
-function FallbackStars({ density, seed }: { density: number; seed: number }) {
+type StarColors = Record<Star['tone'], string>;
+
+const STAR_COLORS: Record<'light' | 'dark', StarColors> = {
+    light: { white: '#ffffff', cool: '#ffd9a3', warm: '#a8c8ff' },
+    dark: { white: '#ffffff', cool: '#bfe3ff', warm: '#8fb8ff' }
+};
+
+function FallbackStars({ density, seed, colors }: { density: number; seed: number; colors: StarColors }) {
     const field = starsOf(Math.round(58 * density), seed);
     return field.map((star, index) => (
         <span
             key={index}
             className="eclipse-star"
-            data-tone={star.tone}
             data-glint={star.glint ? '' : undefined}
             style={
                 {
@@ -17,7 +23,7 @@ function FallbackStars({ density, seed }: { density: number; seed: number }) {
                     top: `${star.top}%`,
                     width: star.size,
                     height: star.size,
-                    '--eclipse-alpha': star.alpha,
+                    background: `color-mix(in srgb, ${colors[star.tone]} ${star.alpha * 100}%, transparent)`,
                     '--eclipse-duration': `${star.duration}s`,
                     '--eclipse-delay': `${star.delay}s`
                 } as CSSProperties
@@ -27,7 +33,7 @@ function FallbackStars({ density, seed }: { density: number; seed: number }) {
 }
 
 export function EclipseStars({ center, density, seed }: { center: number; density: number; seed: number }) {
-    const theme = useTheme((state) => state.resolved);
+    const colors = STAR_COLORS[useTheme((state) => state.resolved)];
     const ref = useRef<HTMLDivElement>(null);
     const [height, setHeight] = useState(400);
     const [available, setAvailable] = useState(true);
@@ -51,11 +57,11 @@ export function EclipseStars({ center, density, seed }: { center: number; densit
                 <Galaxy
                     focal={[0.5, 1 - center / height]}
                     density={density}
-                    starColors={theme === 'light' ? ['#ffffff', '#ffd9a3', '#a8c8ff'] : ['#ffffff', '#bfe3ff', '#8fb8ff']}
+                    starColors={[colors.white, colors.cool, colors.warm]}
                     onUnavailable={unavailable}
                 />
             ) : (
-                <FallbackStars density={density} seed={seed} />
+                <FallbackStars density={density} seed={seed} colors={colors} />
             )}
         </div>
     );

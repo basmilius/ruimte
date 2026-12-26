@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The end of a chat, and words for it, dictated or typed. None is sent before it was read back.
 struct ReplyPage: View {
-    let target: WatchTarget
+    let agent: WatchAgent
     @State private var reading: WatchModel.ChatReading?
     @Environment(WatchModel.self) private var model
     @Environment(WatchNavigation.self) private var navigation
@@ -12,11 +12,11 @@ struct ReplyPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                AgentLine(provider: target.agent?.provider, title: target.title).padding(.horizontal, 9)
+                AgentLine(provider: agent.provider, title: agent.title).padding(.horizontal, 9)
                 if model.stale {
                     StaleBanner().padding(.horizontal, 9)
                 } else {
-                    if let agent = target.agent { ChatEnd(agent: agent, reading: reading) { read() } }
+                    ChatEnd(agent: agent, reading: reading) { read() }
                     SpeakRow(title: "Dictate", line: "Or type") { compose($0) }
                 }
             }
@@ -34,14 +34,13 @@ struct ReplyPage: View {
     }
 
     private func load() async {
-        guard let agent = target.agent else { return }
         let read = await model.readChat(agent)
         if !Task.isCancelled { reading = read }
     }
 
     private func compose(_ text: String) {
         model.dismissExchange()
-        navigation.path.append(.compose(target, text))
+        navigation.path.append(.compose(.chat(agent), text))
     }
 }
 
@@ -52,11 +51,11 @@ private struct ChatEnd: View {
     let retry: () -> Void
     @Environment(WatchModel.self) private var model
 
-    private var shown: Bool {
-        guard let exchange = model.exchange, exchange.act == .show, case .chat(let shown) = exchange.subject else {
-            return false
-        }
-        return shown.id == agent.id && exchange.state == .done
+    private var showing: WatchExchange.State? {
+        guard let exchange = model.exchange, exchange.act == .show, case .chat(let shown) = exchange.subject,
+            shown.id == agent.id
+        else { return nil }
+        return exchange.state
     }
 
     var body: some View {
@@ -92,18 +91,28 @@ private struct ChatEnd: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 9).padding(.vertical, 4)
         if chat.shortened {
-            if shown {
-                Text("Continue on your iPhone.").font(.caption).foregroundStyle(WatchStyle.muted)
-                    .padding(.horizontal, 9).padding(.bottom, 4)
-            } else {
-                Button {
-                    Task { await model.show(agent) }
-                } label: {
-                    IconLabel("Show on iPhone", icon: "smartphone")
-                }
-                .buttonStyle(.watch()).padding(.bottom, 4)
+            switch showing {
+            case .done: hint("Continue on your iPhone.")
+            case .sending: BusyBar(title: "Sending").padding(.bottom, 4)
+            case .failed, .unconfirmed:
+                hint("Your iPhone did not answer.")
+                showButton
+            default: showButton
             }
         }
+    }
+
+    private func hint(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.caption).foregroundStyle(WatchStyle.muted).padding(.horizontal, 9).padding(.bottom, 4)
+    }
+
+    private var showButton: some View {
+        Button {
+            Task { await model.show(agent) }
+        } label: {
+            IconLabel("Show on iPhone", icon: "smartphone")
+        }
+        .buttonStyle(.watch()).padding(.bottom, 4)
     }
 
     /// A link leads nowhere on a watch, so only its words stay.
@@ -137,6 +146,14 @@ struct ComposePage: View {
         return exchange.state
     }
 
+    /// The question these words answer while it cannot be answered, which would drop them on a Send.
+    private var closed: WatchRequest? {
+        guard case .question(let id, _) = target, let request = model.request(id), !model.canAnswer(request) else {
+            return nil
+        }
+        return request
+    }
+
     var body: some View {
         Group {
             switch state {
@@ -160,10 +177,7 @@ struct ComposePage: View {
     private var draft: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                if case .failed(let failure) = state {
-                    Text("Not sent").font(.headline).foregroundStyle(WatchStyle.errorText)
-                    Text(failure.text).font(.callout)
-                }
+                if case .failed(let failure) = state { FailureNote(failure: failure) }
                 Text(verbatim: text).font(.title3.weight(.semibold))
                 Text("Goes to \(target.title).").font(.caption2).foregroundStyle(WatchStyle.muted)
             }
@@ -176,6 +190,8 @@ struct ComposePage: View {
                 RetryButton()
             } else if state == .sending {
                 BusyBar(title: "Sending")
+            } else if let closed {
+                RetryButton(machineID: closed.machineID)
             } else {
                 TextFieldLink(prompt: Text("Dictate")) {
                     WatchIcon(name: "mic", size: 19)
@@ -194,14 +210,10 @@ struct ComposePage: View {
     private func send() {
         switch target {
         case .question(let id, _):
-            guard let request = model.request(id) else {
-                navigation.path = [.request(id)]
-                return
-            }
             navigation.path = [.request(id)]
+            guard let request = model.request(id) else { return }
             Task { await model.answer(text, to: request) }
-        case .chat:
-            guard let agent = target.agent else { return }
+        case .chat(let agent):
             Task { await model.reply(text, to: agent) }
         }
     }

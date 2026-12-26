@@ -3,7 +3,7 @@ import type { DeviceInfo } from '@ruimte/contracts';
 
 type Target = Pick<DeviceInfo, 'backendId' | 'deviceId' | 'name'>;
 
-function claimKey(device: Pick<DeviceInfo, 'backendId' | 'deviceId'>): string {
+export function deviceKey(device: Pick<DeviceInfo, 'backendId' | 'deviceId'>): string {
     return `${device.backendId}\u0000${device.deviceId}`;
 }
 
@@ -17,7 +17,7 @@ export class DeviceClaims {
 
     /* Claims the device for `caller`, or refuses when another agent holds it; the refusal names nothing of that agent. */
     take(caller: string, device: Target): void {
-        const key = claimKey(device);
+        const key = deviceKey(device);
         const holder = this.holders.get(key);
 
         if (holder !== undefined && holder !== caller) {

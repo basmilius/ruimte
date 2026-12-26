@@ -6,7 +6,7 @@ import { PromptStack } from '@/canvas/PromptStack';
 import { cellsMoved, registerCell } from '@/layout/cell-rects';
 import { pinScroll } from '@/layout/pin-scroll';
 import { canDropAsTab, canMoveCell, canSplit, cellAt, cellViewIds, locateView, MIN_SHARE, splitTree, type CellAt, type SplitZone } from '@/layout/split';
-import { clampTabLeft, DEFAULT_TAB_WIDTH, gapLeft, positionAfterLifting } from '@/layout/tab-drop';
+import { clampTabLeft, DEFAULT_TAB_WIDTH, gapLeft } from '@/layout/tab-drop';
 import { CellToolbar } from '@/shell/CellToolbar';
 import { Dock } from '@/shell/Dock';
 import { useCellView } from '@/shell/use-cell-view';
@@ -28,6 +28,7 @@ import {
     draggingWholeCell,
     isNowhereDrop,
     pathZoneAt,
+    setDragging,
     setGridTakesPath,
     shapeOf,
     shapeRect,
@@ -110,9 +111,6 @@ function watchCell(viewId: string, element: HTMLElement | null): void {
         return;
     }
     unpins.set(viewId, pinScroll(element));
-    if (typeof ResizeObserver === 'undefined') {
-        return;
-    }
     const observer = new ResizeObserver(() => cellsMoved());
     observer.observe(element);
     observers.set(viewId, observer);
@@ -198,12 +196,6 @@ function Cell({
         };
     };
 
-    const tabIndexFor = (gap: number, moving: string): number | null => {
-        const layout = useDocument.getState().layout;
-        const cell = layout === null ? null : cellAt(layout, at);
-        return cell?.tabs === undefined ? null : positionAfterLifting(cell.tabs, gap, moving);
-    };
-
     /* Where the drag would land, or null for a drop the grid cannot take: the pointer then reads
        `no-drop` and nothing lights up. A target that is not there needs no explanation. */
     const zoneFor = (event: ReactDragEvent<HTMLElement>): SplitZone | null => {
@@ -261,16 +253,18 @@ function Cell({
         }
         event.preventDefault();
         event.stopPropagation();
-        if (takeTabDrop(event.dataTransfer, at, 'center', (moving) => tabIndexFor(tab.gap, moving))) {
+        const index = tabs === undefined ? null : tab.gap;
+
+        if (takeTabDrop(event.dataTransfer, at, 'center', index)) {
             return;
         }
         if (usesPaths(event)) {
-            placeFilesAction(pathsOf(event), viewId, 'center', tabs === undefined ? null : tab.gap);
+            placeFilesAction(pathsOf(event), viewId, 'center', index);
             return;
         }
         const dragged = draggedViewId(event.dataTransfer);
         if (dragged !== null) {
-            useDocument.getState().dropViewAsTab(dragged, at, tabIndexFor(tab.gap, dragged));
+            useDocument.getState().dropViewAsTab(dragged, at, index);
         }
     };
 
@@ -372,7 +366,16 @@ function Cell({
                         hideDropPreview(true);
                     }
                 }}
-                onDrop={(event) => (overBar(event) ? dropOnBar(event) : dropInZone(event))}
+                onDrop={(event) => {
+                    if (overBar(event)) {
+                        dropOnBar(event);
+                    } else {
+                        dropInZone(event);
+                    }
+
+                    // A tab that moved is out of the page before its `dragend`, which then never reaches the window.
+                    setDragging(null);
+                }}
             >
                 <CellToolbar at={at} view={view} focused={focused} hidden={hidden}>
                     {body}

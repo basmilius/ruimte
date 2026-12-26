@@ -5,24 +5,9 @@ import { shownViewIdsIn } from '@/layout/split';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { isSessionTab, useFiles, type Tab } from '@/state/files';
-import { DEFAULT_LOG_HEIGHT, DEFAULT_SCOPE, useGit } from '@/state/git';
+import { useGit } from '@/state/git';
 import { parsePanels, serializePanels, type PanelsState } from '@/state/panel-state';
 import { PANEL_DEFAULTS, useUi } from '@/state/ui';
-
-function defaults(): PanelsState {
-    return {
-        ...PANEL_DEFAULTS,
-        tabs: [],
-        active: null,
-        expandedDirs: [],
-        gitScope: DEFAULT_SCOPE,
-        gitCollapsedDirs: [],
-        gitLogHeight: DEFAULT_LOG_HEIGHT,
-        gitHiddenRepos: [],
-        sidebarExpanded: null,
-        favicons: {}
-    };
-}
 
 /* The loose view in front: the one with the focus, else the one a cell shows, else the first opened. */
 function activeLoose(tabs: readonly Tab[]): string | null {
@@ -73,12 +58,12 @@ export class PanelsPort {
         this.snapshot = this.stringify();
     }
 
-    load(projectId: string | null, stored: ProjectPanels | undefined): void {
-        const state = parsePanels(stored, defaults());
+    load(stored: ProjectPanels | undefined): void {
+        const state = parsePanels(stored, PANEL_DEFAULTS);
         this.applying = true;
         try {
             useUi.getState().setPanels(state);
-            useFiles.getState().load(projectId, { tabs: state.tabs, expandedDirs: state.expandedDirs });
+            useFiles.getState().load({ tabs: state.tabs, expandedDirs: state.expandedDirs });
             useGit.getState().setScope(state.gitScope);
             useGit.getState().setCollapsedDirs(state.gitCollapsedDirs);
             useGit.getState().setLogHeight(state.gitLogHeight);

@@ -1,4 +1,5 @@
 import { BYTES_CHUNK_MAX, type GitBundlePayload, type GitFetchBundleResult } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { base64Of } from '@/base64';
 import { readPiece } from '@/transport-api/piece';
 import type { Transport } from '@/transport-api/transport';
@@ -11,18 +12,17 @@ export type BundleTarget = Pick<Transport, 'request'>;
  * machine that takes it in. A piece goes on only after the last one landed, and a transfer that
  * stops starts over from the first piece: the receiving machine takes offset 0 as a new start.
  */
-export async function moveBundle(from: BundleSource, to: BundleTarget, bundleId: string, size: number, onSent?: (sent: number) => void): Promise<void> {
+export async function moveBundle(from: BundleSource, to: BundleTarget, bundleId: string, size: number): Promise<void> {
     for (let offset = 0; offset < size;) {
         const piece = await readPiece(from, { resource: { kind: 'bundle', bundleId }, offset, length: Math.min(BYTES_CHUNK_MAX, size - offset) });
         if (piece.size !== size || piece.bytes.byteLength === 0) {
-            throw new Error('The transfer changed while it was being sent. Try again.');
+            throw new Error(i18next.t('project:error.transferChanged'));
         }
         const { received } = await to.request('git.bundlePut', { bundleId, offset, data: base64Of(piece.bytes), total: size });
         offset += piece.bytes.byteLength;
         if (received !== offset) {
-            throw new Error('The other machine lost part of the transfer. Try again.');
+            throw new Error(i18next.t('project:error.transferLost'));
         }
-        onSent?.(offset);
     }
 }
 
@@ -36,13 +36,12 @@ export interface Handoff {
     /* How `to` names the machine the bundle came from. */
     machine: string;
     onSize?(size: number): void;
-    onSent?(sent: number): void;
 }
 
 export async function handOff(handoff: Handoff): Promise<GitFetchBundleResult> {
     const made = await handoff.from.request('git.bundle', handoff.bundle);
     handoff.onSize?.(made.size);
-    await moveBundle(handoff.from, handoff.to, made.bundleId, made.size, handoff.onSent);
+    await moveBundle(handoff.from, handoff.to, made.bundleId, made.size);
     return await handoff.to.request('git.fetchBundle', {
         projectId: handoff.projectId,
         bundleId: made.bundleId,

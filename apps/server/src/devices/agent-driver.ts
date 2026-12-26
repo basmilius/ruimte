@@ -9,19 +9,17 @@ import {
     type DeviceReference,
     type DeviceTool
 } from '@ruimte/contracts';
+import { pngSize } from '@ruimte/contracts/extension-client';
 import { chatFolders, tempFolders } from '../disk/agent-folders.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
-import { captureFile, pngSize, writeShot } from '../shots.ts';
+import { captureFile, writeShot } from '../shots.ts';
 import { realTimers, type Timers } from '../timers.ts';
-import { DeviceClaims } from './device-claims.ts';
+import { DeviceClaims, deviceKey } from './device-claims.ts';
 import { centerOf, findElements, flattenTree, type DeviceElement } from './device-tree.ts';
-import type { DeviceManager } from './manager.ts';
+import { DEVICE_READY_WAIT_MS, type DeviceManager } from './manager.ts';
 
 /* How long an agent's session on a device outlives its last call, so a run of taps shares one and a finished agent leaves none behind. */
 export const AGENT_HOLD_IDLE_MS = 60_000;
-
-/* How long `device_start` waits for a device to finish starting, well within the MCP request's own limit. */
-export const DEVICE_READY_WAIT_MS = 120_000;
 
 /* How long a finger rests on the glass for a tap: long enough for a button to see it, short of a long press. */
 const TAP_MS = 60;
@@ -31,7 +29,7 @@ const SWIPE_STEP_MS = 16;
 
 const SWIPE_DEFAULT_MS = 300;
 
-export interface Pixel {
+interface Pixel {
     x: number;
     y: number;
 }
@@ -99,9 +97,6 @@ const ACTION_TOOLS: Partial<Record<DeviceAction['action'], DeviceTool>> = {
     terminateApp: 'terminateApp'
 };
 
-/* What a recording an agent asks for may last, so a forgotten one cannot hold the device for long. */
-const AGENT_RECORDING_MAX_SECONDS = 60;
-
 /*
  * Whether a person lets an agent take a step on a device right now. The one place a pause or a
  * take-over from the node answers, so every step passes it before it touches the device; a shot
@@ -112,8 +107,6 @@ export interface DeviceGate {
     /* Asked between the moves of a step under way: refuses as `admit` does while the person holds the device, without counting as a step. */
     recheck(device: DeviceInfo): { code: string; message: string } | null;
 }
-
-const OPEN_GATE: DeviceGate = { admit: () => null, recheck: () => null };
 
 type Manager = Pick<
     DeviceManager,
@@ -142,10 +135,9 @@ type Manager = Pick<
 interface DeviceDriverOptions {
     home: string;
     manager: Manager;
+    gate: DeviceGate;
     timers?: Timers;
     sleep?: (ms: number) => Promise<void>;
-    gate?: DeviceGate;
-    claims?: DeviceClaims;
     /* The system's temporary folders, which an agent may hand a device a file from; a test names its own. */
     tempFolders?: readonly string[];
 }
@@ -166,10 +158,6 @@ interface Reading {
     cancel: () => void;
 }
 
-export function deviceKey(device: Pick<DeviceInfo, 'backendId' | 'deviceId'>): string {
-    return `${device.backendId}\u0000${device.deviceId}`;
-}
-
 /*
  * The door an agent operates a device through. It holds a session of its own for as long as the
  * agent keeps calling, so a tap lands whether or not a client shows the node, and it counts every
@@ -181,7 +169,7 @@ export class DeviceDriver {
     private readonly timers: Timers;
     private readonly sleep: (ms: number) => Promise<void>;
     private readonly gate: DeviceGate;
-    private readonly claims: DeviceClaims;
+    private readonly claims = new DeviceClaims();
     private readonly tempFolders: readonly string[];
     private readonly shots = new Map<string, { width: number; height: number }>();
     private readonly holds = new Map<string, Hold>();
@@ -192,8 +180,7 @@ export class DeviceDriver {
         this.manager = options.manager;
         this.timers = options.timers ?? realTimers;
         this.sleep = options.sleep ?? ((ms) => Bun.sleep(ms));
-        this.gate = options.gate ?? OPEN_GATE;
-        this.claims = options.claims ?? new DeviceClaims();
+        this.gate = options.gate;
         this.tempFolders = options.tempFolders ?? tempFolders();
     }
 
@@ -388,9 +375,18 @@ export class DeviceDriver {
             await this.manager.type(device.backendId, device.platform, device.deviceId, text, async () => {
                 await this.hold(device, holder);
                 held = true;
+                // A long text takes minutes, and every run of it is input that keeps the hold.
                 return {
-                    keys: (usages) => this.manager.keys(device.backendId, device.deviceId, holder, usages),
-                    paste: (run) => this.manager.paste(device.backendId, device.deviceId, holder, run)
+                    keys: (usages) => {
+                        this.keep(device, holder);
+
+                        return this.manager.keys(device.backendId, device.deviceId, holder, usages);
+                    },
+                    paste: (run) => {
+                        this.keep(device, holder);
+
+                        return this.manager.paste(device.backendId, device.deviceId, holder, run);
+                    }
                 };
             });
         } finally {
@@ -454,7 +450,7 @@ export class DeviceDriver {
         this.pass(caller, device, { kind: 'record' });
         const file = await captureFile(this.home, id, 'mp4');
         await this.manager.startRecording(device.backendId, device.platform, device.deviceId, file);
-        await this.sleep(Math.min(seconds, AGENT_RECORDING_MAX_SECONDS) * 1000);
+        await this.sleep(seconds * 1000);
         return this.manager.stopRecording(device.backendId, device.platform, device.deviceId);
     }
 

@@ -2,8 +2,8 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// The worktrees of one repository, each with what it holds. It is the one place a worktree whose node is
-/// gone still shows up, and where it is made, merged back and removed from the phone.
+/// The worktrees of one repository, each with what it holds, also one whose node is gone. They are made, merged back
+/// and removed here.
 struct GitWorktreesPage: View {
     let client: any MachineRequesting
     let repositories: GitRepositories

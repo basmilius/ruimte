@@ -1,5 +1,5 @@
 import { ButtonGroup, Icon, IconButton, ListRow, PanelEmpty, Menu, ContextMenu, ScrollArea } from '@adecore/ui';
-import type { DeviceInfo, DeviceReference } from '@ruimte/contracts';
+import { deviceMatches, deviceReferenceOf, type DeviceInfo, type DeviceReference } from '@ruimte/contracts';
 import clsx from 'clsx';
 import i18next from 'i18next';
 import {
@@ -18,7 +18,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createViewAction, placeViewOnCanvasAction } from '@/action-port/person-actions';
-import { EMPTY_DEVICE_LIST, useDevices } from '@/clients/devices/state';
+import { useDeviceList, useDevices } from '@/clients/devices/state';
 import { AndroidMark } from '@/devices/AndroidMark';
 import { controlDevice } from '@/devices/control';
 import { deviceStateText, unavailableNotes } from '@/devices/device-text';
@@ -26,27 +26,19 @@ import { DeviceControls, DeviceSurface } from '@/devices/DeviceBody';
 import { canvasInReach } from '@/state/canvas-target';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { useServer } from '@/state/server';
+import { FoldChevron } from '@/surface/FoldChevron';
 import { PanelHeaderActions, PanelHeaderLeadingSlot, PanelHeaderSlot, PanelHeaderTitleHidden } from '@/surface/PanelHeaderSlot';
 import { fireAndForget } from '@/transport-api/transport';
 import { useEndpointConnection } from '@/transport/status';
 import { SignInMark } from '@/ui/SignInMark';
 import { deviceClientFor } from '@/workspace/connections';
 
-function referenceOf({ platform, kind, name, runtime }: DeviceInfo): DeviceReference {
-    return { platform, kind, name, runtime };
-}
-
-function sameReference(left: DeviceReference, right: DeviceReference): boolean {
-    return left.platform === right.platform && left.kind === right.kind && left.name === right.name && left.runtime === right.runtime;
-}
-
 interface DeviceGroup {
     key: string;
     title: string;
     platform: DeviceInfo['platform'];
-    kind: DeviceInfo['kind'];
     active: boolean;
     devices: DeviceInfo[];
 }
@@ -74,7 +66,6 @@ function groupDevices(devices: DeviceInfo[]): DeviceGroup[] {
             key,
             title: groupTitle(device, active),
             platform: device.platform,
-            kind: device.kind,
             active,
             devices: []
         };
@@ -85,14 +76,13 @@ function groupDevices(devices: DeviceInfo[]): DeviceGroup[] {
 }
 
 function openDeviceView(device: DeviceInfo): void {
-    const reference = referenceOf(device);
     const document = useDocument.getState();
-    const existing = document.views.find((view) => view.kind === 'device' && sameReference(view.device, reference));
+    const existing = document.views.find((view) => view.kind === 'device' && deviceMatches(device, view.device));
     if (existing) {
         document.setActiveView(existing.id);
         return;
     }
-    void createViewAction('device', { device: reference });
+    void createViewAction('device', { device: deviceReferenceOf(device) });
 }
 
 async function addDeviceToCanvas(device: DeviceInfo): Promise<void> {
@@ -101,7 +91,7 @@ async function addDeviceToCanvas(device: DeviceInfo): Promise<void> {
     if (target === null) {
         return;
     }
-    const id = await createViewAction('device', { device: referenceOf(device) });
+    const id = await createViewAction('device', { device: deviceReferenceOf(device) });
     if (id !== null) {
         placeViewOnCanvasAction(id, target.id);
     }
@@ -255,11 +245,7 @@ function DeviceSection({
                         <span className="col-start-1 row-start-1 grid place-items-center group-hover:hidden group-focus-visible:hidden">
                             {group.platform === 'ios' ? <SignInMark provider="apple" size={14} /> : <AndroidMark size={14} />}
                         </span>
-                        <Icon
-                            icon={ChevronRight}
-                            size={14}
-                            className={clsx('col-start-1 row-start-1 hidden group-hover:block group-focus-visible:block', !collapsed && 'rotate-90')}
-                        />
+                        <FoldChevron open={!collapsed} />
                     </span>
                     <span className="truncate">{group.title}</span>
                 </ListRow>
@@ -367,12 +353,11 @@ export function DevicesPanel() {
     const connection = useEndpointConnection(endpointId);
     const platform = useServer((state) => state.platform);
     const streamingAllowed = useServer((state) => state.streamingAllowed);
-    const machineName = useEndpoints((state) => state.endpoints.find((entry) => entry.id === endpointId)?.label ?? t('devices.thisMachine'));
-    const row = useDevices((state) => state.byEndpoint[endpointId] ?? EMPTY_DEVICE_LIST);
+    const machineName = useEndpointLabel(endpointId) ?? t('devices.thisMachine');
+    const row = useDeviceList(endpointId);
     const [selection, setSelection] = useState<{ endpointId: string; device: DeviceReference } | null>(null);
     const collapsedGroups = useDevices((state) => state.collapsedGroups);
-    const selectedDevice =
-        selection?.endpointId === endpointId ? (row.devices.find((device) => sameReference(referenceOf(device), selection.device)) ?? null) : null;
+    const selectedDevice = selection?.endpointId === endpointId ? (row.devices.find((device) => deviceMatches(device, selection.device)) ?? null) : null;
     useEffect(
         () => (connection.status === 'open' && streamingAllowed ? deviceClientFor(endpointId)?.watch() : undefined),
         [connection.status, endpointId, streamingAllowed]
@@ -395,7 +380,6 @@ export function DevicesPanel() {
 
     const notes = unavailableNotes(row.unavailable, platform);
     const closeDevice = (): void => setSelection(null);
-    const detailHeader = selectedDevice ? <DeviceDetailHeader device={selectedDevice} onClose={closeDevice} /> : null;
 
     if (!streamingAllowed) {
         return (
@@ -437,10 +421,10 @@ export function DevicesPanel() {
             </PanelEmpty>
         );
     }
-    if (selectedDevice && detailHeader) {
+    if (selectedDevice) {
         return (
             <div className="flex min-h-0 grow flex-col">
-                {detailHeader}
+                <DeviceDetailHeader device={selectedDevice} onClose={closeDevice} />
                 <div className="relative flex min-h-0 grow">
                     <div className="min-h-0 min-w-0 grow">
                         <DeviceSurface device={selectedDevice} />
@@ -458,7 +442,7 @@ export function DevicesPanel() {
                     devices={row.devices}
                     collapsed={collapsedGroups}
                     onCollapse={(key, collapsed) => useDevices.getState().collapseGroup(key, collapsed)}
-                    onOpen={(device) => setSelection({ endpointId, device: referenceOf(device) })}
+                    onOpen={(device) => setSelection({ endpointId, device: deviceReferenceOf(device) })}
                 />
                 {row.unavailable.length > 0 && (
                     <p className="mt-5 px-1 text-xs text-text-muted">

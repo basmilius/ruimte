@@ -5,8 +5,6 @@ import Testing
 @testable import RuimteIntelligentUI
 
 struct UiInterpreterTests {
-    private func block(_ name: String) throws -> JSONValue { try parityBlock(name) }
-
     private func setting(_ nodeID: JSONValue, to value: JSONValue) -> JSONValue {
         .object(["nodeId": nodeID, "prop": .string("value"), "value": value])
     }
@@ -32,7 +30,7 @@ struct UiInterpreterTests {
             if let array = value.arrayValue { return .array(array.map(local)) }
             return value
         }
-        let repetition = local(try block("conditional repetition"))
+        let repetition = local(try parityBlock("conditional repetition"))
         let shown = try await interpreter.evaluate(block: repetition)
         #expect(shown["diagnostics"] == .array([]))
         let tags = try #require(shown["nodes"]?.arrayValue).filter { $0["type"] == .string("Tag") }
@@ -44,7 +42,7 @@ struct UiInterpreterTests {
 
     @Test func localInputUpdatesExpressionAndKeepsBlockIndependent() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("local input")
+        let block = try parityBlock("local input")
         let initial = try await interpreter.evaluate(block: block)
         let sliderID = try #require(initial["nodes"]?.arrayValue?.first?["id"])
         let changed = try await interpreter.evaluate(
@@ -59,7 +57,7 @@ struct UiInterpreterTests {
 
     @Test func incompleteBlocksAndUndeclaredValuesAreNotBindings() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("local input")
+        let block = try parityBlock("local input")
         var partial = try #require(block.objectValue)
         partial["complete"] = .bool(false)
         let initial = try await interpreter.evaluate(block: block)
@@ -86,7 +84,7 @@ struct UiInterpreterTests {
 
     @Test func segmentedMembershipIsValidated() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("segmented input")
+        let block = try parityBlock("segmented input")
         let initial = try await interpreter.evaluate(block: block)
         let nodeID = try #require(initial["nodes"]?.arrayValue?.first?["id"])
         await #expect(throws: UiInterpreterError.self) {
@@ -98,7 +96,7 @@ struct UiInterpreterTests {
 
     @Test func aTextFieldTakesTextUpToItsLimitAndKeepsItsValueOtherwise() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("text field")
+        let block = try parityBlock("text field")
         let initial = try await interpreter.evaluate(block: block)
         let nodeID = try #require(initial["nodes"]?.arrayValue?.first?["id"])
         let changed = try await interpreter.evaluate(
@@ -119,7 +117,7 @@ struct UiInterpreterTests {
 
     @Test func aSelectTakesOnlyTheValueOfAnOption() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("select input")
+        let block = try parityBlock("select input")
         let initial = try await interpreter.evaluate(block: block)
         let nodeID = try #require(initial["nodes"]?.arrayValue?.first?["id"])
         let changed = try await interpreter.evaluate(
@@ -135,7 +133,7 @@ struct UiInterpreterTests {
 
     @Test func pickingAPlaceSetsTheMapsValueToOneOfItsPlaces() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("map")
+        let block = try parityBlock("map")
         let initial = try await interpreter.evaluate(block: block)
         let nodeID = try #require(initial["nodes"]?.arrayValue?.first?["id"])
         #expect(initial["values"]?["$picked"] == .string("dom"))
@@ -152,7 +150,7 @@ struct UiInterpreterTests {
 
     @Test func agentTextStaysDataAndOversizedInputIsRefused() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("local input")
+        let block = try parityBlock("local input")
         var contents = try #require(block.objectValue)
         var nodes = try #require(contents["nodes"]?.arrayValue)
         var slider = try #require(nodes.first?.objectValue)
@@ -189,7 +187,7 @@ struct UiInterpreterTests {
 
     @Test func aButtonSetsOnlyItsConstantAndADisabledOneRunsNothing() async throws {
         let interpreter = UiInterpreter()
-        let block = try block("button action")
+        let block = try parityBlock("button action")
         let initial = try await interpreter.evaluate(block: block)
         let buttons = try #require(initial["nodes"]?.arrayValue).filter { $0["type"] == .string("Button") }
         let set = try #require(buttons.first?["id"]?.stringValue)

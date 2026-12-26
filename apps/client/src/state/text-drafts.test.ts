@@ -5,30 +5,16 @@ import { bindDraftEditor, mountDraftEditor } from '@/files/draft-editor';
 import { useProject } from '@/state/project';
 import { AUTOSAVE_DELAY_MS, type DraftLink, TextDrafts, useTextDrafts } from '@/state/text-drafts';
 import { TransportError } from '@/transport-api/transport';
+import { turnOver } from '../../testing/settle';
 
 const MACHINE = 'm1';
 const PATH = '/repo/a.ts';
-
-// Fake timers leave setImmediate alone, so this drains every pending promise without letting a timer run.
-function flush(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
-    let resolve!: (value: T) => void;
-    let reject!: (error: unknown) => void;
-    const promise = new Promise<T>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return { promise, resolve, reject };
-}
 
 interface Write {
     path: string;
     text: string;
     expectedMtime: number;
-    answer: ReturnType<typeof deferred<FsWriteResult>>;
+    answer: ReturnType<typeof Promise.withResolvers<FsWriteResult>>;
 }
 
 /* A machine that answers every write and read by hand, so a test says exactly when and how each one settles. */
@@ -42,7 +28,7 @@ class FakeLink implements DraftLink {
     }
 
     write(path: string, text: string, expectedMtime: number): Promise<FsWriteResult> {
-        const answer = deferred<FsWriteResult>();
+        const answer = Promise.withResolvers<FsWriteResult>();
         this.writes.push({ path, text, expectedMtime, answer });
         return answer.promise;
     }
@@ -56,12 +42,12 @@ class FakeLink implements DraftLink {
         const write = this.writes.at(-1)!;
         this.disk = { text: write.text, mtime };
         write.answer.resolve({ size: write.text.length, mtime });
-        await flush();
+        await turnOver();
     }
 
     async refuse(code: string): Promise<void> {
         this.writes.at(-1)!.answer.reject(new TransportError(code, `refused: ${code}`));
-        await flush();
+        await turnOver();
     }
 }
 
@@ -93,23 +79,23 @@ describe('staged text', () => {
     test('waits for a save of a person, with or without a surface drawing the file', async () => {
         drafts.stage(MACHINE, OTHER, { text: 'two', mtime: 4 }, 'three');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 3);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         expect(drafts.draft(MACHINE, OTHER)).toMatchObject({ disk: 'two', text: 'three', mtime: 4 });
         expect(drafts.isUnsaved(MACHINE, OTHER)).toBe(true);
 
         const saving = drafts.save(MACHINE, OTHER);
-        await flush();
+        await turnOver();
         expect(link.writes.map(({ path, text, expectedMtime }) => ({ path, text, expectedMtime }))).toEqual([{ path: OTHER, text: 'three', expectedMtime: 4 }]);
         await link.land(5);
         expect(await saving).toBe(true);
         const release = drafts.hold(MACHINE, OTHER);
         drafts.stage(MACHINE, OTHER, { text: 'three', mtime: 5 }, 'four');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 3);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(1);
         const heldSave = drafts.save(MACHINE, OTHER);
-        await flush();
+        await turnOver();
         expect(link.writes.at(-1)).toMatchObject({ path: OTHER, text: 'four', expectedMtime: 5 });
         await link.land(6);
         expect(await heldSave).toBe(true);
@@ -120,9 +106,93 @@ describe('staged text', () => {
         drafts.edit(MACHINE, PATH, 'one two');
         drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'one three');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         expect(draft()?.text).toBe('one three');
+    });
+});
+
+describe('staged text and an editor that loses focus', () => {
+    const disk = { text: 'one', mtime: 1 };
+
+    test('is not written, with or without a save that was out when it came in', async () => {
+        drafts.stage(MACHINE, PATH, disk, 'renamed');
+        expect(await drafts.save(MACHINE, PATH, 'focusOut')).toBe(false);
+        expect(link.writes).toHaveLength(0);
+
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, renamed');
+        await link.land(2);
+        expect(await saving).toBe(false);
+
+        expect(await drafts.save(MACHINE, PATH, 'focusOut')).toBe(false);
+        expect(link.writes.map((write) => write.text)).toEqual(['typed']);
+
+        const manual = drafts.save(MACHINE, PATH);
+        await turnOver();
+        await link.land(3);
+        expect(await manual).toBe(true);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, renamed', expectedMtime: 2 });
+    });
+});
+
+describe('text staged while a save is out', () => {
+    const disk = { text: 'one', mtime: 1 };
+
+    test('is not written once that save lands, nor by the editor losing focus, but by a person', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        const blurred = drafts.save(MACHINE, PATH, 'focusOut');
+        await link.land(2);
+        expect(await saving).toBe(false);
+        expect(await blurred).toBe(false);
+        expect(link.writes.map((write) => write.text)).toEqual(['typed']);
+        expect(draft()).toMatchObject({ disk: 'typed', text: 'typed, staged', mtime: 2, problem: null });
+
+        const manual = drafts.save(MACHINE, PATH);
+        await turnOver();
+        await link.land(3);
+        expect(await manual).toBe(true);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, staged', expectedMtime: 2 });
+    });
+
+    test('is not carried by a save that still waits for its participant', async () => {
+        const participant = Promise.withResolvers<void>();
+        const off = drafts.participate(MACHINE, PATH, () => participant.promise);
+        drafts.edit(MACHINE, PATH, 'typed');
+        const saving = drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        participant.resolve();
+        expect(await saving).toBe(false);
+        expect(link.writes).toHaveLength(0);
+        expect(draft()).toMatchObject({ text: 'typed, staged', saving: false });
+        off();
+    });
+
+    test('is not written by a machine that is back after that save failed', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        void drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        await link.refuse('not-connected');
+        drafts.retry(MACHINE);
+        await turnOver();
+        expect(link.writes).toHaveLength(1);
+    });
+
+    test('goes along once a person typed on', async () => {
+        drafts.edit(MACHINE, PATH, 'typed');
+        void drafts.save(MACHINE, PATH, 'afterDelay');
+        await turnOver();
+        drafts.stage(MACHINE, PATH, disk, 'typed, staged');
+        drafts.edit(MACHINE, PATH, 'typed, staged, typed');
+        await link.land(2);
+        expect(link.writes.at(-1)).toMatchObject({ text: 'typed, staged, typed', expectedMtime: 2 });
     });
 });
 
@@ -130,12 +200,12 @@ describe('autosave', () => {
     test('saves once the typing has paused, over the mtime it read', async () => {
         drafts.edit(MACHINE, PATH, 'one two');
         jest.advanceTimersByTime(999);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         expect(drafts.isUnsaved(MACHINE, PATH)).toBe(true);
 
         jest.advanceTimersByTime(1);
-        await flush();
+        await turnOver();
         expect(link.writes.map(({ text, expectedMtime }) => ({ text, expectedMtime }))).toEqual([{ text: 'one two', expectedMtime: 1 }]);
         await link.land(2);
         expect(draft()).toMatchObject({ disk: 'one two', text: 'one two', mtime: 2, saving: false, problem: null });
@@ -146,10 +216,10 @@ describe('autosave', () => {
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS - 100);
         drafts.edit(MACHINE, PATH, 'one tw');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS - 100);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         jest.advanceTimersByTime(100);
-        await flush();
+        await turnOver();
         expect(link.writes.map((write) => write.text)).toEqual(['one tw']);
     });
 
@@ -157,7 +227,7 @@ describe('autosave', () => {
         drafts.edit(MACHINE, PATH, 'one!');
         drafts.edit(MACHINE, PATH, 'one');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         expect(drafts.isUnsaved(MACHINE, PATH)).toBe(false);
     });
@@ -165,14 +235,14 @@ describe('autosave', () => {
     test('never has two writes of one file out, and the second goes over the mtime of the first', async () => {
         drafts.edit(MACHINE, PATH, 'one two');
         const first = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         drafts.edit(MACHINE, PATH, 'one two three');
         const second = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(1);
 
         await link.land(2);
-        await flush();
+        await turnOver();
         expect(link.writes.map(({ text, expectedMtime }) => ({ text, expectedMtime }))).toEqual([
             { text: 'one two', expectedMtime: 1 },
             { text: 'one two three', expectedMtime: 2 }
@@ -188,14 +258,14 @@ describe('a file that moved', () => {
     test('a refused save stops the autosave and keeps the draft', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.refuse('stale');
         expect(await saved).toBe(false);
         expect(draft()).toMatchObject({ text: 'mine', problem: { kind: 'stale' } });
 
         drafts.edit(MACHINE, PATH, 'mine too');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 5);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(1);
         expect(await drafts.save(MACHINE, PATH)).toBe(false);
     });
@@ -203,12 +273,12 @@ describe('a file that moved', () => {
     test('overwrite writes the draft over the mtime the file has now', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.refuse('stale');
         link.disk = { text: 'theirs', mtime: 7 };
 
         const saved = drafts.overwrite(MACHINE, PATH);
-        await flush();
+        await turnOver();
         expect(link.writes.at(-1)).toMatchObject({ text: 'mine', expectedMtime: 7 });
         await link.land(8);
         expect(await saved).toBe(true);
@@ -233,7 +303,7 @@ describe('a file that moved', () => {
         drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });
         expect(draft()).toMatchObject({ text: 'mine', disk: 'one', problem: { kind: 'changed' } });
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS * 5);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
     });
 
@@ -242,14 +312,14 @@ describe('a file that moved', () => {
         drafts.received(MACHINE, PATH, { text: 'one', mtime: 5 });
         expect(draft()?.problem).toBeNull();
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         expect(link.writes.at(-1)).toMatchObject({ text: 'mine', expectedMtime: 5 });
     });
 
     test('its own write coming back changes nothing, even while the write is still out', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         drafts.received(MACHINE, PATH, { text: 'mine', mtime: 2 });
         await link.land(2);
         drafts.received(MACHINE, PATH, { text: 'mine', mtime: 2 });
@@ -261,7 +331,7 @@ describe('a file that moved', () => {
     test('a read from before the write landed is not taken for a change', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         drafts.received(MACHINE, PATH, { text: 'one', mtime: 1 });
         await link.land(2);
         expect(draft()).toMatchObject({ text: 'mine', disk: 'mine', mtime: 2, problem: null });
@@ -272,7 +342,7 @@ describe('a save the machine refuses', () => {
     test('outside the project right after a reconnect is tried once more once the project is open again', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.refuse('outside-project');
         expect(link.reopened).toBe(1);
         expect(link.writes).toHaveLength(2);
@@ -284,7 +354,7 @@ describe('a save the machine refuses', () => {
     test('outside the project twice is said, and the draft stays', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.refuse('outside-project');
         await link.refuse('outside-project');
         expect(await saved).toBe(false);
@@ -295,13 +365,13 @@ describe('a save the machine refuses', () => {
     test('any other failure is said, and the next save may still go through', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.refuse('not-writable');
         expect(draft()).toMatchObject({ text: 'mine', problem: { kind: 'error', message: 'refused: not-writable' } });
 
         drafts.edit(MACHINE, PATH, 'mine!');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.land(2);
         expect(draft()).toMatchObject({ disk: 'mine!', problem: null });
     });
@@ -343,16 +413,16 @@ describe('text that did not reach the disk', () => {
     test('is saved once the machine is back, without another key', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.refuse('not-connected');
         expect(draft()?.problem?.kind).toBe('error');
 
         drafts.retry('another-machine');
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(1);
 
         drafts.retry(MACHINE);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(2);
         await link.land(2);
         expect(draft()).toMatchObject({ disk: 'mine', problem: null });
@@ -364,7 +434,7 @@ describe('text that did not reach the disk', () => {
         drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });
 
         drafts.retry(MACHINE);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(0);
         expect(draft()).toMatchObject({ text: 'mine', problem: { kind: 'changed' } });
     });
@@ -375,7 +445,7 @@ describe('text that did not reach the disk', () => {
 
         nextPage();
         expect(draft()).toMatchObject({ disk: 'one', text: 'mine', mtime: 1 });
-        await flush();
+        await turnOver();
         expect(link.writes.map(({ text, expectedMtime }) => ({ text, expectedMtime }))).toEqual([{ text: 'mine', expectedMtime: 1 }]);
         await link.land(2);
         expect(items.size).toBe(0);
@@ -385,7 +455,7 @@ describe('text that did not reach the disk', () => {
     test('older text comes back unsaved when the newer text no longer fits in storage', async () => {
         drafts.edit(MACHINE, PATH, 'first');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.refuse('not-connected');
 
         const { setItem } = globalThis.localStorage;
@@ -401,7 +471,7 @@ describe('text that did not reach the disk', () => {
         drafts.edit(MACHINE, PATH, 'first and second');
         drafts.keepUnsaved();
         nextPage();
-        await flush();
+        await turnOver();
 
         expect(draft()?.text).toBe('first');
         expect(link.writes).toEqual([]);
@@ -410,7 +480,7 @@ describe('text that did not reach the disk', () => {
     test('older text stays when the storage takes nothing at all any more', async () => {
         drafts.edit(MACHINE, PATH, 'first');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.refuse('not-connected');
 
         globalThis.localStorage.setItem = () => {
@@ -420,7 +490,7 @@ describe('text that did not reach the disk', () => {
         drafts.edit(MACHINE, PATH, 'first and second');
         drafts.keepUnsaved();
         nextPage();
-        await flush();
+        await turnOver();
 
         expect(draft()?.text).toBe('first');
     });
@@ -428,11 +498,24 @@ describe('text that did not reach the disk', () => {
     test('is kept when its save fails, so a page that crashes later loses nothing', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.refuse('not-connected');
 
         nextPage();
         expect(draft()?.text).toBe('mine');
+    });
+
+    test('is kept when its save fails after an edit nobody typed came on top, and still waits for a person', async () => {
+        drafts.edit(MACHINE, PATH, 'mine');
+        jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+        await turnOver();
+        drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'mine, renamed');
+        await link.refuse('not-connected');
+
+        nextPage();
+        await turnOver();
+        expect(draft()?.text).toBe('mine, renamed');
+        expect(link.writes).toHaveLength(0);
     });
 
     test('comes back beside what an agent wrote meanwhile, and so does what was typed after that', async () => {
@@ -443,7 +526,7 @@ describe('text that did not reach the disk', () => {
 
         nextPage();
         link.disk = { text: 'theirs', mtime: 7 };
-        await flush();
+        await turnOver();
         await link.refuse('stale');
         expect(draft()).toMatchObject({ disk: 'one', text: 'mine too', problem: { kind: 'stale' }, incoming: { text: 'theirs', mtime: 7 } });
     });
@@ -451,12 +534,12 @@ describe('text that did not reach the disk', () => {
     test('is let go when the save had landed after all', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         drafts.keepUnsaved();
 
         nextPage();
         link.disk = { text: 'mine', mtime: 2 };
-        await flush();
+        await turnOver();
         await link.refuse('stale');
         expect(draft()).toBeUndefined();
         expect(items.size).toBe(0);
@@ -471,7 +554,7 @@ describe('text that did not reach the disk', () => {
 
         nextPage();
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         expect(draft()?.text).toBe('renamed');
         expect(link.writes).toHaveLength(0);
     });
@@ -493,17 +576,17 @@ describe('text that did not reach the disk', () => {
     test('of an edit nobody typed is not saved by a machine that is back, also after an earlier save failed', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.refuse('not-connected');
         drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'mine, renamed');
 
         drafts.retry(MACHINE);
-        await flush();
+        await turnOver();
         expect(link.writes).toHaveLength(1);
 
         drafts.keepUnsaved();
         nextPage();
-        await flush();
+        await turnOver();
         expect(draft()?.text).toBe('mine, renamed');
         expect(link.writes).toHaveLength(0);
     });
@@ -529,7 +612,7 @@ describe('text that did not reach the disk', () => {
         items.set(name, value.replace('mine', 'theirs'));
 
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.land(2);
         expect(items.get(name)).toContain('theirs');
     });
@@ -572,7 +655,7 @@ describe('surfaces', () => {
         expect(tab.getText()).toBe('one from the node');
 
         node.save();
-        await flush();
+        await turnOver();
         expect(link.writes.map((write) => write.text)).toEqual(['one from the node']);
         await link.land(2);
 
@@ -590,7 +673,7 @@ describe('surfaces', () => {
 
         culled.unmount();
         releaseSurface();
-        await flush();
+        await turnOver();
         expect(engine.editors[0]!.disposed).toBe(true);
         expect(link.writes.map((write) => write.text)).toEqual(['mine']);
         await link.refuse('io');
@@ -621,7 +704,7 @@ describe('surfaces', () => {
         editor.setCaret({ line: 3, character: 4 });
         drafts.edit(MACHINE, PATH, editor.getText());
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         expect(link.writes.at(-1)?.text).toBe('a\n\nb\n    ');
         expect(editor.getText()).toBe('a\n\nb\n    ');
     });
@@ -629,7 +712,7 @@ describe('surfaces', () => {
     test('a draft no editor holds is tidied whole', async () => {
         drafts.stage(MACHINE, PATH, { text: 'one', mtime: 1 }, 'x\n\t\ny');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         expect(link.writes.at(-1)?.text).toBe('x\n\ny');
     });
 
@@ -639,7 +722,7 @@ describe('surfaces', () => {
         editor.focus();
         editor.type('mine');
         editor.blur();
-        await flush();
+        await turnOver();
         expect(link.writes.map((write) => write.text)).toEqual(['mine']);
         await link.refuse('stale');
 
@@ -664,7 +747,7 @@ describe('the version that moved under unsaved text', () => {
         drafts.received(MACHINE, PATH, { text: 'theirs', mtime: 7 });
 
         const saved = drafts.resolveIncoming(MACHINE, PATH, 'merged');
-        await flush();
+        await turnOver();
         expect(draft()).toMatchObject({ disk: 'theirs', mtime: 7, text: 'merged', problem: null });
         expect(draft()?.incoming).toBeUndefined();
         expect(link.writes.at(-1)).toMatchObject({ text: 'merged', expectedMtime: 7 });
@@ -684,7 +767,7 @@ describe('the version that moved under unsaved text', () => {
     test('a refused save reads the file, so the other side is known', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         link.disk = { text: 'theirs', mtime: 7 };
         await link.refuse('stale');
         expect(await saved).toBe(false);
@@ -710,7 +793,7 @@ describe('the version that moved under unsaved text', () => {
         drafts.received(MACHINE, PATH, { text: 'overwrite theirs', mtime: 8 });
         link.disk = { text: 'overwrite theirs', mtime: 8 };
         const overwritten = drafts.overwrite(MACHINE, PATH);
-        await flush();
+        await turnOver();
         expect(draft()?.incoming).toBeUndefined();
         expect(draft()?.saving).toBe(true);
         expect(link.writes.at(-1)).toMatchObject({ text: 'mine', expectedMtime: 8 });
@@ -721,6 +804,8 @@ describe('the version that moved under unsaved text', () => {
         drafts.received(MACHINE, PATH, { text: 'theirs 2', mtime: 10 });
         expect(draft()?.incoming).toEqual({ text: 'theirs 2', mtime: 10 });
         drafts.discard(MACHINE, PATH);
+        // Another surface still shows the file, which is what is on disk now.
+        expect(draft()).toMatchObject({ disk: 'theirs 2', text: 'theirs 2', mtime: 10, problem: null });
         expect(draft()?.incoming).toBeUndefined();
     });
 });
@@ -736,7 +821,7 @@ describe('save participants', () => {
         tidy();
         drafts.edit(MACHINE, PATH, 'one two');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
 
         expect(link.writes.map((write) => write.text)).toEqual(['one two']);
 
@@ -747,7 +832,7 @@ describe('save participants', () => {
 
     test('awaits a participant before the preparers and the write, and writes what it left in the draft', async () => {
         const order: string[] = [];
-        const release = deferred<void>();
+        const release = Promise.withResolvers<void>();
         drafts.beforeSave(MACHINE, PATH, () => order.push('prepare'));
         drafts.participate(MACHINE, PATH, async () => {
             order.push('participant');
@@ -757,13 +842,13 @@ describe('save participants', () => {
         });
         drafts.edit(MACHINE, PATH, 'one typed');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
 
         expect(order).toEqual(['participant']);
         expect(link.writes).toHaveLength(0);
 
         release.resolve();
-        await flush();
+        await turnOver();
 
         expect(order).toEqual(['participant', 'participant done', 'prepare']);
         expect(link.writes.map((write) => write.text)).toEqual(['one fixed']);
@@ -774,13 +859,13 @@ describe('save participants', () => {
     });
 
     test('has the draft marked as saving while the participant runs, before any write can settle', async () => {
-        const release = deferred<void>();
+        const release = Promise.withResolvers<void>();
         drafts.participate(MACHINE, PATH, () => release.promise);
         drafts.edit(MACHINE, PATH, 'one typed');
         const first = drafts.save(MACHINE, PATH);
         const second = drafts.save(MACHINE, PATH);
         release.resolve();
-        await flush();
+        await turnOver();
 
         expect(link.writes).toHaveLength(1);
 
@@ -798,7 +883,7 @@ describe('save participants', () => {
         });
         drafts.edit(MACHINE, PATH, 'one typed');
         void drafts.save(MACHINE, PATH, 'edit');
-        await flush();
+        await turnOver();
 
         expect(asked).toBe(0);
         expect(link.writes).toHaveLength(1);
@@ -814,12 +899,12 @@ describe('save participants', () => {
         });
         drafts.edit(MACHINE, PATH, 'one typed');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.land(2);
         drafts.edit(MACHINE, PATH, 'one typed more');
         offFirst();
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
 
         expect(asked).toEqual(['first', 'second']);
     });
@@ -828,7 +913,7 @@ describe('save participants', () => {
         drafts.participate(MACHINE, PATH, () => Promise.reject(new Error('server went away')));
         drafts.edit(MACHINE, PATH, 'one typed');
         const saved = drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         await link.land(2);
 
         expect(await saved).toBe(true);
@@ -842,15 +927,15 @@ describe('save participants', () => {
         });
         drafts.edit(MACHINE, PATH, 'one typed');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
-        await flush();
+        await turnOver();
         await link.land(2);
         drafts.edit(MACHINE, PATH, 'one typed again');
         void drafts.save(MACHINE, PATH, 'focusOut');
-        await flush();
+        await turnOver();
         await link.land(3);
         drafts.edit(MACHINE, PATH, 'one typed once more');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
 
         expect(reasons).toEqual(['afterDelay', 'focusOut', 'manual']);
     });
@@ -862,10 +947,10 @@ describe('save participants', () => {
         });
         drafts.edit(MACHINE, PATH, 'one typed');
         void drafts.save(MACHINE, PATH);
-        await flush();
+        await turnOver();
         drafts.edit(MACHINE, PATH, 'one typed more');
         await link.land(2);
-        await flush();
+        await turnOver();
         await link.land(3);
 
         expect(reasons).toEqual(['manual', 'afterDelay']);

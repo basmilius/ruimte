@@ -1,24 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectSummary } from '@ruimte/contracts';
 import { act } from 'react';
-import { SIDEBAR_ORDER_STORAGE_KEY, SIDEBAR_SEPARATORS_STORAGE_KEY, useSidebarProjects } from '@/project/sidebar-projects';
+import { useSidebarProjects } from '@/project/sidebar-projects';
 import { useSettings } from '@/state/settings';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { projectSummary } from '../../testing/project-fixtures';
 
-const BOREALIS: ProjectSummary = {
-    projectId: 'project-borealis',
-    name: 'Borealis',
-    color: '#000',
-    folder: '/work/borealis',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'B' },
-    nameSource: 'chosen'
-};
+const SIDEBAR_ORDER_STORAGE_KEY = 'ruimte.sidebar.order';
+const SIDEBAR_SEPARATORS_STORAGE_KEY = 'ruimte.sidebar.separators';
+const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 
 const previousScope = useSettings.getState().sidebarScope;
 const previousEverywhere = useSettings.getState().needsYouAllProjects;
@@ -35,12 +28,6 @@ function heading(name: string): HTMLElement | null {
     return (
         [...page.host.querySelectorAll<HTMLElement>('[data-sidebar-row^="project:"]')].find((row) => row.getAttribute('aria-label')?.startsWith(name)) ?? null
     );
-}
-
-function openContextMenu(target: HTMLElement): Promise<void> {
-    return act(async () => {
-        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
-    });
 }
 
 function separators(): string[] {

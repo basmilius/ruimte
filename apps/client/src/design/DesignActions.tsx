@@ -1,6 +1,6 @@
 import { offerDraft, useNewAccountChoice } from '@adecore/agents-react/chat';
 import { useChats, useProviders } from '@adecore/agents-react/state';
-import { Button, ButtonGroup, Icon, IconButton, Tooltip } from '@adecore/ui';
+import { Button, ButtonGroup, Icon, IconButton, messageOf, Tooltip } from '@adecore/ui';
 import type { AgentKind, DesignPlace } from '@ruimte/contracts';
 import { BookmarkPlus, CodeXml, Share } from 'lucide-react';
 import { useState } from 'react';
@@ -68,7 +68,7 @@ export function DesignActions({ design, compact = false }: { design: DesignPlace
         try {
             await work();
         } catch (error) {
-            useToasts.getState().show({ kind: 'error', title: t('design.failedAction'), description: error instanceof Error ? error.message : String(error) });
+            useToasts.getState().show({ kind: 'error', title: t('design.failedAction'), description: messageOf(error) });
         } finally {
             setBusy(false);
         }

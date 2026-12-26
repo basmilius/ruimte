@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { turnInView } from './turn-step';
+import { registerTurnJumper } from '@adecore/agents-react/chat';
+import { useChats, type ChatThreadItem } from '@adecore/agents-react/state';
+import { chatInfoOf } from '../../testing/chat-info';
+import { stepChatTurn, turnInView } from './turn-step';
 
 const STRUCTURE = {
     'user-1': { id: 'user-1', kind: 'user', createdAt: 1, turnId: 'turn-1', text: 'a' },
@@ -24,6 +27,7 @@ function thread(rows: Record<string, number>): HTMLElement {
 
 afterEach(() => {
     document.body.replaceChildren();
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
 });
 
 describe('turnInView', () => {
@@ -41,5 +45,42 @@ describe('turnInView', () => {
         expect(turnInView(thread({ 'mystery-row': 200, 'user-2': 300 }), TURNS, STRUCTURE)).toBe('turn-2');
         expect(turnInView(thread({ 'mystery-row': 200 }), TURNS, STRUCTURE)).toBeNull();
         expect(turnInView(thread({}), TURNS, STRUCTURE)).toBeNull();
+    });
+});
+
+describe('stepChatTurn', () => {
+    test('steps from the turn in view in a later chat of a design, whose node has the id of its first chat', () => {
+        const key = 'machine:chat-later';
+
+        const items = [1, 2, 3].map((turn): ChatThreadItem => ({
+            id: `user-${turn}`,
+            kind: 'user',
+            createdAt: turn,
+            turnId: `turn-${turn}`,
+            text: `Prompt ${turn}`
+        }));
+
+        useChats.getState().reset(key, chatInfoOf('chat-later'), items);
+
+        const node = document.createElement('div');
+        node.dataset.nodeId = 'design';
+        const body = document.createElement('div');
+        body.dataset.chatBody = 'chat-later';
+        const scroller = thread({ 'user-1': 60, 'user-2': 180, 'user-3': 300 });
+        scroller.className = 'chat-scroll';
+        body.append(scroller);
+        node.append(body);
+        document.body.append(node);
+
+        const jumps: string[] = [];
+        const stop = registerTurnJumper(key, (turnId) => jumps.push(turnId));
+
+        try {
+            expect(stepChatTurn(key, 'chat-later', -1)).toBe(true);
+            expect(stepChatTurn(key, 'chat-later', 1)).toBe(true);
+            expect(jumps).toEqual(['turn-1', 'turn-3']);
+        } finally {
+            stop();
+        }
     });
 });

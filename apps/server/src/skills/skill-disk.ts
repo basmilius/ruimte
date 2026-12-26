@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { isNotFound } from '@adecore/utils/errors';
+import { writeAtomic } from '@adecore/utils/fs';
+import { toPosix } from '../disk/posix-path.ts';
 
 /* The files of a skill folder by their path inside it, with slashes. */
 export type SkillFiles = Readonly<Record<string, string>>;
@@ -16,10 +19,6 @@ export interface SkillDisk {
     remove(path: string): Promise<void>;
 }
 
-function isMissing(error: unknown): boolean {
-    return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}
-
 async function filesBelow(root: string, folder: string, into: Record<string, string>): Promise<void> {
     for (const entry of await readdir(folder, { withFileTypes: true })) {
         const path = join(folder, entry.name);
@@ -27,7 +26,7 @@ async function filesBelow(root: string, folder: string, into: Record<string, str
         if (entry.isDirectory()) {
             await filesBelow(root, path, into);
         } else if (entry.isFile()) {
-            into[relative(root, path).split(sep).join('/')] = await readFile(path, 'utf8');
+            into[toPosix(relative(root, path))] = await readFile(path, 'utf8');
         }
     }
 }
@@ -44,7 +43,7 @@ export const nodeSkillDisk: SkillDisk = {
         try {
             await filesBelow(path, path, files);
         } catch (e) {
-            if (isMissing(e)) {
+            if (isNotFound(e)) {
                 return null;
             }
 
@@ -57,7 +56,7 @@ export const nodeSkillDisk: SkillDisk = {
         try {
             return await readFile(path, 'utf8');
         } catch (e) {
-            if (isMissing(e)) {
+            if (isNotFound(e)) {
                 return null;
             }
 
@@ -79,7 +78,7 @@ export const nodeSkillDisk: SkillDisk = {
             const stepped = await rename(path, old).then(
                 () => true,
                 (e: unknown) => {
-                    if (isMissing(e)) {
+                    if (isNotFound(e)) {
                         return false;
                     }
 
@@ -105,9 +104,7 @@ export const nodeSkillDisk: SkillDisk = {
     },
     writeText: async (path, text) => {
         await mkdir(dirname(path), { recursive: true });
-        const fresh = besideName(path, 'write');
-        await writeFile(fresh, text);
-        await rename(fresh, path);
+        await writeAtomic(path, text, 0o644);
     },
     remove: (path) => rm(path, { recursive: true, force: true })
 };

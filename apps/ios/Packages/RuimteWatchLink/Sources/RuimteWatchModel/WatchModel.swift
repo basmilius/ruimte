@@ -14,9 +14,9 @@ public final class WatchModel {
     }
 
     /// How long a missing iPhone may take to turn up.
-    public static let reachGrace: Duration = .seconds(3)
+    static let reachGrace: Duration = .seconds(3)
     /// How old a read may be for the buttons to open without another one.
-    public static let freshFor: TimeInterval = 20
+    static let freshFor: TimeInterval = 20
 
     public private(set) var phone: Phone = .connecting
     public private(set) var exchange: WatchExchange?
@@ -26,7 +26,7 @@ public final class WatchModel {
     public var checking: Bool { phone == .connecting || reading }
     /// Why the last read brought nothing.
     public private(set) var readFailed = false
-    private var stored: WatchSnapshot?
+    public private(set) var snapshot: WatchSnapshot?
     private var order: [String] = []
     /// Machines read since the wrist came up, whose requests may be answered.
     private var confirmed: Set<String> = []
@@ -50,34 +50,33 @@ public final class WatchModel {
         self.log = log
         self.now = now
         self.sleep = sleep
-        stored = store?.snapshot
+        snapshot = store?.snapshot
         arrange(afresh: true)
     }
 
     // MARK: What to show
 
-    public var snapshot: WatchSnapshot? { stored }
-    public var signedOut: Bool { stored?.account == .signedOut }
+    public var signedOut: Bool { snapshot?.account == .signedOut }
     /// Whether a machine runs Voice for the watch, without which there is no button for it.
-    public var offersVoice: Bool { stored?.machines.contains { $0.voice == true } ?? false }
+    public var offersVoice: Bool { snapshot?.machines.contains { $0.voice == true } ?? false }
     /// The state on screen may no longer hold: it is the last one known, and nothing can be answered.
     public var stale: Bool { phone == .unreachable }
 
     /// A page per request, in an order that holds while a person looks: a new one joins at the end.
     public var requests: [WatchRequest] {
-        let byID = Dictionary((stored?.requests ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary((snapshot?.requests ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return order.compactMap { byID[$0] }.filter { !answered.contains($0.id) }
     }
 
-    public var working: [WatchAgent] { stored?.working ?? [] }
-    public var finished: [WatchAgent] { stored?.finished ?? [] }
+    public var working: [WatchAgent] { snapshot?.working ?? [] }
+    public var finished: [WatchAgent] { snapshot?.finished ?? [] }
 
     public func request(_ id: String) -> WatchRequest? { requests.first { $0.id == id } }
 
-    public func machineName(_ id: String) -> String? { stored?.machine(id)?.name }
+    public func machineName(_ id: String) -> String? { snapshot?.machine(id)?.name }
 
     /// Since when what is shown of a machine holds.
-    public func readAt(_ machineID: String) -> Date? { stored?.machine(machineID)?.readAt }
+    public func readAt(_ machineID: String) -> Date? { snapshot?.machine(machineID)?.readAt }
 
     /// Whether the buttons of a request are open: its machine was read since the wrist came up and nothing is under way.
     /// The iPhone reads the request once more before it sends a decision.
@@ -87,14 +86,14 @@ public final class WatchModel {
     }
 
     /// Whether the last read of a machine found it; true for one that was never read.
-    public func isOnline(_ machineID: String) -> Bool { stored?.machine(machineID)?.online ?? true }
+    public func isOnline(_ machineID: String) -> Bool { snapshot?.machine(machineID)?.online ?? true }
 
     public func canReply(_ agent: WatchAgent) -> Bool {
         phone == .reachable && agent.chatID != nil && exchange?.underWay != true
     }
 
     private func isFresh(_ machineID: String) -> Bool {
-        guard let machine = stored?.machine(machineID), machine.online, let readAt = machine.readAt else {
+        guard let machine = snapshot?.machine(machineID), machine.online, let readAt = machine.readAt else {
             return false
         }
         return now().timeIntervalSince(readAt) < Self.freshFor
@@ -138,20 +137,20 @@ public final class WatchModel {
 
     /// The latest state the iPhone left for the watch.
     public func receive(_ snapshot: WatchSnapshot) {
-        if let stored, snapshot.updatedAt < stored.updatedAt { return }
+        if let current = self.snapshot, snapshot.updatedAt < current.updatedAt { return }
         if snapshot.account == .signedOut {
             answered = []
             confirmed = []
             exchange = nil
         }
-        stored = snapshot
+        self.snapshot = snapshot
         store?.snapshot = snapshot
         answered.formIntersection(snapshot.requests.map(\.id))
         arrange(afresh: false)
     }
 
     private func arrange(afresh: Bool) {
-        let ids = (stored?.requests ?? [])
+        let ids = (snapshot?.requests ?? [])
             .sorted { ($0.waitingSince ?? .distantPast) > ($1.waitingSince ?? .distantPast) }.map(\.id)
         let kept = afresh ? [] : order.filter(ids.contains)
         order = kept + ids.filter { !kept.contains($0) }
@@ -167,7 +166,7 @@ public final class WatchModel {
 
     /// A notification came in while the app is open. Only its machine is read, which waits for no other.
     public func notified(about machineID: String) async {
-        await read(stored?.machine(machineID) == nil ? nil : machineID)
+        await read(snapshot?.machine(machineID) == nil ? nil : machineID)
     }
 
     /// A request came on screen. Its buttons open once its machine was read.
@@ -288,7 +287,7 @@ public final class WatchModel {
             change(open.commandID, to: .unconfirmed)
             return
         }
-        let waits = stored?.requests.contains { $0.id == request.id } == true
+        let waits = snapshot?.requests.contains { $0.id == request.id } == true
         change(open.commandID, to: waits ? .failed(.refused) : .answeredElsewhere)
     }
 

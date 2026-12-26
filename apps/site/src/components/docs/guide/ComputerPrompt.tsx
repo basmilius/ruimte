@@ -29,7 +29,7 @@ export function ComputerPrompt() {
                 </CanvasNode>
                 <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-3">
                     <div className="w-[560px]">
-                        <PromptStack title="Inbox triage" status="needs-you" meta="Claude · chat · 10:12">
+                        <PromptStack title="Inbox triage" meta="Claude · chat · 10:12">
                             <div className="flex flex-col gap-2 p-3">
                                 <div className="flex items-start gap-2">
                                     <Hand size={16} strokeWidth={1.75} className="mt-[3px] shrink-0 text-status-needs-you" />

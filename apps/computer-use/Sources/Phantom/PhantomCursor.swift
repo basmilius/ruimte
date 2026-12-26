@@ -5,8 +5,7 @@ import QuartzCore
 /// Everything a state needs besides the state itself.
 public struct PhantomScene {
     public var scrollDirection = ScrollDirection.down
-    public var working = WorkingStyle.dots
-    /// False leaves out the ring and the marks, for the mini cursor of the menu bar.
+    /// False leaves out the ring and the marks, for the row of forms in a rendered sheet.
     public var effects = true
 
     public init() {}
@@ -27,7 +26,7 @@ public final class PhantomCursor {
     private let rim = CAShapeLayer()
     private let fill = CAShapeLayer()
     private let marks = Layers.cursorBox()
-    private var glyph: (layer: CALayer, key: String)?
+    private var handLines: CALayer?
     private var mark: (layer: CALayer, key: String)?
 
     public init() {
@@ -62,14 +61,14 @@ public final class PhantomCursor {
         defer {
             CATransaction.commit()
         }
-        let look = PhantomLook.of(state, working: scene.working)
+        let look = PhantomLook.of(state)
         let transition = animated && self.state != nil && motion.moves
 
         applyForm(look, transition: transition, motion: motion)
         applyPaint(look, transition: transition, motion: motion)
         applyPose(look, transition: transition, motion: motion)
         applyBeat(look, motion: motion)
-        applyGlyph(look, transition: transition, motion: motion)
+        applyHandLines(look, transition: transition, motion: motion)
         applyRing(look, scene: scene, motion: motion)
         applyMark(look, scene: scene, transition: transition, motion: motion)
         self.state = state
@@ -77,10 +76,10 @@ public final class PhantomCursor {
 
     /// Starts the ring and the press of a click again, for a second click in the same state.
     public func replayClick(scene: PhantomScene, motion: MotionHost) {
-        guard let state, state == .click || state == .tap else {
+        guard state == .click else {
             return
         }
-        let look = PhantomLook.of(state, working: scene.working)
+        let look = PhantomLook.of(.click)
         applyBeat(look, motion: motion)
         applyRing(look, scene: scene, motion: motion)
     }
@@ -106,7 +105,7 @@ public final class PhantomCursor {
         let timing = OverlayStyle.Motion.color
         let colors: [(CAShapeLayer, String, CGColor)] = [
             (rim, "strokeColor", look.ghost ? ink.ghostRim : ink.white),
-            (fill, "fillColor", look.ghost ? ink.ghostFill : Layers.withAlpha(ink.fill, look.fillOpacity)),
+            (fill, "fillColor", look.ghost ? ink.ghostFill : ink.fill),
             (fill, "strokeColor", look.ghost ? ink.ghostStroke : ink.fill),
         ]
         for (shape, keyPath, target) in colors {
@@ -179,38 +178,30 @@ public final class PhantomCursor {
         }
     }
 
-    private func applyGlyph(_ look: PhantomLook, transition: Bool, motion: MotionHost) {
-        let key = look.glyph.map { "\($0)-\(look.tone?.rawValue ?? "white")" }
-        if transition, let glyph, glyph.key == key {
+    private func applyHandLines(_ look: PhantomLook, transition: Bool, motion: MotionHost) {
+        if transition, look.handLines, handLines != nil {
             return
         }
-        if let glyph {
-            let fade = OverlayStyle.Motion.glyphIn
-            let from = CGFloat(glyph.layer.presentation()?.opacity ?? glyph.layer.opacity)
-            motion.retire(glyph.layer, tracks: transition ? [.transition("opacity", from: from, to: 0, duration: fade.duration, easing: fade.easing)] : [])
-            self.glyph = nil
+        let timing = OverlayStyle.Motion.handLinesIn
+        if let handLines {
+            let from = CGFloat(handLines.presentation()?.opacity ?? handLines.opacity)
+            motion.retire(handLines, tracks: transition ? [.transition("opacity", from: from, to: 0, duration: timing.duration, easing: timing.easing)] : [])
+            self.handLines = nil
         }
-        guard let kind = look.glyph, let key else {
+        guard look.handLines else {
             return
         }
-        let glyph = Layers.plain(CGRect(x: 0, y: 0, width: OverlayStyle.Cursor.box, height: OverlayStyle.Cursor.box))
-        let timing = OverlayStyle.Motion.self
-        switch kind {
-        case .handLines:
-            let lines = CAShapeLayer()
-            lines.frame = glyph.bounds
-            lines.path = PhantomGeometry.handLines
-            lines.fillColor = nil
-            lines.strokeColor = Layers.withAlpha(OverlayStyle.Ink.white, OverlayStyle.Cursor.handLineOpacity)
-            lines.lineWidth = OverlayStyle.Cursor.handLine
-            lines.lineCap = .round
-            glyph.addSublayer(lines)
-        }
-        beat.addSublayer(glyph)
-        self.glyph = (glyph, key)
+        let lines = CAShapeLayer()
+        lines.frame = CGRect(x: 0, y: 0, width: OverlayStyle.Cursor.box, height: OverlayStyle.Cursor.box)
+        lines.path = PhantomGeometry.handLines
+        lines.fillColor = nil
+        lines.strokeColor = Layers.withAlpha(OverlayStyle.Ink.white, OverlayStyle.Cursor.handLineOpacity)
+        lines.lineWidth = OverlayStyle.Cursor.handLine
+        lines.lineCap = .round
+        beat.addSublayer(lines)
+        handLines = lines
         if transition {
-            let appear = timing.glyphIn
-            motion.run(.transition("opacity", from: 0, to: 1, duration: appear.duration, easing: appear.easing, delay: timing.glyphInDelay), on: glyph)
+            motion.run(.transition("opacity", from: 0, to: 1, duration: timing.duration, easing: timing.easing, delay: OverlayStyle.Motion.handLinesInDelay), on: lines)
         }
     }
 
@@ -364,16 +355,6 @@ public final class PhantomCursor {
                 motion.play(.keyframes("transform.translation.y", duration: timing.wave, [(0, 0), (0.3, -1), (0.6, 0), (1, 0)], easing: .easeInOut, repeats: true, delay: delay), on: dot)
                 motion.play(.keyframes("opacity", duration: timing.wave, [(0, 0.55), (0.3, 1), (0.6, 0.55), (1, 0.55)], easing: .easeInOut, repeats: true, delay: delay), on: dot)
             }
-        case .arc:
-            disc.fillColor = OverlayStyle.color(.working)
-            let arc = Layers.circle(center: center, diameter: 6)
-            arc.fillColor = nil
-            arc.strokeColor = white
-            arc.lineWidth = 1.5
-            arc.lineCap = .round
-            arc.lineDashPattern = [10, 30]
-            layer.addSublayer(arc)
-            motion.play(.keyframes("transform.rotation.z", duration: timing.arc, [(0, 0), (1, 2 * .pi)], easing: .linear, repeats: true), on: arc)
         case .waiting:
             disc.fillColor = OverlayStyle.color(.needs)
             let dot = Layers.circle(center: center, diameter: 4)

@@ -16,7 +16,7 @@ import {
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { lineBounds } from '@/canvas-model/line-geometry';
-import type { Point, Rect } from '@/canvas-model/math';
+import { containsPoint, type Point, type Rect } from '@/canvas-model/math';
 import type { CanvasState } from '@/state/canvas';
 import { textRect } from '@/state/edge-lines';
 
@@ -126,9 +126,11 @@ export interface Snapshot {
     nodes: Record<string, CanvasNode>;
     order: string[];
     texts: Record<string, TextElement>;
-    lines?: Record<string, ProjectCanvasLine>;
+    lines: Record<string, ProjectCanvasLine>;
     edges: Edge[];
     layouts: ProjectLayout[];
+    /* Tells the step from every other one: another writer's change replaces the step's object and keeps this. */
+    mark: object;
     /*
      * Set on the step of a move between canvases, which both canvases hold under the same id. The step
      * is the canvas as the move left it, so putting it back alone changes nothing: the undo and redo keys
@@ -146,7 +148,7 @@ export const HISTORY_LIMIT = 100;
 
 export interface GapMove {
     snapshot: Snapshot;
-    origins: Record<string, Point>;
+    origins: Record<string, MoveOrigin>;
     carried: Record<string, string>;
     parents: { id: string; members: string[] }[];
     fixed: string[];
@@ -178,10 +180,6 @@ export function center(rect: Rect): Point {
     return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
 }
 
-export function contains(rect: Rect, point: Point): boolean {
-    return point.x >= rect.x && point.x <= rect.x + rect.w && point.y >= rect.y && point.y <= rect.y + rect.h;
-}
-
 /*
  * What one group holds, by the rule of `groupMemberIds`: the members it spells out, open or collapsed.
  * One that spells out none holds what has its center inside the frame, where of two overlapping
@@ -199,17 +197,17 @@ export function membersOf(
     const members: string[] = [];
     const area = group.w * group.h;
     for (const node of Object.values(nodes)) {
-        if (node.id !== group.id && contains(group, center(node)) && (node.kind !== 'group' || node.w * node.h < area)) {
+        if (node.id !== group.id && containsPoint(group, center(node)) && (node.kind !== 'group' || node.w * node.h < area)) {
             members.push(node.id);
         }
     }
     for (const text of Object.values(texts)) {
-        if (contains(group, text)) {
+        if (containsPoint(group, text)) {
             members.push(text.id);
         }
     }
     for (const line of Object.values(lines)) {
-        if (contains(group, center(lineBounds(line)))) {
+        if (containsPoint(group, center(lineBounds(line)))) {
             members.push(line.id);
         }
     }
@@ -278,8 +276,8 @@ export function hiddenIn(
 export function goingWithDelete(
     ids: readonly string[],
     nodes: Record<string, CanvasNode>,
-    texts: Record<string, TextElement> = {},
-    lines: Record<string, ProjectCanvasLine> = {}
+    texts: Record<string, TextElement>,
+    lines: Record<string, ProjectCanvasLine>
 ): string[] {
     return [...new Set(ids.flatMap((id) => (nodes[id]?.kind === 'group' && nodes[id].collapsed ? [id, ...carriedByGroups(nodes, texts, [id], lines)] : [id])))];
 }
@@ -367,7 +365,7 @@ export function withoutMembersOutside(placement: Placement, id: string): Record<
     }
     const kept = group.memberIds.filter((member) => {
         const at = anchorOf(member, placement);
-        return at === null || contains(group, at);
+        return at === null || containsPoint(group, at);
     });
     return kept.length === group.memberIds.length ? placement.nodes : { ...placement.nodes, [id]: withMemberIds(group, kept) };
 }
@@ -384,7 +382,8 @@ export function snapshotOf(s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'e
         texts: s.texts,
         lines: s.lines,
         edges: s.edges,
-        layouts: s.layouts
+        layouts: s.layouts,
+        mark: {}
     };
 }
 
@@ -437,8 +436,13 @@ export function patchSnapshot(snapshot: Snapshot, patch: CanvasPatch, groups: re
     return { ...snapshot, nodes, order, texts, lines, edges: edges.filter((edge) => holds(edge.from) && holds(edge.to)) };
 }
 
+/* The history with one more step, without the oldest once it is full. */
+export function pushed(past: readonly Snapshot[], step: Snapshot): Snapshot[] {
+    return [...past.slice(-(HISTORY_LIMIT - 1)), step];
+}
+
 export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
-    return { past: [...s.past.slice(-(HISTORY_LIMIT - 1)), snapshotOf(s)], future: [] };
+    return { past: pushed(s.past, snapshotOf(s)), future: [] };
 }
 
 /*
@@ -471,10 +475,10 @@ export function crossMoveHistory(
             // The first move on its way keeps its mark: the file takes one save at a time, so a second one cannot land before it.
             const marked: Redo = (steps) => steps.map((snapshot) => ({ ...snapshot, emptiedBy: snapshot.emptiedBy ?? id }));
 
-            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: marked(future), moveUnderWay: setAside(marked) };
+            return { past: pushed(past, held), future: marked(future), moveUnderWay: setAside(marked) };
         }
         case 'redone':
-            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future, moveUnderWay: s.moveUnderWay };
+            return { past: pushed(past, held), future, moveUnderWay: s.moveUnderWay };
         case 'undone':
             return { past, future: [held, ...future], moveUnderWay: s.moveUnderWay };
         case 'dropped': {

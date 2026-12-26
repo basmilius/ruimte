@@ -8,10 +8,10 @@ import { SimulatorTreeReplySchema, type SimulatorTreeReply } from './device-tree
 const READY_MS = 15_000;
 
 /* What the bridge is told a tree may take; the first read after a boot waits seconds for the device. */
-export const BRIDGE_TREE_MS = 10_000;
+const BRIDGE_TREE_MS = 10_000;
 
 /* The bridge gives up on the device itself, so the daemon only stops waiting once the bridge is late with that. */
-export const TREE_REPLY_MS = BRIDGE_TREE_MS + 5_000;
+const TREE_REPLY_MS = BRIDGE_TREE_MS + 5_000;
 
 /* How long a closed reader may take to leave after its stdin closed. */
 const CLOSE_GRACE_MS = 1_000;
@@ -88,6 +88,10 @@ function treeErrorOf(code: string, message: string): DeviceError {
     }
 }
 
+function closedError(): DeviceError {
+    return new DeviceError('device-tree-failed', 'The accessibility reader was closed');
+}
+
 /*
  * One simulator's bridge process, kept running between reads so a tree takes tens of milliseconds
  * instead of a process start. Reads go one at a time, a late answer ends the process, and the next
@@ -102,15 +106,12 @@ export class SimulatorTreeReader {
     private started: Promise<unknown> | null = null;
     private nextId = 1;
     private turn: Promise<unknown> = Promise.resolve();
+    private closed = false;
 
     constructor(udid: string, launch: TreeLauncher, timers: Timers = realTimers) {
         this.udid = udid;
         this.launch = launch;
         this.timers = timers;
-    }
-
-    get running(): boolean {
-        return this.child !== null;
     }
 
     read(): Promise<SimulatorTreeReply> {
@@ -119,9 +120,11 @@ export class SimulatorTreeReader {
         return next;
     }
 
+    /* For good: a read still in the queue is refused, since nobody would end the bridge it started. */
     close(): void {
         const child = this.child;
-        this.fail(new DeviceError('device-tree-failed', 'The accessibility reader was closed'));
+        this.closed = true;
+        this.fail(closedError());
         if (child === null) {
             return;
         }
@@ -135,6 +138,10 @@ export class SimulatorTreeReader {
     }
 
     private async readNow(): Promise<SimulatorTreeReply> {
+        if (this.closed) {
+            throw closedError();
+        }
+
         const child = await this.start();
         const id = this.nextId++;
         const reply = this.wait(id, TREE_REPLY_MS, `The simulator did not answer within ${TREE_REPLY_MS / 1000} s`);
@@ -160,9 +167,13 @@ export class SimulatorTreeReader {
                     exit: (code, stderr) => this.exited(child, code, stderr)
                 });
             } catch (error) {
-                this.fail(new DeviceError('device-tree-unavailable', error instanceof Error ? error.message : 'The accessibility reader could not start'));
+                const unavailable = new DeviceError(
+                    'device-tree-unavailable',
+                    error instanceof Error ? error.message : 'The accessibility reader could not start'
+                );
+                this.fail(unavailable);
                 await ready.catch(() => undefined);
-                throw new DeviceError('device-tree-unavailable', 'The accessibility reader could not start');
+                throw unavailable;
             }
             this.child = child;
             this.started = ready;

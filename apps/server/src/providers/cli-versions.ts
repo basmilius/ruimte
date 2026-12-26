@@ -177,7 +177,7 @@ const BREW_ENV = { HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_ENV_HINTS: '1' };
 export interface OwnInstall {
     version: string | null;
     path: string | null;
-    // The version the pin or the registry names, read again with `refresh`.
+    // The version the registry names, read again with `refresh`.
     latest(refresh: boolean): Promise<string | null>;
     update(): Promise<void>;
 }
@@ -230,7 +230,8 @@ export class CliVersions {
     private readonly now: () => number;
     private readonly checked = new Map<AgentKind, { at: number; key: string; latest: Latest; error?: string }>();
     private readonly updating = new Map<AgentKind, Promise<CliVersion>>();
-    private readonly failures = new Map<AgentKind, string>();
+    // The version is the one the failed update left behind.
+    private readonly failures = new Map<AgentKind, { error: string; version: string | null }>();
 
     constructor(options: CliVersionsOptions) {
         this.options = options;
@@ -279,27 +280,34 @@ export class CliVersions {
         if (!before.updatable || before.latest === null) {
             throw new Error(before.error ?? `${kind} has no update to install`);
         }
+        const own = this.options.own(kind);
+        let error: string | null = null;
         try {
-            const own = this.options.own(kind);
             if (own !== null) {
                 await own.update();
             } else {
                 await this.updateThroughRoute(kind, before.latest);
             }
         } catch (e) {
-            this.failures.set(kind, errorText(e));
+            error = errorText(e);
         }
         this.checked.delete(kind);
         this.options.providers.invalidate(kind);
         const after = await this.one(kind, true);
-        const grew =
+        // The registry may take a version back, so an install of Ruimte's own is also done at the lower version it was offered.
+        const updated =
             after.version === null ||
             before.version === null ||
+            (own !== null && after.version === before.latest) ||
             (compareVersions(after.version, before.version) || Math.sign(this.revisionOf(kind) - revisionBefore)) > 0;
-        if (!this.failures.has(kind) && !grew) {
-            this.failures.set(kind, `${METHOD_NAMES[before.method]} kept version ${after.version}; its own settings may hold back newer versions`);
+        if (error === null && !updated) {
+            error = `${METHOD_NAMES[before.method]} kept version ${after.version}; its own settings may hold back newer versions`;
         }
-        return this.failures.has(kind) ? { ...after, state: 'failed', error: this.failures.get(kind)! } : { ...after, state: 'idle' };
+        if (error === null) {
+            return { ...after, state: 'idle' };
+        }
+        this.failures.set(kind, { error, version: after.version });
+        return { ...after, state: 'failed', error };
     }
 
     private async updateThroughRoute(kind: AgentKind, latest: string): Promise<void> {
@@ -334,9 +342,23 @@ export class CliVersions {
         throwOnFailure(command, await this.run(command, install.script?.env ?? {}));
     }
 
+    /* The state of a CLI as just read. A failed update no longer counts once the CLI has another version or nothing is left to update. */
+    private stateOf(kind: AgentKind, version: string | null, latest: string | null, updatable: boolean): Pick<CliVersion, 'state' | 'error'> {
+        if (this.updating.has(kind)) {
+            return { state: 'updating' };
+        }
+        const failure = this.failures.get(kind);
+        if (failure === undefined) {
+            return { state: 'idle' };
+        }
+        if (version !== null && (version !== failure.version || (latest !== null && !updatable))) {
+            this.failures.delete(kind);
+            return { state: 'idle' };
+        }
+        return { state: 'failed', error: failure.error };
+    }
+
     private async versionOf(kind: AgentKind, providers: ProviderInfo[], refresh: boolean): Promise<CliVersion> {
-        const state: CliVersion['state'] = this.updating.has(kind) ? 'updating' : this.failures.has(kind) ? 'failed' : 'idle';
-        const failure = state === 'failed' ? { error: this.failures.get(kind)! } : {};
         const own = this.options.own(kind);
         if (own !== null) {
             const read = await this.cached(kind, `ruimte:${own.version}`, refresh, async () => ({ latest: await own.latest(refresh) }));
@@ -349,8 +371,8 @@ export class CliVersions {
                 version: own.version,
                 latest: read.latest.latest,
                 updatable,
-                state,
-                ...(read.error === undefined ? failure : { error: read.error, ...failure }),
+                ...(read.error === undefined ? {} : { error: read.error }),
+                ...this.stateOf(kind, own.version, read.latest.latest, updatable),
                 checkedAt: read.at
             };
         }
@@ -363,20 +385,20 @@ export class CliVersions {
             ...(install?.script === undefined ? {} : { script: true }),
             package: install === null || install.script !== undefined ? null : install.package,
             path: install === null ? null : this.realOf(kind),
-            version,
-            state,
-            ...failure
+            version
         };
         if (install === null || install.package === null) {
-            return { ...base, latest: null, updatable: false, checkedAt: null };
+            return { ...base, latest: null, updatable: false, ...this.stateOf(kind, version, null, false), checkedAt: null };
         }
         const read = await this.cached(kind, `${install.method}:${install.package}:${version}`, refresh, () => this.latestOf(kind, install));
         const latest = read.latest.latest;
         const newer = latest !== null && version !== null && compareVersions(latest, version) > 0;
+        const updatable = read.latest.outdated ?? newer;
         return {
             ...base,
             latest,
-            updatable: read.latest.outdated ?? newer,
+            updatable,
+            ...this.stateOf(kind, version, latest, updatable),
             ...(read.error === undefined ? {} : { error: read.error }),
             checkedAt: read.at
         };

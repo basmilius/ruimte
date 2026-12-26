@@ -1,16 +1,15 @@
-import { formatShortcut, type Shortcut } from '@adecore/ui';
+import { formatShortcut, shortcutText, type Shortcut } from '@adecore/ui';
 import type { ProjectView } from '@ruimte/contracts';
 import type { MenuNode, MenuSpec } from '@ruimte/desktop-bridge';
 import { editorAvailable, desktop as isDesktop, onCanvas, severalCells } from '@/commands/conditions';
 import { only, role, separator, shell, submenu, t, tidy, type CommandOptions, type MenuCommand } from '@/commands/menu-builders';
-import type { MenuContext, MenuHost } from '@/commands/menu-context';
+import type { MenuContext } from '@/commands/menu-context';
 import { menuExtrasOf } from '@/commands/menu-extras';
 import { commandIds, commandKey, commandSpec, menuPlacesOf } from '@/commands/registry';
 import type { MenuContainer, MenuPlace } from '@/commands/types';
 import { BROWSER_KEEPS } from '@/surface/shortcuts';
 
-export type { MenuContext, MenuHost };
-export { tidy };
+export type { MenuContext };
 
 type MenuSection = MenuSpec['menus'][number];
 
@@ -44,17 +43,6 @@ export function toAccelerator(shortcut: Shortcut, apple: boolean): string | unde
     return parts.join('+');
 }
 
-function sameShortcut(one: Shortcut, other: Shortcut): boolean {
-    return (
-        one.key === other.key &&
-        one.mod === other.mod &&
-        one.ctrl === other.ctrl &&
-        one.meta === other.meta &&
-        one.alt === other.alt &&
-        one.shift === other.shift
-    );
-}
-
 /* What a group draws besides the rows of the command table: a role, or a submenu of the window itself. Features add theirs (`commands/menu-extras.ts`). */
 interface MenuExtra {
     readonly order: number;
@@ -70,6 +58,11 @@ interface MenuGroup {
 
 function inWorkspace(context: MenuContext): boolean {
     return context.workspace;
+}
+
+/* The workspace with no settings dialog over it. */
+function workspaceInFront(context: MenuContext): boolean {
+    return context.workspace && !context.settingsOpen;
 }
 
 function submenuOf(container: MenuContainer, key: string): MenuExtra['build'] {
@@ -124,7 +117,7 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
         // The tabs of a host get a line of their own; without them maximizing follows splitting.
         { id: 'split', when: inWorkspace, extras: [{ order: 65, build: (context) => only(context.tabs.hosted, separator) }] },
         { id: 'zoom', when: inWorkspace },
-        { id: 'code-zoom', when: (context) => context.workspace && !context.settingsOpen },
+        { id: 'code-zoom', when: workspaceInFront },
         { id: 'theme' },
         { id: 'capture', when: inWorkspace },
         {
@@ -149,11 +142,11 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
                 }
             ]
         },
-        { id: 'find', when: (context) => context.workspace && !context.settingsOpen },
-        { id: 'problems', when: (context) => context.workspace && !context.settingsOpen },
+        { id: 'find', when: workspaceInFront },
+        { id: 'problems', when: workspaceInFront },
         {
             id: 'lines',
-            when: (context) => context.workspace && !context.settingsOpen && editorAvailable(context),
+            when: (context) => workspaceInFront(context) && editorAvailable(context),
             extras: [
                 { order: 10, build: submenuOf('edit-lines', 'lines') },
                 { order: 20, build: submenuOf('selection', 'selection') }
@@ -188,8 +181,8 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
         { id: 'focus', when: (context) => context.workspace && severalCells(context) },
         { id: 'nodes', when: (context) => context.workspace && context.view === 'canvas' },
         { id: 'prompts', when: inWorkspace },
-        { id: 'language', when: (context) => context.workspace && !context.settingsOpen },
-        { id: 'editor-navigation', when: (context) => context.workspace && !context.settingsOpen }
+        { id: 'language', when: workspaceInFront },
+        { id: 'editor-navigation', when: workspaceInFront }
     ],
     kind: [
         { id: 'canvas-add', when: onCanvas },
@@ -315,7 +308,7 @@ export function menuModel(context: MenuContext): MenuSpec {
             const accelerator = toAccelerator(shortcut, apple);
             return accelerator ? { accelerator } : {};
         }
-        return BROWSER_KEEPS.some((kept) => sameShortcut(kept, shortcut)) ? {} : { keys: formatShortcut(shortcut, apple) };
+        return BROWSER_KEEPS.some((kept) => shortcutText(kept) === shortcutText(shortcut)) ? {} : { keys: formatShortcut(shortcut, apple) };
     };
     const command: MenuCommand = (id, label, options = {}) => {
         return {
@@ -339,7 +332,7 @@ export function menuModel(context: MenuContext): MenuSpec {
         ...(apple && desktop ? [section('app', 'Ruimte')] : []),
         section('file', t('file')),
         section('edit', t('edit')),
-        ...(workspace && !context.settingsOpen ? [section('code', t('code'))] : []),
+        ...(workspaceInFront(context) ? [section('code', t('code'))] : []),
         section('view', t('view')),
         // The menu of the view with the focus, named after its kind, so everything a drawing offers sits in one place.
         ...(kind !== null && KIND_MENUS.includes(kind) ? [section('kind', t(`kinds.${kind}`), `kind-${kind}`)] : []),

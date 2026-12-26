@@ -1,6 +1,6 @@
-import { messageOf } from '@adecore/ui';
 import {
     deviceMatches,
+    deviceReferenceOf,
     isCanvasView,
     type DeviceInfo,
     type DeviceReference,
@@ -12,7 +12,7 @@ import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import type { Translate } from '@/i18n/translate';
-import { chosenLaunch, type LaunchView } from '@/launches/model';
+import { chosenLaunch, EMPTY_DOCUMENT, launchViews, type LaunchView } from '@/launches/model';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
 import { shownViewIdsIn } from '@/layout/split';
 import { revealNode } from '@/project/views';
@@ -20,7 +20,7 @@ import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { launchApprovalPromptId } from '@/state/launch-approvals';
 import { defaultProjectStore } from '@/state/project';
-import { useToasts } from '@/state/toasts';
+import { toastFailure, useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
@@ -60,16 +60,9 @@ function linkedTarget(owner?: LaunchOwner): (Target & { link: NonNullable<Return
     return at === null || link === null ? null : { ...at, link };
 }
 
-function failed(title: string, e: unknown): void {
-    useToasts.getState().show({ kind: 'error', title, description: messageOf(e) });
-}
-
-function nameOfLaunch(owner: LaunchOwner, launchId: string): string {
-    return nameOf({ ...owner, key: endpointKey(owner.endpointId, owner.projectId) }, launchId);
-}
-
-function nameOf(at: Target, launchId: string): string {
-    return useLaunches.getState().documents[at.key]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
+/* A launch the machine has not named here yet goes by its id. */
+export function nameOfLaunch({ endpointId, projectId }: LaunchOwner, launchId: string): string {
+    return useLaunches.getState().documents[endpointKey(endpointId, projectId)]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
 }
 
 interface StartOptions {
@@ -100,6 +93,22 @@ export function followStart(
     start: { restart: boolean; replace: boolean; approve: boolean; cards: boolean },
     result: LaunchStartResult
 ): void {
+    if (result.outcome === 'held' && start.cards && result.requestId === undefined) {
+        // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
+        useToasts.getState().show({
+            kind: 'error',
+            title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
+            description: i18next.t('launches:approval.noCardDescription')
+        });
+
+        return;
+    }
+
+    if (target(owner) === null) {
+        // The person went to another project meanwhile, where a yes acts on nothing; a card waits in its own.
+        return;
+    }
+
     const { setAsk } = useLaunches.getState();
 
     if (result.outcome === 'busy' && result.busy !== undefined) {
@@ -113,18 +122,8 @@ export function followStart(
         return;
     }
 
-    if (!start.cards) {
+    if (!start.cards || result.requestId === undefined) {
         setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
-    } else if (result.requestId === undefined) {
-        // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
-        useToasts.getState().show({
-            kind: 'error',
-            title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
-            description: i18next.t('launches:approval.noCardDescription')
-        });
-    } else if (target(owner) === null) {
-        // The person went to another project meanwhile; the card waits in its own.
-        return;
     } else if (promptStackShown()) {
         bringPromptToFront(launchApprovalPromptId(result.requestId));
     } else {
@@ -148,7 +147,7 @@ export async function startLaunch(launchId: string, options: StartOptions = {}):
         const cards = machineAnswers(at.link.connection, 'launch.approve');
         followStart(owner, launchId, { restart, replace: options.replace === true, approve: options.approve === true, cards }, result);
     } catch (e) {
-        failed(i18next.t('launches:startFailed', { name: nameOf(at, launchId) }), e);
+        toastFailure(i18next.t('launches:startFailed', { name: nameOfLaunch(at, launchId) }), e);
     }
 }
 
@@ -165,7 +164,7 @@ export async function stopLaunch(launchId: string, force = false): Promise<void>
     try {
         await at.link.request('launch.stop', { projectId: at.projectId, launchId, force });
     } catch (e) {
-        failed(i18next.t('launches:stopFailed', { name: nameOf(at, launchId) }), e);
+        toastFailure(i18next.t('launches:stopFailed', { name: nameOfLaunch(at, launchId) }), e);
     }
 }
 
@@ -183,32 +182,32 @@ export function stopAllLaunches(): void {
     }
 }
 
-/* A person's choice of the task to run after a worktree chat settles, or of none; choosing one approves it for worktrees. */
-export async function chooseAfterSettle(launchId: string | null): Promise<void> {
+async function chooseWorktreeTask(
+    request: 'launches.afterSettle' | 'launch.beforeStart',
+    failedKey: 'launches:afterSettle.failed' | 'launches:beforeStart.failed',
+    launchId: string | null
+): Promise<void> {
     const at = linkedTarget();
+
     if (at === null) {
         return;
     }
+
     try {
-        await at.link.request('launches.afterSettle', { projectId: at.projectId, launchId });
+        await at.link.request(request, { projectId: at.projectId, launchId });
     } catch (e) {
-        failed(i18next.t('launches:afterSettle.failed'), e);
+        toastFailure(i18next.t(failedKey), e);
     }
 }
 
+/* A person's choice of the task to run after a worktree chat settles, or of none; choosing one approves it for worktrees. */
+export function chooseAfterSettle(launchId: string | null): Promise<void> {
+    return chooseWorktreeTask('launches.afterSettle', 'launches:afterSettle.failed', launchId);
+}
+
 /* The same choice for the task that prepares a new worktree before the first chat in it starts. */
-export async function chooseBeforeStart(launchId: string | null): Promise<void> {
-    const at = linkedTarget();
-
-    if (at === null) {
-        return;
-    }
-
-    try {
-        await at.link.request('launch.beforeStart', { projectId: at.projectId, launchId });
-    } catch (e) {
-        failed(i18next.t('launches:beforeStart.failed'), e);
-    }
+export function chooseBeforeStart(launchId: string | null): Promise<void> {
+    return chooseWorktreeTask('launch.beforeStart', 'launches:beforeStart.failed', launchId);
 }
 
 /* Whether the machine of the project on screen prepares new worktrees, which an older one does not. */
@@ -244,11 +243,9 @@ export function runChosenLaunch(): void {
     if (at === null || launchId === null) {
         return;
     }
-    const document = useLaunches.getState().documents[at.key];
-    const statuses = useLaunches.getState().statuses[at.key] ?? {};
-    const launch = document?.launches.find((candidate) => candidate.id === launchId);
-    const ids = launch?.kind === 'group' ? (launch.launches ?? []) : [launchId];
-    void startLaunch(launchId, { restart: ids.some((id) => statuses[id] !== undefined && statuses[id].state !== 'exited') });
+    const { documents, statuses } = useLaunches.getState();
+    const views = launchViews(documents[at.key] ?? EMPTY_DOCUMENT, statuses[at.key] ?? {});
+    void startLaunch(launchId, { restart: views.get(launchId)?.live === true });
 }
 
 interface LaunchAction {
@@ -323,6 +320,6 @@ export function openLaunchAddress(url: string): void {
 /* The device a launch runs on: the node or view that already shows it, else a new device view. */
 export function showLaunchDevice(device: DeviceInfo): void {
     if (!revealShowing((item) => item.kind === 'device' && item.device !== undefined && deviceMatches(device, item.device))) {
-        void createViewAction('device', { device: { platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime } });
+        void createViewAction('device', { device: deviceReferenceOf(device) });
     }
 }

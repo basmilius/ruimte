@@ -56,7 +56,7 @@ function modelOf(row: ModelRow): Record<string, unknown> {
 }
 
 /* Every catalog in D1 in the shape a machine reads; a kind whose JSON columns do not parse is left out. */
-export async function storedCatalogs(db: D1Database): Promise<Map<string, unknown>> {
+async function storedCatalogs(db: D1Database): Promise<Map<string, unknown>> {
     const stored = new Map<string, unknown>();
     let rows: [CatalogRow[], ProfileRow[], ModelRow[]];
 
@@ -112,11 +112,7 @@ export async function catalogsFor(db: D1Database, route: CatalogRoute): Promise<
             console.warn(`The ${kind} catalog in D1 does not pass the ${route} schema; answering the bundled one`);
         }
 
-        const chosen = readable ? row : BUNDLED_CATALOGS[kind];
-
-        if (chosen !== undefined) {
-            catalogs[kind] = chosen;
-        }
+        catalogs[kind] = readable ? row : BUNDLED_CATALOGS[kind];
     }
 
     return catalogs;

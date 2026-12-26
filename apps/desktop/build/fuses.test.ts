@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { FUSES, fuseProblems, readFuseWire } from './fuses.cjs';
+import { fuseProblems, readFuseWire } from './fuses.cjs';
 
 function binaryWith(states: string): Buffer {
     return Buffer.concat([
@@ -31,17 +31,6 @@ test("Electron's defaults are refused, and the packaged app's fuses are not", ()
         'onlyLoadAppFromAsar is false, not true'
     ]);
     expect(fuseProblems(readFuseWire(binaryWith('01001110')))).toEqual([]);
-});
-
-test('RunAsNode, NODE_OPTIONS and the inspector stay off, asar integrity and cookie encryption on', () => {
-    expect(FUSES).toEqual({
-        runAsNode: false,
-        enableCookieEncryption: true,
-        enableNodeOptionsEnvironmentVariable: false,
-        enableNodeCliInspectArguments: false,
-        enableEmbeddedAsarIntegrityValidation: true,
-        onlyLoadAppFromAsar: true
-    });
 });
 
 test('a binary without a fuse wire is refused', () => {

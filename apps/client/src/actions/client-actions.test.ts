@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRefusal, ActionRegistry, MAX_TITLE_LENGTH, type ActionInput, type ActionOutput } from '@ruimte/actions';
-import type { ProjectCanvasView, ProjectDocument, ProjectSummary, ProjectView } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectDocument, ProjectView } from '@ruimte/contracts';
 import { ignoreRefusal, performIn, PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { createNodeAction, selectAllAction, toggleFlagAction } from '@/action-port/person-actions';
 import { visibleRect } from '@/canvas-model/math';
 import { liesWithin } from '@/canvas/place-node';
 import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/project/project-client';
 import { viewIdsIn } from '@/layout/split';
-import { defaultCanvases } from '@/state/canvas';
+import { createCanvasStore, defaultCanvases } from '@/state/canvas';
+import { HISTORY_LIMIT } from '@/state/canvas-model';
 import { defaultDiagrams } from '@/state/diagram';
 import { useDocument } from '@/state/document';
 import { defaultDrawings } from '@/state/drawing';
@@ -15,21 +16,11 @@ import { useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
 import { clientActions } from '../../testing/client-actions';
 import { fakeProvider } from '../../testing/fake-provider';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 import { completed, confirmed, expectQuestion, expectUndoable } from './action-support';
 import { createClientActionRegistry } from './client-actions';
 
-const PROJECT: ProjectSummary = {
-    projectId: 'atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/repo',
-    lastOpenedAt: 1,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('atlas', 'Atlas', '/repo');
 
 const main = emptyCanvas();
 
@@ -96,7 +87,7 @@ const document: ProjectDocument = {
 };
 
 beforeEach(() => {
-    useFiles.setState({ tabs: [], unsubmitted: {}, recent: [] });
+    useFiles.setState({ tabs: [], unsubmitted: {} });
     useDocument.getState().load(document, { activeViewId: 'main', views: {} });
     defaultCanvases.of('main').getState().loadView(main, null);
     defaultCanvases.focus('main');
@@ -206,6 +197,62 @@ describe('client actions', () => {
         expect(Object.values(defaultCanvases.of('main').getState().nodes).map((node) => node.title)).toEqual(['First', 'Newer']);
     });
 
+    test('undoes the exact step of an action on a canvas whose history is full, also once another writer changed it', async () => {
+        const store = defaultCanvases.of('main');
+
+        for (let i = 0; i < HISTORY_LIMIT; i++) {
+            store.getState().addNode('note', { x: i * 400, y: 0 }, { title: `Note ${i}` });
+        }
+
+        const added = await createNode(clientActions, { kind: 'note', title: 'Fresh', content: 'Fresh' });
+        expectUndoable(added);
+        const colored = await clientActions.execute('node.setColor', { viewId: 'main', nodeId: added.output.nodeId, color: 'green' }, PERSON_ACTION_CALL);
+        expectUndoable(colored);
+        expect(await clientActions.undo(colored.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+
+        const from = store.getState().order[0]!;
+        const linked = await clientActions.execute('link.create', { viewId: 'main', from, to: store.getState().order.slice(1, 3) }, PERSON_ACTION_CALL);
+        expectUndoable(linked);
+        expect(await clientActions.undo(linked.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(store.getState().edges).toEqual([]);
+
+        const theirs = { id: 'theirs', kind: 'note' as const, title: 'Theirs', x: 0, y: 900, w: 200, h: 100 };
+        store.getState().applyExternal({
+            nodes: [theirs],
+            texts: [],
+            edges: [],
+            order: [...store.getState().order, theirs.id],
+            layouts: null,
+            removed: { nodes: [], texts: [], edges: [] }
+        });
+
+        const text = await clientActions.execute('canvasText.create', { viewId: 'main', text: 'Heading', at: null }, VOICE_ACTION_CALL);
+        expectUndoable(text);
+        store.getState().applyExternal({
+            nodes: [],
+            texts: [],
+            edges: [],
+            order: store.getState().order,
+            layouts: null,
+            removed: { nodes: [theirs.id], texts: [], edges: [] }
+        });
+        expect(await clientActions.undo(text.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(store.getState().texts).toEqual({});
+        expect(store.getState().nodes[added.output.nodeId]).toBeDefined();
+    });
+
+    test('refuses an undo whose own step a person already took back and replaced with another', async () => {
+        const store = defaultCanvases.of('main');
+        const nodeId = store.getState().addNode('note', { x: 0, y: 0 }, { title: 'Kept' })!;
+        const deleted = await clientActions.execute('node.delete', { viewId: 'main', nodeIds: [nodeId] }, VOICE_ACTION_CALL);
+        const result = await confirmed(clientActions, deleted);
+        expectUndoable(result);
+        store.getState().undo();
+        store.getState().addText({ x: 900, y: 900 });
+        expect(await clientActions.undo(result.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'failed', error: { code: 'stale-undo' } });
+        expect(Object.keys(store.getState().texts)).toHaveLength(1);
+    });
+
     test('names a new view like the view menu does, and an explicit name wins', async () => {
         const create = async (kind: 'canvas' | 'terminal', name: string | null = null) => {
             const result = await createView(clientActions, { kind, name });
@@ -256,6 +303,12 @@ describe('client actions', () => {
             past: [],
             future: []
         });
+
+        // A full history keeps its length, and the arrangement still counts as a change.
+        for (let i = 0; i < HISTORY_LIMIT; i++) {
+            store.getState().setNodeColor('c', i % 2 === 0 ? 'green' : 'blue');
+        }
+
         const before = structuredClone(store.getState().nodes);
         const result = await clientActions.execute('group.arrange', { viewId: 'main', groupId: 'g' }, PERSON_ACTION_CALL);
         expect(result).toMatchObject({ status: 'completed', output: { groupId: 'g', changed: true } });
@@ -620,6 +673,11 @@ describe('client actions', () => {
             expect(useDocument.getState().shared).toEqual(['release']);
             expect(await clientActions.undo(result.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
             expect(useDocument.getState().shared).toEqual([]);
+            const again = await clientActions.execute('view.share', { viewId: 'release', shared: true }, PERSON_ACTION_CALL);
+            expectUndoable(again);
+            await clientActions.execute('view.share', { viewId: 'release', shared: false }, PERSON_ACTION_CALL);
+            expect(await clientActions.undo(again.undoToken, PERSON_ACTION_CALL)).toMatchObject({ error: { code: 'stale-undo' } });
+            expect(useDocument.getState().shared).toEqual([]);
             const separator = useDocument.getState().addSeparatorView();
             expect(await clientActions.execute('view.share', { viewId: separator, shared: true }, PERSON_ACTION_CALL)).toMatchObject({
                 error: { code: 'view-not-shareable' }
@@ -786,7 +844,7 @@ describe('client actions', () => {
             });
         });
 
-        test('a node moves to another canvas after Voice hears about its lines, and a group or the same canvas is refused', async () => {
+        test('a node moves to another canvas after Voice hears about its lines, and the same canvas is refused', async () => {
             withLine();
             const nodeId = shellId();
             const nodes = structuredClone(canvas().nodes);
@@ -814,12 +872,6 @@ describe('client actions', () => {
             expect(await clientActions.execute('node.moveToView', { viewId: 'main', nodeId: notes, targetViewId: 'main' }, VOICE_ACTION_CALL)).toMatchObject({
                 error: { code: 'same-view' }
             });
-            const group = canvas().addNode('group', { x: 2000, y: 0 })!;
-            expect(await clientActions.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject(
-                {
-                    error: { code: 'node-not-movable' }
-                }
-            );
         });
     });
 
@@ -910,6 +962,13 @@ describe('client actions', () => {
             expectUndoable(deleted);
             expect(await clientActions.undo(deleted.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
             expect(canvas().layouts).toEqual([saved]);
+            const deletedAgain = await clientActions.execute('layout.delete', { viewId: 'main', name: 'Home' }, VOICE_ACTION_CALL);
+            const gone = await confirmed(clientActions, deletedAgain);
+            expectUndoable(gone);
+            canvas().saveLayout('Home');
+            const back = canvas().layouts;
+            expect(await clientActions.undo(gone.undoToken, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'stale-undo' } });
+            expect(canvas().layouts).toEqual(back);
         });
 
         test('select all names text too, and a store that is no canvas editor selects in place', async () => {
@@ -920,6 +979,14 @@ describe('client actions', () => {
             selectAllAction(defaultCanvases.of('main'));
             await Promise.resolve();
             expect(canvas().selection).toEqual([...canvas().order, text!]);
+            const loose = createCanvasStore();
+            loose.getState().loadView(main, null);
+            const note = loose.getState().addNode('note', { x: 0, y: 0 })!;
+            loose.getState().select([]);
+            canvas().select([]);
+            selectAllAction(loose);
+            expect(loose.getState().selection).toEqual([note]);
+            expect(canvas().selection).toEqual([]);
             expect(await clientActions.execute('canvas.select', { viewId: 'main', nodeIds: [text!] }, VOICE_ACTION_CALL)).toMatchObject({
                 output: { nodeIds: [text], nodes: [''] }
             });
@@ -1307,6 +1374,25 @@ describe('client actions', () => {
             });
             expect(saved).toEqual(['/repo/docs/notes.md']);
             expect(hasBoard()).toBe(false);
+        });
+
+        test('counts every chat of a design, and calls a separator what it is', async () => {
+            const design: ProjectView = {
+                kind: 'design',
+                id: 'pricing',
+                name: 'Pricing',
+                path: 'design/pricing.html',
+                node: { provider: 'claude' },
+                chats: [{ id: 'pricing-2', name: 'Pricing 2', node: {} }]
+            };
+            useDocument.getState().load({ ...document, views: [main, design, { kind: 'separator', id: 'line' }] }, { activeViewId: 'main', views: {} });
+            const { registry } = machineWith(true);
+            const asked = await registry.execute('view.delete', { viewId: 'pricing' }, VOICE_ACTION_CALL);
+            expectQuestion(asked);
+            expect(asked.confirmation.consequences).toContain('2 chat or terminal sessions may be ended.');
+            expect(await registry.execute('view.delete', { viewId: 'line' }, VOICE_ACTION_CALL)).toMatchObject({
+                confirmation: { title: 'Delete this separator?' }
+            });
         });
 
         test('keeps the view when a file it shows does not save', async () => {

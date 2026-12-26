@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { GROUP_PADDING } from '@ruimte/contracts';
+import { dragNodes } from '../../testing/canvas-store';
 import { carriedByGroups, createCanvasStore, patchSnapshot, type CanvasNode } from './canvas';
 import { droppedIntoGroups, hiddenIn, snapshotOf } from './canvas-model';
 
@@ -16,12 +17,6 @@ function storeWith(...nodes: CanvasNode[]) {
     const byId = Object.fromEntries(nodes.map((entry) => [entry.id, entry]));
     store.setState({ viewId: 'main', nodes: byId, texts: {}, lines: {}, order: nodes.map((entry) => entry.id), hidden: hiddenIn(byId), edges: [] });
     return store;
-}
-
-function drag(store: ReturnType<typeof createCanvasStore>, ids: string[], dx: number, dy: number): void {
-    store.getState().select(ids);
-    store.getState().moveSelected(dx, dy, true);
-    store.getState().settleMove();
 }
 
 describe('what a drop does to the groups', () => {
@@ -50,11 +45,11 @@ describe('what a drop does to the groups', () => {
     test('a node dragged into a group joins it, and dragged out again leaves it', () => {
         const store = storeWith(group('frame', 0, 0, 800, 600), node('inside', 40, 80), node('free', 2000, 0));
 
-        drag(store, ['free'], -1800, 200);
+        dragNodes(store, ['free'], -1800, 200);
 
         expect(store.getState().nodes.frame!.memberIds).toEqual(['inside', 'free']);
 
-        drag(store, ['inside'], 3000, 0);
+        dragNodes(store, ['inside'], 3000, 0);
 
         expect(store.getState().nodes.frame!.memberIds).toEqual(['free']);
     });
@@ -62,7 +57,7 @@ describe('what a drop does to the groups', () => {
     test('of nested groups a node joins the smallest one under its center, and leaves the one it was in', () => {
         const store = storeWith(group('outer', 0, 0, 1600, 1200), group('inner', 800, 400, 600, 600), node('moving', 100, 100));
 
-        drag(store, ['moving'], 900, 400);
+        dragNodes(store, ['moving'], 900, 400);
 
         expect(store.getState().nodes.inner!.memberIds).toEqual(['moving']);
         expect(store.getState().nodes.outer!.memberIds).toEqual(['inner']);
@@ -71,7 +66,7 @@ describe('what a drop does to the groups', () => {
     test('moving a node within its own group keeps it there', () => {
         const store = storeWith(group('frame', 0, 0, 800, 600, { memberIds: ['inside'] }), node('inside', 40, 80));
 
-        drag(store, ['inside'], 200, 200);
+        dragNodes(store, ['inside'], 200, 200);
 
         expect(store.getState().nodes.frame!.memberIds).toEqual(['inside']);
     });
@@ -79,13 +74,13 @@ describe('what a drop does to the groups', () => {
     test('two overlapping groups drag apart: only the larger holds the other, and once out it carries it no more', () => {
         const store = storeWith(group('outer', 0, 0, 1000, 1000), group('inner', 400, 400, 900, 900), node('member', 1000, 1000));
 
-        drag(store, ['inner'], 3000, 0);
+        dragNodes(store, ['inner'], 3000, 0);
 
         expect(store.getState().nodes.outer!.x).toBe(0);
         expect(store.getState().nodes.member!.x).toBe(4000);
         expect(store.getState().nodes.outer!.memberIds).toEqual([]);
 
-        drag(store, ['outer'], 0, 2000);
+        dragNodes(store, ['outer'], 0, 2000);
 
         expect(store.getState().nodes.inner!.y).toBe(400);
     });
@@ -96,7 +91,7 @@ describe('what a drop does to the groups', () => {
             group('small', 400, 400, 300, 300, { memberIds: [], membersListed: true })
         );
 
-        drag(store, ['big'], 40, 40);
+        dragNodes(store, ['big'], 40, 40);
 
         expect(store.getState().nodes.small!.memberIds).toEqual([]);
         expect(store.getState().nodes.big!.memberIds).toEqual(['small']);

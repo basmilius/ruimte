@@ -42,7 +42,7 @@ export function useRoutineAccountRule(endpointId: string, projectId: string): Pr
     return isOpen ? own : (listed ?? null);
 }
 
-export type AccountTrouble = 'gone' | 'off' | 'offInProject';
+type AccountTrouble = 'gone' | 'off' | 'offInProject';
 
 /* Why every run on this account would fail; null while it can run, names no account, or the machine did not answer yet. */
 export function useAccountTrouble(provider: AgentKind, account: string | undefined, rule: ProjectAccounts | null): AccountTrouble | null {

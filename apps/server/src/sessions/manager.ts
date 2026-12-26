@@ -18,7 +18,6 @@ import {
     DEFAULT_RUNTIME_MODE,
     freshCommand,
     launchedMode,
-    quote,
     resumeCommand,
     resumeOrFreshCommand,
     terminalCommand,
@@ -26,6 +25,7 @@ import {
 } from '../providers/launch.ts';
 import { defaultShell, defaultShellArgs, gitBash, shellName, type PtyAdapter } from '../pty/pty.ts';
 import { TERMINAL_TOKEN_VARIABLE, ruimteCliMcp } from '../ruimte-mcp.ts';
+import { shellQuoteAlways } from '../shell-quote.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { Session } from './session.ts';
@@ -73,7 +73,7 @@ function sizeOf(session: Session): { cols: number; rows: number } {
  * prompt and never `*`: the value is a list of prefixes, split on `;`, so only the first piece goes in.
  */
 function keepingFromPathConversion(prompt: string): string {
-    return `MSYS2_ARG_CONV_EXCL=${quote((prompt.split(/[;\n]/)[0] ?? prompt).slice(0, 64))}`;
+    return `MSYS2_ARG_CONV_EXCL=${shellQuoteAlways((prompt.split(/[;\n]/)[0] ?? prompt).slice(0, 64))}`;
 }
 
 /* Whether two agent records say the same thing; `updatedAt` moves on every hook and says nothing by itself. */
@@ -140,8 +140,6 @@ export interface SessionManagerOptions {
     claudeTitles?: { forTranscript(path: string): Promise<string | null> };
     // Where the Codex TUI's own name for a thread is read, by the thread id its hooks carry, in the index of the home it runs under.
     codexTitles?: { forThread(threadId: string, index?: string): Promise<string | null> };
-    // Lets a test shorten the wait before a session without a name looks again.
-    titleRetryMs?: number;
     // Which commands a person on this machine let a shell type; a test about something else passes `OPEN_BOUNDS` (`open-bounds-test-helpers.ts`).
     commands: CommandGate;
     // The widest mode the agent of this node may start in, whatever the node says; null for no limit.
@@ -209,7 +207,6 @@ export class SessionManager {
     private readonly now: () => number;
     private readonly claudeTitles: SessionManagerOptions['claudeTitles'] | null;
     private readonly codexTitles: SessionManagerOptions['codexTitles'] | null;
-    private readonly titleRetryMs: number;
     private readonly titleRetries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; count: number }>();
     // When each session last looked for its name, so the tool hooks of a busy turn do not all read.
     private readonly titleReadAt = new Map<string, number>();
@@ -257,7 +254,6 @@ export class SessionManager {
         this.now = options.now ?? Date.now;
         this.claudeTitles = options.claudeTitles ?? null;
         this.codexTitles = options.codexTitles ?? null;
-        this.titleRetryMs = options.titleRetryMs ?? TITLE_RETRY_MS;
         this.commands = options.commands;
         this.modeCeiling = options.modeCeiling;
         this.personMode = options.personMode ?? (() => null);
@@ -396,6 +392,10 @@ export class SessionManager {
         if (this.platform !== 'win32' || !types) {
             return options.shell ?? this.personShell();
         }
+        return this.requireGitBash();
+    }
+
+    private requireGitBash(): string {
         const bash = this.findGitBash();
         if (bash === null) {
             throw new SessionError('git-bash-missing', 'Git for Windows is required to start this. Install it from https://gitforwindows.org and try again.');
@@ -403,15 +403,15 @@ export class SessionManager {
         return bash;
     }
 
+    private offersTerminal(kind: AgentKind): boolean {
+        return this.providers.kinds().includes(kind) && this.providers.get(kind).capabilities.terminal;
+    }
+
     /*
      * The launch a node asked for, with the account it runs under settled. One that names none keeps the
      * account its CLI ran under here before, so a resume finds its transcript; only a first start takes
      * the person's pick for new agents of this CLI, and else the CLI's default account.
      */
-    private offersTerminal(kind: AgentKind): boolean {
-        return this.providers.kinds().includes(kind) && this.providers.get(kind).capabilities.terminal;
-    }
-
     private startingLaunch(sessionId: string, requested: AgentLaunch | undefined, ranBefore: boolean, ranUnder: string | undefined): AgentLaunch | undefined {
         const launch = this.withinCeiling(sessionId, requested);
         if (launch === undefined) {
@@ -498,7 +498,7 @@ export class SessionManager {
         }
         const shell = this.personShell();
         // In a group of its own line, so a closing `&` or comment stays the line's, and bash reads it whole before a program can read the rest from the tty.
-        return `{ ${line}\n}; exec ${[shell, ...defaultShellArgs(shell)].map(quote).join(' ')}`;
+        return `{ ${line}\n}; exec ${[shell, ...defaultShellArgs(shell)].map(shellQuoteAlways).join(' ')}`;
     }
 
     /*
@@ -514,10 +514,7 @@ export class SessionManager {
             session.handedBack = this.handsBack();
             return this.handingBack(line);
         }
-        const bash = this.findGitBash();
-        if (bash === null) {
-            throw new SessionError('git-bash-missing', 'Git for Windows is required to start this. Install it from https://gitforwindows.org and try again.');
-        }
+        const bash = this.requireGitBash();
         const script = join(tmpdir(), `ruimte-resume-${session.id}.sh`);
         await writeFile(script, line, { mode: 0o600 });
         const shell = native ? session.shell : this.personShell();
@@ -653,6 +650,19 @@ export class SessionManager {
         return { screen, cols: session.cols, rows: session.rows, exited: session.exited };
     }
 
+    /* Hands an attached client the screen anew; false when it is not attached and so follows no output. */
+    screenFor(clientId: string, sessionId: string, deliver: (screen: string) => void): boolean {
+        const session = this.sessions.get(sessionId);
+
+        if (!session?.isAttached(clientId)) {
+            return false;
+        }
+
+        session.snapshotFor(clientId, deliver);
+
+        return true;
+    }
+
     detach(sessionId: string, clientId: string): void {
         const session = this.require(sessionId);
         if (!session.isAttached(clientId)) {
@@ -697,15 +707,11 @@ export class SessionManager {
         session.write(data);
     }
 
-    /* A client's own fit is a claim beside the others; without a client the grid is set outright. */
-    resize(sessionId: string, cols: number, rows: number, clientId?: string): void {
+    /* A client's own fit is a claim beside the others. */
+    resize(sessionId: string, cols: number, rows: number, clientId: string): void {
         const session = this.require(sessionId);
         const before = sizeOf(session);
-        if (clientId === undefined) {
-            session.resize(cols, rows);
-        } else {
-            session.claim(clientId, cols, rows);
-        }
+        session.claim(clientId, cols, rows);
         this.sized(session, before);
     }
 
@@ -959,6 +965,10 @@ export class SessionManager {
         }
         session.agent = agent;
         this.broadcast({ event: 'session.status', payload: { sessionId: session.id, agent } });
+        // Its CLI still reports until the shell ends, and the record of a deleted node stays gone.
+        if (this.deleted.has(session)) {
+            return;
+        }
         try {
             if (agent) {
                 await this.agents?.write(session.id, agent, session.launch?.kind === agent.kind ? session.launch.account : undefined);
@@ -1051,7 +1061,7 @@ export class SessionManager {
             if (this.sessions.get(session.id) === session && agent !== null && agent.live && agent.suggestedTitle === undefined) {
                 this.refreshTitle(session, agent, true);
             }
-        }, this.titleRetryMs);
+        }, TITLE_RETRY_MS);
         pending.timer.unref?.();
     }
 

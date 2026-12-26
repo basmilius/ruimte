@@ -8,8 +8,8 @@ type Requester = Pick<Transport, 'request'>;
 
 interface PeerRenewalHost {
     selfId(): string;
-    /* The machine worked in, null while the window has no connection to it. */
-    transportOf(machineId: string): Requester | null;
+    /* The machine worked in. */
+    transportOf(machineId: string): Requester;
     /* Links this machine to that one anew; rejects when the account cannot vouch for it. */
     link(machineId: string): Promise<void>;
     now?(): number;
@@ -41,13 +41,9 @@ export class PeerRenewal {
             this.checked.add(machineId);
             return;
         }
-        const transport = this.host.transportOf(machineId);
-        if (transport === null) {
-            return;
-        }
         this.checked.add(machineId);
         try {
-            const { links } = await transport.request('peer.list', {});
+            const { links } = await this.host.transportOf(machineId).request('peer.list', {});
             const mine = links.filter((link) => link.machineId === this.host.selfId());
             // A machine that links no project for this one has nothing to renew.
             if (mine.length === 0) {

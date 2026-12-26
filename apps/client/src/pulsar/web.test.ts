@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { LoginStartQuerySchema } from '@ruimte/pulsar';
+import type { KeyValueStorage } from '@/state/stored-json';
 import { memoryStorage } from '../../testing/memory-storage';
-import { PENDING_LOGIN_LIFETIME_MS, beginWebLogin, completeWebLogin, webRedirectUriFor, type LoginStorage } from './web';
+import { PENDING_LOGIN_LIFETIME_MS, beginWebLogin, completeWebLogin, webRedirectUriFor } from './web';
 
 const REDIRECT = 'https://station.ruimte.app/pulsar/callback';
 
-async function leave(storage: LoginStorage, now = 1_000, confirm?: boolean) {
-    const start = new URL(await beginWebLogin(storage, { addressBookUrl: 'https://pulsar.ruimte.app', redirectUri: REDIRECT, confirm, now }));
+async function leave(storage: KeyValueStorage, now = 1_000, confirm?: boolean) {
+    const start = new URL(
+        await beginWebLogin(storage, { addressBookUrl: 'https://pulsar.ruimte.app', redirectUri: REDIRECT, provider: 'github', confirm, now })
+    );
     return LoginStartQuerySchema.parse(Object.fromEntries(start.searchParams));
 }
 
@@ -74,7 +77,10 @@ describe('signing in on the web', () => {
         expect(start.pathname).toBe('/auth/apple/start');
         const query = LoginStartQuerySchema.parse(Object.fromEntries(start.searchParams));
         expect(query.link).toBe('t'.repeat(43));
-        expect(completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000).link).toBe(true);
+        expect(completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000)).toMatchObject({
+            link: true,
+            provider: 'apple'
+        });
 
         const plain = await leave(storage);
         expect(completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: plain.state }), 2_000).link).toBe(false);

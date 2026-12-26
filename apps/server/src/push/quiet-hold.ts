@@ -1,5 +1,5 @@
 import type { Clock } from '@adecore/agents/coordination';
-import { quietState, type PushNotifyKind, type QuietHours } from '@ruimte/contracts';
+import { quietState, type QuietHours } from '@ruimte/contracts';
 import type { PushAlertContent } from '@ruimte/pulsar';
 import { wakefulClock } from '../timers.ts';
 
@@ -7,7 +7,6 @@ import { wakefulClock } from '../timers.ts';
 export interface WithheldAlert {
     content: PushAlertContent;
     issuedAt: number;
-    preference: PushNotifyKind;
     ledger: boolean;
 
     /* A wait's alert, whose body says what the node asks when it goes out rather than when it was raised. */
@@ -97,7 +96,7 @@ export class QuietHold {
         this.arm();
     }
 
-    stop(): void {
+    private stop(): void {
         if (this.timer !== null) {
             this.clock.clearTimeout(this.timer);
             this.timer = null;

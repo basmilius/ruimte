@@ -1,6 +1,7 @@
 import { dirname } from 'node:path';
 import { sha256, type FileDigest } from '../disk/hash.ts';
 import { type ArtifactFs } from './artifact-fs.ts';
+import { ArtifactStore } from './artifact-store.ts';
 
 function coded(code: string): Error {
     return Object.assign(new Error(code), { code });
@@ -104,12 +105,6 @@ export class MemoryArtifactFs implements ArtifactFs {
         return { size: bytes.byteLength, sha256: sha256(bytes) };
     }
 
-    async readHead(path: string, length: number): Promise<Uint8Array> {
-        path = slashed(path);
-        this.check('readHead', path);
-        return (this.files.get(path) ?? new Uint8Array()).slice(0, length);
-    }
-
     async readRange(path: string, offset: number, length: number): Promise<Uint8Array> {
         path = slashed(path);
         this.check('readRange', path);
@@ -201,4 +196,25 @@ export class MemoryArtifactFs implements ArtifactFs {
 
 export function diskFull(): Error {
     return coded('ENOSPC');
+}
+
+interface MemoryStoreOptions {
+    fs?: MemoryArtifactFs;
+    now?: number;
+    /* What every id starts with, for a test with two stores. */
+    prefix?: string;
+}
+
+/* A loaded store on a disk in memory, with ids that count up in the shape the store takes back from disk. */
+export async function memoryArtifactStore({ fs = new MemoryArtifactFs(), now = 1_000, prefix = 'id' }: MemoryStoreOptions = {}): Promise<ArtifactStore> {
+    let next = 0;
+    const store = new ArtifactStore({ root: '/home/artifacts', fs, now: () => now, newId: () => `${prefix}${String(++next).padStart(8, '0')}` });
+    await store.load();
+
+    return store;
+}
+
+/* The folders and files still below the staging folder of a store on this disk. */
+export function stagingLeft(fs: MemoryArtifactFs): string[] {
+    return [...fs.folders, ...fs.files.keys()].filter((path) => path.includes('/.staging/'));
 }

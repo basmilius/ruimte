@@ -1,6 +1,5 @@
 import { checkCwd } from '../agent-calls/project-paths.ts';
-import { errorText } from '../error-text.ts';
-import { pathInRepo } from '../git/run.ts';
+import { GitError, pathInRepo } from '../git/run.ts';
 import { AfterSettleLaunches } from '../launches/after-settle.ts';
 import type { LaunchHost } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
@@ -15,6 +14,7 @@ import { SecretStore } from '../secrets/secret-store.ts';
 import type { AgentWorkBundle } from './agent-work.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { DaemonBundles } from './bundles.ts';
+import { cardPorts } from './card-ports.ts';
 import type { Later } from './later.ts';
 
 /* A project's launches and the secrets they start with. */
@@ -59,9 +59,7 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
             start: (projectId, launchId, options) => runner.start(projectId, launchId, options),
             restart: (projectId, launchId, options) => runner.restart(projectId, launchId, options)
         },
-        chats: { hold: (chatId, key) => void chats.holdForPerson(chatId, key), release: (chatId, key) => chats.releaseHold(chatId, key) },
-        answered: (chatId, wake) =>
-            void agents.outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
+        ...cardPorts(() => agents)
     });
     // An approval given anywhere (a person's save, an external client, an agent in Full access) takes its card down.
     store.subscribe('launch-approval-cards', (event) => {
@@ -84,7 +82,13 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
             .git()
             .worktrees.list(folder)
             .then((list) => list.filter((worktree) => worktree.missing !== true))
-            .catch(() => []);
+            .catch((e: unknown) => {
+                if (e instanceof GitError && e.code === 'not-a-repo') {
+                    return [];
+                }
+
+                throw e;
+            });
     const afterSettle = new AfterSettleLaunches({
         store: work.afterSettleStore,
         chats,

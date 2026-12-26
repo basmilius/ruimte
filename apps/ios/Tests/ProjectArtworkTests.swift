@@ -27,7 +27,7 @@ final class ProjectArtworkTests: XCTestCase {
     func testViewImageRequestNamesTheViewTheThemeAndTheDigestItShows() throws {
         let light = String(repeating: "a", count: 64)
         let dark = String(repeating: "b", count: 64)
-        let plain = ViewImage(light: .init(digest: light, ext: "png"))
+        let plain = ViewImage(light: .init(digest: light, ext: "png"), dark: nil)
         let both = ViewImage(light: .init(digest: light, ext: "png"), dark: .init(digest: dark, ext: "svg"))
         let shown = try viewRequest(plain)
         XCTAssertEqual(
@@ -51,7 +51,7 @@ final class ProjectArtworkTests: XCTestCase {
         XCTAssertNotEqual(shown, try viewRequest(plain, view: "other"))
         XCTAssertNotEqual(shown, try viewRequest(plain, project: "other"))
         XCTAssertNotEqual(shown, try viewRequest(plain, machine: "other"))
-        XCTAssertNotEqual(shown, try viewRequest(ViewImage(light: .init(digest: dark, ext: "png"))))
+        XCTAssertNotEqual(shown, try viewRequest(ViewImage(light: .init(digest: dark, ext: "png"), dark: nil)))
         XCTAssertNil(
             ProjectArtworkRequest(
                 machineID: "machine", publicKey: "key", projectID: "project", viewID: "", image: plain, dark: false))
@@ -59,20 +59,10 @@ final class ProjectArtworkTests: XCTestCase {
     }
 
     @MainActor func testViewImageLoadsThroughTheSameBoundedLoaderApartFromTheProjectLogo() async throws {
-        let data = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
-            UIColor.blue.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
-        }
-        let client = ScriptedMachine([
-            .bytesRead: { _ in
-                .object([
-                    "mime": .string("image/png"), "size": .number(Double(data.count)), "version": .string("v1"),
-                    "offset": .number(0), "data": .string(data.base64EncodedString()),
-                ])
-            }
-        ])
+        let client = machine(serving: .blue, size: CGSize(width: 64, height: 64))
         let loader = ProjectArtworkLoader()
-        let view = try viewRequest(ViewImage(light: .init(digest: String(repeating: "c", count: 64), ext: "png")))
+        let digest = String(repeating: "c", count: 64)
+        let view = try viewRequest(ViewImage(light: .init(digest: digest, ext: "png"), dark: nil))
         _ = try await loader.load(view, client: client)
         XCTAssertNotNil(loader.cached(view))
         XCTAssertNil(loader.cached(try request()))
@@ -80,18 +70,7 @@ final class ProjectArtworkTests: XCTestCase {
     }
 
     @MainActor func testRasterLoadingUsesBoundedMachineResourceAndCachesImage() async throws {
-        let data = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 256)).pngData { context in
-            UIColor.red.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 512, height: 256))
-        }
-        let client = ScriptedMachine([
-            .bytesRead: { _ in
-                .object([
-                    "mime": .string("image/png"), "size": .number(Double(data.count)), "version": .string("v1"),
-                    "offset": .number(0), "data": .string(data.base64EncodedString()),
-                ])
-            }
-        ])
+        let client = machine(serving: .red, size: CGSize(width: 512, height: 256))
         let loader = ProjectArtworkLoader()
         let descriptor = try request()
         let first = try await loader.load(descriptor, client: client)
@@ -157,6 +136,21 @@ final class ProjectArtworkTests: XCTestCase {
         XCTAssertEqual(white.size, CGSize(width: 32, height: 32))
     }
 
+    @MainActor private func machine(serving color: UIColor, size: CGSize) -> ScriptedMachine {
+        let data = UIGraphicsImageRenderer(size: size).pngData { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        return ScriptedMachine([
+            .bytesRead: { _ in
+                .object([
+                    "mime": .string("image/png"), "size": .number(Double(data.count)), "version": .string("v1"),
+                    "offset": .number(0), "data": .string(data.base64EncodedString()),
+                ])
+            }
+        ])
+    }
+
     private func square(_ color: UIColor) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -191,16 +185,7 @@ final class ProjectArtworkTests: XCTestCase {
     }
 
     private func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        try bytes.withUnsafeMutableBytes { storage in
-            let context = try XCTUnwrap(
-                CGContext(
-                    data: storage.baseAddress, width: image.width, height: image.height,
-                    bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        }
         let offset = (y * image.width + x) * 4
-        return Array(bytes[offset..<offset + 4])
+        return Array(try image.rgba()[offset..<offset + 4])
     }
 }

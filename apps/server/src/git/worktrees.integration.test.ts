@@ -211,6 +211,22 @@ describe('Worktrees', () => {
         expect(await worktrees.agentWorktrees(root)).toBeNull();
     });
 
+    test('two worktrees claimed at once each keep their node', async () => {
+        const first = await worktrees.add(repo, 'first', { madeBy: 'verb' });
+        const second = await worktrees.add(repo, 'second', { madeBy: 'verb' });
+
+        await Promise.all([
+            worktrees.registerOf(repo).update((records) => {
+                records.set(first.worktree.path, { ...records.get(first.worktree.path)!, nodeId: 'chat-a' });
+            }),
+            worktrees.registerOf(repo).update((records) => {
+                records.set(second.worktree.path, { ...records.get(second.worktree.path)!, nodeId: 'chat-b' });
+            })
+        ]);
+
+        expect((await worktrees.list(repo)).map((entry) => entry.nodeId).sort()).toEqual(['chat-a', 'chat-b']);
+    });
+
     test('a branch cut without a base from a checkout of work another machine sent is untrusted, and one cut from the project is not', async () => {
         const recorded = new Map<string, string>();
         const guarded = new Worktrees(

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { link, mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, extname, join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { entryExists } from '@adecore/utils/fs';
 import { bestEffort } from '../best-effort.ts';
+import { renameNoReplace } from '../disk/no-replace-rename.ts';
 import { RECYCLE_BIN_SOURCE, RecycleBinExit, recycleBinCommand } from './recycle-bin.ts';
 
 type TrashErrorCode = 'trash-unsupported' | 'trash-failed';
@@ -24,15 +25,11 @@ async function freeName(name: string, taken: (candidate: string) => Promise<bool
 }
 
 /* A rename cannot cross a volume, and a copy-then-delete is not a trash a person can put back from. */
-async function move(from: string, to: string): Promise<void> {
-    try {
-        await rename(from, to);
-    } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'EXDEV') {
-            throw new TrashError('trash-failed', 'The trash is on another volume than this file');
-        }
-        throw new TrashError('trash-failed', e instanceof Error ? e.message : 'The file could not be moved to the trash');
+function failure(e: unknown): TrashError {
+    if ((e as NodeJS.ErrnoException).code === 'EXDEV') {
+        return new TrashError('trash-failed', 'The trash is on another volume than this file');
     }
+    return new TrashError('trash-failed', e instanceof Error ? e.message : 'The file could not be moved to the trash');
 }
 
 function localIso(at: Date): string {
@@ -134,26 +131,58 @@ async function trashLinux(path: string, original: string, home: string, env: Nod
     await Promise.all([mkdir(files, { recursive: true, mode: 0o700 }), mkdir(info, { recursive: true, mode: 0o700 })]);
     const recorded = original.split('/').map(encodeURIComponent).join('/');
     const text = `[Trash Info]\nPath=${recorded}\nDeletionDate=${localIso(new Date())}\n`;
-    // The info file claims the name: `link` fails when another trashing took it first.
+    // The info file claims the name: `wx` fails when another trashing took it first.
     const name = await freeName(basename(path), async (candidate) => {
-        const claim = join(info, `${candidate}.trashinfo`);
-        const draft = `${claim}.${process.pid}`;
-        await writeFile(draft, text, { mode: 0o600 });
-        try {
-            await link(draft, claim);
-            return false;
-        } catch {
+        // A file without its info file is still one the rename would replace.
+        if (await entryExists(join(files, candidate))) {
             return true;
-        } finally {
-            await bestEffort('unlink', unlink(draft));
+        }
+        const claim = join(info, `${candidate}.trashinfo`);
+        try {
+            await writeFile(claim, text, { flag: 'wx', mode: 0o600 });
+            return false;
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+                return true;
+            }
+            // A full disk may have left part of it.
+            await bestEffort('unlink', unlink(claim));
+            throw failure(e);
         }
     });
     try {
-        await move(path, join(files, name));
+        await rename(path, join(files, name));
     } catch (e) {
         await bestEffort('unlink', unlink(join(info, `${name}.trashinfo`)));
-        throw e;
+        throw failure(e);
     }
+}
+
+/* The move itself claims the name, so of two trashings at once neither replaces what the other just put there. */
+async function trashDarwin(path: string, home: string): Promise<void> {
+    const folder = join(home, '.Trash');
+    await mkdir(folder, { recursive: true });
+    await freeName(basename(path), async (candidate) => {
+        const target = join(folder, candidate);
+        if (await entryExists(target)) {
+            return true;
+        }
+        try {
+            await renameNoReplace(path, target).catch(async (e: unknown) => {
+                // A home on a network volume may not know a rename that refuses a taken name.
+                if ((e as NodeJS.ErrnoException).code !== 'ENOTSUP') {
+                    throw e;
+                }
+                await rename(path, target);
+            });
+            return false;
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+                return true;
+            }
+            throw failure(e);
+        }
+    });
 }
 
 /*
@@ -173,12 +202,9 @@ export async function trashPath(
     spawn: SpawnTrash = spawnTrash
 ): Promise<void> {
     switch (platform) {
-        case 'darwin': {
-            const folder = join(home, '.Trash');
-            await mkdir(folder, { recursive: true });
-            await move(path, join(folder, await freeName(basename(path), (candidate) => entryExists(join(folder, candidate)))));
+        case 'darwin':
+            await trashDarwin(path, home);
             return;
-        }
         case 'linux':
             await trashLinux(path, original, home, env);
             return;

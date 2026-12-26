@@ -116,17 +116,28 @@ export function orNull<T>(what: string, request: PromiseLike<T> | undefined): Pr
 
 /*
  * Runs `read` now if the link is open and again on every open after, since what changed while it was
- * closed was told to nobody. `onStatus` runs first on every change of status.
+ * closed was told to nobody. An open link tells its status again when only its path moved. That is no
+ * change, and a read under way still gets its answer. `onStatus` runs first on every change of status.
  */
 export function readOnEveryOpen(transport: Transport, read: () => void, onStatus?: () => void): () => void {
+    let open = transport.status === 'open';
+
     const off = transport.subscribeStatus((status) => {
+        if (open && status === 'open') {
+            return;
+        }
+
         onStatus?.();
-        if (status === 'open') {
+        open = status === 'open';
+
+        if (open) {
             read();
         }
     });
-    if (transport.status === 'open') {
+
+    if (open) {
         read();
     }
+
     return off;
 }

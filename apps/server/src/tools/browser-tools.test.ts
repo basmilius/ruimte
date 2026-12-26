@@ -121,7 +121,7 @@ describe('browser', () => {
             `note\t${far} stands on board and you on main, and a line only runs between two nodes of one canvas`,
             'see\tnode_new browser url https://example.com/far\topens a page of your own on your canvas, with the line to it drawn'
         ]);
-        expect(across.some((line) => line.includes(`link new to ${far}`))).toBe(false);
+        expect(across.some((line) => line.includes(`link_new to ${far}`))).toBe(false);
 
         const alone = (await fx.invoke('browser_state', { id: far }, 'chat')).lines;
         expect(alone).toEqual([
@@ -139,6 +139,7 @@ describe('browser', () => {
             `refused\tnot-on-view\t${far} stands on board, not on main`,
             `see\tbrowser_state ${far} view board\tnames the canvas it stands on`
         ]);
+        expect((await fx.invoke('browser_state', { id: far }, 'chat')).lines[0]).toStartWith('refused\tview-required\t');
         // A node on a canvas keeps to its lines, and view does not stand in for one.
         expect((await fx.invoke('browser_state', { id: far, view: 'board' })).lines[0]).toStartWith('refused\tnot-a-chat-view\t');
         expect(fx.driven).toEqual([{ browserId: far, action: { kind: 'go', url: 'https://example.com/two' } }]);

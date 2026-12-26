@@ -28,6 +28,7 @@ import { hidUsageOf } from '@/devices/hid-usages';
 import { videoFrameDecoder } from '@/devices/video-decoder';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpoints } from '@/state/endpoints';
+import { toastFailure } from '@/state/toasts';
 import { FramePainter } from '@/transport/live-stream';
 import { followLiveStream } from '@/transport/live-stream-fetch';
 import { deviceClientFor } from '@/workspace/connections';
@@ -70,6 +71,8 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
         timer: null as number | null
     });
     const pinch = useRef({ active: false, spread: 0.12, center: { x: 0.5, y: 0.5 }, timer: null as number | null });
+    /* The last touch sent while fingers are on the device, null once they lifted. */
+    const touch = useRef<Extract<DeviceInput, { kind: 'pointer' | 'multiPointer' }> | null>(null);
     /* The keys a person holds down on the device, let go when the screen loses the focus so none stays stuck. */
     const heldKeys = useRef(new Set<number>());
     const [streamId, setStreamId] = useState<string | null>(null);
@@ -102,6 +105,7 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
             return;
         }
         let mounted = true;
+        const keys = heldKeys.current;
         const stopStream = client.onStream(target, (id) => {
             if (mounted) {
                 setStreamId(id);
@@ -115,6 +119,15 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
         return () => {
             mounted = false;
             stopStream();
+            // Before the detach, since the machine takes no input from a client that let go of the device.
+            if (touch.current !== null) {
+                client.input(target, { ...touch.current, phase: 'up' });
+                touch.current = null;
+            }
+            for (const usage of keys) {
+                client.input(target, { kind: 'key', phase: 'up', usage });
+            }
+            keys.clear();
             void client.detach(target);
         };
     }, [direct, endpointId, target]);
@@ -154,14 +167,11 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
             if (trackpad.current.timer !== null) {
                 window.clearTimeout(trackpad.current.timer);
             }
-            if (trackpad.current.active) {
-                deviceClientFor(endpointId)?.input(target, { kind: 'pointer', phase: 'up', ...trackpad.current.point });
-            }
             if (pinch.current.timer !== null) {
                 window.clearTimeout(pinch.current.timer);
             }
         },
-        [endpointId, framePainter, target]
+        [framePainter]
     );
 
     const position = (event: { clientX: number; clientY: number }): { x: number; y: number } => {
@@ -169,9 +179,13 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
         return positionInContainedFrame(event, element.getBoundingClientRect(), element);
     };
     const sendInput = (input: DeviceInput): void => {
-        if (device.capabilities.input) {
-            deviceClientFor(endpointId)?.input(target, input);
+        if (!device.capabilities.input) {
+            return;
         }
+        if (input.kind === 'pointer' || input.kind === 'multiPointer') {
+            touch.current = input.phase === 'up' ? null : input;
+        }
+        deviceClientFor(endpointId)?.input(target, input);
     };
     const keyboard = device.capabilities.input && deviceTools(device).includes('keyboard');
     const onKeyDown = (event: ReactKeyboardEvent<HTMLCanvasElement>): void => {
@@ -213,7 +227,7 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
                 await deviceClientFor(endpointId)?.clipboard(target, text, true);
             }
         } catch (error) {
-            setStreamError(messageOf(error, i18next.t('machines:device.tools.clipboard.failed')));
+            toastFailure(t('device.tools.clipboard.failed'), error);
         }
     };
     const releaseTrackpadGesture = (flush = false): void => {

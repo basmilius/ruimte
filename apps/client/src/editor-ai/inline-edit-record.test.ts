@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { LastProjectStorage } from '@/clients/project/last-project';
+import type { KeyValueStorage } from '@/state/stored-json';
 import { expiredInlineEdits, forgetInlineEdit, inlineEditFor, readInlineEdits, saveInlineEdit, type InlineEditRecord } from './inline-edit-record';
 
-class MemoryStorage implements LastProjectStorage {
+class MemoryStorage implements KeyValueStorage {
     readonly items = new Map<string, string>();
 
     getItem(key: string): string | null {

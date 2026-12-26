@@ -124,7 +124,7 @@ export function ViewSettingsDialog({ view, onClose }: { view: ProjectView; onClo
                 value={chosen?.value ?? null}
                 label={t('common:icon.symbol')}
                 className="mt-4"
-                onValueChange={(icon) => pick({ kind: 'lucide', value: icon as ProjectIconChoice['value'] })}
+                onValueChange={(icon) => pick({ kind: 'lucide', value: icon })}
                 onClear={() => pick(null)}
             />
 

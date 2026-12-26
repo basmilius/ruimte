@@ -2,19 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FakeWatch } from '@adecore/agents/testing';
+import type { FakeWatch } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import { EMPTY_DIAGRAM, type DiagramContent, type DiagramNode, type ProjectContent } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
-import { DiagramStore } from './diagram-store.ts';
-import { DrawingStore } from './drawing-store.ts';
-import { projectOverlays } from './overlays.ts';
-import { projectLinks } from './project-file-test-helpers.ts';
+import type { DiagramStore } from './diagram-store.ts';
+import { viewFileStores } from './project-file-test-helpers.ts';
 import { serializeDiagram } from './project-files.ts';
-import { ProjectStore } from './project-store.ts';
+import type { ProjectStore } from './project-store.ts';
 
 let root: string;
-let home: string;
 let folder: string;
 let fake: FakeWatch;
 let projects: ProjectStore;
@@ -47,7 +44,7 @@ function content(...diagramIds: string[]): ProjectContent {
     };
 }
 
-/* Nothing here is shared, so every diagram sits on the private side of the folder; sharing its view moves it, which DrawingStore covers. */
+/* A diagram whose view is not shared sits on the private side of the folder. */
 function diagramsDir(): string {
     return join(folder, '.ruimte', 'private', 'diagrams');
 }
@@ -58,13 +55,9 @@ function diagramFile(viewId: string): string {
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ruimte-diagrams-'));
-    home = join(root, 'home');
     folder = join(root, 'repo');
     await mkdir(folder);
-    fake = new FakeWatch();
-    projects = new ProjectStore(home, projectLinks({ viewFiles: () => [drawingFiles, diagrams] }), projectOverlays(home), fake);
-    const drawingFiles = new DrawingStore(projects, fake);
-    diagrams = new DiagramStore(projects, fake);
+    ({ watch: fake, projects, diagrams } = viewFileStores(join(root, 'home')));
     events = [];
     diagrams.subscribe('c1', (event) => events.push(event));
     const opened = await projects.openProject({ folder });
@@ -109,6 +102,26 @@ describe('DiagramStore', () => {
         ]);
     });
 
+    test('a project opened again hears a diagram folder that was removed and made anew, and what changed in it meanwhile', async () => {
+        await diagrams.open(projectId, 'view-a');
+        const deaf = fake.on(diagramsDir());
+        await rm(diagramsDir(), { recursive: true });
+        await mkdir(diagramsDir());
+        await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 2, ...graph([node('b')]) }));
+
+        await projects.openProject({ projectId });
+        await fake.settle();
+
+        expect(deaf.closed).toBe(true);
+        expect(events).toMatchObject([{ event: 'diagram.changed', payload: { viewId: 'view-a', document: { rev: 2 } } }]);
+
+        await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 3, ...graph([node('c')]) }));
+        fake.on(diagramsDir()).emit('view-a.json');
+        await fake.settle();
+
+        expect(events.at(-1)).toMatchObject({ payload: { document: { rev: 3 } } });
+    });
+
     test('a file that breaks a rule of a diagram is refused on open and stays where it is', async () => {
         await mkdir(diagramsDir(), { recursive: true });
         await writeFile(diagramFile('view-a'), serializeDiagram({ version: 1, rev: 1, ...graph([node('a')], [['a', 'nowhere']]) }));
@@ -135,6 +148,18 @@ describe('DiagramStore.write', () => {
         // Opening the project again finds the file where the write left it.
         await projects.openProject({ projectId });
         expect(await diagrams.open(projectId, 'view-a')).toMatchObject({ rev: 2 });
+    });
+
+    test('a released shared diagram keeps its file and revision for agent reads and writes', async () => {
+        await diagrams.open(projectId, 'view-a');
+        await diagrams.save(projectId, 'view-a', 0, graph([node('old')]), 'c1');
+        await projects.save(projectId, 1, content('view-a'), ['view-a']);
+        projects.release(projectId);
+        expect((await diagrams.read(projectId, 'view-a'))?.nodes.map((each) => each.id)).toEqual(['old']);
+        expect(await diagrams.write(projectId, 'view-a', graph([node('new')]))).toBe(2);
+        expect(await fileExists(diagramFile('view-a'))).toBe(false);
+        await projects.openProject({ projectId });
+        expect((await diagrams.open(projectId, 'view-a')).nodes.map((each) => each.id)).toEqual(['new']);
     });
 
     test('a write to a diagram a client has open moves its rev along and the watcher stays quiet', async () => {

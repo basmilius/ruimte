@@ -6,17 +6,14 @@ import { z } from 'zod';
  */
 
 /* The ways a provider is out of reach: its CLI is missing, it is not signed in, or it failed for a reason of its own. */
-export const HOST_UNREACHABLE_REASONS = ['gh-missing', 'gh-unauthenticated', 'gh-failed'] as const;
-export const HostUnreachableReasonSchema = z.enum(HOST_UNREACHABLE_REASONS);
+export const HostUnreachableReasonSchema = z.enum(['gh-missing', 'gh-unauthenticated', 'gh-failed']);
 export type HostUnreachableReason = z.infer<typeof HostUnreachableReasonSchema>;
 
-export const HOST_STATES = ['open', 'closed', 'merged'] as const;
-export const HostStateSchema = z.enum(HOST_STATES);
+export const HostStateSchema = z.enum(['open', 'closed', 'merged']);
 export type HostState = z.infer<typeof HostStateSchema>;
 
 /* A check reduced to five words; a conclusion Ruimte does not know is a failure, never a pass. */
-export const HOST_CHECK_STATES = ['pending', 'success', 'failure', 'neutral', 'skipped'] as const;
-export const HostCheckStateSchema = z.enum(HOST_CHECK_STATES);
+export const HostCheckStateSchema = z.enum(['pending', 'success', 'failure', 'neutral', 'skipped']);
 export type HostCheckState = z.infer<typeof HostCheckStateSchema>;
 
 export const HOST_LIMITS = {
@@ -31,7 +28,6 @@ export const HOST_LIMITS = {
 
 /* One name for an issue or a change on any host: `<provider>:<locator>`, such as `github:basmilius/ruimte#61`. */
 export const HostRefSchema = z.string().min(3).max(HOST_LIMITS.ref);
-export type HostRef = z.infer<typeof HostRefSchema>;
 
 const LoginSchema = z.string().max(256);
 const StampSchema = z.string().max(64);
@@ -131,7 +127,6 @@ export type HostChange = z.infer<typeof HostChangeSchema>;
 
 export const HostStatusPayloadSchema = z.object({ projectId: z.string().min(1) });
 export const HostStatusResultSchema = z.object({ repos: z.array(HostRepoStatusSchema).max(64) });
-export type HostStatusResult = z.infer<typeof HostStatusResultSchema>;
 
 /* A page of a list; `cursor` is what the last page handed back, absent for the first. */
 const HostListPayloadSchema = z.object({
@@ -153,7 +148,6 @@ export const HostIssuesResultSchema = z.object({
     issues: z.array(HostIssueSummarySchema).max(HOST_LIMITS.page),
     cursor: z.string().max(HOST_LIMITS.cursor).optional()
 });
-export type HostIssuesResult = z.infer<typeof HostIssuesResultSchema>;
 
 export const HostChangesPayloadSchema = HostListPayloadSchema.extend({
     state: z.enum(['open', 'closed', 'merged', 'all']).optional(),
@@ -166,7 +160,6 @@ export const HostChangesResultSchema = z.object({
     changes: z.array(HostChangeSummarySchema).max(HOST_LIMITS.page),
     cursor: z.string().max(HOST_LIMITS.cursor).optional()
 });
-export type HostChangesResult = z.infer<typeof HostChangesResultSchema>;
 
 export const HostItemPayloadSchema = z.object({ projectId: z.string().min(1), ref: HostRefSchema });
 
@@ -182,7 +175,6 @@ export const HostCheckLogResultSchema = z.object({
     // Whether lines were left out at the start.
     cut: z.boolean()
 });
-export type HostCheckLogResult = z.infer<typeof HostCheckLogResultSchema>;
 
 export const HOST_REQUEST_SCHEMAS = {
     // Every read goes through the person's own CLI of the host, which holds the login; the machine never reads a token.

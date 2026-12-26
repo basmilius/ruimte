@@ -11,11 +11,6 @@ import { cliMcpServers, readApiMcpConfigSync } from './api-mcp.ts';
 // The CLI's own configuration folder for these chats, so the person's sign-in, settings and sessions stay out.
 const CONFIG_FOLDER = 'claude-config';
 
-interface ClaudeApiProviderOptions {
-    // How to probe the CLI; a test answers without spawning anything.
-    readonly detect?: ChatProvider['detect'];
-}
-
 /* Where Claude Code keeps its sessions and transcripts for these chats, once the service is loaded. */
 export function claudeApiConfigDir(service: AnthropicClaudeApiService): string {
     return join(service.directory, CONFIG_FOLDER);
@@ -65,12 +60,7 @@ function withResumableSession(launch: BackendLaunch, threadsDir: string, configD
  * and the CLI is installed. The servers of `api-mcp.json` the CLI can load go along with Ruimte's own. `claude` is
  * the provider of Claude Code itself, whose command, capabilities and install steps these chats share.
  */
-export function createAnthropicClaudeApiProvider(
-    service: AnthropicClaudeApiService,
-    claude: ChatProvider,
-    options: ClaudeApiProviderOptions = {}
-): ChatProvider {
-    const detectClaude = options.detect ?? claude.detect;
+export function createAnthropicClaudeApiProvider(service: AnthropicClaudeApiService, claude: ChatProvider): ChatProvider {
     // Only Claude Code itself offers a fork; a chat on a key never did.
     const { fork: _fork, ...capabilities } = claude.capabilities;
 
@@ -97,7 +87,7 @@ export function createAnthropicClaudeApiProvider(
                 return { installed: false, version: null };
             }
 
-            const cli = await detectClaude(command, env);
+            const cli = await claude.detect(command, env);
 
             return { installed: cli.installed, version: cli.installed ? 'API key' : null };
         },
