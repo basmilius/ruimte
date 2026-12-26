@@ -6,23 +6,14 @@ import XCTest
 @testable import Ruimte
 
 @MainActor final class ChatOutputCardTests: XCTestCase {
-    private func item(
-        _ id: String, _ kind: String, turn: String = "t1", at createdAt: Double, _ extra: [String: JSONValue] = [:]
-    ) -> JSONValue {
-        ChatWire.item(
-            [
-                "id": .string(id), "kind": .string(kind), "turnId": .string(turn), "createdAt": .number(createdAt),
-            ].merging(extra) { _, extra in extra })
-    }
-
     private var settledTurn: [JSONValue] {
         [
-            item("u1", "user", at: 1000, ["text": .string("make a cut")]),
-            item("t1", "turn", at: 1000, ["state": .string("done"), "endedAt": .number(9000)]),
-            item("b1", "tool", at: 2000, ["state": .string("done"), "name": .string("Bash")]),
-            item("n1", "assistant", at: 3000, ["text": .string("Rendering.")]),
-            item("b2", "tool", at: 4000, ["state": .string("done"), "name": .string("Bash")]),
-            item("a1", "assistant", at: 8000, ["text": .string("Done.")]),
+            ChatWire.item("u1", "user", at: 1000, ["text": .string("make a cut")]),
+            ChatWire.item("t1", "turn", at: 1000, ["state": .string("done"), "endedAt": .number(9000)]),
+            ChatWire.item("b1", "tool", at: 2000, ["state": .string("done"), "name": .string("Bash")]),
+            ChatWire.item("n1", "assistant", at: 3000, ["text": .string("Rendering.")]),
+            ChatWire.item("b2", "tool", at: 4000, ["state": .string("done"), "name": .string("Bash")]),
+            ChatWire.item("a1", "assistant", at: 8000, ["text": .string("Done.")]),
         ]
     }
 
@@ -98,7 +89,7 @@ import XCTest
         presentation.setSaved([old])
         XCTAssertTrue(presentation.entries.isEmpty)
 
-        let next = item("u2", "user", turn: "t2", at: 10_000, ["text": .string("again")]).chatItem
+        let next = ChatWire.item("u2", "user", turn: "t2", at: 10_000, ["text": .string("again")]).chatItem
         presentation.upsert(next)
         XCTAssertEqual(presentation.entries.map(\.id), ["u2"])
 
@@ -119,7 +110,7 @@ import XCTest
         presentation.setSaved([saved("early", at: 10)])
         XCTAssertTrue(presentation.entries.compactMap(\.output).isEmpty)
 
-        presentation.prepend([item("u0", "user", turn: "t0", at: 1, ["text": .string("first")]).chatItem])
+        presentation.prepend([ChatWire.item("u0", "user", turn: "t0", at: 1, ["text": .string("first")]).chatItem])
         XCTAssertEqual(presentation.entries.compactMap(\.output).map(\.id), ["output:early"])
     }
 
@@ -127,9 +118,10 @@ import XCTest
         let presentation = ChatPresentation()
         presentation.replace(
             [
-                item("u2", "user", turn: "t2", at: 1000, ["text": .string("again")]),
-                item("t2", "turn", turn: "t2", at: 1000, ["state": .string("running")]),
-                item("b3", "tool", turn: "t2", at: 2000, ["state": .string("running"), "name": .string("Bash")]),
+                ChatWire.item("u2", "user", turn: "t2", at: 1000, ["text": .string("again")]),
+                ChatWire.item("t2", "turn", turn: "t2", at: 1000, ["state": .string("running")]),
+                ChatWire.item(
+                    "b3", "tool", turn: "t2", at: 2000, ["state": .string("running"), "name": .string("Bash")]),
             ].map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("t2")]).chatInfo)
         presentation.setSaved([saved("v2", at: 50_000)])
         XCTAssertEqual(presentation.entries.map(\.id), ["u2", "tools-b3", "app-card-output:v2", "working-t2"])

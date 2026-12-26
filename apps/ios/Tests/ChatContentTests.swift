@@ -157,14 +157,6 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(text.runs.compactMap(\.link), [URL(string: "https://example.com")!])
     }
 
-    func testHeadingsFollowTheFlatScaleOfTheDesktop() {
-        XCTAssertEqual(MarkdownHeading.font(1), .title3.weight(.semibold))
-        XCTAssertEqual(MarkdownHeading.font(2), .headline)
-        XCTAssertEqual(MarkdownHeading.font(4), .headline)
-        XCTAssertEqual(MarkdownHeading.style(1), .title3)
-        XCTAssertEqual(MarkdownHeading.style(3), .body)
-    }
-
     func testInlineCodeAndPillsStandASizeBelowTheTextAroundThem() {
         XCTAssertEqual(ChatInlineFonts.style(of: nil), .body)
         XCTAssertEqual(ChatInlineFonts.style(of: .headline), .body)

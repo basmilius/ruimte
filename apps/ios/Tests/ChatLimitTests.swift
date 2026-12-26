@@ -89,21 +89,21 @@ import XCTest
     }
 
     func testAnotherAccountWithRoomIsOfferedAfterAUsageLimit() async {
-        let machine = LimitMachine()
+        let machine = limitMachine()
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac")
         model.connected = true
-        model.accounts = machine.accounts
+        model.accounts = accounts
         model.info = info(limit: .object(["kind": .string("usage")]))
         XCTAssertNil(model.continueTarget)
         await model.readLimits(unread: true, now: Date(timeIntervalSince1970: 1))
         XCTAssertEqual(model.continueTarget?.id, "work")
-        XCTAssertEqual(machine.requests.map(\.0), [.usageLimits])
+        XCTAssertEqual(machine.requests, [.usageLimits])
         model.info = info(limit: .object(["kind": .string("overload")]))
         XCTAssertNil(model.continueTarget)
     }
 
     func testAccountsArrivingAfterTheLimitOfferContinuationWithoutAnotherMessage() async {
-        let machine = LimitMachine()
+        let machine = limitMachine()
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac")
         model.connected = true
         model.info = info(limit: .object(["kind": .string("usage")]))
@@ -113,47 +113,48 @@ import XCTest
         defer { window.close() }
         await displayFrames(2)
         XCTAssertTrue(machine.requests.isEmpty)
-        model.accounts = machine.accounts
+        model.accounts = accounts
         await displayFrames(3)
         XCTAssertEqual(model.continueTarget?.id, "work")
         XCTAssertEqual(model.continueTargets.map(\.id), ["work", "spare"])
-        XCTAssertEqual(machine.requests.map(\.0), [.usageLimits])
+        XCTAssertEqual(machine.requests, [.usageLimits])
         model.connected = false
         await displayFrames(2)
         model.connected = true
         await displayFrames(3)
-        XCTAssertEqual(machine.requests.map(\.0), [.usageLimits, .usageLimits])
+        XCTAssertEqual(machine.requests, [.usageLimits, .usageLimits])
         capture(window, name: "usage-limit-account-continuation")
     }
 
     func testAccountsNobodyReadAreAskedForAtMostEveryFiveMinutes() async {
-        let machine = LimitMachine()
-        machine.workRead = false
+        let machine = limitMachine(read: false)
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac-\(UUID().uuidString)")
         model.connected = true
-        model.accounts = machine.accounts
+        model.accounts = accounts
         model.info = info(limit: .object(["kind": .string("usage")]))
         let start = Date(timeIntervalSince1970: 1_000)
         await model.readLimits(unread: true, now: start)
         await model.readLimits(unread: true, now: start.addingTimeInterval(60))
         await model.readLimits(unread: true, now: start.addingTimeInterval(301))
-        XCTAssertEqual(machine.requests.filter { $0.0 == .usageRefreshLimits }.count, 2)
+        XCTAssertEqual(machine.requests.filter { $0 == .usageRefreshLimits }.count, 2)
     }
 
     func testContinuingInPlaceStaysAndInAForkOpensIt() async {
-        let machine = LimitMachine()
+        let machine = ScriptedMachine([.chatContinueOn: { _ in .object(["chatId": .string("chat")]) }])
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac")
         model.connected = true
         model.info = info(limit: .object(["kind": .string("usage")]))
         let work = ProviderAccountEntry(id: "work", kind: "claude", label: "Work")
         let inPlace = await model.continueOn(work)
         XCTAssertNil(inPlace)
-        XCTAssertEqual(machine.requests.last?.1, .object(["chatId": .string("chat"), "account": .string("work")]))
-        machine.fork = true
+        XCTAssertEqual(machine.sent.last?.payload, .object(["chatId": .string("chat"), "account": .string("work")]))
+        machine.answers[.chatContinueOn] = { _ in
+            .object(["chatId": .string("fork-chat"), "fork": .object(["nodeId": .string("fork-node")])])
+        }
         let spare = ProviderAccountEntry(id: "spare", kind: "claude", label: "Personal")
         let fork = await model.continueOn(spare)
         XCTAssertEqual(fork, "fork-node")
-        XCTAssertEqual(machine.requests.last?.1, .object(["chatId": .string("chat"), "account": .string("spare")]))
+        XCTAssertEqual(machine.sent.last?.payload, .object(["chatId": .string("chat"), "account": .string("spare")]))
         XCTAssertNil(model.error)
     }
 
@@ -168,62 +169,46 @@ import XCTest
     }
 
     func testTurningTheSwitchConfiguresTheChat() async {
-        let machine = LimitMachine()
+        let machine = ScriptedMachine()
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac")
         await model.setResumeAtReset(false)
-        XCTAssertEqual(machine.requests.last?.0, .chatConfigure)
-        XCTAssertEqual(machine.requests.last?.1, .object(["chatId": .string("chat"), "resumeAtReset": .bool(false)]))
+        XCTAssertEqual(machine.sent.last?.type, .chatConfigure)
+        XCTAssertEqual(machine.sent.last?.payload, .object(["chatId": .string("chat"), "resumeAtReset": .bool(false)]))
     }
 
     func testAFailedContinueOnSaysWhichAccountItWas() async {
-        let machine = LimitMachine()
-        machine.refuses = true
+        let machine = ScriptedMachine([
+            .chatContinueOn: { _ in throw MachineClientError.server(code: "chat-busy", message: "Busy") }
+        ])
         let model = ChatModel(client: machine, chatID: "chat", machineID: "mac")
         model.connected = true
         _ = await model.continueOn(ProviderAccountEntry(id: "work", kind: "claude"))
         XCTAssertEqual(model.error, "Could not continue on work. Busy")
     }
-}
 
-@MainActor private final class LimitMachine: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    var fork = false
-    var refuses = false
-    var workRead = true
-    let accounts = ProviderAccountList(entries: [
+    private let accounts = ProviderAccountList(entries: [
         ProviderAccountEntry(id: "claude", kind: "claude", state: "ready"),
         ProviderAccountEntry(id: "work", kind: "claude", label: "Work", state: "ready"),
         ProviderAccountEntry(id: "spare", kind: "claude", label: "Personal", state: "ready"),
     ])
 
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if refuses { throw MachineClientError.server(code: "chat-busy", message: "Busy") }
-        switch type {
-        case .usageLimits, .usageRefreshLimits:
-            let window = JSONValue.object([
-                "id": .string("session"), "kind": .string("session"), "label": .string("Session"),
-                "used": .number(0.2), "resetsAt": .null, "durationMs": .null,
-            ])
-            return .object([
-                "providers": .array(
-                    ["work", "spare"].map { id in
-                        .object([
-                            "kind": .string("claude"), "account": .object(["id": .string(id), "label": .string(id)]),
-                            "plan": .null,
-                            "checkedAt": .number(workRead ? 1 : 0), "source": .string("probe"),
-                            "windows": .array([window.setting("used", .number(id == "work" ? 0.2 : 0.4))]),
-                            "cost": .null, "unavailable": .null,
-                        ])
-                    })
-            ])
-        case .chatContinueOn:
-            guard fork else { return .object(["chatId": .string("chat")]) }
-            return .object(["chatId": .string("fork-chat"), "fork": .object(["nodeId": .string("fork-node")])])
-        default:
-            return .object([:])
-        }
+    /// A machine whose accounts beside the chat's own have room. One that never read them answers 0 as `checkedAt`.
+    private func limitMachine(read: Bool = true) -> ScriptedMachine {
+        let window = JSONValue.object([
+            "id": .string("session"), "kind": .string("session"), "label": .string("Session"),
+            "used": .number(0.2), "resetsAt": .null, "durationMs": .null,
+        ])
+        let limits = JSONValue.object([
+            "providers": .array(
+                ["work", "spare"].map { id in
+                    .object([
+                        "kind": .string("claude"), "account": .object(["id": .string(id), "label": .string(id)]),
+                        "plan": .null, "checkedAt": .number(read ? 1 : 0), "source": .string("probe"),
+                        "windows": .array([window.setting("used", .number(id == "work" ? 0.2 : 0.4))]),
+                        "cost": .null, "unavailable": .null,
+                    ])
+                })
+        ])
+        return ScriptedMachine([.usageLimits: { _ in limits }, .usageRefreshLimits: { _ in limits }])
     }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

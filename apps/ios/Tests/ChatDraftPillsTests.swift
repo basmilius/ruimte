@@ -150,8 +150,7 @@ import XCTest
     }
 
     func testAStoredDraftKeepsItsPillsAndAMissingFieldReadsAsNone() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         composition.text = "Look"
         composition.selection = NSRange(location: 4, length: 0)
@@ -171,8 +170,7 @@ import XCTest
     }
 
     func testDeletingTheLastPillOfAFileTakesTheFileWithItUntilUndone() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         for name in ["a.png", "b.png"] {
             let id = try XCTUnwrap(composition.reserve(name))
@@ -197,8 +195,7 @@ import XCTest
     }
 
     func testAPillInCodeIsNoMentionSoDeletingItKeepsTheFile() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         composition.text = "``"
         composition.selection = NSRange(location: 1, length: 0)
@@ -212,8 +209,7 @@ import XCTest
     }
 
     func testRemovingAFileFromTheStripTakesItsPillsAndAnUndoPutsThemBack() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         let id = try XCTUnwrap(composition.reserve("spec.pdf"))
         await composition.finishImport(id, data: Data("pdf".utf8), name: "spec.pdf", mime: "application/pdf")
@@ -235,8 +231,7 @@ import XCTest
     }
 
     func testAFileTakenOutIsNotOfferedBackOnceAnotherMessageStandsInTheField() async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = temporaryPath()
         let composition = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         func takeOutAFile() async throws {
             let id = try XCTUnwrap(composition.reserve("a.png"))

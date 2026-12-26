@@ -1,5 +1,4 @@
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -48,9 +47,6 @@ final class ChatForkingTests: XCTestCase {
         XCTAssertFalse(directory.canFork("gone", on: machine))
         XCTAssertEqual(directory.name("newcli"), "New CLI")
         XCTAssertEqual(directory.name("gone"), "gone")
-        XCTAssertTrue(ChatForking.canFork(ProviderWire.provider("a", capabilities: ["fork": .bool(true)]).providerInfo))
-        XCTAssertFalse(
-            ChatForking.canFork(ProviderWire.provider("a", capabilities: ["fork": .bool(false)]).providerInfo))
     }
 
     func testAMachineWithoutTheForkCapabilityForksClaudeAndCodexAsBefore() {
@@ -93,16 +89,11 @@ final class ChatForkingTests: XCTestCase {
 
     @MainActor func testForkPointNamesTheTurnAndCountsOnlyAWholeHistory() {
         let items = [
-            turn("t1", state: "done"), user("u1", turn: "t1", text: "\n  First question  \nmore"),
-            turn("t2", state: "done"), user("u2", turn: "t2", text: String(repeating: "a", count: 80)),
-            turn("t3", state: "done"),
+            turn("t1", state: "done"), turn("t2", state: "done"), turn("t3", state: "done"),
         ].map(\.chatItem)
-        let first = ChatForking.point(items: items, turnID: "t1", counted: true)
-        XCTAssertEqual(first?.label, "After turn 1 of 3: \"First question\"")
-        XCTAssertEqual(
-            ChatForking.point(items: items, turnID: "t2", counted: false)?.label,
-            "After this turn: \"\(String(repeating: "a", count: 57))...\"")
-        XCTAssertEqual(ChatForking.point(items: items, turnID: "t3", counted: true)?.label, "After the last turn")
+        XCTAssertEqual(ChatForking.point(items: items, turnID: "t1", counted: true)?.turn, "Turn 1 of 3")
+        XCTAssertEqual(ChatForking.point(items: items, turnID: "t2", counted: false)?.turn, "This turn")
+        XCTAssertEqual(ChatForking.point(items: items, turnID: "t3", counted: true)?.turn, "Latest turn")
         XCTAssertNil(ChatForking.point(items: items, turnID: "missing", counted: true))
         let presentation = ChatPresentation()
         presentation.replace(items + [turn("t4", state: "running").chatItem], info: nil)
@@ -208,14 +199,16 @@ final class ChatForkingTests: XCTestCase {
     }
 
     @MainActor func testChatModelMarksTurnsWithTheForksItFinds() async {
-        let machine = ForkListMachine()
+        let chats = JSONValue.object(["chats": .array([fork("fork", of: "chat", after: "t1")])])
+        let machine = ScriptedMachine([.chatList: { _ in chats }])
         let model = ChatModel(client: machine, chatID: "chat")
         XCTAssertTrue(model.presentation.forkable)
         await model.refreshForks()
         XCTAssertEqual(model.presentation.forks, ["t1": ["fork"]])
-        machine.fails = true
+        machine.refusals[.chatList] = "internal"
         await model.refreshForks()
         XCTAssertEqual(model.presentation.forks, ["t1": ["fork"]])
+        XCTAssertEqual(machine.requests, [.chatList, .chatList])
     }
 
     private func chat(_ info: JSONValue) -> ChatInfo { ChatWire.info(info.objectValue ?? [:]).chatInfo }
@@ -240,23 +233,4 @@ final class ChatForkingTests: XCTestCase {
             "forkOf": .object(["chatId": .string(chatID), "turnId": .string(turnID), "at": .number(1)]),
         ])
     }
-}
-
-@MainActor private final class ForkListMachine: MachineRequesting {
-    var fails = false
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        XCTAssertEqual(type, .chatList)
-        if fails { throw MachineClientError.server(code: "internal", message: "Failed") }
-        return .object([
-            "chats": .array([
-                .object([
-                    "chatId": .string("fork"),
-                    "forkOf": .object(["chatId": .string("chat"), "turnId": .string("t1"), "at": .number(1)]),
-                ])
-            ])
-        ])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

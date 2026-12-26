@@ -7,13 +7,8 @@ import XCTest
 /// write by calling the real TypeScript on every case. A rule that moves there fails `check:swift` until the fixture is
 /// written again, and fails here until the copy reads the new answer.
 final class AdecorePortTests: XCTestCase {
-    private func fixture(_ name: String) throws -> JSONValue {
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: "json"), name)
-        return try JSONValue.decode(Data(contentsOf: url))
-    }
-
     private func cases(_ file: String, _ group: String) throws -> [JSONValue] {
-        try XCTUnwrap(try fixture(file)[group]?.arrayValue, group)
+        try XCTUnwrap(try jsonFixture(file)[group]?.arrayValue, group)
     }
 
     private func lines(_ value: JSONValue?) -> [String] {
@@ -49,9 +44,11 @@ final class AdecorePortTests: XCTestCase {
             let expected = try XCTUnwrap(entry["blocks"]?.arrayValue)
             let blocks = ThreeWayMerge.splitBlocks(base: base, ours: ours, theirs: theirs)
             XCTAssertEqual(blocks, expected.map(block), label)
-            XCTAssertEqual(blocks.map(ThreeWayMerge.fingerprint), expected.compactMap { $0["fingerprint"]?.stringValue }, label)
             XCTAssertEqual(
-                blocks.map(ThreeWayMerge.wandLines), expected.map { $0["wand"]?.arrayValue == nil ? nil : lines($0["wand"]) }, label)
+                blocks.map(ThreeWayMerge.fingerprint), expected.compactMap { $0["fingerprint"]?.stringValue }, label)
+            XCTAssertEqual(
+                blocks.map(ThreeWayMerge.wandLines),
+                expected.map { $0["wand"]?.arrayValue == nil ? nil : lines($0["wand"]) }, label)
             XCTAssertEqual(blocks.flatMap { ThreeWayMerge.autoLines($0) ?? $0.ours }, lines(entry["draft"]), label)
         }
     }
@@ -117,7 +114,8 @@ extension AdecorePortTests {
         XCTAssertGreaterThan(all.count, 500)
         for entry in all {
             let children = lines(entry["states"])
-            XCTAssertEqual(try planStep(state: nil, children: children).state.rawValue, entry["state"]?.stringValue, "\(children)")
+            XCTAssertEqual(
+                try planStep(state: nil, children: children).state.rawValue, entry["state"]?.stringValue, "\(children)")
         }
         for entry in try cases("ports-plan", "leafStates") {
             XCTAssertEqual(try planStep(state: entry["state"]?.stringValue).state.rawValue, entry["read"]?.stringValue)
@@ -150,7 +148,8 @@ extension AdecorePortTests {
             XCTAssertEqual(Double(document.progress.total), progress.number("total"), label)
             XCTAssertEqual(Double(document.progress.finished), progress.number("finished"), label)
             for state in PlanStepState.allCases {
-                XCTAssertEqual(Double(document.progress.count(state)), progress.number(state.rawValue), "\(label) \(state)")
+                XCTAssertEqual(
+                    Double(document.progress.count(state)), progress.number(state.rawValue), "\(label) \(state)")
             }
             var steps: [PlanStep] = []
             func collect(_ step: PlanStep) {
@@ -163,7 +162,8 @@ extension AdecorePortTests {
             for step in steps {
                 XCTAssertEqual(step.state.rawValue, states[step.id]?.stringValue, "\(label) \(step.id)")
                 XCTAssertEqual(
-                    PlanCopyText.stepLine(step) { "said \($0.rawValue)" }, copies[step.id]?.stringValue, "\(label) \(step.id)")
+                    PlanCopyText.stepLine(step) { "said \($0.rawValue)" }, copies[step.id]?.stringValue,
+                    "\(label) \(step.id)")
             }
             XCTAssertEqual(Set(steps.map(\.id)), Set(states.objectValue?.keys.map { $0 } ?? []), label)
         }
@@ -249,20 +249,27 @@ extension AdecorePortTests {
                 }
                 switch kind {
                 case "subagent":
-                    if let branch = entry.branch, branchShape(branch) != branchShape(row) {
-                        mismatches.append("\(name) \(entry.id): \(branchShape(branch)) != \(branchShape(row))")
+                    let shape = entry.branch.map { branchShape($0) } ?? "no branch"
+                    if shape != branchShape(row) {
+                        mismatches.append("\(name) \(entry.id): \(shape) != \(branchShape(row))")
                     }
                 case "changed-files":
                     let tools = entry.items.dropFirst().map(\.id)
                     if tools != lines(row["tools"]) { mismatches.append("\(name) \(entry.id): edits \(tools)") }
                 case "turn-fold":
-                    guard case .turn(let turn)? = entry.items.first?.item else { continue }
+                    guard case .turn(let turn)? = entry.items.first?.item else {
+                        mismatches.append("\(name) \(entry.id): the fold holds no turn first")
+                        continue
+                    }
                     let label = ChatPresentation.turnLabel(turn, items: Array(entry.items.map(\.item)))
                     if label != row.text("label") {
                         mismatches.append("\(name) \(entry.id): label \(label) != \(row.text("label"))")
                     }
                 case "turn-start":
-                    guard case .turn(let turn)? = entry.items.first?.item else { continue }
+                    guard case .turn(let turn)? = entry.items.first?.item else {
+                        mismatches.append("\(name) \(entry.id): the start holds no turn first")
+                        continue
+                    }
                     let label = ChatPresentation.agentTurnLabel(turn)
                     if label != row.text("label") {
                         mismatches.append("\(name) \(entry.id): start \(label) != \(row.text("label"))")
@@ -271,7 +278,8 @@ extension AdecorePortTests {
                 }
             }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
     }
 }
 
@@ -286,12 +294,14 @@ extension AdecorePortTests {
         return try XCTUnwrap(fields.chatItem.toolItem)
     }
 
-    func testEachToolHasTheMarkAndTheSentenceTheDesktopGivesIt() throws {
+    @MainActor func testEachToolHasTheMarkAndTheSentenceTheDesktopGivesIt() throws {
         for entry in try cases("ports-chat", "toolTable") {
             let name = entry.text("name")
             // The desktop draws a generated image as a row of its own and never asks for its mark.
             if name == "ImageGeneration" { continue }
-            XCTAssertEqual(ChatToolPresentation.icon(name), entry.text("icon"), name)
+            let icon = ChatToolPresentation.icon(name)
+            XCTAssertEqual(icon, entry.text("icon"), name)
+            XCTAssertNotNil(LucideNames.icon(named: icon), icon)
             XCTAssertEqual(ChatToolPresentation.changesFiles(name), entry["changesFiles"]?.boolValue, name)
         }
     }
@@ -302,7 +312,8 @@ extension AdecorePortTests {
             let input = entry["input"] ?? .null
             let label = "\(name) \(input)"
             XCTAssertEqual(ChatToolPresentation.summary(name: name, input: input), entry.text("summary"), label)
-            XCTAssertEqual(ChatToolPresentation.summaryIsPath(name: name, input: input), entry["isPath"]?.boolValue, label)
+            XCTAssertEqual(
+                ChatToolPresentation.summaryIsPath(name: name, input: input), entry["isPath"]?.boolValue, label)
         }
     }
 
@@ -318,7 +329,8 @@ extension AdecorePortTests {
             let turn = ChatToolPresentation.turnSummary(tools).map(\.text)
             if turn != lines(entry["turn"]) { mismatches.append("turn \(names): \(turn) != \(lines(entry["turn"]))") }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
     }
 
     func testACallNamesTheFilesItChangesAsTheDesktopReadsThem() throws {
@@ -337,8 +349,10 @@ extension AdecorePortTests {
                 let before = piece.text("before")
                 let after = piece.text("after")
                 XCTAssertEqual(change.path, edit.text("path"), "\(name) \(input)")
-                XCTAssertEqual(change.deleted, before.isEmpty ? 0 : before.components(separatedBy: "\n").count, "\(name) \(input)")
-                XCTAssertEqual(change.added, after.isEmpty ? 0 : after.components(separatedBy: "\n").count, "\(name) \(input)")
+                XCTAssertEqual(
+                    change.deleted, before.isEmpty ? 0 : before.components(separatedBy: "\n").count, "\(name) \(input)")
+                XCTAssertEqual(
+                    change.added, after.isEmpty ? 0 : after.components(separatedBy: "\n").count, "\(name) \(input)")
             }
         }
     }
@@ -351,7 +365,8 @@ extension AdecorePortTests {
             XCTAssertEqual(actual.count, expected.count, source.debugDescription)
             for (command, want) in zip(actual, expected) {
                 XCTAssertEqual(command.words.map(\.text), lines(want["words"]), source.debugDescription)
-                XCTAssertEqual(command.program.map { Double($0) }, want["program"]?["index"]?.numberValue, source.debugDescription)
+                XCTAssertEqual(
+                    command.program.map { Double($0) }, want["program"]?["index"]?.numberValue, source.debugDescription)
                 XCTAssertEqual(command.programName, want["program"]?["name"]?.stringValue, source.debugDescription)
                 XCTAssertEqual(command.heredoc, want.number("heredocs") > 0, source.debugDescription)
             }
@@ -383,7 +398,8 @@ extension AdecorePortTests {
         for entry in try cases("ports-chat", "taskRows") {
             let row = try XCTUnwrap(entry["row"])
             XCTAssertEqual(
-                ChatSubagents.taskID(id: row.text("id"), origin: row["origin"]?.stringValue), entry["taskId"]?.stringValue,
+                ChatSubagents.taskID(id: row.text("id"), origin: row["origin"]?.stringValue),
+                entry["taskId"]?.stringValue,
                 "\(row)")
         }
         for entry in try cases("ports-chat", "subagentStatuses") {
@@ -407,7 +423,8 @@ extension AdecorePortTests {
 
     private func phaseShape(_ phases: [WorkflowPhaseView]) -> [String] {
         phases.map { phase in
-            "\(phase.id)|\(phase.title ?? "-")|" + phase.agents.map { "\($0.agent.index):\($0.state.rawValue)" }.joined(separator: ",")
+            "\(phase.id)|\(phase.title ?? "-")|"
+                + phase.agents.map { "\($0.agent.index):\($0.state.rawValue)" }.joined(separator: ",")
         }
     }
 
@@ -422,7 +439,8 @@ extension AdecorePortTests {
             let expected = try XCTUnwrap(entry["phases"]?.arrayValue)
             let shape = expected.map { phase in
                 "\(phase.text("key"))|\(phase["title"]?.stringValue ?? "-")|"
-                    + (phase["agents"]?.arrayValue ?? []).map { "\(Int($0.number("index"))):\($0.text("state"))" }.joined(separator: ",")
+                    + (phase["agents"]?.arrayValue ?? []).map { "\(Int($0.number("index"))):\($0.text("state"))" }
+                    .joined(separator: ",")
             }
             guard phaseShape(phases) == shape else {
                 mismatches.append("\(phaseShape(phases)) != \(shape)")
@@ -431,7 +449,9 @@ extension AdecorePortTests {
             for (phase, want) in zip(phases, expected) {
                 for (view, agent) in zip(phase.agents, want["agents"]?.arrayValue ?? []) {
                     let label = "\(view.agent.index) \(view.state)"
-                    if ChatWorkflowLayout.time(view) != agent["time"]?.stringValue { mismatches.append("time \(label)") }
+                    if ChatWorkflowLayout.time(view) != agent["time"]?.stringValue {
+                        mismatches.append("time \(label)")
+                    }
                     let preview = ChatWorkflowLayout.preview(view)
                     if preview.tool != agent["preview"]?["tool"]?.stringValue { mismatches.append("tool \(label)") }
                     if preview.text != agent["preview"]?["text"]?.stringValue { mismatches.append("text \(label)") }
@@ -439,11 +459,14 @@ extension AdecorePortTests {
             }
             let counts = ChatWorkflowLayout.counts(phases)
             let want = try XCTUnwrap(entry["counts"])
-            let have: [Double] = [counts.total, counts.running, counts.waiting, counts.stopped, counts.done, counts.failed].map(Double.init)
+            let have: [Double] = [
+                counts.total, counts.running, counts.waiting, counts.stopped, counts.done, counts.failed,
+            ].map(Double.init)
             let wanted = ["total", "running", "waiting", "stopped", "done", "failed"].map { want.number($0) }
             if have != wanted { mismatches.append("counts \(have) != \(wanted)") }
         }
-        XCTAssertTrue(mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
+        XCTAssertTrue(
+            mismatches.isEmpty, "\(mismatches.count) differ:\n" + mismatches.prefix(40).joined(separator: "\n"))
         for entry in try cases("ports-chat", "workflowDescriptions") {
             XCTAssertEqual(
                 ChatWorkflowLayout.description(entry["input"] ?? .null), entry["description"]?.stringValue,

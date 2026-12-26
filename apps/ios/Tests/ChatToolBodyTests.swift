@@ -1,4 +1,5 @@
 import RuimtePulsar
+import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -88,7 +89,7 @@ final class ChatToolBodyTests: XCTestCase {
         XCTAssertNil(ChatFileChanges.baseMoved(turn(head: "1234567890", after: nil)))
     }
 
-    private func turn(head: String?, after: String?) -> ChatTurnItem {
+    private func turn(head: String, after: String?) -> ChatTurnItem {
         ChatTurnItem(
             id: "turn", createdAt: 0, turnId: "turn", state: .done, endedAt: 1, costUsd: 0, checkpointHead: head,
             checkpointHeadAfter: after)
@@ -131,7 +132,8 @@ final class ChatToolBodyTests: XCTestCase {
     }
 
     @MainActor func testOnlyAMachineThatNamesTheRequestIsAskedForAWholeOutput() {
-        XCTAssertFalse(ChatWholeReads.offersToolOutput(ScriptedMachine()))
+        XCTAssertTrue(ChatWholeReads.offersToolOutput(NamingMachine(answering: .chatToolOutput)))
+        XCTAssertFalse(ChatWholeReads.offersToolOutput(NamingMachine(answering: .chatTurnDiff)))
     }
 
     @MainActor func testAHeldBackDiffReadsTheTurnsWholeDiff() async {
@@ -170,4 +172,15 @@ final class ChatToolBodyTests: XCTestCase {
             "output": output.map(JSONValue.string) ?? .null,
         ]).chatTool
     }
+}
+
+/// A machine that names one request it answers.
+@MainActor private final class NamingMachine: MachineEvents, MachineRequesting, MachineFeatures {
+    private let answering: WireRequest
+
+    init(answering: WireRequest) { self.answering = answering }
+
+    func answers(_ type: WireRequest) -> Bool { type == answering }
+
+    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue { .object([:]) }
 }
