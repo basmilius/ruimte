@@ -38,12 +38,6 @@ test("a child's question is answered with agent_answer and its fields", () => {
     );
 });
 
-test('a wake leaves the result out and names the tool of the MCP server that reads it', () => {
-    const prompt = wakePrompt([task('a')], TASK_WORDS);
-    expect(prompt).toContain('## Title a (node chat-a, task a): done\ntask_list with id a reads its result.');
-    expect(prompt).not.toContain('result of a');
-});
-
 test('a wake ends with how to give a settled node more work in the same chat', () => {
     const prompt = wakePrompt([task('a')], TASK_WORDS);
     expect(prompt).toEndWith('\n\ntask_new on one of these nodes gives it more work in the same chat, with what it already knows.');

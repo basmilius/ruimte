@@ -489,9 +489,8 @@ export class TemplateStore {
     private async commit(loaded: Loaded, document: TemplateDocument): Promise<void> {
         const { file } = loaded;
         const text = serializeTemplates(document, file.personal);
-        const nothingToShare = !file.personal && file.text === '' && document.live.length === 0 && document.postfix.length === 0;
 
-        if (text === file.text || nothingToShare) {
+        if (text === file.text) {
             return;
         }
 

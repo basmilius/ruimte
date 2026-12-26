@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { blockedEvent } from './blocked-event.ts';
 import {
     allowedMoment,
@@ -21,6 +20,18 @@ import {
     type FatalTimer,
     type TelemetrySettings
 } from './reporter.ts';
+
+const SETTINGS: TelemetrySettings = {
+    dsn: 'https://key@example.invalid/1',
+    release: 'ruimte@0.0.0',
+    tags: {},
+    home: '/Users/jane',
+    username: 'jane',
+    hostname: 'janes-mac',
+    ruimteHome: '/Users/jane/.ruimte'
+};
+
+const newHome = tempHomes('ruimte-telemetry-');
 
 describe('telemetryBuild', () => {
     test('is off outside a compiled release, so tests and dev send nothing', () => {
@@ -68,16 +79,7 @@ describe('the daemon moments', () => {
 
 describe('daemonBeforeSendLog', () => {
     test('sends a warning line scrubbed like an error, its first line only', () => {
-        const settings: TelemetrySettings = {
-            dsn: 'https://key@ingest.test/3',
-            release: 'ruimte@0.0.0',
-            tags: {},
-            home: '/Users/jane',
-            username: 'jane',
-            hostname: 'janes-mac',
-            ruimteHome: '/Users/jane/.ruimte'
-        };
-        const scrub = daemonBeforeSendLog(settings, () => ['Orion']);
+        const scrub = daemonBeforeSendLog(SETTINGS, () => ['Orion']);
         const log = scrub({ level: 'warn', message: 'Could not keep Orion in /Users/jane/Orion/.ruimte/project.json\nsecond line' });
 
         expect(log?.message).not.toContain('Orion');
@@ -86,16 +88,7 @@ describe('daemonBeforeSendLog', () => {
     });
 
     test('keeps only the fixed words of a warning, and none of its attributes', () => {
-        const settings: TelemetrySettings = {
-            dsn: 'https://key@ingest.test/3',
-            release: 'ruimte@0.0.0',
-            tags: {},
-            home: '/Users/jane',
-            username: 'jane',
-            hostname: 'janes-mac',
-            ruimteHome: '/Users/jane/.ruimte'
-        };
-        const scrub = daemonBeforeSendLog(settings);
+        const scrub = daemonBeforeSendLog(SETTINGS);
         const log = scrub({
             level: 'warn',
             message: "A schema snapshot was not taken: Access denied for user 'acme_admin'@'db.acme-corp.internal'",
@@ -133,57 +126,31 @@ describe('keptMetricAttributes', () => {
 });
 
 describe('daemonBeforeSend', () => {
-    test('a blocked loop keeps what the daemon had open, and leaves out what is unknown', () => {
-        const home = mkdtempSync(join(tmpdir(), 'ruimte-telemetry-'));
+    test('a blocked loop keeps what the daemon had open, and leaves out what is unknown', async () => {
+        const beforeSend = daemonBeforeSend({ ...SETTINGS, ruimteHome: await newHome() });
+        const blocked = { blockedMs: 5200, activity: [{ label: 'server.ping', at: 1000 }], memoryMb: 310 };
+        const event = blockedEvent({ ...blocked, state: { sessions: 2, chats: 3, gitWatches: 1 }, sinceWakeMs: 8400 }, 6200);
 
-        try {
-            const beforeSend = daemonBeforeSend({
-                dsn: 'https://key@example.invalid/1',
-                release: 'ruimte@0.0.0',
-                tags: {},
-                home: '/Users/jane',
-                username: 'jane',
-                hostname: 'janes-mac',
-                ruimteHome: home
-            });
-            const blocked = { blockedMs: 5200, activity: [{ label: 'server.ping', at: 1000 }], memoryMb: 310 };
-            const event = blockedEvent({ ...blocked, state: { sessions: 2, chats: 3, gitWatches: 1 }, sinceWakeMs: 8400 }, 6200);
-
-            expect(beforeSend(event)?.extra).toEqual({
-                blocked_ms: 5200,
-                activity: ['server.ping 5.2 s before'],
-                memory_mb: 310,
-                sessions: 2,
-                chats: 3,
-                git_watches: 1,
-                since_wake_s: 8
-            });
-            expect(Object.keys(blockedEvent({ ...blocked, state: null, sinceWakeMs: null }, 6200).extra)).toEqual(['blocked_ms', 'activity', 'memory_mb']);
-        } finally {
-            rmSync(home, { recursive: true, force: true });
-        }
+        expect(beforeSend(event)?.extra).toEqual({
+            blocked_ms: 5200,
+            activity: ['server.ping 5.2 s before'],
+            memory_mb: 310,
+            sessions: 2,
+            chats: 3,
+            git_watches: 1,
+            since_wake_s: 8
+        });
+        expect(Object.keys(blockedEvent({ ...blocked, state: null, sinceWakeMs: null }, 6200).extra)).toEqual(['blocked_ms', 'activity', 'memory_mb']);
     });
 
-    test('scrubs and lets the same error out once a day, remembered under the home', () => {
-        const home = mkdtempSync(join(tmpdir(), 'ruimte-telemetry-'));
-        try {
-            const settings: TelemetrySettings = {
-                dsn: 'https://key@example.invalid/1',
-                release: 'ruimte@0.0.0',
-                tags: {},
-                home: '/Users/jane',
-                username: 'jane',
-                hostname: 'janes-mac',
-                ruimteHome: home
-            };
-            const beforeSend = daemonBeforeSend(settings, () => ['acme-portal']);
-            const event = () => ({ message: 'opening acme-portal in /Users/jane/work/acme failed', tags: { helper: 'database', project: 'x' } });
-            expect(beforeSend<object>(event())).toEqual({ message: 'opening <redacted> in <path> failed', tags: { helper: 'database' } });
-            expect(beforeSend(event())).toBeNull();
-            expect(Object.keys(JSON.parse(readFileSync(dedupeStorePath(home), 'utf8')))).toHaveLength(1);
-        } finally {
-            rmSync(home, { recursive: true, force: true });
-        }
+    test('scrubs and lets the same error out once a day, remembered under the home', async () => {
+        const home = await newHome();
+        const beforeSend = daemonBeforeSend({ ...SETTINGS, ruimteHome: home }, () => ['acme-portal']);
+        const event = () => ({ message: 'opening acme-portal in /Users/jane/work/acme failed', tags: { helper: 'database', project: 'x' } });
+
+        expect(beforeSend<object>(event())).toEqual({ message: 'opening <redacted> in <path> failed', tags: { helper: 'database' } });
+        expect(beforeSend(event())).toBeNull();
+        expect(Object.keys(JSON.parse(readFileSync(dedupeStorePath(home), 'utf8')))).toHaveLength(1);
     });
 });
 
@@ -198,9 +165,10 @@ describe('helperStderrOf', () => {
 
 describe('StderrTail', () => {
     test('keeps the last lines without the empty ones', () => {
-        const tail = new StderrTail(2);
+        const tail = new StderrTail();
         tail.push('one\n\ntwo\r\nthree');
-        expect(tail.get()).toEqual(['two', 'three']);
+        tail.push('four\nfive\nsix\n');
+        expect(tail.get()).toEqual(['two', 'three', 'four', 'five', 'six']);
     });
 });
 

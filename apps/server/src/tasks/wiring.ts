@@ -25,8 +25,8 @@ interface TaskWiringDeps {
     /* Tells the outbox a chat may be free now. */
     wake(chatId: string): void;
     /* When the daemon tries a turn that stopped on an overload again; null when it does not. */
-    retryAt?: TaskCoordinatorDeps['retryAt'];
-    now?: () => number;
+    retryAt: NonNullable<TaskCoordinatorDeps['retryAt']>;
+    now: () => number;
 }
 
 export interface TaskWiring {
@@ -60,9 +60,9 @@ export function wireTasks(deps: TaskWiringDeps): TaskWiring {
         alert: (nodeId, title, body) => deps.alert(deps.chats.core.get(nodeId) ? 'chat' : 'terminal', nodeId, title, body),
         // Deferred, so a row is never written into a parent from inside the broadcast of the child that settled it.
         changed: (task: Task) => queueMicrotask(() => deps.chats.core.syncTaskRow(task)),
-        ...(deps.retryAt ? { retryAt: deps.retryAt } : {}),
+        retryAt: deps.retryAt,
         words: TASK_WORDS,
-        ...(deps.now ? { now: deps.now } : {})
+        now: deps.now
     });
 
     const onParked = parkedNote({

@@ -48,7 +48,7 @@ let sentry: Sentry | null = null;
 let projects: ProjectSource | null = null;
 let projectRedactions: readonly string[] = [];
 let stopping = false;
-let timers: ReturnType<typeof setInterval>[] = [];
+let gaugeTimer: ReturnType<typeof setInterval> | null = null;
 let meter: QuarterMeter | null = null;
 let launcherTag: string | null = null;
 const secrets = new Set<string>();
@@ -80,7 +80,7 @@ export function telemetrySettings(launcher: Launcher, ruimteHome: string): Telem
     };
 }
 
-/* Machine state: no client's file request reaches it (`fs/machine-home.ts`). */
+/* Machine state: no client's file request reaches it (`disk/machine-home.ts`). */
 export function dedupeStorePath(ruimteHome: string): string {
     return join(ruimteHome, 'telemetry', 'sent.json');
 }
@@ -102,7 +102,7 @@ function daemonScrubber(current: TelemetrySettings, redactions: () => Iterable<s
  * The breadcrumbs a report of the daemon may carry, by category: fixed words for its start and for clients by kind,
  * never a request, a path or a name, so an error says what the daemon had just been through.
  */
-export const DAEMON_MOMENTS = {
+const DAEMON_MOMENTS = {
     'daemon.boot': ['wired', 'serving', 'stopping'],
     'daemon.client': ['local opened', 'local closed', 'account opened', 'account closed', 'machine opened', 'machine closed']
 } as const satisfies Record<string, readonly string[]>;
@@ -150,7 +150,7 @@ export function keptMetricAttributes(attributes: Record<string, unknown> | undef
  * digit, an underscore or a dot in it, such as an id, a variable or a host, becomes `<id>`.
  */
 export function fixedWords(message: string): string {
-    const head = message.split(':', 1)[0] ?? '';
+    const head = message.split(':', 1)[0];
 
     // A dot counts only with more of the token after it, so the end of a sentence costs no word.
     return blankQuoted(head)
@@ -268,7 +268,7 @@ export function recordRequestDuration(type: string, ms: number): void {
         name: 'daemon.request.duration',
         value: Math.max(0, ms),
         unit: 'millisecond',
-        attributes: { area: type.split('.')[0] ?? 'other' }
+        attributes: { area: type.split('.')[0] }
     });
 }
 
@@ -307,7 +307,7 @@ function startMeters(active: Sentry): void {
     }, GAUGE_MS);
 
     gauges.unref();
-    timers = [gauges];
+    gaugeTimer = gauges;
     meter = window;
 }
 
@@ -454,11 +454,11 @@ export function helperStderrOf(lines: readonly string[]): string[] {
  * `beforeExit`, which a daemon that stops on a signal never reaches.
  */
 export async function stopTelemetry(): Promise<void> {
-    for (const timer of timers) {
-        clearInterval(timer);
+    if (gaugeTimer !== null) {
+        clearInterval(gaugeTimer);
+        gaugeTimer = null;
     }
 
-    timers = [];
     // What the quarter gathered so far goes along with the last flush.
     meter?.stop();
     meter = null;
@@ -468,11 +468,6 @@ export async function stopTelemetry(): Promise<void> {
 
 export class StderrTail {
     private readonly lines: string[] = [];
-    private readonly size: number;
-
-    constructor(size = STDERR_LINES) {
-        this.size = size;
-    }
 
     push(text: string): void {
         for (const line of text.split(/\r?\n/)) {
@@ -480,7 +475,7 @@ export class StderrTail {
                 continue;
             }
             this.lines.push(line);
-            if (this.lines.length > this.size) {
+            if (this.lines.length > STDERR_LINES) {
                 this.lines.shift();
             }
         }

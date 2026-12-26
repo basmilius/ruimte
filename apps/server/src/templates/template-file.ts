@@ -31,20 +31,12 @@ export interface TemplateDocument {
 
 export const EMPTY_TEMPLATES: TemplateDocument = { top: {}, live: [], postfix: [], disabled: [], settings: {} };
 
-function entriesOf<T>(raw: unknown, read: (value: unknown) => T | null): TemplateEntry<T>[] {
-    return (Array.isArray(raw) ? raw : []).map((value: unknown) => ({ raw: value, template: read(value) }));
-}
+function entriesOf<T>(raw: unknown, schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }): TemplateEntry<T>[] {
+    return (Array.isArray(raw) ? raw : []).map((value: unknown) => {
+        const parsed = schema.safeParse(value);
 
-function readLive(value: unknown): LiveTemplate | null {
-    const parsed = LiveTemplateSchema.safeParse(value);
-
-    return parsed.success ? parsed.data : null;
-}
-
-function readPostfix(value: unknown): PostfixTemplate | null {
-    const parsed = PostfixTemplateSchema.safeParse(value);
-
-    return parsed.success ? parsed.data : null;
+        return { raw: value, template: parsed.success ? parsed.data : null };
+    });
 }
 
 function parseDocument(text: string, schema: { safeParse(value: unknown): { success: boolean } }): JsonDocumentParse<TemplateDocument> {
@@ -65,8 +57,8 @@ function parseDocument(text: string, schema: { safeParse(value: unknown): { succ
         kind: 'ok',
         document: {
             top,
-            live: entriesOf(top.live, readLive),
-            postfix: entriesOf(top.postfix, readPostfix),
+            live: entriesOf(top.live, LiveTemplateSchema),
+            postfix: entriesOf(top.postfix, PostfixTemplateSchema),
             disabled: Array.isArray(top.disabled) ? top.disabled.filter((id): id is string => typeof id === 'string') : [],
             settings: isRecord(top.settings) ? top.settings : {}
         }
