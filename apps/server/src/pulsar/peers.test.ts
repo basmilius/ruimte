@@ -13,6 +13,7 @@ class FakePeer {
     }
 
     readonly connectionStateChange = { subscribe: () => ({ unSubscribe: () => undefined }) };
+    readonly iceConnectionStateChange = { subscribe: () => ({ unSubscribe: () => undefined }) };
     readonly onDataChannel = { subscribe: () => ({ unSubscribe: () => undefined }) };
 
     async setRemoteDescription(): Promise<void> {

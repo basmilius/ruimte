@@ -227,6 +227,9 @@ describe('a direct connection', () => {
 
         const opening = logged.find((line) => line.startsWith(`Direct connection ${client.connectionId.slice(0, 8)} opened`));
         expect(opening).toMatch(/answer \d+ ms, channel \d+ ms, handshake \d+ ms/);
+        expect(opening).toMatch(/offered [1-9]\d* IPv4 and \d+ IPv6, host to (host|prflx) over IPv[46], ICE \d+ ms, /);
+        // Counts and kinds only: an address of either side stays out of the log.
+        expect(opening).not.toMatch(/\d+(\.\d+){3}|[\da-f]*:[\da-f]*:/i);
         expect(verdict.ticket).not.toBeNull();
         expect(client.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.channel.compression).toBe(DIRECT_STREAM_COMPRESSION);
