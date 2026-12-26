@@ -95,7 +95,7 @@ export class SessionClient {
     }
 
     /* Answers whether the session is new; false for one that was there already or that is only followed. */
-    async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<boolean> {
+    private async ensure(nodeId: string, options: OpenOptions, grid: Grid | null): Promise<boolean> {
         this.opens.set(nodeId, options);
         if (options.follow === true) {
             return false;
@@ -145,7 +145,7 @@ export class SessionClient {
                 return null;
             }
             // A resize meanwhile updated the entry; the attach claims the PTY, so the grid of the mount would undo it.
-            return await this.attach(nodeId, registered.grid);
+            return await this.attachWith(nodeId, registered.grid, () => this.listSessions());
         } catch (e) {
             if (isConnectionError(e)) {
                 return null;
@@ -153,14 +153,6 @@ export class SessionClient {
             this.unregister(nodeId, registered, attachment);
             throw e;
         }
-    }
-
-    /*
-     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
-     * written before the screen would be wiped by it. What the list says about the session follows.
-     */
-    attach(nodeId: string, grid: Grid | null): Promise<SessionAttachResult | null> {
-        return this.attachWith(nodeId, grid, () => this.listSessions());
     }
 
     /* A preview shares the stream, never another snapshot that could consume a renderer's pending output. */
@@ -247,7 +239,7 @@ export class SessionClient {
         this.setHeld(nodeId, undefined);
     }
 
-    async resumeAgent(nodeId: string): Promise<void> {
+    private async resumeAgent(nodeId: string): Promise<void> {
         try {
             await this.transport.request('agent.resume', { sessionId: nodeId });
         } catch {
@@ -355,7 +347,11 @@ export class SessionClient {
         this.screenHandlers.fanOut(nodeId, result);
     }
 
-    /* Null when the node left while the attach was on the wire. */
+    /*
+     * Answers with the screen as soon as the daemon does: it streams from that moment, and output
+     * written before the screen would be wiped by it. What the list says about the session follows.
+     * Null when the node left while the attach was on the wire.
+     */
     private async attachWith(nodeId: string, grid: Grid | null, sessions: () => Promise<MachineSession[] | null>): Promise<SessionAttachResult | null> {
         if (this.disposed) {
             return null;

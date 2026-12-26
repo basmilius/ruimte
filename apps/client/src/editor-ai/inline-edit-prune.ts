@@ -1,4 +1,4 @@
-import type { LastProjectStorage } from '@/clients/project/last-project';
+import type { KeyValueStorage } from '@/state/stored-json';
 import { isConnectionError, TransportError } from '@/transport-api/transport';
 import { expiredInlineEdits, forgetInlineEdit } from './inline-edit-record';
 
@@ -6,7 +6,7 @@ interface PruneDeps {
     now(): number;
     /* Takes the hidden chat view away on the machine, ending its chat. */
     remove(projectId: string, viewId: string): Promise<void>;
-    storage?: LastProjectStorage | null;
+    storage?: KeyValueStorage | null;
 }
 
 /*

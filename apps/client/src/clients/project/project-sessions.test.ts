@@ -1,20 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectNode, ProjectView } from '@ruimte/contracts';
+import type { ProjectNode, ProjectView } from '@ruimte/contracts';
+import { canvasOf } from '../../../testing/project-fixtures';
 import { closeWarning, closingCount, sessionNodesOf } from './project-sessions';
 
 function node(id: string, kind: ProjectNode['kind']): ProjectNode {
     return { id, kind, x: 0, y: 0, w: 100, h: 100, title: id };
 }
 
-function canvas(id: string, nodes: ProjectNode[]): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes, texts: [], edges: [], layouts: [] };
-}
-
 describe('sessionNodesOf', () => {
     test('takes the terminals and the chats of every view, and nothing that only draws', () => {
         const views: ProjectView[] = [
-            canvas('main', [node('t1', 'terminal'), node('n1', 'note'), node('c1', 'chat')]),
-            canvas('second', [node('g1', 'group'), node('t2', 'terminal'), node('d1', 'drawing'), node('b1', 'browser')])
+            canvasOf('main', [node('t1', 'terminal'), node('n1', 'note'), node('c1', 'chat')]),
+            canvasOf('second', [node('g1', 'group'), node('t2', 'terminal'), node('d1', 'drawing'), node('b1', 'browser')])
         ];
         expect(sessionNodesOf(views)).toEqual([
             { id: 't1', kind: 'terminal' },
@@ -53,8 +50,8 @@ describe('closingCount', () => {
 
 describe('closeWarning', () => {
     test('says how many sessions end, that none run, or that another client keeps them', () => {
-        expect(closeWarning(3)).toStartWith('Closing ends its 3 running sessions.');
-        expect(closeWarning(0)).toStartWith('Nothing is running.');
+        expect(closeWarning(3, 0)).toStartWith('Closing ends its 3 running sessions.');
+        expect(closeWarning(0, 0)).toStartWith('Nothing is running.');
         expect(closeWarning(3, 2)).toStartWith('This project is still open on 2 other devices');
     });
 });

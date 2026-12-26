@@ -14,13 +14,10 @@ export interface PortStreamHandlers {
     end(reason: string | null): void;
 }
 
-export interface PortTarget {
+interface PortTarget {
     port: number;
     host: PortHost;
 }
-
-/* How much of what the page sent may be unanswered in `port.write` at once; the machine says it on open and this is the ceiling until then. */
-const DEFAULT_WINDOW = 256 * 1024;
 
 /* The consumed bytes that pile up before the machine hears of them, a sixteenth of its window. */
 const CREDIT_STEP = 16 * 1024;
@@ -41,7 +38,8 @@ export class PortStreamClient {
     readonly id = randomStreamId();
     private readonly hub: PortStreamHub;
     private readonly handlers: PortStreamHandlers;
-    private window = DEFAULT_WINDOW;
+    /* How much of what the page sent may be unanswered in `port.write` at once, which the machine says on open. */
+    private window = 0;
     private sent = 0;
     private flushedTotal = 0;
     private queue: Uint8Array[] = [];
@@ -49,8 +47,6 @@ export class PortStreamClient {
     private consumedTotal = 0;
     private credited = 0;
     private ended = false;
-    private wantsShut = false;
-    private shutSent = false;
     private opened = false;
     /* Ended here while the machine was still opening it, so the machine has to hear once it did. */
     private abandoned = false;
@@ -80,7 +76,7 @@ export class PortStreamClient {
     }
 
     write(bytes: Uint8Array): void {
-        if (this.ended || this.wantsShut || bytes.byteLength === 0) {
+        if (this.ended || bytes.byteLength === 0) {
             return;
         }
 
@@ -97,15 +93,6 @@ export class PortStreamClient {
         if (!this.ended && this.consumedTotal - this.credited >= CREDIT_STEP) {
             this.credit();
         }
-    }
-
-    closeWrite(): void {
-        if (this.ended || this.wantsShut) {
-            return;
-        }
-
-        this.wantsShut = true;
-        this.pump();
     }
 
     close(): void {
@@ -180,11 +167,6 @@ export class PortStreamClient {
                 },
                 (e: unknown) => this.fail(e instanceof Error ? e.message : 'The bytes of the page did not arrive')
             );
-        }
-
-        if (this.wantsShut && !this.shutSent && this.opened && !this.ended && this.queue.length === 0 && this.sent === this.flushedTotal) {
-            this.shutSent = true;
-            void fireAndForget('port.close', this.hub.transport.request('port.close', { streamId: this.id, half: 'write' }));
         }
     }
 

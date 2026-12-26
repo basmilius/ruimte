@@ -5,13 +5,10 @@ import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { canvasOf } from '../../../testing/project-fixtures';
 
 function node(id: string, kind: ProjectNode['kind'] = 'terminal'): ProjectNode {
     return { id, kind, title: id, x: 0, y: 0, w: 100, h: 80 };
-}
-
-function view(id: string, nodes: ProjectNode[]): ProjectCanvasView {
-    return { kind: 'canvas', id, name: id, nodes, texts: [], edges: [], layouts: [] };
 }
 
 function project(views: ProjectCanvasView[]): ProjectDocument {
@@ -45,7 +42,7 @@ beforeEach(() => {
     ended = [];
     gone = [];
     focusedCanvas().getState().setViewport({ w: 800, h: 600 });
-    useDocument.getState().load(project([view('a', [node('t1'), node('c1', 'chat'), node('b1', 'browser')]), view('b', [node('t2')])]), {
+    useDocument.getState().load(project([canvasOf('a', [node('t1'), node('c1', 'chat'), node('b1', 'browser')]), canvasOf('b', [node('t2')])]), {
         activeViewId: 'a',
         views: {}
     });
@@ -101,7 +98,7 @@ describe('a node leaving the document', () => {
     });
 
     test('ends nothing when another project swaps in', async () => {
-        useDocument.getState().load(project([view('x', [node('t9')])]), { activeViewId: 'x', views: {} });
+        useDocument.getState().load(project([canvasOf('x', [node('t9')])]), { activeViewId: 'x', views: {} });
         await settled();
 
         expect(ended).toEqual([]);
@@ -146,7 +143,8 @@ describe('a node that stands nowhere for a moment', () => {
     test('keeps its session when it comes back as a view of another kind', async () => {
         focusedCanvas().getState().select(['c1']);
         focusedCanvas().getState().deleteSelected();
-        useDocument.getState().addStandaloneView({ kind: 'chat', id: 'c1', name: 'c1', node: {} });
+        focusedCanvas().getState().undo();
+        expect(useDocument.getState().openAsView('c1')).toBe('c1');
         await settled();
 
         expect(ended).toEqual([]);

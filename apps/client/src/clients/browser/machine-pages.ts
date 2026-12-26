@@ -21,7 +21,7 @@ interface MachinePartitions {
 
 export const useMachinePartitions = create<MachinePartitions>(() => ({ byEndpoint: {} }));
 
-export type MachinePageRoute = { kind: 'pending' } | { kind: 'ready'; partition: string };
+type MachinePageRoute = { kind: 'pending' } | { kind: 'ready'; partition: string };
 
 const HOST = /^http:\/\/((?:[a-z0-9-]{1,63}\.)*localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:[/?#]|$)/i;
 
@@ -66,20 +66,17 @@ class MachinePages {
         return endpointId !== LOCAL_ENDPOINT_ID && shellSupports() && machineAnswers(pool.statusOf(endpointId), 'port.open');
     }
 
-    routeFor(endpointId: string): MachinePageRoute {
+    /* `failed` runs when the shell makes no session, so a page does not wait for one; asking again tries again. */
+    routeFor(endpointId: string, failed: () => void): MachinePageRoute {
         const page = this.pages.get(endpointId);
 
         if (page !== undefined) {
             return { kind: 'ready', partition: page.partition };
         }
 
-        this.prepare(endpointId);
+        this.prepare(endpointId, failed);
 
         return { kind: 'pending' };
-    }
-
-    isMachinePartition(partition: string): boolean {
-        return [...this.pages.values()].some((page) => page.partition === partition);
     }
 
     release(endpointId: string): void {
@@ -106,7 +103,7 @@ class MachinePages {
         });
     }
 
-    private prepare(endpointId: string): void {
+    private prepare(endpointId: string, failed: () => void): void {
         const shell = desktop();
 
         if (this.preparing.has(endpointId) || this.waiting.has(endpointId) || shell === null || !shellSupports()) {
@@ -119,7 +116,7 @@ class MachinePages {
                 if (status === 'open') {
                     stop();
                     this.waiting.delete(endpointId);
-                    this.prepare(endpointId);
+                    this.prepare(endpointId, failed);
                 }
             });
 
@@ -132,10 +129,16 @@ class MachinePages {
 
         void shell.openMachinePorts!({ endpointId })
             .then((opened) => {
-                if (!this.preparing.delete(endpointId) || opened === null) {
-                    if (opened !== null) {
-                        shell.closeMachinePorts!(opened.id);
-                    }
+                const wanted = this.preparing.delete(endpointId);
+
+                if (opened === null) {
+                    failed();
+
+                    return;
+                }
+
+                if (!wanted) {
+                    shell.closeMachinePorts!(opened.id);
 
                     return;
                 }
@@ -159,7 +162,11 @@ class MachinePages {
                 this.pages.set(endpointId, { id: opened.id, partition: opened.partition, host, stopWatching });
                 useMachinePartitions.setState((state) => ({ byEndpoint: { ...state.byEndpoint, [endpointId]: opened.partition } }));
             })
-            .catch(() => this.preparing.delete(endpointId));
+            .catch((error: unknown) => {
+                console.warn('The session for the local servers of a machine did not open', error);
+                this.preparing.delete(endpointId);
+                failed();
+            });
     }
 }
 

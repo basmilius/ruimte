@@ -11,8 +11,7 @@ export function terminalLinkTarget(uri: string, endpointId: string, localDesktop
     if (!/^https?:\/\//i.test(uri) || Array.from(uri).some((character) => character.charCodeAt(0) <= 32 || character.charCodeAt(0) === 127)) {
         return 'invalid';
     }
-    const url = URL.parse(uri);
-    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+    if (URL.parse(uri) === null) {
         return 'invalid';
     }
     return isLoopbackBrowserUrl(uri) && !(localDesktop && endpointId === LOCAL_ENDPOINT_ID) ? 'remote-loopback' : 'web';

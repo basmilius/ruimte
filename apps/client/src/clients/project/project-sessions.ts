@@ -26,7 +26,7 @@ export function closingCount(answer: ProjectClosingResult, local: number | null)
  * What the confirmation says before a project closes: how many sessions end, since their scrollback
  * cannot come back. A project another client still has open loses nothing, so it says that instead.
  */
-export function closeWarning(sessions: number | null, otherClients = 0): string {
+export function closeWarning(sessions: number | null, otherClients: number): string {
     if (otherClients > 0) {
         return i18next.t('project:close.held', { count: otherClients });
     }

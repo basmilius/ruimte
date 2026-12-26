@@ -63,13 +63,7 @@ export class BrowserClient {
         };
         this.mounted.set(browserId, mounted);
         try {
-            const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
-            if (this.mounted.get(browserId) !== mounted) {
-                this.detachIfGone(browserId);
-                return;
-            }
-            mounted.attached = true;
-            this.apply(info);
+            await this.attach(browserId, mounted);
         } catch (error) {
             if (!isConnectionError(error)) {
                 if (this.mounted.get(browserId) === mounted) {
@@ -193,19 +187,23 @@ export class BrowserClient {
 
     private async reopen(browserId: string, mounted: MountedBrowser): Promise<void> {
         try {
-            const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
-            // The node may have left the canvas while the reopen was on the wire.
-            if (this.mounted.get(browserId) !== mounted) {
-                this.detachIfGone(browserId);
-                return;
-            }
-            mounted.attached = true;
-            this.apply(info);
+            await this.attach(browserId, mounted);
         } catch (error) {
             if (!isConnectionError(error)) {
                 this.fail(browserId, error);
             }
         }
+    }
+
+    private async attach(browserId: string, mounted: MountedBrowser): Promise<void> {
+        const info = await this.transport.request('browser.open', this.openPayload(browserId, mounted));
+        // The node may have left the canvas while the open was on the wire.
+        if (this.mounted.get(browserId) !== mounted) {
+            this.detachIfGone(browserId);
+            return;
+        }
+        mounted.attached = true;
+        this.apply(info);
     }
 
     /* The page opened after its node left, when the detach had nothing to detach yet. A node mounted again since keeps it. */

@@ -1,7 +1,7 @@
 import type { MachinePortsToPage, MachinePortsToShell } from '@ruimte/desktop-bridge';
 import type { PortStreamClient, PortStreamHub } from './stream-client';
 
-export interface MachinePortsShell {
+interface MachinePortsShell {
     onMachinePorts(listener: (message: MachinePortsToPage) => void): () => void;
     machinePortsSend(message: MachinePortsToShell): void;
 }
@@ -75,10 +75,6 @@ export class MachinePortHost {
                 return;
             case 'consumed':
                 this.streams.get(message.stream)?.client?.consumed(message.bytes);
-
-                return;
-            case 'closeWrite':
-                this.streams.get(message.stream)?.client?.closeWrite();
 
                 return;
             case 'close': {

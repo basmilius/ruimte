@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { LastProjectStorage } from '@/clients/project/last-project';
+import type { KeyValueStorage } from '@/state/stored-json';
 import { TransportError } from '@/transport-api/transport';
+import { memoryStorage } from '../../testing/memory-storage';
 import { pruneInlineEdits } from './inline-edit-prune';
 import { inlineEditFor, saveInlineEdit, type InlineEditRecord } from './inline-edit-record';
 
 const DAY = 24 * 60 * 60 * 1000;
-let items: Map<string, string>;
-let storage: LastProjectStorage;
+let storage: KeyValueStorage;
 
 function record(path: string, createdAt: number): InlineEditRecord {
     return {
@@ -24,12 +24,7 @@ function record(path: string, createdAt: number): InlineEditRecord {
 }
 
 beforeEach(() => {
-    items = new Map();
-    storage = {
-        getItem: (key) => items.get(key) ?? null,
-        setItem: (key, value) => void items.set(key, value),
-        removeItem: (key) => void items.delete(key)
-    };
+    storage = memoryStorage();
 });
 
 describe('pruning old inline edits', () => {

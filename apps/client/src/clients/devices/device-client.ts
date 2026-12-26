@@ -76,9 +76,7 @@ export class DeviceClient {
         try {
             return await task;
         } finally {
-            if (this.refreshInFlight === task) {
-                this.refreshInFlight = null;
-            }
+            this.refreshInFlight = null;
 
             if (this.changedDuringRead) {
                 this.changedDuringRead = false;
@@ -129,8 +127,9 @@ export class DeviceClient {
     }
 
     /*
-     * A phone's battery, read now and once a minute while anything on screen shows it, and never
-     * while nothing does. Every watcher of one device shares one timer.
+     * A phone's battery, read now and on every `device.changed` while anything on screen shows it, or once a
+     * minute on a machine without `device.watch`, and never while nothing does. Every watcher of one device
+     * shares one watch.
      */
     watchPower(device: DeviceTarget): () => void {
         const key = keyOf(device);

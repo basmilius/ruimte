@@ -19,7 +19,7 @@ import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { stripOf } from '@/state/panel-state';
-import { browserStorage } from '@/state/stored-json';
+import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget, orNull } from '@/transport-api/transport';
@@ -29,7 +29,7 @@ import { localIdOf, overlayLocal, readClientLocal, withoutClientBrowserState, wr
 import { readDeletedViews, writeDeletedViews } from './deleted-views';
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
-import { rememberProject, type LastProjectStorage } from './last-project';
+import { rememberProject } from './last-project';
 import { mergeProject, same } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, readProjectDraft, writeProjectDraft } from './project-draft';
@@ -164,7 +164,7 @@ interface DrawingsAccess {
 interface ProjectClientOptions {
     saveDelayMs?: number;
     localDelayMs?: number;
-    storage?: LastProjectStorage;
+    storage?: KeyValueStorage;
     /* An auxiliary window keeps its grid on this client only, so the machine's copy stays the one of the window that has the project. Null is that window. */
     aux?: string | null;
     /* Which daemon the client is talking to; what it remembers about a project is that daemon's. */
@@ -181,7 +181,7 @@ interface ProjectClientOptions {
     afterResume?: () => Promise<void>;
     /* The copy of this project's remote nodes on the machines they run on, which is let go of with the project. */
     remote?: { close(): Promise<void>; release(): void };
-    /* Left out in tests, where there is no window to listen on. */
+    /* What tells the client that the page goes; the global window when left out, and null listens to nothing. */
     window?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
     /* When a held `project.changed` is taken in; null takes every one in as it comes, which is what a test without a window gets. */
     nextFrame?: ((run: () => void) => () => void) | null;
@@ -233,7 +233,7 @@ export class ProjectClient {
     private readonly documents: DocumentAccess;
     private readonly panels: PanelsPort;
     private readonly sink: ProjectSink;
-    private readonly storage: LastProjectStorage | null;
+    private readonly storage: KeyValueStorage | null;
     private readonly aux: string | null;
     private readonly endpointId: () => string;
     private readonly saveDelayMs: number;
@@ -407,7 +407,7 @@ export class ProjectClient {
         this.opened = false;
         this.base = null;
         this.documents.getState().load(null, null);
-        this.panels.load(null, undefined);
+        this.panels.load(undefined);
         this.sink.setCurrent(null, 0);
     }
 
@@ -488,21 +488,24 @@ export class ProjectClient {
             if (!(e instanceof TransportError && e.code === 'rev-conflict')) {
                 throw e;
             }
-            await this.catchUp(projectId, this.sink.getState().rev);
+            await this.takeInRev(projectId, this.sink.getState().rev + 1);
             result = await send();
         }
         await this.takeInRev(projectId, result.rev);
         return result;
     }
 
-    /* The document a request of this client had the machine write, from its event when that came already, else off the file. */
+    /*
+     * Takes in the document at `rev` or past it: from its event when that came already, else off the file. A file whose
+     * rev went down counts too, since a save against the higher one would meet a rev-conflict every time.
+     */
     private async takeInRev(projectId: string, rev: number): Promise<void> {
         this.takeHeldChange();
         if (this.sink.getState().rev >= rev) {
             return;
         }
         const read = await orNull('project.open', this.transport.request('project.open', { projectId }));
-        if (read !== null && read.document.rev > this.sink.getState().rev) {
+        if (read !== null && read.document.rev !== this.sink.getState().rev) {
             this.onChanged(projectId, read.document);
         }
     }
@@ -527,10 +530,7 @@ export class ProjectClient {
     }
 
     async flush(): Promise<void> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         if (!this.opened) {
             return;
         }
@@ -564,10 +564,7 @@ export class ProjectClient {
             off();
         }
         this.unsubscribe.length = 0;
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         if (this.localTimer) {
             clearTimeout(this.localTimer);
             this.localTimer = null;
@@ -600,7 +597,7 @@ export class ProjectClient {
         rememberProject(this.endpointId(), projectId, this.storage);
     }
 
-    private async open(payload: { projectId?: string; folder?: string; name?: string; createFolder?: boolean }): Promise<void> {
+    private async open(payload: { projectId?: string; folder?: string; createFolder?: boolean }): Promise<void> {
         if (this.opened) {
             await this.leave();
         }
@@ -622,7 +619,7 @@ export class ProjectClient {
             this.opened = true;
             this.documents.getState().load(draft?.document ?? result.document, local, stripOf(local.panels));
             // In the same tick as the canvas, so the panels never paint the project that just left.
-            this.panels.load(result.summary.projectId, local.panels);
+            this.panels.load(local.panels);
             this.sink.setChosenIcon(draft?.document.icon ?? result.document.icon ?? null);
             this.sink.setCurrent(result.summary, this.baseRev);
             if (draft) {
@@ -751,10 +748,16 @@ export class ProjectClient {
         }
     }
 
-    private scheduleSave(): void {
+    /* A timer that is set reads as an edit still to be saved (`wholeSaveBlock`), so stopping it clears it too. */
+    private stopSaveTimer(): void {
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);
+            this.saveTimer = null;
         }
+    }
+
+    private scheduleSave(): void {
+        this.stopSaveTimer();
         this.saveTimer = setTimeout(() => {
             this.saveTimer = null;
             void this.save();
@@ -782,12 +785,9 @@ export class ProjectClient {
 
     /* Writes what is pending now, so a project that is on its way out takes its own state with it. */
     private flushLocal(): void {
-        if (!this.localTimer) {
-            return;
+        if (this.localTimer) {
+            this.keepLocal();
         }
-        clearTimeout(this.localTimer);
-        this.localTimer = null;
-        this.saveLocal();
     }
 
     private saveLocal(): void {
@@ -984,10 +984,7 @@ export class ProjectClient {
      * cannot be taken back, since what it touched was edited meanwhile, stays on screen as a conflict to answer.
      */
     async saveWhole(change: WholeChange): Promise<WholeSaveOutcome> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         const { current, rev } = this.sink.getState();
         if (!this.opened || !current || this.saving !== null || this.transport.status !== 'open') {
             this.takeBack(change);
@@ -1033,7 +1030,7 @@ export class ProjectClient {
         this.saving = saving;
         await saving;
         if (outcome.status === 'conflict') {
-            await this.catchUp(current.projectId, rev);
+            await this.takeInRev(current.projectId, rev + 1);
         }
         if (timedOut) {
             // The link never went down, so no status will wake the check: the file is asked now.
@@ -1066,23 +1063,8 @@ export class ProjectClient {
             return;
         }
         if (this.base !== null && sameContent(this.contentOfScreen(), this.base) && same(this.documents.getState().shared, this.baseShared)) {
-            if (this.saveTimer) {
-                clearTimeout(this.saveTimer);
-                this.saveTimer = null;
-            }
+            this.stopSaveTimer();
             this.sink.setDirty(false);
-        }
-    }
-
-    /* The other writer's change, taken in after a rev-conflict: held already, or read off the file when its event is still coming. */
-    private async catchUp(projectId: string, rev: number): Promise<void> {
-        this.takeHeldChange();
-        if (this.sink.getState().rev !== rev) {
-            return;
-        }
-        const result = await orNull('project.open', this.transport.request('project.open', { projectId }));
-        if (result !== null && result.document.rev !== this.sink.getState().rev) {
-            this.onChanged(projectId, result.document);
         }
     }
 

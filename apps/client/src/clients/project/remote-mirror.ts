@@ -77,7 +77,7 @@ export interface RemoteMirrorHost {
     links(projectId: string): Promise<RemoteLink[]>;
     transportOf(machineId: string): Requester | null;
     /* A machine now shows nodes of this window; its right to work in this one may need renewing. */
-    renewPeer?(machineId: string): Promise<void>;
+    renewPeer(machineId: string): Promise<void>;
 }
 
 /* How one machine is let go of: its copy ended, or only the hold given back. */
@@ -106,7 +106,7 @@ export class RemoteMirror {
         this.host = host;
     }
 
-    start(): () => void {
+    start(): void {
         this.off?.();
         const stop = this.host.subscribe(() => this.schedule());
         this.schedule();
@@ -117,7 +117,6 @@ export class RemoteMirror {
             }
             this.watching.clear();
         };
-        return this.off;
     }
 
     dispose(): void {
@@ -175,14 +174,6 @@ export class RemoteMirror {
         }
         this.links = null;
         this.resend(machine);
-    }
-
-    async settled(): Promise<void> {
-        do {
-            // After the microtask that starts the queued send, which was queued before this turn.
-            await Promise.resolve();
-            await this.flushing;
-        } while (this.queued);
     }
 
     /*
@@ -299,7 +290,7 @@ export class RemoteMirror {
                 this.sent.set(machine, signature);
                 markUnlinked(machine, false);
                 if (mirror.nodes.length > 0) {
-                    void fireAndForget('host.renewPeer', this.host.renewPeer?.(machine));
+                    void fireAndForget('host.renewPeer', this.host.renewPeer(machine));
                 }
             } catch (e) {
                 // Not marked as sent, so the next change or the link coming back sends it again.

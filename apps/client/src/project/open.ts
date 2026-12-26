@@ -2,7 +2,7 @@ import type { ProjectSummary } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useStore } from 'zustand';
 import { dropClientLocal } from '@/clients/project/client-local';
-import { readLastProject, type LastProjectStorage } from '@/clients/project/last-project';
+import { readLastProject } from '@/clients/project/last-project';
 import { listProjects } from '@/clients/project/list';
 import { closingCount, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { claimWindow } from '@/clients/project/window-claim';
@@ -14,7 +14,7 @@ import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { browserStorage } from '@/state/stored-json';
+import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
 import { pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
@@ -167,8 +167,7 @@ function targetOf(plan: SwitchPlan): SwitchTarget {
                 ? (useProjectList.getState().projects.find((row) => row.endpointId === plan.endpointId && row.summary.projectId === plan.projectId)?.summary ??
                   null)
                 : null,
-        folder: plan.kind === 'folder' ? plan.folder : null,
-        name: null
+        folder: plan.kind === 'folder' ? plan.folder : null
     };
 }
 
@@ -278,7 +277,7 @@ function untilSeen(): Promise<void> {
  * closes while another window stands, and else stays as a start screen.
  */
 export async function bootWindow(
-    storage: LastProjectStorage | null = browserStorage(),
+    storage: KeyValueStorage | null = browserStorage(),
     open: (endpointId: string, projectId: string) => Promise<SwitchOutcome> = openProject,
     local = hasLocalMachine(),
     target: WindowTarget = pageWindowTarget(),
