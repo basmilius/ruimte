@@ -15,7 +15,6 @@
         let queue = DispatchQueue(label: "ruimte.voice.peer", qos: .userInteractive)
         var onState: (@Sendable (State) -> Void)?
         var onAudio: (@Sendable (AVAudioPCMBuffer) -> Void)?
-        var onText: (@Sendable (Data) -> Void)?
         var onNote: (@Sendable (String) -> Void)?
         var onClose: (@Sendable () -> Void)?
 
@@ -108,7 +107,6 @@
                     guard let state = State(rawValue: found.value) else { continue }
                     if state == .connected { connected = true }
                     onState?(state)
-                case 4: onText?(data)
                 default:
                     onClose?()
                     close()
@@ -181,9 +179,7 @@
             onAudio?(output)
         }
 
-        private static func convert(_ converter: AVAudioConverter, _ input: AVAudioBuffer, _ output: AVAudioBuffer)
-            -> Bool
-        {
+        static func convert(_ converter: AVAudioConverter, _ input: AVAudioBuffer, _ output: AVAudioBuffer) -> Bool {
             nonisolated(unsafe) var given = false
             nonisolated(unsafe) let input = input
             var error: NSError?

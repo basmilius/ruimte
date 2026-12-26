@@ -507,13 +507,7 @@
             samples.withUnsafeBufferPointer {
                 input.floatChannelData![0].update(from: $0.baseAddress!, count: $0.count)
             }
-            nonisolated(unsafe) var given = false
-            nonisolated(unsafe) let source = input
-            converter.convert(to: output, error: nil) { _, state in
-                state.pointee = given ? .noDataNow : .haveData
-                defer { given = true }
-                return given ? nil : source
-            }
+            guard VoicePeer.convert(converter, input, output) else { return [] }
             return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
         }
 

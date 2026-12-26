@@ -22,7 +22,7 @@ pub struct Call {
 #[repr(C)]
 pub struct Found {
     /// 0 wait `value` milliseconds, 1 send `data` to `destination`, 2 an Opus packet, 3 a state in `value`,
-    /// 4 a message on the data channel, 5 the call is over.
+    /// 5 the call is over.
     kind: i32,
     value: i64,
     data: *const u8,
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn rtc_poll(call: *mut Call, found: *mut Found) {
             }
             Ok(Output::Event(Event::MediaData(media))) => {
                 call.data = media.data.to_vec();
-                break (2, media.time.numer() as i64);
+                break (2, 0);
             }
             Ok(Output::Event(Event::IceConnectionStateChange(state))) => {
                 break (
@@ -154,10 +154,6 @@ pub unsafe extern "C" fn rtc_poll(call: *mut Call, found: *mut Found) {
                 );
             }
             Ok(Output::Event(Event::Connected)) => break (3, 4),
-            Ok(Output::Event(Event::ChannelData(message))) => {
-                call.data = message.data.to_vec();
-                break (4, 0);
-            }
             Ok(Output::Event(_)) => {}
         }
     };

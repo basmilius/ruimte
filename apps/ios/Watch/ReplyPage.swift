@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The end of a chat, and words for it, dictated or typed. None is sent before it was read back.
 struct ReplyPage: View {
-    let target: WatchTarget
+    let agent: WatchAgent
     @State private var reading: WatchModel.ChatReading?
     @Environment(WatchModel.self) private var model
     @Environment(WatchNavigation.self) private var navigation
@@ -12,11 +12,11 @@ struct ReplyPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                AgentLine(provider: target.agent?.provider, title: target.title).padding(.horizontal, 9)
+                AgentLine(provider: agent.provider, title: agent.title).padding(.horizontal, 9)
                 if model.stale {
                     StaleBanner().padding(.horizontal, 9)
                 } else {
-                    if let agent = target.agent { ChatEnd(agent: agent, reading: reading) { read() } }
+                    ChatEnd(agent: agent, reading: reading) { read() }
                     SpeakRow(title: "Dictate", line: "Or type") { compose($0) }
                 }
             }
@@ -34,14 +34,13 @@ struct ReplyPage: View {
     }
 
     private func load() async {
-        guard let agent = target.agent else { return }
         let read = await model.readChat(agent)
         if !Task.isCancelled { reading = read }
     }
 
     private func compose(_ text: String) {
         model.dismissExchange()
-        navigation.path.append(.compose(target, text))
+        navigation.path.append(.compose(.chat(agent), text))
     }
 }
 
@@ -178,10 +177,7 @@ struct ComposePage: View {
     private var draft: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                if case .failed(let failure) = state {
-                    Text("Not sent").font(.headline).foregroundStyle(WatchStyle.errorText)
-                    Text(failure.text).font(.callout)
-                }
+                if case .failed(let failure) = state { FailureNote(failure: failure) }
                 Text(verbatim: text).font(.title3.weight(.semibold))
                 Text("Goes to \(target.title).").font(.caption2).foregroundStyle(WatchStyle.muted)
             }
@@ -214,14 +210,10 @@ struct ComposePage: View {
     private func send() {
         switch target {
         case .question(let id, _):
-            guard let request = model.request(id) else {
-                navigation.path = [.request(id)]
-                return
-            }
             navigation.path = [.request(id)]
+            guard let request = model.request(id) else { return }
             Task { await model.answer(text, to: request) }
-        case .chat:
-            guard let agent = target.agent else { return }
+        case .chat(let agent):
             Task { await model.reply(text, to: agent) }
         }
     }

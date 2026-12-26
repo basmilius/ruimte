@@ -108,7 +108,7 @@ extension WatchExchange.Failure {
     }
 }
 
-private struct FailureNote: View {
+struct FailureNote: View {
     let failure: WatchExchange.Failure
 
     var body: some View {
@@ -174,8 +174,9 @@ private struct DeniedPage: View {
                     navigation.path = [
                         .compose(
                             .chat(
-                                machineID: request.machineID, chatID: chatID, title: request.title,
-                                provider: request.provider), text)
+                                WatchAgent(
+                                    machineID: request.machineID, nodeID: request.nodeID, title: request.title,
+                                    project: request.project, provider: request.provider, chatID: chatID)), text)
                     ]
                 }
                 .buttonStyle(.watch())
@@ -421,14 +422,9 @@ struct ChoiceRow: View {
             }
             .padding(.horizontal, WatchStyle.margin).padding(.vertical, 8)
             .frame(minHeight: 46)
-            .background(
-                picked ? WatchStyle.hold : WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous)
-            )
+            .background(picked ? WatchStyle.hold : WatchStyle.row, in: WatchStyle.rowShape)
             .overlay {
-                if picked {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(
-                        WatchStyle.accent, lineWidth: 1.5)
-                }
+                if picked { WatchStyle.rowShape.strokeBorder(WatchStyle.accent, lineWidth: 1.5) }
             }
         }
         .buttonStyle(.plain)
@@ -454,7 +450,7 @@ struct SpeakRow: View {
             }
             .padding(.horizontal, WatchStyle.margin).padding(.vertical, 7)
             .frame(minHeight: 54)
-            .background(WatchStyle.row, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .background(WatchStyle.row, in: WatchStyle.rowShape)
         } onSubmit: {
             submit($0)
         }
