@@ -7,6 +7,7 @@ import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
 import type { ClientAccess } from '../wire.ts';
 import { directChannel, fromWerift, type DirectChannel } from './data-channel.ts';
+import { closePeer } from './relay-release.ts';
 
 // Attempts that have not opened their channel yet, over every caller together.
 const MAX_OPEN_ATTEMPTS = 32;
@@ -296,7 +297,7 @@ export class DirectPeers {
             clearTimeout(attempt.timer);
         }
         attempt.channel?.close(1000, 'Connection ended');
-        void bestEffort('attempt.peer.close', attempt.peer.close());
+        void bestEffort('attempt.peer.close', closePeer(attempt.peer));
     }
 }
 

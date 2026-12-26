@@ -28,6 +28,7 @@ import { RTCPeerConnection, type RTCDataChannel, type RTCIceCandidateInit } from
 import { signMessage } from '../auth/keys.ts';
 import { bestEffort } from '../best-effort.ts';
 import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
+import { closePeer } from './relay-release.ts';
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
@@ -259,7 +260,7 @@ export class DirectClient {
            stream reset the channel close starts is the only word the daemon gets. Taking the peer down
            before the reset is answered races it, and a daemon that loses that race waits 30 s for ICE consent. */
         const released = raw === null || raw.readyState === 'closed' ? Promise.resolve() : waitFor(() => raw.readyState === 'closed', CLOSE_GRACE_MS);
-        void released.catch(() => undefined).then(() => bestEffort('peer.close', this.peer.close()));
+        void released.catch(() => undefined).then(() => bestEffort('peer.close', closePeer(this.peer)));
     }
 
     private handshake(channel: DirectChannel, binding: string): Promise<{ ticket: string | null }> {
