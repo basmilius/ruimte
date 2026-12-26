@@ -48,7 +48,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.map(\.target.itemID), ["chat-a"])
         XCTAssertEqual(board.working.map(\.target.itemID), ["term", "chat-b"])
         XCTAssertEqual(board.finished.map(\.target.itemID), ["chat-c"])
-        XCTAssertFalse(board.namesMachines)
         XCTAssertEqual(board.working.first?.target.viewID, "canvas")
         XCTAssertEqual(board.working.first?.title, "bun dev")
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
@@ -129,9 +128,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertNil(NowCard.childLine(board.needsYou[1]))
     }
 
-    /// A child stopped on a usage limit asks nothing, and when no resume is owed it stays paused long after the limit
-    /// lifted. Its parent stood in Needs you with "Waiting for your answer" and no question to answer; on the desktop it
-    /// works on with a paused mark, and so it does here.
+    /// A child stopped on a usage limit asks nothing, and may stay paused after the limit lifted when no resume is owed,
+    /// so its parent works on, as on the desktop.
     @MainActor func testAParentWhoseChildIsPausedOnALimitWorksOnAndNeedsNoAnswer() {
         let projects = [
             project("app", name: "Recept Maker", opened: 10, views: [view("lead", kind: "chat", name: "Release plan")])
@@ -190,7 +188,7 @@ final class NowBoardTests: XCTestCase {
             ]).needsYou.first?.requestChatID, "lead")
     }
 
-    func testProjectsOpenedLastComeFirstAndMachinesAreNamedOnlyWhenSeveral() {
+    func testProjectsOpenedLastComeFirstAcrossMachines() {
         let mac = NowMachineInput(
             machineID: "mac", machineName: "MacBook Pro",
             projects: [project("old", name: "Old", opened: 1, views: [view("one", kind: "chat")])],
@@ -205,7 +203,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.working.map(\.target.itemID), ["two", "one"])
         XCTAssertEqual(board.working.first?.projectName, "Chats")
         XCTAssertEqual(board.working.first?.title, "Terminal")
-        XCTAssertTrue(board.namesMachines)
     }
 
     func testDividersUnreadableProjectsAndUnknownSessionsStayOut() {
@@ -243,7 +240,7 @@ final class NowBoardTests: XCTestCase {
             entries["canvas"]?.artwork,
             ViewArtworkReference(
                 machineID: "mac", projectID: "app", viewID: "canvas",
-                image: ViewImage(light: .init(digest: digest, ext: "png"))))
+                image: ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
         XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
@@ -346,12 +343,12 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.snoozed.first?.snoozedUntil, sooner)
     }
 
-    func testACardCarriesItsChatsRequestsAndWhetherADenialTakesAMessage() throws {
-        let request = try XCTUnwrap(
+    private func question(_ id: String, at createdAt: Double) throws -> NowRequest {
+        try XCTUnwrap(
             NowRequest(
                 .object([
-                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("question"),
-                    "createdAt": .number(1),
+                    "requestId": .string(id), "itemId": .string("i"), "kind": .string("question"),
+                    "createdAt": .number(createdAt),
                     "question": .object([
                         "questions": .array([
                             .object([
@@ -361,6 +358,10 @@ final class NowBoardTests: XCTestCase {
                         ])
                     ]),
                 ])))
+    }
+
+    func testACardCarriesItsChatsRequestsAndWhetherADenialTakesAMessage() throws {
+        let request = try question("r1", at: 1)
         let projects = [
             project("app", name: "App", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
         ]
@@ -408,7 +409,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(snapshot.items.map(\.target), ["chat", "chat", "terminal"])
         XCTAssertEqual(snapshot.working, 1)
         XCTAssertEqual(snapshot.workingProjects, 1)
-        XCTAssertEqual(snapshot.projects, 1)
         XCTAssertEqual(snapshot.items[0].url?.absoluteString, "ruimte://node?machine=mac&node=a&target=chat")
         XCTAssertTrue(snapshot.says(NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 2))))
     }
@@ -482,22 +482,6 @@ final class NowBoardTests: XCTestCase {
     }
 
     func testACardSaysHowLongItsOldestRequestWaitsAndAFinishedRowWhenItEnded() throws {
-        func question(_ id: String, at createdAt: Double) throws -> NowRequest {
-            try XCTUnwrap(
-                NowRequest(
-                    .object([
-                        "requestId": .string(id), "itemId": .string("i"), "kind": .string("question"),
-                        "createdAt": .number(createdAt),
-                        "question": .object([
-                            "questions": .array([
-                                .object([
-                                    "id": .string("q"), "header": .string(""), "question": .string("Which?"),
-                                    "choices": .array([]), "multiSelect": .bool(false),
-                                ])
-                            ])
-                        ]),
-                    ])))
-        }
         let projects = [
             project("app", name: "score-engine", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
         ]
@@ -515,37 +499,6 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NowCard.subtitle(card), "score-engine")
         XCTAssertEqual(MobileTime.since(Date(timeIntervalSince1970: 120), now: Date(timeIntervalSince1970: 240)), "2m")
         XCTAssertEqual(board.finished.first?.finishedAt, 60_000)
-    }
-
-    func testComingUpMergesSnoozesWithTheNextRoutinesByTime() throws {
-        let start = Date(timeIntervalSince1970: 1_793_000_000)
-        let projects = [project("app", name: "App", opened: 1, views: [view("a", kind: "chat")])]
-        let board = NowBoard.build([
-            NowMachineInput(
-                machineID: "mac", machineName: "MacBook Pro", projects: projects,
-                attention: NowAttention(statuses: ["a": .needsYou]),
-                snoozes: ["a": start.addingTimeInterval(2 * 3_600)])
-        ])
-        func routine(_ id: String, in hours: Double) -> ScheduledItem {
-            let next = start.addingTimeInterval(hours * 3_600).timeIntervalSince1970 * 1000
-            return ScheduledItem(
-                machineID: "mac", machineName: "MacBook Pro",
-                entry: RoutineWire.entry(id, project: "p", next: next).routineEntry)
-        }
-        var scheduled = ScheduledBoard()
-        scheduled.today = [routine("render", in: 1), routine("changelog", in: 3)]
-        scheduled.overnight = [routine("nightly", in: 14)]
-        scheduled.later = [routine("weekly", in: 60)]
-        let items = NowComingUp.build(snoozed: board.snoozed, scheduled: scheduled, routines: 2)
-        XCTAssertEqual(items.map(\.id), ["routine:mac:p:render", "snoozed:mac:app:a", "routine:mac:p:changelog"])
-        XCTAssertEqual(items.map(\.at), [1, 2, 3].map { start.addingTimeInterval($0 * 3_600) })
-    }
-
-    func testTheCardGridHasOneColumnPerCountWithAGapOnlyBetweenThem() {
-        XCTAssertEqual(NowSections.grid(columns: 1).map(\.spacing), [nil])
-        XCTAssertEqual(NowSections.grid(columns: 2).map(\.spacing), [MobileSpacing.medium, nil])
-        XCTAssertEqual(NowSections.grid(columns: 3).map(\.spacing), [MobileSpacing.medium, MobileSpacing.medium, nil])
-        XCTAssertEqual(NowSections.grid(columns: 0).count, 1, "A count under one is the phone's single column")
     }
 
     @MainActor func testADerivedValueIsBuiltOnceUntilWhatItReadChanges() {

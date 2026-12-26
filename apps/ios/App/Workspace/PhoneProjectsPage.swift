@@ -45,7 +45,7 @@ struct PhoneProjectsPage: View {
                 }
             }
         }
-        .task(id: gitRequestKey) { await gitLines.refresh(projects.open, session: runtime.session(for:)) }
+        .task(id: projects.gitLinesKey) { await gitLines.refresh(projects.open, session: runtime.session(for:)) }
         .refreshable {
             problem = nil
             await runtime.refreshMachines()
@@ -70,10 +70,6 @@ struct PhoneProjectsPage: View {
         return ProjectOverview.groups(
             open: projects.open, chats: projects.chats, reach: { runtime.session(for: $0).linkState },
             activity: { activity[$0] }, git: { gitLines.line($0) })
-    }
-
-    private var gitRequestKey: String {
-        projects.open.filter(\.connected).map { "\($0.id.machineID)/\($0.id.projectID)" }.joined(separator: "|")
     }
 
     /// A machine's dot and name over its projects, with more room above it than a section has so each machine reads as
@@ -133,8 +129,7 @@ struct PhoneProjectsPage: View {
                 openView(entry.target)
             } label: {
                 PageRow(title: entry.title, indented: true) {
-                    ViewGlyph(
-                        kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+                    ViewGlyph(entry: entry)
                 } trailing: {
                     HStack(spacing: MobileSpacing.small) {
                         if let at = ProjectOverview.moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }

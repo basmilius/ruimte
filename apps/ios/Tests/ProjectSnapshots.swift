@@ -7,15 +7,15 @@ import UIKit
 
 @testable import Ruimte
 
-/// Renders the Projects tab (two machines, one offline) from fixtures to PNG files for review, in light and dark. Runs
-/// only when `RUIMTE_PROJECT_SNAPSHOTS` names a folder (`TEST_RUNNER_RUIMTE_PROJECT_SNAPSHOTS` through `xcodebuild`),
-/// since it waits on layout.
+/// Renders the projects of the iPad's sidebar (two machines, one offline) from fixtures to PNG files for review, in light
+/// and dark. Runs only when `RUIMTE_PROJECT_SNAPSHOTS` names a folder (`TEST_RUNNER_RUIMTE_PROJECT_SNAPSHOTS` through
+/// `xcodebuild`), since it waits on layout.
 @Suite(.serialized) @MainActor struct ProjectSnapshots {
     private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_PROJECT_SNAPSHOTS"]
 
     @Test(.enabled(if: folder != nil)) func projects() async throws {
         let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let runtime = AppRuntime(connections: connections)
         let offlineSince = (Calendar.current.date(bySettingHour: 6, minute: 12, second: 0, of: .now) ?? .now)
         let mac = machine("mac", name: "MacBook Pro")
@@ -45,33 +45,10 @@ import UIKit
                 default: nil
                 }
             })
-        let page = MobileList {
-            ProjectMachineCards(groups: groups, session: runtime.session(for:)) { _ in }
-            ProjectsCapsuleActions(machines: [mac], newChat: { _ in }, showRecent: {})
-        }
-        try await render(page.navigationTitle("Projects").navigationBarTitleDisplayMode(.large), name: "projects")
-    }
-
-    private func render(_ view: some View, name: String) async throws {
-        for dark in [false, true] {
-            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-            let window = UIWindow(windowScene: scene)
-            window.windowLevel = .alert + 1
-            window.overrideUserInterfaceStyle = dark ? .dark : .light
-            window.rootViewController = UIHostingController(
-                rootView: NavigationStack { view.modifier(MobilePageSurface()) }
-                    .foregroundStyle(MobileStyle.text).tint(MobileStyle.accent))
-            window.isHidden = false
-            try await Task.sleep(for: .milliseconds(800))
-            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-            }
-            window.isHidden = true
-            let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try #require(image.pngData())
-                .write(to: folder.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
-        }
+        let page = MobileSidebarPage { ProjectGroupsList(runtime: runtime, groups: groups) }
+        try await saveInBothStyles(
+            page.navigationTitle("Projects").navigationBarTitleDisplayMode(.large).stackedPage(), to: Self.folder,
+            name: "projects")
     }
 
     private func machine(_ id: String, name: String, lastSeen: Date? = nil) -> Machine {

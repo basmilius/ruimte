@@ -1,6 +1,5 @@
 import Foundation
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -108,7 +107,7 @@ import XCTest
         let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(json.utf8)))
         let place = ViewArtworkPlace(machineID: "mac", projectID: "app")
         let offered = ChatReferables.project(views: views, chatID: "chat-lead", place: place)
-        let expected = ViewImage(light: .init(digest: digest, ext: "png"))
+        let expected = ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)
         let byID = Dictionary(uniqueKeysWithValues: offered.map { ($0.id, $0) })
         XCTAssertEqual(
             byID["chat-plan"]?.artwork,
@@ -136,7 +135,7 @@ import XCTest
 
     func testAReferenceSentFromTheIPhoneCarriesWhatTheDesktopSends() async throws {
         let fixture = try fixture()
-        let client = ReferenceClientFake()
+        let client = ScriptedMachine()
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
@@ -152,7 +151,7 @@ import XCTest
             model.chooseSuggestion(suggestion)
         }
         await model.send()
-        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
         XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), fixture.send.text)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), fixture.send.chats)
         XCTAssertEqual(payload.list("references").compactMap(\.stringValue), fixture.send.references)
@@ -161,7 +160,7 @@ import XCTest
 
     func testAMachineWithoutViewReferencesIsOfferedChatsAndSentNoReferences() async throws {
         let fixture = try fixture()
-        let client = ReferenceClientFake()
+        let client = ScriptedMachine()
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
@@ -173,7 +172,7 @@ import XCTest
         model.composition.chats = [ChatDraftReference(id: "standalone", title: "Release notes")]
         model.composition.references = [ChatDraftReference(id: "research", title: "Research")]
         await model.send()
-        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), ["standalone"])
         XCTAssertNil(payload["references"])
         await model.composition.flush()
@@ -184,7 +183,9 @@ import XCTest
     ).providerInfo
 
     func testModelSuggestionsStayWhenTheFileSearchFails() async throws {
-        let model = ChatModel(client: ReferenceClientFake(files: nil), chatID: "chat", draftRoot: root)
+        let machine = ScriptedMachine()
+        machine.refusals[.fsSearch] = "not-readable"
+        let model = ChatModel(client: machine, chatID: "chat", draftRoot: root)
         model.providers = [grok]
         await model.search("@", query: "Grok")
         XCTAssertEqual(model.suggestions.map(\.title), ["Grok 4"])
@@ -193,7 +194,10 @@ import XCTest
     }
 
     func testFilesFollowTheModelsWhenTheFileSearchAnswers() async throws {
-        let model = ChatModel(client: ReferenceClientFake(files: ["docs/grok.md"]), chatID: "chat", draftRoot: root)
+        let machine = ScriptedMachine([
+            .fsSearch: { _ in .object(["files": .array([.string("docs/grok.md")]), "truncated": .bool(false)]) }
+        ])
+        let model = ChatModel(client: machine, chatID: "chat", draftRoot: root)
         model.providers = [grok]
         await model.search("@", query: "Grok")
         XCTAssertEqual(model.suggestions.map(\.title), ["Grok 4", "grok.md"])
@@ -210,7 +214,7 @@ import XCTest
         XCTAssertNil(query("Issue #123"))
         XCTAssertNil(query("See #Admin?"))
         XCTAssertNil(query("color#fff"))
-        let model = ChatModel(client: ReferenceClientFake(), chatID: "asker", machineID: "machine", draftRoot: root)
+        let model = ChatModel(client: ScriptedMachine(), chatID: "asker", machineID: "machine", draftRoot: root)
         model.referenceSource = ChatReferenceSource(
             items: { [ChatReferable(id: "sketch", name: "Sketch", kind: "drawing", group: .views)] },
             viewReferences: { true })
@@ -238,29 +242,6 @@ import XCTest
         let url = try XCTUnwrap(ChatReferables.url("research"))
         XCTAssertEqual(ChatReferables.id(from: url), "research")
     }
-}
-
-@MainActor private final class ReferenceClientFake: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    /// What `fs.search` finds; nil makes it fail the way a timed-out search does.
-    let files: [String]?
-
-    init(files: [String]? = []) {
-        self.files = files
-    }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if type == .fsSearch {
-            guard let files else {
-                throw MachineClientError.server(code: "not-readable", message: "Cannot search the working folder")
-            }
-            return .object(["files": .array(files.map { .string($0) }), "truncated": .bool(false)])
-        }
-        return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
 
 final class ChatReferenceTrailTests: XCTestCase {

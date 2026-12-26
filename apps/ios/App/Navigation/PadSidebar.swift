@@ -19,7 +19,7 @@ struct PadSidebar: View {
     var body: some View {
         NavigationStack {
             ProjectsPage(
-                runtime: runtime, projects: projects, embedded: true, now: now, gitLines: gitLines, shown: shown,
+                runtime: runtime, projects: projects, now: now, gitLines: gitLines, shown: shown,
                 showRecent: { router.detail = .recentlyClosed }
             ) {
                 Section {

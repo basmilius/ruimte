@@ -101,13 +101,6 @@ extension StoredView: Identifiable {
         }
     }
 
-    var isDivider: Bool {
-        switch self {
-        case .separator, .subheader: true
-        default: false
-        }
-    }
-
     var canvas: StoredCanvasView? {
         if case .canvas(let view) = self { return view }
         return nil
@@ -135,21 +128,18 @@ struct ViewImage: Hashable, Sendable {
     let light: Variant
     let dark: Variant?
 
-    init(light: Variant, dark: Variant? = nil) {
-        self.light = light
-        self.dark = dark
-    }
-
-    /// Every kind of view has a generated type of its own for the same shape, so one initializer reads them all.
-    init<Image: ViewImageWire>(_ wire: Image) {
-        light = Variant(digest: wire.light.digest, ext: wire.light.ext)
-        dark = wire.dark.map { Variant(digest: $0.digest, ext: $0.ext) }
-    }
-
     /// The variant a theme shows: the dark one where there is one, else the light one, as the machine serves it.
     func variant(dark wantsDark: Bool) -> (theme: String, variant: Variant) {
         if wantsDark, let dark { return ("dark", dark) }
         return ("light", light)
+    }
+}
+
+extension ViewImage {
+    /// Every kind of view has a generated type of its own for the same shape, so one initializer reads them all.
+    init<Image: ViewImageWire>(_ wire: Image) {
+        light = Variant(digest: wire.light.digest, ext: wire.light.ext)
+        dark = wire.dark.map { Variant(digest: $0.digest, ext: $0.ext) }
     }
 }
 
@@ -221,19 +211,19 @@ struct ProjectItem: Identifiable, Hashable {
     let name: String
     let icon: String?
     /// The image the view wears over `icon`; a node carries none.
-    let image: ViewImage?
-    let provider: String?
-    let url: String?
-    let path: String?
-    let body: String?
+    private(set) var image: ViewImage?
+    private(set) var provider: String?
+    private(set) var url: String?
+    private(set) var path: String?
+    private(set) var body: String?
     /// The drawing or diagram a node stands for, when it is not the node itself.
-    let viewId: String?
-    let browserOwner: String?
-    let artifact: ArtifactReference?
-    let hidden: Bool
-    let drawnBy: String?
-    let empty: Bool
-    let nodes: [ProjectItem]
+    private(set) var viewId: String?
+    private(set) var browserOwner: String?
+    private(set) var artifact: ArtifactReference?
+    private(set) var hidden = false
+    private(set) var drawnBy: String?
+    private(set) var empty = false
+    private(set) var nodes: [ProjectItem] = []
 
     init(_ view: StoredView) {
         id = view.id
@@ -243,81 +233,32 @@ struct ProjectItem: Identifiable, Hashable {
         icon = view.icon.flatMap { $0.kind == "lucide" ? $0.value : nil }
         image = view.iconImage
         nodes = view.nodes.map(ProjectItem.init)
-        viewId = nil
-        body = nil
         switch view {
         case .chat(let view):
             provider = view.node.provider
             artifact = view.node.artifact.map { ArtifactReference(id: $0.id, version: $0.version) }
-            url = nil
-            path = nil
-            browserOwner = nil
             hidden = view.hidden == true
             drawnBy = view.drawnBy
             empty = view.empty == true
         case .terminal(let view):
             provider = view.node.provider
             artifact = view.node.artifact.map { ArtifactReference(id: $0.id, version: $0.version) }
-            url = nil
-            path = nil
-            browserOwner = nil
-            hidden = false
-            drawnBy = nil
-            empty = false
         case .artifact(let view):
             provider = view.node.provider
             artifact = view.node.artifact.map { ArtifactReference(id: $0.id, version: $0.version) }
-            url = nil
-            path = nil
-            browserOwner = nil
-            hidden = false
-            drawnBy = nil
-            empty = false
         case .design(let view):
             provider = view.node.provider
             artifact = view.node.artifact.map { ArtifactReference(id: $0.id, version: $0.version) }
-            url = nil
             path = view.path
-            browserOwner = nil
-            hidden = false
-            drawnBy = nil
-            empty = false
         case .browser(let view):
-            provider = nil
-            artifact = nil
             url = view.url
-            path = nil
             browserOwner = view.browserOwner
-            hidden = false
-            drawnBy = nil
-            empty = false
         case .file(let view):
-            provider = nil
-            artifact = nil
-            url = nil
             path = view.path
-            browserOwner = nil
-            hidden = false
-            drawnBy = nil
-            empty = false
         case .canvas(let view):
-            provider = nil
-            artifact = nil
-            url = nil
-            path = nil
-            browserOwner = nil
             hidden = view.hidden == true
-            drawnBy = nil
-            empty = false
         default:
-            provider = nil
-            artifact = nil
-            url = nil
-            path = nil
-            browserOwner = nil
-            hidden = false
-            drawnBy = nil
-            empty = false
+            break
         }
     }
 
@@ -327,7 +268,6 @@ struct ProjectItem: Identifiable, Hashable {
         isView = false
         name = node.title
         icon = nil
-        image = nil
         provider = node.provider
         url = node.url
         path = node.path
@@ -335,10 +275,6 @@ struct ProjectItem: Identifiable, Hashable {
         viewId = node.viewId
         browserOwner = node.browserOwner
         artifact = node.artifact.map { ArtifactReference(id: $0.id, version: $0.version) }
-        hidden = false
-        drawnBy = nil
-        empty = false
-        nodes = []
     }
 
     /// A view as the machine's sidebar lists it, which is all a page knows of it before the project opens.
@@ -350,15 +286,7 @@ struct ProjectItem: Identifiable, Hashable {
         icon = view.icon?.value
         image = view.image.map(ViewImage.init)
         provider = view.provider
-        url = nil
         path = view.path
-        body = nil
-        viewId = nil
-        browserOwner = nil
-        artifact = nil
-        hidden = false
-        drawnBy = nil
-        empty = false
         nodes = view.nodes.map(ProjectItem.init)
     }
 
@@ -368,18 +296,7 @@ struct ProjectItem: Identifiable, Hashable {
         isView = false
         name = node.title
         icon = nil
-        image = nil
         provider = node.provider
-        url = nil
-        path = nil
-        body = nil
-        viewId = nil
-        browserOwner = nil
-        artifact = nil
-        hidden = false
-        drawnBy = nil
-        empty = false
-        nodes = []
     }
 
     var isDivider: Bool { ProjectKinds.isDivider(kind) }

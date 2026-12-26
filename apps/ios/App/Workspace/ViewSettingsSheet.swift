@@ -83,13 +83,11 @@ struct ViewImageControls: View {
 
     private func upload(_ item: PhotosPickerItem) async {
         photo = nil
-        guard let data = try? await item.loadTransferable(type: Data.self),
-            let image = ProjectSettingsLogic.iconImage(data)
-        else {
+        guard let image = await ProjectSettingsLogic.iconPayload(item) else {
             problem = String(localized: "Could not use this image. Pick a smaller one.")
             return
         }
-        await set(.object(["mime": .string(image.mime), "base64": .string(image.base64)]))
+        await set(image)
     }
 
     private func set(_ image: JSONValue) async {

@@ -304,7 +304,7 @@ final class ChatSubagentsTests: XCTestCase {
         let warning = "Also ends any agents it opened. Their nodes and work so far stay on the canvas."
         XCTAssertTrue(ChatSubagents.stopsSubagentsWarning(unknown).hasSuffix(warning))
         XCTAssertTrue(ChatSubagents.stopsTaskWarning(unknown).hasSuffix(warning))
-        XCTAssertEqual(SessionEnding.warning(chats: 1, agents: unknown)?.hasSuffix(warning), true)
+        XCTAssertEqual(SessionEnding.warning(chats: 1, terminals: 0, agents: unknown)?.hasSuffix(warning), true)
     }
 
     @MainActor func testTheChipCountsWhatRunsAndWhatSettledSinceThePersonLastWrote() {
@@ -376,13 +376,10 @@ final class ChatSubagentsTests: XCTestCase {
     /// questions and approvals of the parent chat never reached the composer under a sub-agent.
     @MainActor func testASubagentPageHoldsItsChatOnceItsScreenLetsGo() async throws {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
-        defer { runtime.connections.shutdown() }
-        let session = SharedMachineSession(
-            machine: Machine(
-                id: "machine", name: "Machine", icon: nil, publicKey: String(repeating: "A", count: 43),
-                brokerUrl: "wss://broker.test", lastSeenAt: nil),
-            runtime: runtime)
-        let machine = HeldChatMachine()
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        let disconnected: (JSONValue) throws -> JSONValue = { _ in throw MachineClientError.disconnected }
+        let machine = ScriptedMachine([.chatAttach: disconnected, .chatSubagent: disconnected])
         let model = session.retainChat(ChatModel(client: machine, chatID: "chat", machineID: "machine"))
         let crumb = SubagentCrumb(agent("one"))
         let host = UIHostingController(
@@ -439,17 +436,6 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertTrue(hidden.contains("Looked it over."), "\(hidden)")
         XCTAssertTrue(hidden.contains("Generating image"), "\(hidden)")
     }
-}
-
-@MainActor private final class HeldChatMachine: MachineRequesting {
-    var requests: [WireRequest] = []
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append(type)
-        throw MachineClientError.disconnected
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }
 
 @MainActor private final class SubagentMachine: MachineRequesting {
