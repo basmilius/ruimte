@@ -169,7 +169,7 @@ describe('stopping or deleting a parent ends the agents it opened', () => {
 
         const after = await boot();
         // Both halves of a start. The chats whose turn ran are loaded, and the worker takes up what is owed.
-        await after.chats.recoverInterrupted();
+        await after.recovered(chat);
         await after.worker.settled();
 
         const child = after.chats.get(chat)!;

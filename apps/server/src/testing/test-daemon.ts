@@ -74,6 +74,8 @@ export interface TestDaemon {
     pruned(): Promise<void>;
     /* Resolves once `check` holds, looked at again on every event and every task written. */
     until(check: () => boolean): Promise<void>;
+    /* Resolves once the chats a restart cut off are taken up, `chatId` loaded among them if it was one. */
+    recovered(chatId: string): Promise<void>;
     /* Flips switches of the machine, as a person does in its settings. */
     setSwitches(flags: { resumeAtReset?: boolean; visualReplies?: boolean }): Promise<void>;
     stop(): Promise<void>;
@@ -221,6 +223,14 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
             await Promise.all(fakes.drops);
         },
         until: fakes.until,
+        recovered: async (chatId) => {
+            await chats.recoverInterrupted();
+
+            // The start recovers beside the daemon answering, and the call above passes by a chat that one is still loading.
+            if (chats.isLoading(chatId)) {
+                await chats.create({ chatId });
+            }
+        },
         setSwitches: (flags) => machineBundle.identity.setSwitches(flags),
         stop: async () => {
             await wired.stop();
