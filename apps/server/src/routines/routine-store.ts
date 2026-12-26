@@ -61,6 +61,11 @@ export interface RoutinesDocument {
     routines: StoredRoutine[];
 }
 
+/* `broken` when a file does not parse, as after a merge: `routines` then has what was read before, or lacks what was never read. */
+export interface FreshRoutines extends RoutinesDocument {
+    broken: boolean;
+}
+
 interface LoadedRoutines {
     folder: string;
     rev: number;
@@ -128,10 +133,24 @@ export class RoutineStore {
     }
 
     /* The files as they stand on disk now, taking in a write the watcher did not report yet. */
-    fresh(projectId: string): Promise<RoutinesDocument> {
+    fresh(projectId: string): Promise<FreshRoutines> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
-            await this.takeOutsideEdits(projectId, state);
+            const { unreadable } = await this.takeOutsideEdits(projectId, state);
+            return { ...documentOf(state), broken: unreadable.shared || unreadable.own };
+        });
+    }
+
+    /*
+     * The files for a run of one routine. Refused while a file that says what it runs, or whether it is paused here, does
+     * not parse, since what was read before a merge is no longer what the project asks for.
+     */
+    toRun(projectId: string, routineId: string): Promise<RoutinesDocument> {
+        return this.writes.run(async () => {
+            const state = await this.load(projectId);
+            const { unreadable } = await this.takeOutsideEdits(projectId, state);
+            const inOwn = routinesOf(state.own).some((routine) => routine.id === routineId);
+            refuseUnreadable(unreadable.own || (unreadable.shared && !inOwn));
             return documentOf(state);
         });
     }
@@ -316,10 +335,10 @@ export class RoutineStore {
     }
 }
 
-/* A write over a file that a merge left broken would lose what came in. Never a `rev-conflict`, which tells a person to try again. */
+/* A write over a file that a merge left broken would lose what came in. Never a `rev-conflict`, which tells a person to try again at once. */
 function refuseUnreadable(unreadable: boolean): void {
     if (unreadable) {
-        throw new RoutineError('routines-invalid', 'The routines.json of this project cannot be read, as after a merge conflict. Repair it, then save again.');
+        throw new RoutineError('routines-invalid', 'The routines.json of this project cannot be read, as after a merge conflict. Repair it, then try again.');
     }
 }
 

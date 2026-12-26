@@ -558,6 +558,54 @@ describe('the clock', () => {
         expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 20, 9, 0, ZONE)]);
     });
 
+    test('a time that stayed owed goes once the schedule no longer has it', async () => {
+        const { routines } = await build();
+        const { rev } = await routines.save(PROJECT, 0, morning, false);
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        const broken = join(folder, '.ruimte', 'routines.json');
+        await writeFile(broken, JSON.stringify({ version: 99, routines: [] }));
+        await fire(routines, owed()[0]!);
+        await rm(broken);
+        const waiting = owed()[0]!;
+        await routines.save(PROJECT, rev, { ...morning, prompt: 'Later', schedule: { ...morning.schedule, time: '18:00' } as Routine['schedule'] }, false);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 19, 18, 0, ZONE)]);
+
+        // The worker may have taken the entry up just before the save.
+        now += 60_000;
+        await fire(routines, waiting);
+        expect(started).toEqual([]);
+        expect(owed().map((entry) => entry.payload.due)).toEqual([zonedTime(2026, 10, 19, 18, 0, ZONE)]);
+    });
+
+    test.each(['shared', 'private'] as const)('a due run waits while a merge left its %s file broken', async (side) => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, morning, side === 'shared');
+        const file = join(folder, '.ruimte', ...(side === 'shared' ? [] : ['private']), 'routines.json');
+        const whole = await readFile(file, 'utf8');
+        await writeFile(file, `<<<<<<< HEAD\n${whole}=======\n{}\n>>>>>>> main\n`);
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        await expect(routines.runNow(PROJECT, 'morning')).rejects.toMatchObject({ code: 'routines-invalid' });
+        await fire(routines, owed()[0]!);
+        expect(started).toEqual([]);
+
+        // A restart reads the file for the first time, so it knows of no routine at all.
+        const after = await build();
+        await after.routines.start();
+        await writeFile(file, whole);
+        now += 60_000;
+        await fire(after.routines, owed()[0]!);
+        expect(started).toHaveLength(1);
+    });
+
+    test('a routine of the person themselves runs while the file the team shares is broken', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        await writeFile(join(folder, '.ruimte', 'routines.json'), '<<<<<<< HEAD\n');
+        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
+        await fire(routines, owed()[0]!);
+        expect(started).toHaveLength(1);
+    });
+
     test('two presses of Run now at once start the command once', async () => {
         const { routines } = await build();
         await routines.save(PROJECT, 0, nightly, false);

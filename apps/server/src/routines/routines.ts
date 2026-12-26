@@ -64,7 +64,7 @@ export interface CommandResult {
 }
 
 interface RoutineDeps {
-    store: Pick<RoutineStore, 'read' | 'fresh' | 'put' | 'setLocal' | 'remove'>;
+    store: Pick<RoutineStore, 'read' | 'fresh' | 'toRun' | 'put' | 'setLocal' | 'remove'>;
     runs: RoutineRunStore;
     authors: RoutineAuthorStore;
     approvals: { has(folder: string, key: string, digest: string): boolean; approve(folder: string, key: string, digest: string): Promise<void> };
@@ -401,7 +401,7 @@ export class Routines {
     /* A run now, by a person or an agent; only one approved as it stands, and never beside a run that is still going. */
     async runNow(projectId: string, routineId: string): Promise<RoutineRunNowResult> {
         const project = await this.projectOf(projectId);
-        const document = await this.deps.store.fresh(projectId);
+        const document = await this.deps.store.toRun(projectId, routineId);
         const stored = this.find(document, routineId);
         if (!this.approved(document.folder, stored)) {
             return { outcome: 'held' };
@@ -424,7 +424,7 @@ export class Routines {
         }
         let document: RoutinesDocument;
         try {
-            document = await this.deps.store.fresh(entry.projectId);
+            document = await this.deps.store.toRun(entry.projectId, routineId);
         } catch (e) {
             this.log(`Reading the routines of ${project.folder} failed: ${errorText(e)}`);
             const now = this.deps.now();
@@ -447,7 +447,7 @@ export class Routines {
         const late = now - due > CATCH_UP_AFTER_MS;
         const here = dueHere(entry.payload, this.deps.timeZone());
 
-        if (here > now) {
+        if (here > now || !this.hasTime(stored, entry.payload)) {
             await this.owe(entry.projectId, document.folder, stored, entry.id);
             this.deps.onChanged(entry.projectId);
             return;
@@ -525,7 +525,8 @@ export class Routines {
         const owed = this.deps.outbox.ofKind('routine-run').filter((entry) => entry.projectId === projectId);
         const known = new Set(document.routines.map((stored) => routineTarget(projectId, stored.routine.id)));
         for (const entry of owed) {
-            if (!known.has(entry.target)) {
+            // A routine missing from a broken file may be back once a person repairs it, with the time it is owed.
+            if (!known.has(entry.target) && !document.broken) {
                 await this.deps.outbox.remove(entry.id);
             }
         }
@@ -572,20 +573,19 @@ export class Routines {
             return undefined;
         }
 
-        const { schedule } = stored.routine;
         const timeZone = this.deps.timeZone();
-        const next = nextDue(schedule, now, timeZone);
+        const next = nextDue(stored.routine.schedule, now, timeZone);
 
         return owed.find(({ payload }) => {
-            if (dueHere(payload, timeZone) > now) {
-                return false;
-            }
+            const { due } = payload;
 
-            const { due, timeZone: owedIn = timeZone } = payload;
-
-            // The schedule may have changed since; a time it no longer has goes.
-            return due <= now || ((next === null || due < next) && nextDue(schedule, due - 1, owedIn) === due);
+            return dueHere(payload, timeZone) <= now && (due <= now || next === null || due < next) && this.hasTime(stored, payload);
         });
+    }
+
+    /* Whether the schedule, which may have changed since, still has an owed time, in the zone it was owed in. */
+    private hasTime(stored: StoredRoutine, { due, timeZone = this.deps.timeZone() }: RoutineRunEntry['payload']): boolean {
+        return nextDue(stored.routine.schedule, due - 1, timeZone) === due;
     }
 
     /* The next time a person is shown: the one owed from before a move, else the next one of the schedule. */
