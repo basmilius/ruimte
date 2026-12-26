@@ -5,9 +5,10 @@ import { addCustomSoundPack } from '@/attention/custom-sounds';
 import { useSoundPackItems } from '@/attention/sound-pack-items';
 import { SoundPackRows } from '@/attention/SoundPackRows';
 import { useProjectSettingsSubject } from '@/project/project-settings-subject';
+import { endpointKey } from '@/state/keys';
 import { useSettings } from '@/state/settings';
 import { soundPackName } from '@/state/sound-packs';
-import { NO_SOUND_PACK, projectSoundKey, withProjectSounds } from '@/state/sounds';
+import { NO_SOUND_PACK, withProjectSounds } from '@/state/sounds';
 
 const AS_IN_SETTINGS = '';
 const NEW_PACK = 'new';
@@ -20,7 +21,7 @@ export function ProjectSoundsPane() {
     const { t } = useTranslation('shell');
     const { t: settingsWords } = useTranslation('settings');
     const { project, endpointId } = useProjectSettingsSubject();
-    const key = projectSoundKey(endpointId, project.projectId);
+    const key = endpointKey(endpointId, project.projectId);
     const projects = useSettings((s) => s.projectSounds);
     const pack = useSettings((s) => s.soundPack);
     const custom = useSettings((s) => s.customSoundPacks);

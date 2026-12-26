@@ -10,7 +10,7 @@ import { isConnectionError, TransportError, fireAndForget } from '@/transport-ap
 /* How long typing has to pause before the draft goes to disk. */
 export const AUTOSAVE_DELAY_MS = 1000;
 
-export type DraftProblem =
+type DraftProblem =
     /* A save was refused because the file moved on disk since it was read. */
     | { kind: 'stale' }
     /* A read after `fs.changed` found the file moved while this draft was unsaved. */
@@ -621,7 +621,7 @@ export class TextDrafts {
     }
 }
 
-/* Reaches no machine until `transport/draft-link.ts` hands it the links of the live ones. */
+/* Reaches no machine until `workspace/draft-link.ts` hands it the links of the live ones. */
 export const textDrafts = new TextDrafts();
 
 export function useTextDraft(endpointId: string, path: string | null): TextDraft | undefined {

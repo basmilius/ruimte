@@ -2,7 +2,7 @@
  * A view of a project stands in one window at a time. The grid asks here before it puts a view in a
  * cell, and `view-windows` answers, so the grid imports nothing of the windows.
  */
-export interface ViewHomes {
+interface ViewHomes {
     elsewhere(viewId: string): boolean;
 
     /* A person asked here for a view another window has, so that window comes to the front with it. */
