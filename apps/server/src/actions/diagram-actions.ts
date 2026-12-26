@@ -105,6 +105,6 @@ export const diagramActions: ActionHandlers<ServerActionContext> = {
             throw e instanceof DiagramError ? new ToolRefusal(e.code, e.message) : e;
         });
 
-        return { output: { viewId, rev, nodes: nodes.length, groups: groups.length, edges: edges.length } };
+        return { output: { viewId, view: view.name, rev, nodes: nodes.length, groups: groups.length, edges: edges.length } };
     }
 };

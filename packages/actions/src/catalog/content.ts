@@ -75,7 +75,14 @@ export const CONTENT_ACTIONS = {
             viewId: viewId.describe('A diagram view of this project'),
             document: diagramDocument
         }),
-        output: z.object({ viewId, rev: z.number().int(), nodes: z.number().int(), groups: z.number().int(), edges: z.number().int() })
+        output: z.object({
+            viewId,
+            view: z.string(),
+            rev: z.number().int(),
+            nodes: z.number().int(),
+            groups: z.number().int(),
+            edges: z.number().int()
+        })
     },
     'note.read': {
         title: 'Read a note',
