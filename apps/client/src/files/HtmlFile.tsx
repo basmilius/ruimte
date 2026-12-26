@@ -1,5 +1,6 @@
 import { Button, EmptyState } from '@adecore/ui';
 import type { FsReadText } from '@ruimte/contracts';
+import { PREVIEW_PARTITION } from '@ruimte/desktop-bridge';
 import { Eye, FileWarning } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,6 @@ import { focusCellOfView, watchGuestFocus } from '@/surface/guest-focus';
 import { fireAndForget } from '@/transport-api/transport';
 import { useTransport } from '@/workspace/context';
 
-const PREVIEW_PARTITION = 'preview';
 const ABORTED = -3;
 const SCROLL_MESSAGE = 'ruimte:preview-scroll:';
 const scrollPositions = new Map<string, { x: number; y: number }>();

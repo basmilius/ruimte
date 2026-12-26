@@ -17,14 +17,13 @@ public enum PhantomState: String, CaseIterable, Sendable {
     case done
     case takeover
     case paused
-    case tap
 
     /// What a caller sets with `presence`: the helper cannot see these itself. The action states it sets from the commands it runs.
     public static let presenceStates: [PhantomState] = [.think, .waiting, .permission, .error, .done]
 
     public var isAction: Bool {
         switch self {
-        case .move, .hover, .click, .drag, .type, .scroll, .look, .tap:
+        case .move, .hover, .click, .drag, .type, .scroll, .look:
             return true
         default:
             return false

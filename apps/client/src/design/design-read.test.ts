@@ -3,6 +3,7 @@ import { BYTES_CHUNK_MAX } from '@ruimte/contracts';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { TransportError } from '@/transport-api/transport';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { turnOver } from '../../testing/settle';
 import { designFoldersOnDisk, standaloneDesignPage } from './design-read';
 
 // The bound of `HeldDesignPages` (apps/server/src/fs/held-design-pages.ts): past it a client's oldest page goes.
@@ -20,10 +21,6 @@ let builtPages: Array<() => void>;
 
 // Pieces asked for, in the order they came; a slow link carries one at a time.
 let pieces: Array<() => void>;
-
-function settle(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
 
 function answerLater<T>(queue: Array<() => void>, answer: () => T): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -114,7 +111,7 @@ describe('the pages of a canvas built on the machine', () => {
             )
         );
 
-        await settle();
+        await turnOver();
 
         while (builtPages.length > 0 || pieces.length > 0) {
             for (const answer of builtPages.splice(0)) {
@@ -122,7 +119,7 @@ describe('the pages of a canvas built on the machine', () => {
             }
 
             pieces.shift()?.();
-            await settle();
+            await turnOver();
         }
 
         expect(await Promise.all(loads)).toEqual(Array.from({ length: 10 }, () => true));
