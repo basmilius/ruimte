@@ -5,6 +5,10 @@ function answering(body: unknown): (url: string, init: RequestInit) => Promise<R
     return async () => Response.json(body);
 }
 
+function timedOut(): DOMException {
+    return new DOMException('The operation timed out.', 'TimeoutError');
+}
+
 describe('probeHealth', () => {
     test('reads the health a daemon gives', async () => {
         expect(await probeHealth(4210, { fetch: answering({ ok: true, version: '0.4.0', build: 'x', service: true }) })).toEqual({
@@ -105,6 +109,35 @@ describe('waitForHealth', () => {
         expect(stuck.now()).toBeLessThan(61_000);
     });
 
+    test('keeps the longer wait for a starting daemon that misses an ask, but not for one that ended', async () => {
+        const stalled = clock();
+        await waitForHealth(4210, () => true, {
+            ...stalled,
+            fetch: async () => {
+                if (stalled.now() >= 30_000 && stalled.now() < 40_000) {
+                    throw timedOut();
+                }
+
+                return Response.json({ ok: true, version: '1', starting: stalled.now() < 30_000 });
+            }
+        });
+        expect(stalled.now()).toBeGreaterThanOrEqual(40_000);
+
+        const ended = clock();
+        const failed = waitForHealth(4210, () => true, {
+            ...ended,
+            fetch: async () => {
+                if (ended.now() >= 30_000) {
+                    throw new TypeError('Unable to connect');
+                }
+
+                return Response.json({ ok: true, version: '1', starting: true });
+            }
+        });
+        await expect(failed).rejects.toThrow('nothing answered');
+        expect(ended.now()).toBeLessThan(31_000);
+    });
+
     test('says when the daemon that answers is not the one it waits for', async () => {
         const failed = waitForHealth(4210, () => false, { ...clock(), within: 100, fetch: answering({ ok: true, version: '1' }) });
 
@@ -180,6 +213,25 @@ describe('settledHealth', () => {
         });
         expect(health).toBeNull();
         expect(asked).toBe(2);
+    });
+
+    test('keeps waiting for a starting daemon that misses an ask', async () => {
+        const { now, sleep } = clock();
+        const answers = [{ starting: true }, null, { service: true }];
+        const health = await settledHealth(4210, {
+            now,
+            sleep,
+            fetch: async () => {
+                const answer = answers.shift();
+
+                if (!answer) {
+                    throw timedOut();
+                }
+
+                return Response.json({ ok: true, version: '1', ...answer });
+            }
+        });
+        expect(health).toEqual({ version: '1', build: null, service: true, starting: false });
     });
 
     test('gives the last answer, still starting, when the time is up', async () => {

@@ -41,8 +41,9 @@ export function computerUseAppPath(location: { resources: string } | { apps: str
 
 type Environment = Record<string, string | undefined>;
 
+/* `$RUIMTE_HOME` else `~/.ruimte`; an empty variable is no home, or every path below it would be relative to the working directory. */
 export function ruimteHome(env: Environment = process.env, userHome: string = homedir()): string {
-    return env.RUIMTE_HOME ?? join(userHome, HOME_FOLDER_NAME);
+    return env.RUIMTE_HOME || join(userHome, HOME_FOLDER_NAME);
 }
 
 /* A checkout's home, `$RUIMTE_DEV_HOME` else `~/.ruimte-dev`; an empty variable is no home. */

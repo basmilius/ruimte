@@ -1,8 +1,8 @@
 import { appendFile, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { ChatListResult, ProcessesAlerts, ProcessesSampleEvent, SessionListResult } from '@ruimte/contracts';
+import { ruimteHome } from '@ruimte/service/runtime';
 import { readLocalSecret } from '../src/auth/local-secret.ts';
 
 /*
@@ -14,7 +14,7 @@ const { values } = parseArgs({
     options: {
         port: { type: 'string', default: '4210' },
         minutes: { type: 'string', default: '60' },
-        home: { type: 'string', default: process.env.RUIMTE_HOME ?? join(homedir(), '.ruimte') }
+        home: { type: 'string', default: ruimteHome() }
     },
     strict: true
 });
