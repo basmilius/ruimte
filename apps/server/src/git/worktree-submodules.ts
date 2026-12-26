@@ -163,17 +163,16 @@ export async function countOwnSubmoduleCommits(worktree: string, others: readonl
         let own = listed.split('\n').filter((commit) => commit !== '');
 
         for (const other of others) {
-            const submodule = join(other, path);
-
             if (own.length === 0) {
                 break;
             }
 
-            if (!(await fileExists(join(submodule, '.git')))) {
+            // A symlink there may lead back to this very submodule, which would then count as its own copy.
+            if (!(await holdsCheckout(other, path))) {
                 continue;
             }
 
-            const checked = await runGit(['cat-file', '--batch-check'], submodule, { stdin: `${own.join('\n')}\n` });
+            const checked = await runGit(['cat-file', '--batch-check'], join(other, path), { stdin: `${own.join('\n')}\n` });
 
             if (checked.code === 0) {
                 own = checked.stdout.split('\n').flatMap((line) => (line.endsWith(' missing') ? [line.slice(0, -' missing'.length)] : []));

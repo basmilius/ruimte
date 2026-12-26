@@ -155,6 +155,17 @@ describe('beside a submodule commit that .gitmodules does not name', () => {
         expect(await submodules.countOwnSubmoduleCommits(worktree.path, [stray])).toBe(1);
     });
 
+    test('a submodule another checkout only links to is no copy of its own commits', async () => {
+        const { worktree } = await worktrees.add(stray, 'aliased', { madeBy: 'verb' });
+        const lib = join(worktree.path, 'lib');
+        await gitIn(lib, ['commit', '--quiet', '--allow-empty', '--message', 'only here']);
+        const other = join(root, 'alias');
+        await mkdir(other);
+        await symlink(lib, join(other, 'lib'), 'dir');
+
+        expect(await submodules.countOwnSubmoduleCommits(worktree.path, [other])).toBe(1);
+    });
+
     test('a forced removal leaves a checkout alone that a symlink on the way to a submodule leads to', async () => {
         const { worktree } = await worktrees.add(stray, 'linked', { madeBy: 'verb' });
         const outside = join(root, 'outside');
