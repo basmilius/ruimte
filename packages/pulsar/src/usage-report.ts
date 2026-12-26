@@ -6,7 +6,6 @@ import {
     USAGE_MAX_DAYS_PER_BATCH,
     USAGE_MAX_STARTUP_MS,
     USAGE_VERB_COUNTERS,
-    USAGE_VIEW_COUNTERS,
     usageCohortProblem,
     type UsageCounter
 } from './usage.ts';
@@ -102,12 +101,17 @@ const PLAIN_COUNTERS = [
     'peers.tasks'
 ] as const;
 
-const VIEW_KINDS = Object.keys(USAGE_VIEW_COUNTERS) as (keyof typeof USAGE_VIEW_COUNTERS)[];
+/*
+ * The project view kinds a machine counts openings of. A kind added to the contracts goes here first;
+ * `packages/contracts` holds the two lists against each other.
+ */
+export const USAGE_VIEW_KINDS = ['canvas', 'chat', 'terminal', 'browser', 'device', 'drawing', 'diagram', 'design', 'file', 'database'] as const;
+
 const VERBS = Object.keys(USAGE_VERB_COUNTERS) as (keyof typeof USAGE_VERB_COUNTERS)[];
 
 export const USAGE_REPORT_COUNTERS = [
     ...PLAIN_COUNTERS,
-    ...prefixed('views', VIEW_KINDS),
+    ...prefixed('views', USAGE_VIEW_KINDS),
     ...prefixed('verbs', VERBS),
     ...prefixed('chats', USAGE_PROVIDERS),
     ...prefixed('turns', USAGE_PROVIDERS),

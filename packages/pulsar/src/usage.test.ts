@@ -108,6 +108,7 @@ describe('a usage batch', () => {
 
     test('refuses a date, version, week or platform of another shape', () => {
         expect(issuesOf({ days: [day({ date: '2026-02-30' })] })).toEqual(['days.0.date']);
+        expect(issuesOf({ days: [day({ date: '2026-13-01' })] })).toEqual(['days.0.date']);
         expect(issuesOf({ days: [day({ version: 'main' })] })).toEqual(['days.0.version']);
         expect(issuesOf({ days: [day({ cohortWeek: '2026-W54' })] })).toEqual(['days.0.cohortWeek']);
         expect(issuesOf({ days: [day({ cohortWeek: '2026-W43' })] })).toEqual(['days.0.cohortWeek']);

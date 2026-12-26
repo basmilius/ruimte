@@ -10,7 +10,7 @@ const ACCOUNT = { id: 'account-1', provider: 'github', login: 'octo' } as const;
 const NOW = 1_000_000;
 
 interface Fakes {
-    polls: Array<DeviceLinkPollResult | 'network' | 'refused'>;
+    polls: Array<DeviceLinkPollResult | 'network' | 'gateway' | 'refused'>;
     daemon?: 'down' | 'forbidden' | 'other-account';
     startRefusal?: boolean;
     // What `/machine/status` answers; absent is a daemon from before it.
@@ -80,6 +80,9 @@ function harness(fakes: Fakes, extra: Partial<LoginOptions> = {}) {
                 const next = fakes.polls.shift() ?? { status: 'pending', interval: 5, account: null };
                 if (next === 'network') {
                     throw new Error('offline');
+                }
+                if (next === 'gateway') {
+                    return new Response('<html>Bad gateway</html>', { status: 502 });
                 }
                 if (next === 'refused') {
                     return answer({ error: { code: 'not-found', message: 'No such link; it expired or was used' } }, 404);
@@ -169,7 +172,16 @@ describe('ruimte login', () => {
     test('an address book that stays unreachable is given up on', async () => {
         const { recorded, run } = harness({ polls: ['network', 'network', 'network', 'network', 'network'] });
         expect(await run()).toBe(1);
-        expect(recorded.err[0]).toContain('could not be reached');
+        expect(recorded.err).toEqual(['The address book could not be reached: offline']);
+    });
+
+    test('an answer from a gateway in front of the address book is polled past, until it keeps coming', async () => {
+        const passing = harness({ polls: ['gateway', { status: 'approved', interval: 5, account: ACCOUNT }] });
+        expect(await passing.run()).toBe(0);
+
+        const staying = harness({ polls: ['gateway', 'gateway', 'gateway', 'gateway', 'gateway'] });
+        expect(await staying.run()).toBe(1);
+        expect(staying.recorded.err).toEqual(['The address book answered 502']);
     });
 
     test('the terminal gives up on its own once the code and the grace after it ran out', async () => {

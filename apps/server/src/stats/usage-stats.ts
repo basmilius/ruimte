@@ -1,7 +1,7 @@
 import { USAGE_CLIENT_KINDS, type UsageClientKind } from '@ruimte/contracts';
 import {
     USAGE_VERB_COUNTERS,
-    USAGE_VIEW_COUNTERS,
+    USAGE_VIEW_KINDS,
     usageModeOf,
     usageModelFamilyOf,
     usageProviderOf,
@@ -60,7 +60,7 @@ const TOOL_DAY_COUNTERS: Readonly<Record<string, UsageReportCounter>> = {
 };
 
 const TOOL_COUNTERS: ReadonlySet<string> = new Set(Object.keys(USAGE_VERB_COUNTERS));
-const VIEW_KINDS: ReadonlySet<string> = new Set(Object.keys(USAGE_VIEW_COUNTERS));
+const VIEW_KINDS: ReadonlySet<string> = new Set(USAGE_VIEW_KINDS);
 
 /* What the dispatcher says an answered request counts, as the area that registered it declared. */
 export function countUsages(counts: readonly UsageCount[]): void {

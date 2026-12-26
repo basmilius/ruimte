@@ -37,9 +37,12 @@ class LoginFailure extends Error {}
 
 const CODE_EXPIRED = 'The code expired before anyone approved it. Run `ruimte login` again for a new one.';
 
-/* A poll that failed on the way rather than on its answer, which the next poll may get through. */
+/*
+ * A poll that failed on the way rather than on its answer, which the next poll may get through. The address
+ * book gives every refusal a code, so a `bad-answer` is a gateway in front of it or an answer that broke off.
+ */
 function passingFailure(e: unknown): boolean {
-    return e instanceof AddressBookRequestError && (e.code === 'network' || e.code === 'internal' || e.code === 'rate-limited');
+    return e instanceof AddressBookRequestError && ['network', 'bad-answer', 'internal', 'rate-limited'].includes(e.code);
 }
 
 function printCode(out: (line: string) => void, request: DeviceLinkStartPayload, link: DeviceLinkStartResult, now: number): void {
@@ -180,7 +183,9 @@ export async function runLogin(options: LoginOptions): Promise<number> {
         if (e instanceof LoginFailure) {
             err(e.message);
         } else if (e instanceof AddressBookRequestError) {
-            err(`The address book refused: ${e.message}`);
+            // These two are the client's own words for no answer, or for one that says no reason.
+            const refused = e.code !== 'network' && e.code !== 'bad-answer';
+            err(refused ? `The address book refused: ${e.message}` : e.message);
         } else {
             err(describeError(e, false));
         }

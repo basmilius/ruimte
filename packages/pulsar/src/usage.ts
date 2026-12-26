@@ -87,22 +87,6 @@ const MEASURES: ReadonlySet<string> = new Set(USAGE_DAY_MEASURES);
 
 const USAGE_COUNTERS = USAGE_POINT_KINDS.flatMap((kind) => USAGE_POINTS[kind].filter((key) => !MEASURES.has(key))) as UsageCounter[];
 
-/*
- * The project view kinds a machine counts openings of, and the counter of each. A kind added to the
- * contracts needs a counter here first; `packages/contracts` holds the two lists against each other.
- */
-export const USAGE_VIEW_COUNTERS = {
-    canvas: 'viewsCanvas',
-    chat: 'viewsChat',
-    terminal: 'viewsTerminal',
-    browser: 'viewsBrowser',
-    device: 'viewsDevice',
-    drawing: 'viewsDrawing',
-    diagram: 'viewsDiagram',
-    file: 'viewsFile',
-    database: 'viewsDatabase'
-} as const satisfies Record<string, UsageCounter>;
-
 // Every agent verb in one group, since the batch has fewer counters than there are verbs.
 export const USAGE_VERB_COUNTERS = {
     help: 'verbsRead',
@@ -146,7 +130,8 @@ const WEEK_PATTERN = /^\d{4}-W(0[1-9]|[1-4]\d|5[0-3])$/;
 const DAY_MS = 86_400_000;
 
 function isCalendarDate(text: string): boolean {
-    return DATE_PATTERN.test(text) && new Date(`${text}T00:00:00Z`).toISOString().startsWith(text);
+    const day = new Date(`${text}T00:00:00Z`);
+    return DATE_PATTERN.test(text) && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text);
 }
 
 export function usageDateOf(time: number): string {
