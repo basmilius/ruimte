@@ -14,20 +14,15 @@ import {
     extensionManifestProblem,
     readExtensionPack,
     type ApiRefusal,
-    type ExtensionManifest
+    type ExtensionManifest,
+    type ExtensionPackProblemCode
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
 
 const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this machine has ${EXTENSION_API_VERSION}`;
 
-type ExtensionPackErrorCode = 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged';
-
-class ExtensionPackError extends CodedError {
-    constructor(code: ExtensionPackErrorCode, message: string) {
-        super(code, message);
-    }
-}
+class ExtensionPackError extends CodedError<ExtensionPackProblemCode | 'extension-unknown' | 'store-damaged'> {}
 
 export interface StoredExtension {
     manifest: ExtensionManifest;
@@ -58,12 +53,7 @@ const LINKS_OFF_FILE = 'dev-links-off.json';
 // The `extension dev` run that set each dev link, by its token per folder, kept on disk so a restart of the machine keeps it too.
 const LINK_OWNERS_FILE = 'dev-link-owners.json';
 const IdsSchema = z.array(z.string());
-// A token alone per id is the shape of before owners were kept per folder, read as a link no run owns.
-const OwnersSchema = z
-    .record(z.string(), z.union([z.record(z.string(), z.string()), z.string()]))
-    .transform((owners) =>
-        Object.fromEntries(Object.entries(owners).filter((entry): entry is [string, Record<string, string>] => typeof entry[1] !== 'string'))
-    );
+const OwnersSchema = z.record(z.string(), z.record(z.string(), z.string()));
 
 /*
  * Only a file that is not there is the fallback. One that cannot be read or is damaged refuses, so a change never
@@ -105,7 +95,7 @@ type ExtensionStoreWrite = (file: string, text: string) => Promise<void>;
 /*
  * What a machine has installed, under `$RUIMTE_HOME/extensions`: every version of an extension in a
  * folder named after its hash, `current.json` naming the one in use, and `data/` that outlives them.
- * Only the owner writes here, and no client file request reads it (`fs/machine-home.ts`).
+ * Only the owner writes here, and no client file request reads it (`disk/machine-home.ts`).
  */
 export class ExtensionStore {
     private readonly root: string;

@@ -131,6 +131,7 @@ beforeEach(async () => {
         databases: agents,
         visuals: {
             enabled: () => visualsOn,
+            measure: async () => undefined,
             publish: async (_chatId: string, input: { title: string; html: string }) => {
                 published.push(input);
                 return { id: 'visual-1', title: input.title, at: 0, maxHeight: 2000, size: input.html.length };

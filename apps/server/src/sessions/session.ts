@@ -68,7 +68,7 @@ interface SessionOptions {
     hookToken: string;
     deliver(clientId: string, data: string): void;
     /* A screen was taken for this client, so whatever it still holds back of this session's output is in it. */
-    screenTaken?(clientId: string): void;
+    screenTaken(clientId: string): void;
     onExit(exitCode: number): void;
 }
 
@@ -149,7 +149,7 @@ export class Session {
         this.rows = options.rows;
         this.createdAt = Date.now();
         this.deliver = options.deliver;
-        this.screenTaken = options.screenTaken ?? (() => undefined);
+        this.screenTaken = options.screenTaken;
         this.onExit = options.onExit;
         this.hookToken = options.hookToken;
         this.launch = options.launch ?? null;
@@ -448,7 +448,7 @@ export class Session {
     }
 
     killSettled(): Promise<void> {
-        return this.pty.killSettled?.() ?? Promise.resolve();
+        return this.pty.killSettled();
     }
 
     dispose(): void {
