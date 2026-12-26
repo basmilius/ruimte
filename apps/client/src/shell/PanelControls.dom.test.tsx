@@ -5,7 +5,7 @@ import { mount, until, type Mounted } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, gitStatus } from '../../testing/project-fixtures';
 
 const FOLDER = '/work/atlas';
 const MAIN = emptyCanvas();
@@ -19,20 +19,7 @@ function file(path: string, state: GitFile['state']): GitFile {
 }
 
 function status(files: GitFile[]): GitStatus {
-    return {
-        repo: true,
-        root: FOLDER,
-        branch: 'main',
-        detached: false,
-        upstream: 'origin/main',
-        ahead: 0,
-        behind: 0,
-        base: 'main',
-        mergeBase: null,
-        files,
-        truncated: false,
-        live: true
-    };
+    return gitStatus({ root: FOLDER, files });
 }
 
 function gitButton(): HTMLButtonElement | null {

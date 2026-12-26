@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { GitRepo } from '@ruimte/contracts';
 import type { GitFile, GitStatus } from '@ruimte/contracts';
 import { TransportError, type TransportStatus } from '@/transport-api/transport';
+import { gitStatus } from '../../testing/project-fixtures';
+import { turnOver } from '../../testing/settle';
 import { assumeStaged, deadReadDelay, headMoved, readProjectRepos, visibleRepos, withoutNestedRepos } from './git-repos.ts';
 
 function file(path: string, state: GitFile['state']): GitFile {
@@ -16,20 +18,7 @@ function file(path: string, state: GitFile['state']): GitFile {
 }
 
 function status(files: GitFile[]): GitStatus {
-    return {
-        repo: true,
-        root: '/work/app',
-        branch: 'main',
-        detached: false,
-        upstream: null,
-        ahead: 0,
-        behind: 0,
-        base: null,
-        mergeBase: null,
-        files,
-        truncated: false,
-        live: true
-    };
+    return gitStatus({ root: '/work/app', upstream: null, base: null, files });
 }
 
 const repos: GitRepo[] = [
@@ -103,8 +92,6 @@ describe('reading the repositories of a folder', () => {
         };
     }
 
-    const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-
     test('a real answer, an empty one included, is the list', async () => {
         const answers: unknown[] = [];
         readProjectRepos(
@@ -113,7 +100,7 @@ describe('reading the repositories of a folder', () => {
             false,
             { answered: (a) => answers.push(a), again: () => {}, timedOut: () => {} }
         );
-        await settle();
+        await turnOver();
         expect(answers).toEqual([{ repos: [], truncated: false }]);
     });
 
@@ -123,7 +110,7 @@ describe('reading the repositories of a folder', () => {
             throw new TransportError('git-failed', 'No');
         });
         readProjectRepos(failing, '/work', false, { answered: (a) => answers.push(a), again: () => {}, timedOut: () => {} });
-        await settle();
+        await turnOver();
         expect(answers).toEqual([{ repos: [], truncated: false }]);
     });
 
@@ -134,7 +121,7 @@ describe('reading the repositories of a folder', () => {
             throw new TransportError('disconnected', 'Gone');
         });
         readProjectRepos(dropped, '/work', false, { answered: (a) => answers.push(a), again: () => again++, timedOut: () => {} });
-        await settle();
+        await turnOver();
         expect(answers).toEqual([]);
         expect(again).toBe(0);
         dropped.open();
@@ -150,7 +137,7 @@ describe('reading the repositories of a folder', () => {
             throw new TransportError('timeout', 'Slow');
         });
         readProjectRepos(slow, '/work', false, { answered: (a) => answers.push(a), again: () => {}, timedOut: () => timedOut++ });
-        await settle();
+        await turnOver();
         expect(answers).toEqual([]);
         expect(timedOut).toBe(1);
         expect(slow.listeners.size).toBe(0);
@@ -162,7 +149,7 @@ describe('reading the repositories of a folder', () => {
             throw new TransportError('disconnected', 'Gone');
         });
         const cancel = readProjectRepos(dropped, '/work', false, { answered: () => {}, again: () => again++, timedOut: () => {} });
-        await settle();
+        await turnOver();
         cancel();
         dropped.open();
         expect(again).toBe(0);

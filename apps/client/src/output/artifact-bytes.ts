@@ -18,7 +18,7 @@ export interface ArtifactFileRef {
 }
 
 /* A file of a version, whole: its size is known and bounded, so the read is allowed up to exactly that. */
-export function readArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<Blob> {
+function readArtifactFile(endpointId: string, ref: ArtifactFileRef, file: ArtifactFile): Promise<Blob> {
     const transport = machineTransport(endpointId);
     return readResource((piece) => readPiece(transport, piece), { kind: 'artifact', ...ref }, { maxBytes: Math.max(file.size, 1) });
 }

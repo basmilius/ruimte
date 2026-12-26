@@ -12,7 +12,7 @@ const CLIENT_SOURCE = '/apps/client/src/';
  * remembers. So does the language id table, a few lines without imports that the wire contracts name
  * editor assist rules from.
  */
-export const WORKSPACE_MODULES: readonly RegExp[] = [
+const WORKSPACE_MODULES: readonly RegExp[] = [
     new RegExp(`${ADECORE}/(?:editor-core|merge|database)/`),
     new RegExp(`${ADECORE}/lsp/src/(?!language-ids\\.ts$)`),
     new RegExp(`${ADECORE}/editor/src/(?!(?:keymap-table|layout-marks)\\.ts$)`),

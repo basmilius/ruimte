@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
 import { StationMenu } from '@/shell/menu/StationMenu';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const VIEW = { kind: 'file', id: 'answer-view', name: 'answer.ts', path: 'src/answer.ts' };
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;

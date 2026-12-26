@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { typeInto } from '@adecore/editor/testing';
-import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
 import { textDrafts } from '@/state/text-drafts';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 const ENDPOINT_ID = 'fake-machine';
 const VIEW = { kind: 'file', id: 'greet-view', name: 'greet.ts', path: 'greet.ts' };
 const PATH = '/work/atlas/greet.ts';
@@ -23,10 +22,6 @@ function input(): HTMLTextAreaElement | null {
     return page.host.querySelector('textarea');
 }
 
-function button(label: string): HTMLButtonElement | null {
-    return [...page.host.querySelectorAll('button')].find((element) => element.textContent?.trim() === label) ?? null;
-}
-
 /* A person types at the start of the file, and before it is saved another program rewrites the same line. */
 async function changeOnBothSides(): Promise<void> {
     await page.renderApp();
@@ -39,7 +34,7 @@ async function changeOnBothSides(): Promise<void> {
     });
     disk = { text: THEIRS, mtime: 2 };
     await act(async () => machine.emit('fs.changed', { root: '/work/atlas', paths: ['/work/atlas'], changedPaths: [PATH] }));
-    await until(() => button('Keep yours') !== null);
+    await until(() => buttonWithText('Keep yours', page.host) !== null);
 }
 
 beforeEach(async () => {
@@ -66,11 +61,11 @@ describe('a file that moved on disk under unsaved text', () => {
         await changeOnBothSides();
 
         expect(page.host.textContent).toContain('Another program');
-        expect(button('Keep both')).not.toBeNull();
+        expect(buttonWithText('Keep both', page.host)).not.toBeNull();
         expect(machine.requests('fs.write')).toEqual([]);
 
-        await clickOn(button('Keep theirs'));
-        await until(() => button('Keep yours') === null);
+        await clickOn(buttonWithText('Keep theirs', page.host));
+        await until(() => buttonWithText('Keep yours', page.host) === null);
 
         expect(input()!.value).toBe(THEIRS);
         expect(machine.requests('fs.write')).toEqual([]);
@@ -79,11 +74,11 @@ describe('a file that moved on disk under unsaved text', () => {
     test('keeping yours holds the typed line and writes it over the new version', async () => {
         await changeOnBothSides();
 
-        await clickOn(button('Keep yours'));
+        await clickOn(buttonWithText('Keep yours', page.host));
         await until(() => machine.requests('fs.write').length > 0);
 
         expect(input()!.value).toBe(`// ${TEXT}`);
-        expect(button('Keep yours')).toBeNull();
+        expect(buttonWithText('Keep yours', page.host)).toBeNull();
         expect(machine.requests('fs.write')).toEqual([expect.objectContaining({ path: PATH, text: `// ${TEXT}` })]);
     });
 });

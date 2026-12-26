@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { ChatState } from '@adecore/agents-react/state';
-import { projectSidebarViews, type AgentInfo, type AgentStatus, type ProjectCanvasView, type PushAttentionEntry } from '@ruimte/contracts';
+import { projectSidebarViews, type ProjectCanvasView, type PushAttentionEntry } from '@ruimte/contracts';
 import {
     groupAttention,
     nextUnseen,
@@ -19,10 +18,13 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { watchPushAttention } from '@/state/push-attention';
-import type { SessionState, StatusOf } from '@/state/sessions';
+import type { StatusOf } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import type { Transport } from '@/transport-api/transport';
+import { agentInfoOf, chatStateOf, sessionOf } from '../../testing/agent-state';
 import { chatInfoOf } from '../../testing/chat-info';
+import { settleAll } from '../../testing/settle';
+import { taskOf } from '../../testing/task';
 
 const NOTHING_DELEGATED = { tasks: {}, sessions: {}, chats: {} };
 
@@ -36,25 +38,6 @@ function pass(input: Partial<AttentionPass>): AttentionPass {
         known: new Set(['local:a', 'local:b']),
         ...input
     };
-}
-
-function agent(status: AgentStatus, live = true): AgentInfo {
-    return {
-        kind: 'claude',
-        agentSessionId: 'a1',
-        transcriptPath: null,
-        status,
-        live,
-        updatedAt: 0
-    };
-}
-
-function session(agentInfo?: AgentInfo, attached = true): SessionState {
-    return { attached, agent: agentInfo };
-}
-
-function chat(status: AgentStatus): ChatState {
-    return { info: chatInfoOf('c1', { status }), items: {}, structure: {}, order: [] };
 }
 
 function node(id: string, size = 200): { id: string; x: number; y: number; w: number; h: number } {
@@ -136,7 +119,7 @@ describe('the counts', () => {
     ];
 
     test('an agent in the middle of a turn is working, on a terminal and in a chat alike', () => {
-        const groups = groupAttention(nodes, { 'local:t1': session(agent('running')) }, { 'local:c1': chat('running') }, 'local', {}, {});
+        const groups = groupAttention(nodes, { 'local:t1': sessionOf(agentInfoOf('running')) }, { 'local:c1': chatStateOf('running') }, 'local', {}, {});
         expect(groups.working).toEqual(['t1', 'c1']);
     });
 
@@ -148,7 +131,7 @@ describe('the counts', () => {
     test('the badge is everything waiting to be looked at, and never the same node twice', () => {
         const groups = groupAttention(
             nodes,
-            { 'local:t1': session(agent('needs-you')), 'local:t2': session(agent('running')) },
+            { 'local:t1': sessionOf(agentInfoOf('needs-you')), 'local:t2': sessionOf(agentInfoOf('running')) },
             {},
             'local',
             {
@@ -161,27 +144,16 @@ describe('the counts', () => {
     });
 
     test('a snoozed node waits outside every count, and a snooze on another machine leaves it counted', () => {
-        const groups = groupAttention(nodes, { 'local:t1': session(agent('needs-you')) }, {}, 'local', {}, { 'local:t1': 2_000 });
+        const groups = groupAttention(nodes, { 'local:t1': sessionOf(agentInfoOf('needs-you')) }, {}, 'local', {}, { 'local:t1': 2_000 });
         expect(groups.needsYou).toEqual([]);
         expect(groups.snoozed).toEqual(['t1']);
-        expect(groupAttention(nodes, { 'local:t1': session(agent('needs-you')) }, {}, 'local', {}, { 'Xk3p:t1': 2_000 }).needsYou).toEqual(['t1']);
+        expect(groupAttention(nodes, { 'local:t1': sessionOf(agentInfoOf('needs-you')) }, {}, 'local', {}, { 'Xk3p:t1': 2_000 }).needsYou).toEqual(['t1']);
     });
 
     test('a hidden child agent that waits on a person counts on its parent, and a child in sight only on itself', () => {
-        const open = {
-            projectId: 'p1',
-            parentId: 'c1',
-            title: 'Review',
-            prompt: '',
-            status: 'open',
-            result: null,
-            createdAt: 1,
-            settledAt: null,
-            wake: 'pending'
-        } as const;
-        const tasks = { local: { k1: { ...open, id: 'k1', childId: 'hidden' }, k2: { ...open, id: 'k2', childId: 't1' } } };
-        const parent = groupAttention(nodes, {}, { 'local:hidden': chat('needs-you') }, 'local', {}, {}, tasks);
-        const shown = groupAttention(nodes, { 'local:t1': session(agent('needs-you')) }, {}, 'local', {}, {}, tasks);
+        const tasks = { local: { k1: taskOf('k1', { parentId: 'c1', childId: 'hidden' }), k2: taskOf('k2', { parentId: 'c1', childId: 't1' }) } };
+        const parent = groupAttention(nodes, {}, { 'local:hidden': chatStateOf('needs-you') }, 'local', {}, {}, tasks);
+        const shown = groupAttention(nodes, { 'local:t1': sessionOf(agentInfoOf('needs-you')) }, {}, 'local', {}, {}, tasks);
 
         expect(parent.needsYou).toEqual(['c1']);
         expect(shown.needsYou).toEqual(['t1']);
@@ -206,20 +178,11 @@ test('compact project counts use current statuses, count a session once and keep
 
 test('a background chat counts for its hidden sub-agent that waits, until it is snoozed', () => {
     const views = projectSidebarViews([{ kind: 'chat', id: 'lead', name: 'Release plan', node: {} }], []);
-    const task = {
-        id: 'k1',
-        projectId: 'p2',
-        parentId: 'lead',
-        childId: 'hidden',
-        title: 'Review',
-        prompt: '',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending'
-    } as const;
-    const delegated = { tasks: { local: { k1: task } }, sessions: {}, chats: { 'local:hidden': { info: chatInfoOf('hidden', { status: 'needs-you' }) } } };
+    const delegated = {
+        tasks: { local: { k1: taskOf('k1', { projectId: 'p2', childId: 'hidden' }) } },
+        sessions: {},
+        chats: { 'local:hidden': { info: chatInfoOf('hidden', { status: 'needs-you' }) } }
+    };
     const statuses = { 'chat:lead': 'running', 'chat:hidden': 'needs-you' } as const;
 
     expect(sidebarWaitingNodes(views, statuses, delegated, 'local', {})).toEqual([{ id: 'lead', kind: 'chat', title: 'Release plan' }]);
@@ -344,9 +307,7 @@ describe('startAttentionWatch camera fast-path', () => {
             expect(queued).toHaveLength(0);
 
             stopPush = watchPushAttention(endpointId, fakePushTransport([{ nodeId: 'n1', issuedAt: 100, readThrough: 0 }]));
-            for (let i = 0; i < 6; i++) {
-                await Promise.resolve();
-            }
+            await settleAll();
             queued.length = 0;
 
             editor.getState().panBy(15, 0);

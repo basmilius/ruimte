@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import type { BrowserInput, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
 const PAGE: ProjectView = { kind: 'browser', id: 'page', name: 'Docs', url: 'https://example.com/' };
-const COMMAND = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -46,7 +44,7 @@ afterEach(async () => {
 });
 
 test("the paste chord is left to the browser, whose paste brings this person's text to the page", async () => {
-    const chord = new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', bubbles: true, cancelable: true, ...COMMAND });
+    const chord = new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', bubbles: true, cancelable: true, ...MOD });
     const typed = new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', bubbles: true, cancelable: true });
     const clipboardData = new DataTransfer();
     clipboardData.setData('text/plain', 'héllo 👋');

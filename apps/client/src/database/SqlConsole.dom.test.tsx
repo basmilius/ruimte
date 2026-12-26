@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { typeInto } from '@adecore/editor/testing';
-import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -38,7 +37,7 @@ describe('the database console', () => {
             typeInto(window, input()!, 'select 1;');
         });
         expect(machine.requests('fs.write')).toEqual([]);
-        await pressKey(input()!, 's', isApplePlatform() ? { metaKey: true } : { ctrlKey: true });
+        await pressKey(input()!, 's', MOD);
         // At once, and not after the pause the autosave waits for.
         expect(machine.requests('fs.write')).toEqual([{ path: CONSOLE, text: 'select 1;\n', expectedMtime: 1 }]);
     });

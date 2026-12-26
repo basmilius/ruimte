@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { SystemIdleState } from '@/desktop/bridge';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
+import { fakeNotifications, type RaisedNotification } from '../../testing/fake-notification';
 import { memoryStorage } from '../../testing/memory-storage';
+import { settleAll } from '../../testing/settle';
 import { startBreakReminder } from './break-reminder';
 
 const MINUTE = 60_000;
@@ -21,12 +23,6 @@ function replace(key: string, value: unknown): void {
     Object.defineProperty(globalThis, key, { configurable: true, value });
 }
 
-async function flush(): Promise<void> {
-    for (let i = 0; i < 6; i++) {
-        await Promise.resolve();
-    }
-}
-
 /* Lets the clock run in the half minutes the reminder polls at, a poll finishing before the next. */
 async function elapse(minutes: number, idle: SystemIdleState = 'active'): Promise<void> {
     state = idle;
@@ -34,7 +30,7 @@ async function elapse(minutes: number, idle: SystemIdleState = 'active'): Promis
     for (let half = 0; half < minutes * 2; half++) {
         now += MINUTE / 2;
         jest.advanceTimersByTime(MINUTE / 2);
-        await flush();
+        await settleAll();
     }
 }
 
@@ -226,32 +222,14 @@ describe('in quiet hours', () => {
 });
 
 describe('with no window in front', () => {
-    class FakeNotification {
-        static permission = 'granted';
-        static raised: FakeNotification[] = [];
-        onclick: (() => void) | null = null;
-        closed = false;
-        readonly title: string;
-        readonly options: NotificationOptions;
-
-        constructor(title: string, options: NotificationOptions) {
-            this.title = title;
-            this.options = options;
-            FakeNotification.raised.push(this);
-        }
-
-        close(): void {
-            this.closed = true;
-        }
-    }
-
-    const raised = FakeNotification.raised;
+    let raised: RaisedNotification[];
 
     beforeEach(() => {
-        raised.length = 0;
+        const fake = fakeNotifications();
+        raised = fake.raised;
         focused = false;
-        replace('window', { Notification: FakeNotification, focus() {} });
-        replace('Notification', FakeNotification);
+        replace('window', { Notification: fake.Notification, focus() {} });
+        replace('Notification', fake.Notification);
     });
 
     test('raises one notification, and opening it shows the toast', async () => {

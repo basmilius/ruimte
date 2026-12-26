@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { keyOf as eventOf } from '@adecore/editor-react/testing';
 import { typeInto } from '@adecore/editor/testing';
-import { isApplePlatform, type Shortcut } from '@adecore/ui';
+import type { Shortcut } from '@adecore/ui';
 import { act } from 'react';
 import { useTemplateRequest } from '@/language/template-request';
 import { keyOf } from '@/surface/shortcut-overrides';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { languageCommandRows } from './language-commands';
 
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 const VIEW = { kind: 'file', id: 'run-view', name: 'run.ts', path: 'run.ts' };
 
 let machine: FakeMachine;

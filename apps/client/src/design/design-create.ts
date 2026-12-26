@@ -9,6 +9,7 @@ import type { AgentSession } from '@/state/agent-availability';
 import type { CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { freeName } from '@/state/free-name';
 import { shownFolderOf, useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useMachineAnswers } from '@/transport/features';
@@ -19,15 +20,6 @@ export function useDesignOffered(): boolean {
     // The request came with designs, so a machine without it would keep the node and know nothing of its folder.
     const supported = useMachineAnswers(useEndpointId(), 'artifact.saveFolder');
     return hasFolder && supported;
-}
-
-function freeDesignName(names: readonly string[]): string {
-    const taken = new Set(names);
-    let name = 'Design';
-    for (let number = 2; taken.has(name); number++) {
-        name = `Design ${number}`;
-    }
-    return name;
 }
 
 /*
@@ -45,7 +37,7 @@ export async function addDesignNode(canvas: StoreApi<CanvasState>, provider: Pro
         return null;
     }
     const views = useDocument.getState().exportViews();
-    const title = freeDesignName(designPlaces(views).map((design) => design.name));
+    const title = freeName('Design', new Set(designPlaces(views).map((design) => design.name)));
     const id = canvas.getState().addNode('design', at, { ...agentNodeOptions('chat', provider, session), title, path: freeDesignFolder(views, title, onDisk) });
     if (id !== null) {
         canvas.getState().renameNode(id, title, 'user');
