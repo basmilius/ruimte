@@ -43,7 +43,7 @@ export function ungrant(ids: Iterable<string>): void {
  * shell also hands a message to a page that is still loading, where nobody hears it, so this goes out
  * again once that window says it is `ready`.
  */
-const unanswered = { ids: new Set<string>(), commands: [] as string[] };
+const unanswered = { ids: new Set<string>(), commands: new Map<string, string>() };
 
 interface Following {
     key: string;
@@ -60,7 +60,7 @@ export function resetWindows(): void {
     pending.clear();
     granted.clear();
     unanswered.ids.clear();
-    unanswered.commands = [];
+    unanswered.commands.clear();
     following = null;
 }
 
@@ -206,9 +206,10 @@ export function runInMainWindow(command: string): void {
         return;
     }
 
-    unanswered.commands.push(command);
+    const id = crypto.randomUUID();
+    unanswered.commands.set(id, command);
     desktop()?.openWindow?.(project);
-    tellWindow(project, { type: 'run', command });
+    tellWindow(project, { type: 'run', id, command });
 }
 
 function askAgain(project: string): void {
@@ -220,8 +221,8 @@ function askAgain(project: string): void {
         tellWindow(project, { type: 'give', items });
     }
 
-    for (const command of unanswered.commands) {
-        tellWindow(project, { type: 'run', command });
+    for (const [id, command] of unanswered.commands) {
+        tellWindow(project, { type: 'run', id, command });
     }
 }
 
@@ -303,7 +304,7 @@ export function answerWindow(from: string, message: WindowMessage): boolean {
             return true;
 
         case 'ran':
-            unanswered.commands = unanswered.commands.filter((command) => command !== message.command);
+            unanswered.commands.delete(message.id);
 
             return true;
 

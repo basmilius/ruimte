@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/client-local';
-import { commandPlace } from '@/commands/behavior';
+import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
 import { useDocument } from '@/state/document';
@@ -108,6 +108,7 @@ beforeEach(() => {
 afterEach(() => {
     stop();
     stop = () => undefined;
+    provideCommandRelay(null);
     setAuxWindowId(undefined);
     usePendingViews.getState().set([]);
     useProject.getState().setCurrent(null, 0, null);
@@ -274,6 +275,29 @@ describe('the window that has the project', () => {
         expect(standing()).toEqual(['a']);
     });
 
+    test('runs a command once when it arrives twice, and again when a person asks for it again', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        const ran: string[] = [];
+        provideCommandRelay({ placeOf: () => 'relayed', relay: (id) => void ran.push(id) });
+        open(shell, ['a'], side('a'));
+        stop = startMainWindow();
+        await settleAll();
+        shell.posted.length = 0;
+        shell.message(aux, { type: 'run', id: 'one', command: 'settings' });
+        shell.message(aux, { type: 'run', id: 'one', command: 'settings' });
+
+        expect(ran).toEqual(['settings']);
+        expect(shell.posted.map(({ message }) => message)).toEqual([
+            { type: 'ran', id: 'one' },
+            { type: 'ran', id: 'one' }
+        ]);
+
+        shell.message(aux, { type: 'run', id: 'two', command: 'settings' });
+
+        expect(ran).toEqual(['settings', 'settings']);
+    });
+
     test('answers no window of another project', async () => {
         const shell = fakeShell([]);
         open(shell, ['a', 'b'], side('a', 'b'));
@@ -399,21 +423,25 @@ describe('an auxiliary window', () => {
     });
 
     test('leaves a command again to a main window that was still loading, until that window ran it', async () => {
-        const run = { to: PROJECT, message: { type: 'run' as const, command: 'settings' } };
         const shell = fakeShell(['w1']);
         setAuxWindowId('w1');
         open(shell, ['a', 'b'], side('b'));
         stop = startAuxWindow({ close: () => undefined });
         await settleAll();
         AUX_COMMAND_RELAY.relay('settings');
+        AUX_COMMAND_RELAY.relay('settings');
+        const [first, second] = shell.posted;
+
+        expect(first).toMatchObject({ to: PROJECT, message: { type: 'run', command: 'settings' } });
+
         shell.message(PROJECT, { type: 'ready' });
 
-        expect(shell.posted).toEqual([run, run]);
+        expect(shell.posted).toEqual([first!, second!, first!, second!]);
 
-        shell.message(PROJECT, { type: 'ran', command: 'settings' });
+        shell.message(PROJECT, { type: 'ran', id: (first!.message as { id: string }).id });
         shell.message(PROJECT, { type: 'ready' });
 
-        expect(shell.posted).toEqual([run, run]);
+        expect(shell.posted.slice(4)).toEqual([second!]);
     });
 
     test('runs the commands about its grid itself and leaves the ones about the project to the window that has it', async () => {

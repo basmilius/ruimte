@@ -39,10 +39,10 @@ const MessageSchema = z.discriminatedUnion('type', [
     /* The sender has these now, out of a drag or a `give`, so the receiver lets go of them. */
     z.object({ type: z.literal('took'), ids: z.array(z.string().min(1)).min(1) }),
     z.object({ type: z.literal('show'), viewId: z.string().min(1) }),
-    /* A command an auxiliary window leaves to the window that has the project. */
-    z.object({ type: z.literal('run'), command: z.string().min(1) }),
+    /* A command an auxiliary window leaves to the window that has the project. It may arrive twice, and the id says it is the same one. */
+    z.object({ type: z.literal('run'), id: z.string().min(1), command: z.string().min(1) }),
     /* The answer to `run`. */
-    z.object({ type: z.literal('ran'), command: z.string().min(1) }),
+    z.object({ type: z.literal('ran'), id: z.string().min(1) }),
     /* The project closed, and its auxiliary windows go with it. */
     z.object({ type: z.literal('leave') })
 ]);

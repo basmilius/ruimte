@@ -131,6 +131,9 @@ function forget(key: string): void {
 /* Messages for a project this window keeps as a tab in the back, until the window shows that project. */
 let held: { from: string; text: string }[] = [];
 
+/* The commands that ran here. An auxiliary window asks again when this one says it is `ready`, also while the first ask is still on its way or held. */
+const ran = new Set<string>();
+
 function take(from: string, text: string): void {
     if (!isOfProject(from)) {
         if (held.length < HELD_LIMIT) {
@@ -153,8 +156,12 @@ function take(from: string, text: string): void {
     }
 
     if (message.type === 'run') {
-        tellWindow(from, { type: 'ran', command: message.command });
-        runMenuCommand(message.command);
+        tellWindow(from, { type: 'ran', id: message.id });
+
+        if (!ran.has(message.id)) {
+            ran.add(message.id);
+            runMenuCommand(message.command);
+        }
     }
 }
 
@@ -214,6 +221,7 @@ export function startMainWindow(): () => void {
         state.project = null;
         state.alive = [];
         state.away = new Map();
+        ran.clear();
         resetWindows();
     };
 }
