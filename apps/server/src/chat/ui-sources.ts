@@ -7,6 +7,7 @@ import {
     GitFileStateSchema,
     GitLogResultSchema,
     GitOperationSchema,
+    LaunchStateSchema,
     TaskSchema,
     type ChatInfo,
     type GitDiffResult,
@@ -111,7 +112,7 @@ export function ruimteUiSources(host: UiSourceHosts): ChatUiHost {
     };
     const repository = async (info: ChatInfo, input: unknown, args: Record<string, unknown>) => {
         const access = await authorize(info, input);
-        const cwd = await checkCwd(place(info).folder, resolve(access.cwd, String(args.repo ?? '.')), host.worktreePaths);
+        const cwd = await checkCwd(place(info).folder, resolve(access.cwd, String(args.repo)), host.worktreePaths);
         const real = await realpath(cwd);
         if (!access.roots.some((root) => isWithin(root, real))) {
             throw new ChatUiRefusal('outside-project', 'This repository is outside the project the agent wrote this in.');
@@ -127,7 +128,7 @@ export function ruimteUiSources(host: UiSourceHosts): ChatUiHost {
      */
     const authorizeRepository = async (info: ChatInfo, input: unknown, args: Record<string, unknown>) => {
         const access = await authorize(info, input);
-        if ((await realOrNull(resolve(access.cwd, String(args.repo ?? '.')))) === null) {
+        if ((await realOrNull(resolve(access.cwd, String(args.repo)))) === null) {
             return;
         }
         await repository(info, input, args);
@@ -150,7 +151,7 @@ export function ruimteUiSources(host: UiSourceHosts): ChatUiHost {
             result: z.object({
                 name: z.string(),
                 launchId: z.string(),
-                state: z.enum(['unstarted', 'starting', 'running', 'stopping', 'exited']),
+                state: z.enum(['unstarted', ...LaunchStateSchema.options]),
                 port: z.number().int().nullable(),
                 url: z.string().nullable(),
                 exitCode: z.number().int().nullable()

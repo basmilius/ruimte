@@ -4,7 +4,6 @@ import type { ChatInfo, ProjectView } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
-import type { moveClaudeTranscript } from './claude-move.ts';
 import { ChatError } from './errors.ts';
 import { fileTranscript } from './move-chat.ts';
 import { ownFileNames } from './move-info.ts';
@@ -24,7 +23,7 @@ export interface MoveRepairDeps {
     };
     lineage: Pick<AgentLineageStore, 'projectOf' | 'rehome'>;
     /* A snooze on the chat goes with it, as in a move that ran through. */
-    snoozes?: Pick<SnoozeStore, 'list' | 'set'>;
+    snoozes: Pick<SnoozeStore, 'list' | 'set'>;
     ownFolder(chatId: string): string;
     chats: {
         deliverNote(chatId: string, delivery: { noteId: string; note: string; preamble: string }): Promise<boolean>;
@@ -32,7 +31,6 @@ export interface MoveRepairDeps {
         relocate(chatId: string, cwd: string, during: () => Promise<void>): Promise<ChatInfo>;
         claudeProjectsDirOf(info: Pick<ChatInfo, 'account' | 'provider'>): string;
     };
-    moveTranscript?: typeof moveClaudeTranscript;
 }
 
 async function loadOrNull(deps: MoveRepairDeps, chatId: string): Promise<ChatInfo | null> {
@@ -53,7 +51,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
         // The target never took the chat, so the move stopped before its first write: only the conversation may have gone ahead.
         const info = await loadOrNull(deps, chatId);
         if (info !== null) {
-            await fileTranscript(deps.chats, info, info.cwd, deps.moveTranscript);
+            await fileTranscript(deps.chats, info, info.cwd);
         }
         return;
     }
@@ -61,9 +59,9 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
     if (deps.lineage.projectOf(chatId) === chatsId) {
         await deps.lineage.rehome(chatId, targetId);
     }
-    const snooze = deps.snoozes?.list().find((entry) => entry.nodeId === chatId);
+    const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
     if (snooze !== undefined && snooze.projectId !== targetId) {
-        deps.snoozes?.set(targetId, chatId, snooze.until);
+        deps.snoozes.set(targetId, chatId, snooze.until);
     }
     if ((deps.index.viewsOf(chatsId) ?? []).some((view) => view.id === chatId)) {
         await deps.projects.mutate(chatsId, (content) => ({
@@ -75,7 +73,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
     // Anywhere else the record already took the new folder. The own files stay where they are.
     if (info !== null && isWithin(deps.scratchFolder, info.cwd)) {
         await deps.chats.relocate(chatId, target.folder, async () => {
-            await fileTranscript(deps.chats, info, target.folder, deps.moveTranscript);
+            await fileTranscript(deps.chats, info, target.folder);
         });
     }
     // The agent hears where it works now, once: the id is the one a move that ran through uses.
