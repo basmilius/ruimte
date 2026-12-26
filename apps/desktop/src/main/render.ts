@@ -111,7 +111,7 @@ interface RenderWiring {
     projectOf(window: Electron.BrowserWindow): string | null;
 }
 
-export interface Render {
+interface Render {
     /* After the app is ready: the render partition gets the scheme and refuses everything else. */
     sealSession(): void;
 }
