@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectLocal } from '@ruimte/contracts';
+import { memoryStorage } from '../../../testing/memory-storage';
 import {
     CLIENT_LOCAL_LIMIT,
     dropAuxLocals,
@@ -8,18 +9,9 @@ import {
     localIdOf,
     overlayLocal,
     readClientLocal,
-    rekeyClientLocal,
     writeClientLocal,
     type ClientLocalStorage
 } from './client-local';
-
-function memory(map = new Map<string, string>()): ClientLocalStorage & { map: Map<string, string> } {
-    return {
-        map,
-        getItem: (key) => map.get(key) ?? null,
-        setItem: (key, value) => void map.set(key, value)
-    };
-}
 
 const layout = {
     columns: [
@@ -41,7 +33,7 @@ const machine: ProjectLocal = {
 
 describe('overlayLocal', () => {
     test('an explicitly empty client layout survives storage and wins over a machine layout', () => {
-        const storage = memory();
+        const storage = memoryStorage();
         const local: ProjectLocal = { activeViewId: null, views: {}, emptyLayout: true };
         writeClientLocal(storage, 'daemon-a', 'p1', local);
         const restored = readClientLocal(storage, 'daemon-a', 'p1');
@@ -89,16 +81,16 @@ describe('overlayLocal', () => {
 
 describe("the client's own copy", () => {
     test('is kept per machine and project, including its favicons', () => {
-        const storage = memory();
+        const storage = memoryStorage();
         writeClientLocal(storage, 'daemon-a', 'p1', machine);
         expect(readClientLocal(storage, 'daemon-a', 'p1')).toEqual(machine);
         expect(readClientLocal(storage, 'daemon-b', 'p1')).toBeNull();
-        expect(Object.keys(JSON.parse(storage.map.get('ruimte.local')!))).toEqual(['daemon-a:p1']);
+        expect(Object.keys(JSON.parse(storage.values.get('ruimte.local')!))).toEqual(['daemon-a:p1']);
     });
 
     test('something unreadable counts as nothing, and a broken row leaves the rest alone', () => {
-        expect(readClientLocal(memory(new Map([['ruimte.local', 'nonsense']])), 'daemon-a', 'p1')).toBeNull();
-        const storage = memory(
+        expect(readClientLocal(memoryStorage(new Map([['ruimte.local', 'nonsense']])), 'daemon-a', 'p1')).toBeNull();
+        const storage = memoryStorage(
             new Map([['ruimte.local', JSON.stringify({ 'daemon-a:p1': { at: 1, local: { views: 'no' } }, 'daemon-a:p2': { at: 1, local: machine } })]])
         );
         expect(readClientLocal(storage, 'daemon-a', 'p1')).toBeNull();
@@ -106,13 +98,13 @@ describe("the client's own copy", () => {
     });
 
     test('holds at most the limit, and the project looked at longest ago goes first', () => {
-        const storage = memory();
+        const storage = memoryStorage();
         for (let i = 0; i < CLIENT_LOCAL_LIMIT; i++) {
             writeClientLocal(storage, 'daemon-a', `p${i}`, machine, 1000 + i);
         }
         writeClientLocal(storage, 'daemon-a', 'p0', machine, 5000);
         writeClientLocal(storage, 'daemon-a', 'fresh', machine, 6000);
-        const keys = Object.keys(JSON.parse(storage.map.get('ruimte.local')!));
+        const keys = Object.keys(JSON.parse(storage.values.get('ruimte.local')!));
         expect(keys).toHaveLength(CLIENT_LOCAL_LIMIT);
         expect(keys).toContain('daemon-a:p0');
         expect(keys).toContain('daemon-a:fresh');
@@ -144,25 +136,18 @@ describe("the client's own copy", () => {
 
 describe('cleaning up', () => {
     const filled = () => {
-        const storage = memory();
+        const storage = memoryStorage();
         writeClientLocal(storage, '10.0.0.4:4210', 'p1', machine, 1);
         writeClientLocal(storage, '10.0.0.4:4210', 'p2', machine, 2);
         writeClientLocal(storage, 'daemon-b', 'p1', machine, 3);
         return storage;
     };
-    const keys = (storage: ReturnType<typeof memory>): string[] => Object.keys(JSON.parse(storage.map.get('ruimte.local')!)).sort();
+    const keys = (storage: ReturnType<typeof memoryStorage>): string[] => Object.keys(JSON.parse(storage.values.get('ruimte.local')!)).sort();
 
     test('a forgotten machine takes every project with it and leaves the others', () => {
         const storage = filled();
         dropClientLocalOf(storage, '10.0.0.4:4210');
         expect(keys(storage)).toEqual(['daemon-b:p1']);
-    });
-
-    test('a machine that moves onto its daemon id keeps where it stood', () => {
-        const storage = filled();
-        rekeyClientLocal(storage, '10.0.0.4:4210', 'daemon-x');
-        expect(keys(storage)).toEqual(['daemon-b:p1', 'daemon-x:p1', 'daemon-x:p2']);
-        expect(readClientLocal(storage, 'daemon-x', 'p2')?.activeViewId).toBe('a');
     });
 
     test('a deleted project goes on its own machine only', () => {
@@ -180,23 +165,23 @@ describe('the record of an auxiliary window', () => {
     };
 
     test('is kept beside the one of the window that has the project, and goes once its window is gone', () => {
-        const storage = memory();
+        const storage = memoryStorage();
         writeClientLocal(storage, 'local', localIdOf('p1', null), { activeViewId: 'a', views: {} });
         writeClientLocal(storage, 'local', localIdOf('p1', 'w1'), own);
         writeClientLocal(storage, 'local', localIdOf('p1', 'w2'), own);
         writeClientLocal(storage, 'local', localIdOf('p2', 'w3'), own);
         dropAuxLocals(storage, 'local', 'p1', ['w2']);
 
-        expect(Object.keys(JSON.parse(storage.map.get('ruimte.local')!) as object).toSorted()).toEqual(['local:p1', 'local:p1#w2', 'local:p2#w3']);
+        expect(Object.keys(JSON.parse(storage.values.get('ruimte.local')!) as object).toSorted()).toEqual(['local:p1', 'local:p1#w2', 'local:p2#w3']);
     });
 
     test('goes with a deleted project', () => {
-        const storage = memory();
+        const storage = memoryStorage();
         writeClientLocal(storage, 'local', localIdOf('p1', null), { activeViewId: 'a', views: {} });
         writeClientLocal(storage, 'local', localIdOf('p1', 'w1'), own);
         dropClientLocal(storage, 'local', 'p1');
 
-        expect(JSON.parse(storage.map.get('ruimte.local')!)).toEqual({});
+        expect(JSON.parse(storage.values.get('ruimte.local')!)).toEqual({});
     });
 
     test('never starts from the grid of the window that has the project', () => {

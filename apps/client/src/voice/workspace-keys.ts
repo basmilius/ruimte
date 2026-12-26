@@ -8,7 +8,7 @@ import { useVoice } from '@/voice/state';
 export function voiceKeys(): WorkspaceKeys {
     const voiceShortcut = createVoiceShortcut({
         available: () => useVoice.getState().credential?.configured === true,
-        active: () => ['connecting', 'listening', 'closing'].includes(useVoice.getState().phase),
+        active: () => ['connecting', 'listening'].includes(useVoice.getState().phase),
         start: () => {
             void startVoice();
         },

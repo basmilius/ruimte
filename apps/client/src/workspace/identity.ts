@@ -1,19 +1,13 @@
 import type { EndpointInfo, FromMachine } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { rekeyClientLocal } from '@/clients/project/client-local';
-import { rekeyLastProject } from '@/clients/project/last-project';
 import { LOCAL_ENDPOINT_ID, endpointById, endpointForDaemon, useEndpoints, type Endpoint } from '@/state/endpoints';
-import { browserStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
-import { connectionAddressFor, pool, rekeyMachineTransport } from '@/transport/index';
 import { forgetEndpoint } from '@/workspace/forget-endpoint';
-import { rekeyTicket } from '../transport-api/credentials';
 
 /*
- * What the daemon behind an endpoint just said it is, and the id that row ends up on. A row keyed on
- * an address (every row written before endpoints had a daemon id) moves onto that id here. A row
- * that already knows a different daemon keeps everything it has, because the address now points at
- * another machine; that mismatch is reported rather than adopted.
+ * What the daemon behind an endpoint just said it is, and the id of the row that stands for it. A row
+ * that knows a different daemon keeps everything it has, because it now reaches another machine; that
+ * mismatch is reported rather than adopted.
  */
 export function noteDaemonIdentity(endpointId: string, info: FromMachine<EndpointInfo>): string {
     const daemonId = info.id;
@@ -22,12 +16,12 @@ export function noteDaemonIdentity(endpointId: string, info: FromMachine<Endpoin
         return endpointId;
     }
     /*
-     * One row per daemon, or two rows fill with the same sessions under two keys. Only a row free to
-     * take this id looks for a twin; a row that answers as another daemon is the mismatch below.
+     * One row per daemon, or two rows fill with the same sessions under two keys. A row that answers
+     * as another daemon looks for no twin; it is the mismatch below.
      */
     const twin = endpoint.daemonId === null || endpoint.daemonId === daemonId ? endpointForDaemon(daemonId, endpoint.id) : null;
     if (twin?.id === LOCAL_ENDPOINT_ID) {
-        // The address this row was keyed on is this machine's own, and the local row reaches it with the local secret.
+        // This row of the account is this machine, and the local row reaches it with the local secret.
         void dropDuplicate(twin, endpoint);
         return twin.id;
     }
@@ -41,23 +35,6 @@ export function noteDaemonIdentity(endpointId: string, info: FromMachine<Endpoin
             void dropDuplicate(endpoint, twin);
         }
         return endpoint.id;
-    }
-    if (endpoint.daemonId === daemonId) {
-        return endpoint.id;
-    }
-    if (endpoint.daemonId === null) {
-        rekeyLastProject(endpoint.id, daemonId);
-        rekeyClientLocal(browserStorage(), endpoint.id, daemonId);
-        // The socket moves with the row, since it is the one that just answered; closing it would drop what is attached to it.
-        rekeyMachineTransport(endpoint.id, daemonId);
-        pool.rekey(endpoint.id, daemonId, () => connectionAddressFor(daemonId));
-        rekeyTicket(endpoint.id, daemonId);
-        // The row that just answered keeps the address and the credential that work; `rekeyEndpoint` drops the row that held the id.
-        useEndpoints.getState().rekeyEndpoint(endpoint.id, daemonId);
-        if (twin) {
-            reportOneMachine(endpoint, twin);
-        }
-        return daemonId;
     }
     useEndpoints.getState().noteMismatch(endpoint.id, daemonId);
     useToasts.getState().show({

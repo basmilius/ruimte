@@ -7,7 +7,6 @@
         "idle": "Ready",
         "connecting": "Connecting…",
         "listening": "Listening",
-        "closing": "Ending…",
         "error": "Needs attention",
         "live": "Live · {{elapsed}}"
     },
@@ -30,12 +29,7 @@
         "expand": "Expand note actions",
         "notesAdded_one": "{{count}} note added",
         "notesAdded_other": "{{count}} notes added",
-        "status": {
-            "running": "running",
-            "completed": "done",
-            "undone": "undone",
-            "failed": "failed"
-        }
+        "undone": "undone"
     },
     "conversation": {
         "start": "Start Voice Control",

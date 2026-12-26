@@ -22,7 +22,7 @@ function strangerChats(endpointId: string): ChatClient {
 /*
  * One machine as the chat sees it: its rows keyed on the machine, its transport, and its chat client.
  * The same object for as long as the id stands, so what reads it through a context is not redrawn.
- * Both are looked up when asked for, since a row that learns its daemon id moves them under the new id.
+ * The chat client is looked up when asked for, since it goes with the machine's row and a new one is built when the row returns.
  */
 export function chatScopeOf(endpointId: string): ChatScope {
     let scope = scopes.get(endpointId);

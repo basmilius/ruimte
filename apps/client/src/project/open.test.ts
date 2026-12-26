@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { endpoint } from '../../testing/fake-link';
+import { memoryStorage } from '../../testing/memory-storage';
 import { useEndpoints } from '../state/endpoints';
 import type { OpenRequest } from '../workspace/connections';
 import { useWindow } from '../workspace/window';
-import { fakeStorage, lanEndpoint } from './fixtures';
 import { bootWindow, switchRun, type SwitchDeps, type SwitchPlan, type Whereabouts } from './open';
 
 function stored(value: unknown): Map<string, string> {
@@ -294,7 +295,7 @@ describe('one project in one window', () => {
 
 describe('the cold start', () => {
     beforeEach(() => {
-        useEndpoints.setState({ endpoints: [lanEndpoint('local'), lanEndpoint('daemon-b')], activeId: 'local' });
+        useEndpoints.setState({ endpoints: [endpoint('local'), endpoint('daemon-b')], activeId: 'local' });
         useWindow.setState({ content: { kind: 'start' }, booting: true, bootFailure: null, dormant: null });
     });
 
@@ -304,7 +305,7 @@ describe('the cold start', () => {
         // A record from before there was a `last` says nothing about where the work was.
         ['a record without a last', stored({ 'daemon-b': 'q1' })]
     ])('%s goes to the start screen at once', async (_case, storage) => {
-        expect(await bootWindow(fakeStorage(storage))).toBeNull();
+        expect(await bootWindow(memoryStorage(storage))).toBeNull();
         expect(useWindow.getState().booting).toBe(false);
     });
 
@@ -312,7 +313,7 @@ describe('the cold start', () => {
         let finish!: (outcome: 'failed') => void;
         const opened: string[] = [];
         const booted = bootWindow(
-            fakeStorage(stored({ last: { endpointId: 'daemon-b', projectId: 'q1' }, byEndpoint: { 'daemon-b': 'q1' } })),
+            memoryStorage(stored({ last: { endpointId: 'daemon-b', projectId: 'q1' }, byEndpoint: { 'daemon-b': 'q1' } })),
             (endpointId, projectId) => {
                 opened.push(`${endpointId}:${projectId}`);
                 return new Promise((resolve) => (finish = resolve));
@@ -329,7 +330,7 @@ describe('the cold start', () => {
 
     test('a window the shell opened on a project opens that one, whatever was remembered', async () => {
         const opened: string[] = [];
-        await bootWindow(fakeStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })), opener(opened), true, {
+        await bootWindow(memoryStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })), opener(opened), true, {
             kind: 'project',
             endpointId: 'daemon-b',
             projectId: 'q1'
@@ -341,7 +342,7 @@ describe('the cold start', () => {
         let focus!: () => void;
         const opened: string[] = [];
         const booted = bootWindow(
-            fakeStorage(new Map()),
+            memoryStorage(new Map()),
             opener(opened),
             true,
             { kind: 'project', endpointId: 'daemon-b', projectId: 'q1', dormant: true },
@@ -358,14 +359,14 @@ describe('the cold start', () => {
 
     test('a window the shell opened on the start screen opens nothing', async () => {
         const opened: string[] = [];
-        const outcome = await bootWindow(fakeStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })), opener(opened), true, { kind: 'start' });
+        const outcome = await bootWindow(memoryStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })), opener(opened), true, { kind: 'start' });
         expect(outcome).toBeNull();
         expect(opened).toEqual([]);
         expect(useWindow.getState().booting).toBe(false);
     });
 
     describe('in an app that runs no machine', () => {
-        const noMachine = async (target: Parameters<typeof bootWindow>[3], storage = fakeStorage(new Map())) => {
+        const noMachine = async (target: Parameters<typeof bootWindow>[3], storage = memoryStorage(new Map())) => {
             const opened: string[] = [];
             let left = 0;
             const outcome = await bootWindow(
@@ -389,7 +390,7 @@ describe('the cold start', () => {
         });
 
         test('a bare address never closes the window', async () => {
-            const result = await noMachine({ kind: 'last' }, fakeStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })));
+            const result = await noMachine({ kind: 'last' }, memoryStorage(stored({ last: { endpointId: 'local', projectId: 'p1' } })));
             expect(result).toEqual({ outcome: null, opened: [], left: 0 });
         });
 
@@ -401,7 +402,7 @@ describe('the cold start', () => {
 
     test("the bare project id of the first versions was this machine's", async () => {
         const opened: string[] = [];
-        await bootWindow(fakeStorage(new Map([['ruimte.lastProject', 'p7']])), opener(opened), true);
+        await bootWindow(memoryStorage(new Map([['ruimte.lastProject', 'p7']])), opener(opened), true);
         expect(opened).toEqual(['local:p7']);
     });
 });

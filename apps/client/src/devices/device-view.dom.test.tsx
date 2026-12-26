@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndpoints } from '@/state/endpoints';
 import { useToasts } from '@/state/toasts';
-import { buttonWithText } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { answerDevices, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { buttonWithText } from '../../testing/dom-helpers';
+import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
 
 let machine: FakeMachine;
 let devices: FakeDevices;
@@ -92,7 +92,7 @@ describe('a device view', () => {
         expect(useToasts.getState().toasts).toMatchObject([
             { kind: 'error', title: `Could not start ${FAKE_SIMULATOR.name}`, description: 'The runtime is gone' }
         ]);
-        expect((buttonWithText('Start device') as HTMLButtonElement).disabled).toBe(false);
+        expect(buttonWithText('Start device')?.disabled).toBe(false);
     });
 
     test.each([

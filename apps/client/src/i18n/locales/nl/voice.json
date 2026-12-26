@@ -7,7 +7,6 @@
         "idle": "Klaar",
         "connecting": "Verbinden…",
         "listening": "Luistert",
-        "closing": "Stoppen…",
         "error": "Vraagt aandacht",
         "live": "Live · {{elapsed}}"
     },
@@ -30,12 +29,7 @@
         "expand": "Notitie-acties uitklappen",
         "notesAdded_one": "{{count}} notitie toegevoegd",
         "notesAdded_other": "{{count}} notities toegevoegd",
-        "status": {
-            "running": "bezig",
-            "completed": "klaar",
-            "undone": "teruggedraaid",
-            "failed": "mislukt"
-        }
+        "undone": "teruggedraaid"
     },
     "conversation": {
         "start": "Voice Control starten",

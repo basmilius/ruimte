@@ -38,14 +38,11 @@ export function hasLooseWork(worktree: Worktree): boolean {
     return looseFiles(worktree) > 0;
 }
 
-/* "lexer into main", or "3 worktrees into main" when they share a target, or "3 worktrees" when they do not. */
+/* "Merge lexer into main", or "Merge 3 worktrees into main" when they share a target, or "Merge 3 worktrees" when they do not. */
 export function mergeTitle(worktrees: readonly Worktree[]): string {
     const targets = new Set(worktrees.map((worktree) => worktree.from?.branch ?? null));
     const into = targets.size === 1 ? ([...targets][0] ?? null) : null;
-    const what =
-        worktrees.length === 1
-            ? (worktrees[0]?.branch ?? i18next.t('panels:worktree.merge.one'))
-            : i18next.t('panels:worktree.merge.several', { count: worktrees.length });
+    const what = worktrees.length === 1 ? worktrees[0]!.branch : i18next.t('panels:worktree.merge.several', { count: worktrees.length });
     return into === null ? i18next.t('panels:worktree.merge.title', { what }) : i18next.t('panels:worktree.merge.titleInto', { what, into });
 }
 
