@@ -105,7 +105,7 @@ export const ConsentAnswerPayloadSchema = z.object({
 
 export const ConsentAnswerResultSchema = z.object({ credential: CredentialSchema.nullable() });
 
-export const TUNNEL_STAGES = ['not-installed', 'installing', 'cannot-install', 'no-token', 'checking', 'no-tunnel', 'starting', 'running', 'failed'] as const;
+const TUNNEL_STAGES = ['not-installed', 'installing', 'cannot-install', 'no-token', 'checking', 'no-tunnel', 'starting', 'running', 'failed'] as const;
 export const TunnelStageSchema = z.enum(TUNNEL_STAGES);
 export type TunnelStage = z.infer<typeof TunnelStageSchema>;
 
@@ -125,11 +125,16 @@ export const TunnelOriginSchema = z.object({
 });
 export type TunnelOrigin = z.infer<typeof TunnelOriginSchema>;
 
+/* The daemon cuts what Cloudflare and `cloudflared` say to these, since a client refuses a whole state over one of them. */
+export const MAX_TUNNEL_HOSTNAME_LENGTH = 253;
+export const MAX_TUNNEL_TEXT_LENGTH = 500;
+export const MAX_TUNNEL_OTHER_RULES = 200;
+
 /* One hostname of the tunnel. A dev server has a port of its own on this machine; the MCP row always points at the external listener. */
 export const TunnelRowSchema = z.object({
     id: z.string().min(1).max(64),
     kind: TunnelRowKindSchema,
-    hostname: z.string().min(1).max(253),
+    hostname: z.string().min(1).max(MAX_TUNNEL_HOSTNAME_LENGTH),
     port: z.number().int().min(1).max(65535).nullable(),
     /* Whether the hostname is in the running configuration now. */
     enabled: z.boolean(),
@@ -138,7 +143,7 @@ export const TunnelRowSchema = z.object({
     /* A dev server only; left out for the defaults. */
     origin: TunnelOriginSchema.optional(),
     /* Why a hostname meant on is not served, while Ruimte holds it or Cloudflare does not serve it. */
-    reason: z.string().min(1).max(500).optional()
+    reason: z.string().min(1).max(MAX_TUNNEL_TEXT_LENGTH).optional()
 });
 export type TunnelRow = z.infer<typeof TunnelRowSchema>;
 
@@ -147,15 +152,14 @@ export const TunnelNamedSchema = z.object({ id: z.string().min(1).max(64), name:
 export type TunnelNamed = z.infer<typeof TunnelNamedSchema>;
 
 export const TunnelRunnerSchema = z.enum(['ruimte', 'other']);
-export type TunnelRunner = z.infer<typeof TunnelRunnerSchema>;
 
 /* A hostname someone else put on the tunnel, with where Cloudflare sends it (such as `http://localhost:3000`). */
 export const TunnelOtherRuleSchema = z.object({
-    hostname: z.string().max(253).nullable(),
-    path: z.string().max(500).nullable(),
-    service: z.string().max(500),
+    hostname: z.string().max(MAX_TUNNEL_HOSTNAME_LENGTH).nullable(),
+    path: z.string().max(MAX_TUNNEL_TEXT_LENGTH).nullable(),
+    service: z.string().max(MAX_TUNNEL_TEXT_LENGTH),
     /* The `Host` header the rule sends, when it sets one. */
-    hostHeader: z.string().max(500).optional()
+    hostHeader: z.string().max(MAX_TUNNEL_TEXT_LENGTH).optional()
 });
 export type TunnelOtherRule = z.infer<typeof TunnelOtherRuleSchema>;
 
@@ -189,7 +193,7 @@ export const TunnelStateSchema = z.object({
             created: z.boolean(),
             runner: TunnelRunnerSchema.nullable(),
             /* The rules on the tunnel that are not Ruimte's, as Ruimte last read them; it never changes these. */
-            others: z.array(TunnelOtherRuleSchema).max(200)
+            others: z.array(TunnelOtherRuleSchema).max(MAX_TUNNEL_OTHER_RULES)
         })
         .nullable(),
     rows: z.array(TunnelRowSchema).max(MAX_TUNNEL_ROWS),
@@ -197,7 +201,7 @@ export const TunnelStateSchema = z.object({
     mcp: z.object({
         enabled: z.boolean(),
         port: z.number().int().min(0).max(65535).nullable(),
-        failure: z.string().max(500).optional()
+        failure: z.string().max(MAX_TUNNEL_TEXT_LENGTH).optional()
     }),
     /* How many credentials were used lately, for the count the section shows. */
     clients: z.number().int().nonnegative(),
