@@ -23,8 +23,10 @@ export const WorktreeAddResultSchema = z.object({
 
 export const WorktreeListPayloadSchema = z.object({
     repo: z.string().min(1),
-    // Counts the work in every worktree, which costs a few git calls each.
-    inspect: z.boolean().optional()
+    // Counts the work in every worktree answered, which costs a few git calls each.
+    inspect: z.boolean().optional(),
+    // Answers only the worktrees at these paths, as this request answered them before. An older machine ignores it and answers every one.
+    paths: z.array(z.string()).optional()
 });
 
 export const WorktreeListResultSchema = z.object({

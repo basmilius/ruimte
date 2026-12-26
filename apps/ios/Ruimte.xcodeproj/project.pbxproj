@@ -53,6 +53,7 @@
 		1136FFAC7FD27C9F8288BCEA /* UiDiffData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90D28BD5979B4DAFD0939109 /* UiDiffData.swift */; };
 		11AEC8C03F9B098883103B97 /* NewChatAccounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AE80325730BDEDF809D102C /* NewChatAccounts.swift */; };
 		12D0242E00D0D496AF350508 /* UiInputViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3573D906C3AEB8F033DE0471 /* UiInputViews.swift */; };
+		12D1380D811D158F2F6F390A /* PhoneRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4309DD147ADF673E5F12F13E /* PhoneRig.swift */; };
 		139D88C370F5B2B9D62721D0 /* MachinePathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF256A143B6675CFCC96D8B1 /* MachinePathTests.swift */; };
 		13BAE6AC89AFF1FD2B6383B4 /* AttentionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91AE65432A65D98C4A7FE2CA /* AttentionStore.swift */; };
 		13FCE26BB6C7AEAD33A8C879 /* ChatVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54DF7B8AC1D58B4FB3566E3 /* ChatVisualTests.swift */; };
@@ -955,6 +956,7 @@
 		4232F6505C8CA0659CD80724 /* BrowserLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserLoopback.swift; sourceTree = "<group>"; };
 		429F4D64FA8A6FD134400A6C /* RuimteUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RuimteUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		42F939FEE66FB9DF88606E40 /* ruimte-marimba-fall.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-marimba-fall.wav"; sourceTree = "<group>"; };
+		4309DD147ADF673E5F12F13E /* PhoneRig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneRig.swift; sourceTree = "<group>"; };
 		433946B3E4C5D74991B5FDA5 /* image.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = image.jpg; sourceTree = "<group>"; };
 		434C2EAA939E14235755A01D /* PhoneLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLink.swift; sourceTree = "<group>"; };
 		438FE4C69B257D442F78A06B /* Eclipse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Eclipse.swift; sourceTree = "<group>"; };
@@ -1830,6 +1832,7 @@
 				EB380C5765BB27F525DE31C0 /* Info.plist */,
 				6B7CADAD4A5705B9E0F4D5EE /* InfoPlist.xcstrings */,
 				E017D7AD6D78AA0F0484F495 /* Localizable.xcstrings */,
+				4309DD147ADF673E5F12F13E /* PhoneRig.swift */,
 				7152C947C98B90BAB9EC4D82 /* PrivacyInfo.xcprivacy */,
 				C65C2B371130F2E65C92BBD2 /* Ruimte.entitlements */,
 				09CCDDD483546BE641151534 /* RuimteApp.swift */,
@@ -3350,6 +3353,7 @@
 				33877C78AB0863C2C532B94C /* PaletteItems.swift in Sources */,
 				AE7A98A4109235647F3EA5AD /* PhoneHome.swift in Sources */,
 				26E9DE57F8127F703D73B389 /* PhoneProjectsPage.swift in Sources */,
+				12D1380D811D158F2F6F390A /* PhoneRig.swift in Sources */,
 				EF468123D0DBEDC10D883F36 /* PhoneRouter.swift in Sources */,
 				67C3C7D5685AB8294FBE2666 /* PlanOutline.swift in Sources */,
 				DF70EC4BAFF7F692F3C49854 /* PlanSheet.swift in Sources */,

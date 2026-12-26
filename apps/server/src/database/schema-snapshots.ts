@@ -36,6 +36,9 @@ interface SchemaSnapshotsOptions {
 /* Why a snapshot could not be taken, in words a person or an agent reads. */
 class SnapshotError extends Error {}
 
+/* A read that was stopped at its limit, which a second read right after it would run into as well. */
+class SnapshotLimitError extends SnapshotError {}
+
 /* A name as one segment of a path that a glob reads as itself: what `encodeURIComponent` leaves of a glob's own characters is encoded as well. */
 function segmentOf(name: string): string {
     return encodeURIComponent(name).replace(/[!'()*~]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -178,7 +181,7 @@ function factsOf(path: string, connectionId: string, database: string | null, te
  * read only with the password a client handed over, and holds names, types, keys and comments, never a
  * credential and never a row. A file is written whole through a rename and only when what it says changed,
  * so a server that watches it reads it again only then. Takes of one target never run side by side: one
- * asked for while another runs follows it once.
+ * asked for while another runs follows it once, unless that one is stopped at its limit.
  */
 export class SchemaSnapshots {
     private readonly options: SchemaSnapshotsOptions;
@@ -228,7 +231,9 @@ export class SchemaSnapshots {
     /*
      * Takes the snapshot of one target. While one runs for it, a call waits for it and takes it once more
      * after, since the one that runs may have read the schema before what asked for this changed it; calls
-     * that come in the meantime share that one. Answers what the file holds now, or a sentence that says why not.
+     * that come in the meantime share that one. Stopped at its limit, the one that runs fails them with it. That
+     * is decided here because a client stops waiting before the limit and never hears of it. Answers what the
+     * file holds now, or a sentence that says why not.
      */
     take(projectId: string, connection: DatabaseConnection, database: string | null): Promise<SnapshotFacts> {
         const key = this.pathOf(projectId, { connectionId: connection.id, database });
@@ -236,12 +241,14 @@ export class SchemaSnapshots {
         if (running !== undefined) {
             let queued = this.queued.get(key);
             if (queued === undefined) {
-                queued = running
-                    .catch(() => undefined)
-                    .then(() => {
-                        this.queued.delete(key);
-                        return this.take(projectId, connection, database);
-                    });
+                const follow = (error?: unknown): Promise<SnapshotFacts> => {
+                    this.queued.delete(key);
+                    if (error instanceof SnapshotLimitError) {
+                        throw error;
+                    }
+                    return this.take(projectId, connection, database);
+                };
+                queued = running.then(() => follow(), follow);
                 this.queued.set(key, queued);
             }
             return queued;
@@ -289,7 +296,7 @@ export class SchemaSnapshots {
                     limitMs: limit,
                     fail: (method, error, timedOut) => {
                         if (timedOut) {
-                            throw new SnapshotError(`Reading the schema of ${connection.name} took longer than ${limit / 1000} s and was stopped`);
+                            throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${limit / 1000} s and was stopped`);
                         }
                         if (method === 'open' && error.code === 'auth-failed') {
                             throw new SnapshotError(

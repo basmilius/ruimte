@@ -560,6 +560,25 @@ async function spendLimit(bucket: string, limit: RateLimitValue): Promise<void> 
     throw new Error(`${bucket} was never refused`);
 }
 
+function minuteNow(): number {
+    return Math.floor(Date.now() / 60_000);
+}
+
+/*
+ * The limiter forgets every bucket as a minute of the wall clock turns, so a limit spent just before is gone by the
+ * request that should meet it. Whatever ran across that turn runs again from its start.
+ */
+async function withinOneMinute<T>(attempt: () => Promise<T>): Promise<T> {
+    while (true) {
+        const minute = minuteNow();
+        const result = await attempt();
+
+        if (minuteNow() === minute) {
+            return result;
+        }
+    }
+}
+
 const APPLE_BINDINGS = {
     APPLE_TEAM_ID,
     APPLE_KEY_ID,
@@ -1012,8 +1031,12 @@ describe('statements', () => {
     test('an account that asks too often is told to wait', async () => {
         const session = await signIn(4006);
         await dispatch('/v1/machines', { method: 'POST', headers: bearer(session), body: registration(session, newKeyPair(), 'busy') });
-        await spendLimit(`account:${session.account.id}:statement`, LIMITS.statementAccount);
-        const limited = await dispatch('/v1/statements', { method: 'POST', headers: bearer(session), body: accessRequest('busy', newKeyPair()) });
+        const limited = await withinOneMinute(async () => {
+            await spendLimit(`account:${session.account.id}:statement`, LIMITS.statementAccount);
+
+            return dispatch('/v1/statements', { method: 'POST', headers: bearer(session), body: accessRequest('busy', newKeyPair()) });
+        });
+
         expect(limited.status).toBe(429);
         expect(limited.headers.get('retry-after')).not.toBeNull();
         expect(await errorCode(limited)).toBe('rate-limited');
@@ -1188,16 +1211,24 @@ describe('linking a machine with a code', () => {
 
     test('an address that starts too many links is told to wait', async () => {
         const ip = nextIp();
-        await spendLimit(`ip:${ip}:device-start`, LIMITS.deviceStartIp);
-        const limited = await dispatch('/v1/device/start', { method: 'POST', body: linkStart(newKeyPair(), 'burst'), ip });
+        const limited = await withinOneMinute(async () => {
+            await spendLimit(`ip:${ip}:device-start`, LIMITS.deviceStartIp);
+
+            return dispatch('/v1/device/start', { method: 'POST', body: linkStart(newKeyPair(), 'burst'), ip });
+        });
+
         expect(limited.status).toBe(429);
         expect(await errorCode(limited)).toBe('rate-limited');
     });
 
     test('an account that guesses codes is told to wait', async () => {
         const session = await signIn(5008);
-        await spendLimit(`account:${session.account.id}:device-code`, LIMITS.deviceCodeAccount);
-        const limited = await byCode('lookup', session, 'BCDF-GHJK');
+        const limited = await withinOneMinute(async () => {
+            await spendLimit(`account:${session.account.id}:device-code`, LIMITS.deviceCodeAccount);
+
+            return byCode('lookup', session, 'BCDF-GHJK');
+        });
+
         expect(limited.status).toBe(429);
         expect(await errorCode(limited)).toBe('rate-limited');
     });
@@ -1205,8 +1236,12 @@ describe('linking a machine with a code', () => {
     test('an address that polls too often is told to wait', async () => {
         const link = await start(newKeyPair(), 'eager');
         const ip = nextIp();
-        await spendLimit(`ip:${ip}:device-poll`, LIMITS.devicePollIp);
-        const limited = await dispatch('/v1/device/poll', { method: 'POST', body: { deviceCode: link.deviceCode }, ip });
+        const limited = await withinOneMinute(async () => {
+            await spendLimit(`ip:${ip}:device-poll`, LIMITS.devicePollIp);
+
+            return dispatch('/v1/device/poll', { method: 'POST', body: { deviceCode: link.deviceCode }, ip });
+        });
+
         expect(limited.status).toBe(429);
         expect(await errorCode(limited)).toBe('rate-limited');
     });
@@ -1345,8 +1380,13 @@ describe('native sign in with Apple', () => {
     test('native start applies the existing login IP budget and rejects invalid PKCE challenges', async () => {
         expect((await dispatch('/v1/apple/start', { method: 'POST', body: { codeChallenge: 'short' } })).status).toBe(400);
         const ip = nextIp();
-        await spendLimit(`ip:${ip}:login`, LIMITS.loginIp);
-        expect((await dispatch('/v1/apple/start', { method: 'POST', ip, body: { codeChallenge: sha256('x'.repeat(43)) } })).status).toBe(429);
+        const limited = await withinOneMinute(async () => {
+            await spendLimit(`ip:${ip}:login`, LIMITS.loginIp);
+
+            return dispatch('/v1/apple/start', { method: 'POST', ip, body: { codeChallenge: sha256('x'.repeat(43)) } });
+        });
+
+        expect(limited.status).toBe(429);
     });
 });
 
@@ -1756,9 +1796,14 @@ describe('deleting an account', () => {
     });
 
     test('an account that tries too often is told to wait', async () => {
-        const session = await signIn(9305);
-        await spendLimit(`account:${session.account.id}:delete`, LIMITS.deleteAccount);
-        const limited = await remove(session, 'user-9305');
+        const { session, limited } = await withinOneMinute(async () => {
+            // Signed in on every attempt, since a request the limiter let through deletes the account.
+            const session = await signIn(9305);
+            await spendLimit(`account:${session.account.id}:delete`, LIMITS.deleteAccount);
+
+            return { session, limited: await remove(session, 'user-9305') };
+        });
+
         expect(limited.status).toBe(429);
         expect((await accountOf(session)).account.id).toBe(session.account.id);
     });

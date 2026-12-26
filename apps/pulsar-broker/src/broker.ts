@@ -30,6 +30,9 @@ export const CLOSE = {
     rateLimited: 4029
 } as const;
 
+/* Every window of a client signs in with the same key on a socket of its own. */
+const MAX_SOCKETS_PER_CLIENT_KEY = 8;
+
 export class Peer {
     readonly socket: PeerSocket;
     readonly ip: string;
@@ -84,7 +87,8 @@ export class Broker {
     private readonly limits: BrokerLimits;
     private readonly now: () => number;
     private readonly peers = new Set<Peer>();
-    private readonly announced = new Map<string, Peer>();
+    /* The sockets that proved a key, oldest first and all in one role: one for a machine, up to eight for a client. */
+    private readonly announced = new Map<string, Set<Peer>>();
     private readonly socketsPerIp = new Map<string, number>();
     private readonly connections: RateLimiter;
     private readonly frames: RateLimiter;
@@ -120,7 +124,7 @@ export class Broker {
     }
 
     get counts(): { sockets: number; machines: number; clients: number } {
-        const roles = [...this.announced.values()].map((peer) => peer.role);
+        const roles = [...this.announced.values()].map(([holder]) => holder?.role);
         return {
             sockets: this.peers.size,
             machines: roles.filter((role) => role === 'machine').length,
@@ -206,9 +210,15 @@ export class Broker {
             return;
         }
         peer.state = 'closed';
-        if (peer.publicKey !== null && this.announced.get(peer.publicKey) === peer) {
-            this.announced.delete(peer.publicKey);
+
+        if (peer.publicKey !== null) {
+            const holders = this.announced.get(peer.publicKey);
+
+            if (holders?.delete(peer) && holders.size === 0) {
+                this.announced.delete(peer.publicKey);
+            }
         }
+
         const count = (this.socketsPerIp.get(peer.ip) ?? 1) - 1;
         if (count <= 0) {
             this.socketsPerIp.delete(peer.ip);
@@ -271,13 +281,16 @@ export class Broker {
             this.send(peer, { type: 'rate-limited', scope: 'key', retryAfterMs: wait, id: frame.id });
             return;
         }
-        const target = this.announced.get(frame.to);
-        // A machine talks to clients and a client to machines; anything else is a key that is not there for this sender.
-        const reachable = target && target.role !== peer.role;
 
-        if (!reachable || !this.send(target, { type: 'relayed', from: peer.publicKey, envelope, signature: frame.signature })) {
+        // A machine talks to clients and a client to machines; anything else is a key that is not there for this sender.
+        const targets = [...(this.announced.get(frame.to) ?? [])].filter((target) => target.role !== peer.role);
+        const relayed: BrokerServerFrame = { type: 'relayed', from: peer.publicKey, envelope, signature: frame.signature };
+        // The broker does not know which window an answer is for, so all of them get it and each keeps to its own connection id.
+        const accepted = targets.filter((target) => this.send(target, relayed));
+
+        if (accepted.length === 0) {
             this.meter.relayed('not-connected');
-            const message = reachable ? 'The connection service could not reach that peer' : 'Nobody with that key is connected';
+            const message = targets.length > 0 ? 'The connection service could not reach that peer' : 'Nobody with that key is connected';
             this.send(peer, { type: 'error', code: 'not-connected', message, id: frame.id });
 
             return;
@@ -307,15 +320,32 @@ export class Broker {
             this.close(peer, CLOSE.rateLimited, 'Announcing too often');
             return;
         }
-        const previous = this.announced.get(peer.publicKey);
-        if (previous) {
-            // The later socket proved the same key, so it is the one that is really there; the earlier one is a dead NAT mapping or a second window.
+
+        for (const previous of this.replacedBy(peer.role, peer.publicKey)) {
             this.send(previous, { type: 'error', code: 'replaced', message: 'The same key announced on another socket' });
             this.close(previous, CLOSE.replaced, 'Replaced');
         }
-        this.announced.set(peer.publicKey, peer);
+
+        const holders = this.announced.get(peer.publicKey) ?? new Set<Peer>();
+        holders.add(peer);
+        this.announced.set(peer.publicKey, holders);
         peer.state = 'ready';
         this.send(peer, { type: 'ready' });
+    }
+
+    /*
+     * The sockets a new one on the same key takes the place of. The earlier socket of a machine is a dead NAT mapping or
+     * a second process, and the later one is really there. That of a client may be another window, so the oldest goes
+     * only once the key is full.
+     */
+    private replacedBy(role: BrokerRole, publicKey: string): Peer[] {
+        const holders = [...(this.announced.get(publicKey) ?? [])];
+
+        if (role === 'client' && holders.every((holder) => holder.role === 'client')) {
+            return holders.slice(0, Math.max(0, holders.length + 1 - MAX_SOCKETS_PER_CLIENT_KEY));
+        }
+
+        return holders;
     }
 
     /*

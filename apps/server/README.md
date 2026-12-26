@@ -656,7 +656,7 @@ Which chat wrote which lines of a file, for the editor's gutter (`src/provenance
 - `git.clone` takes HTTPS, SSH or git URLs (never a local path, `file://` or `ext::`) into a missing or empty folder, and leaves no folder when it fails. SSH runs in batch mode unless `GIT_SSH_COMMAND` or `GIT_SSH` is set. `git.ignoredFiles` lists up to 2,000 ignored files. `git.identity` and `git.clone` refuse paths in machine state.
 - A push goes to the branch's own name on the remote. When the upstream has another name (after a rename, or on a branch cut from `origin/main`), the daemon publishes the branch under its own name and tracks that. The remote is the one git's configuration names, else `origin`, else the only one. A `push.default` of `current` or `upstream`, a push refspec and a separate push remote are left to git.
 - `git.discard` stashes the paths as `ruimte-discard-<timestamp>` first, so `git stash pop` brings them back.
-- `create-pr` needs `gh` on the PATH. Suggested commit messages and chat titles run a CLI's one-shot mode: the chat's own CLI first, then `claude -p`, `codex exec` (read-only sandbox), `copilot -p -s`, `grok -p`, `agy -p`.
+- `create-pr` needs `gh` on the PATH. Suggested commit messages and chat titles run a CLI's one-shot mode: the chat's own CLI first, then `claude -p`, `codex exec` (read-only sandbox), `copilot -p -s`, `grok -p`, `agy -p`. For a commit message Claude Code starts with `Read` and `Skill` as its only tools and without MCP servers (`--tools Read,Skill --strict-mcp-config`): the prompt holds the patch, and those two reach commit rules that `CLAUDE.md` keeps in a file or a skill.
 
 ## Linked machines
 

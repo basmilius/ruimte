@@ -19,8 +19,8 @@ import UIKit
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = Self.delivery
         #if DEBUG && targetEnvironment(simulator)
-            // Apple hands a simulator no token, and `bun run phone-rig` delivers its pushes without one.
-            if UserDefaults.standard.string(forKey: AppRuntime.debugAddressBook) != nil {
+            // Apple hands a simulator no token, and `bun run dev:phone` delivers its pushes without one.
+            if PhoneRig.addressBook != nil {
                 Self.latestToken = Data(repeating: 0xA5, count: 32)
             }
         #endif

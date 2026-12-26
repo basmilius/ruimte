@@ -73,10 +73,20 @@ beforeEach(async () => {
     sessionId = await admitClient(auth, generateKeyPair().publicKey, 'Phone');
     await auth.setPush(sessionId, subscription);
     pushes = [];
+
+    // Nothing here waits for a timer. On the real clock, the retry of an alert would go out in a later test once the file takes long enough.
+    const clock = new ManualClock();
+
     service = new PushService({
         auth,
         identity: { id: 'machine', sign: (text) => signMessage(machine.privateKey, text) },
         now: () => NOW,
+        clock,
+        schedule: (delayMs, run) => {
+            const timer = clock.setTimeout(run, delayMs);
+
+            return () => clock.clearTimeout(timer);
+        },
         send: async (push) => {
             pushes.push(push);
             return 204;

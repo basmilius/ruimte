@@ -8,7 +8,7 @@ import { ALERT_HEADER } from './alert-header.ts';
 const local = process.env.PHONE_RIG_ADDRESS_BOOK;
 
 if (local === undefined) {
-    throw new Error('PHONE_RIG_ADDRESS_BOOK is missing; start the rig with `bun run phone-rig`');
+    throw new Error('PHONE_RIG_ADDRESS_BOOK is missing; start the rig with `bun run dev:phone`');
 }
 
 const realFetch = globalThis.fetch;

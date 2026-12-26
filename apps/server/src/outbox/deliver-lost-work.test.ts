@@ -81,7 +81,7 @@ async function restartWhileWatching(before?: (daemon: TestDaemon) => Promise<voi
     running = [];
 
     const second = await boot();
-    await second.chats.recoverInterrupted();
+    await second.recovered(CHAT);
 
     return second;
 }
@@ -108,7 +108,7 @@ describe('background commands a restart took', () => {
         await daemon.stop();
         running = [];
         const again = await boot();
-        await again.chats.recoverInterrupted();
+        await again.recovered(CHAT);
         await again.worker.settled();
 
         // The record is settled now, so the next start does not even load the chat.
@@ -138,7 +138,7 @@ describe('background commands a restart took', () => {
         running = [];
 
         const daemon = await boot();
-        await daemon.chats.recoverInterrupted();
+        await daemon.recovered(CHAT);
         await daemon.worker.settled();
 
         expect(wakes(daemon)).toEqual([]);

@@ -57,7 +57,9 @@ One JSON frame per WebSocket message, shapes in `packages/pulsar/src/broker.ts`:
 3. peer `relay { id, to, envelope, signature }`, broker `delivered { id }` to the sender and `relayed { from, envelope, signature }` to the receiver, or `error not-connected` with the id
 4. peer `ice { id }`, broker `ice { id, servers, expiresAt }` (no servers without TURN), `rate-limited` or `error internal` with the id
 
-A machine relays only to clients and a client only to machines. A second announcement of a key replaces the first socket, which hears `error replaced`.
+A machine relays only to clients and a client only to machines. A second announcement of a machine's key replaces the first socket, which hears `error replaced`.
+
+The windows of one client share a key and each has a socket, so a client's key holds up to eight. A signal to that key goes to all of them, and `delivered` follows once one takes it. The ninth replaces the oldest. A key that announces in the other role replaces every socket it had. An `ice` answer or an error goes only to the socket that asked. Limits count per key and per address, however many sockets a key holds, and `clients` in `/health` counts keys.
 
 | Close code | Reason |
 | --- | --- |
