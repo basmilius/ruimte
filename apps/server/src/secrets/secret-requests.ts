@@ -78,6 +78,8 @@ interface Pending {
     target: SecretTarget;
     waiters: Set<(answer: Omit<SecretAnswer, 'requestId'>) => void>;
     cancelExpiry: () => void;
+    /* How many Saves are being written. The card never times out under one, whose agent would then hear that nobody answered. */
+    saving: number;
 }
 
 function keyOf(ask: Pick<SecretAsk, 'nodeId' | 'projectId' | 'target' | 'label'>): string {
@@ -184,7 +186,8 @@ export class SecretRequests {
 
         const pending = await this.raise(key, ask);
 
-        if (pending === null) {
+        // The chat may also have gone in the step since the card went up, before anything waited for it.
+        if (pending === null || this.pending.get(key) !== pending) {
             return { requestId: randomUUID(), outcome: 'cancelled', files: [] };
         }
 
@@ -231,12 +234,14 @@ export class SecretRequests {
         const kept = lifetime ?? DEFAULT_SECRET_LIFETIME;
         let files: SecretFile[];
 
-        // The card never times out under a Save, whose agent would then hear that nobody answered.
+        pending.saving += 1;
         pending.cancelExpiry();
 
         try {
             files = await this.sink.save(pending.request.projectId, pending.target, values, kept);
         } catch (e) {
+            pending.saving -= 1;
+
             if (this.pending.get(key) === pending) {
                 pending.cancelExpiry();
                 pending.cancelExpiry = this.expireLater(key, pending);
@@ -340,7 +345,14 @@ export class SecretRequests {
 
         const raising = { nodeId: ask.nodeId, forgotten: false };
         this.raising.add(raising);
-        const replaces = await this.sink.has(ask.projectId, ask.target).finally(() => this.raising.delete(raising));
+        let replaces: boolean;
+
+        try {
+            replaces = await this.sink.has(ask.projectId, ask.target);
+        } finally {
+            // In the same step as the check below: a chat that goes in between would be in neither list.
+            this.raising.delete(raising);
+        }
 
         if (raising.forgotten) {
             return null;
@@ -374,7 +386,8 @@ export class SecretRequests {
             },
             target,
             waiters: new Set(),
-            cancelExpiry: () => undefined
+            cancelExpiry: () => undefined,
+            saving: 0
         };
 
         pending.cancelExpiry = this.expireLater(key, pending);
@@ -385,7 +398,12 @@ export class SecretRequests {
         return pending;
     }
 
+    /* Ends the card at its time; a Save that is being written ends or restarts the wait itself. */
     private expireLater(key: string, pending: Pending): () => void {
+        if (pending.saving > 0) {
+            return () => undefined;
+        }
+
         return this.timers.set(() => this.settle(key, pending, 'timed-out', []), Math.max(0, pending.request.expiresAt - this.now()));
     }
 

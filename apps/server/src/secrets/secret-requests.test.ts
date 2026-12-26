@@ -255,6 +255,42 @@ describe('a secret card', () => {
         expect((await next).outcome).toBe('timed-out');
     });
 
+    test('a card asked for again or saved twice does not time out while a save is written', async () => {
+        const waiting = service.ask(ask, 3 * SECRET_CARD_MS);
+        await flush();
+        const { requestId } = service.list()[0]!;
+        const slow = Promise.withResolvers<void>();
+        const write = spyOn(store, 'write').mockReturnValueOnce(slow.promise);
+        const saved = service.save(requestId, { value: VALUE });
+        await flush();
+
+        const again = service.ask(ask, 3 * SECRET_CARD_MS);
+        write.mockRejectedValueOnce(new Error('disk full'));
+        await expect(service.save(requestId, { value: VALUE })).rejects.toThrow('disk full');
+        timers.advance(2 * SECRET_CARD_MS);
+        slow.resolve();
+
+        expect(await saved).toBe(true);
+        expect([(await waiting).outcome, (await again).outcome]).toEqual(['saved', 'saved']);
+    });
+
+    test('a chat that goes in the step after the store answered gets no card', async () => {
+        for (let steps = 0; steps < 6; steps++) {
+            const held = Promise.withResolvers<boolean>();
+            spyOn(store, 'has').mockReturnValueOnce(held.promise);
+            const waiting = service.ask(ask, 30_000);
+            held.resolve(false);
+
+            for (let i = 0; i < steps; i++) {
+                await Promise.resolve();
+            }
+
+            await lifecycle.emit('closed', 'chat-1');
+            expect((await waiting).outcome).toBe('cancelled');
+            expect(service.list()).toEqual([]);
+        }
+    });
+
     test('a failed save keeps the card and leaves no value behind', async () => {
         const waiting = service.ask(ask, 30_000);
         await flush();
