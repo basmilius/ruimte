@@ -1,9 +1,7 @@
 import { create } from 'zustand';
-import { endpointKey } from '@/state/keys';
 import { followOtherWindows } from '@/state/other-windows';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useCurrentProjectKey } from '@/state/project';
 import { storedIdLists } from '@/state/stored-json';
-import { useCurrentProjectKey } from '@/state/view-pins';
 
 /*
  * The notes a person locked to their rendered markdown, per project. How one person likes to read a
@@ -19,7 +17,7 @@ interface NotePreviewsState {
     setLocked(projectKey: string, nodeId: string, locked: boolean): void;
 }
 
-export const useNotePreviews = create<NotePreviewsState>((set) => ({
+const useNotePreviews = create<NotePreviewsState>((set) => ({
     locked: storedPreviews.read() ?? {},
     setLocked(projectKey, nodeId, locked) {
         set((state) => {
@@ -43,12 +41,6 @@ export const useNotePreviews = create<NotePreviewsState>((set) => ({
 
 // A canvas can move to another window of the project, which has to show the lock it was given in the first.
 followOtherWindows(NOTE_PREVIEWS_STORAGE_KEY, () => useNotePreviews.setState({ locked: storedPreviews.read() ?? {} }));
-
-function currentProjectKey(): string | null {
-    const { current, currentEndpointId } = useProject.getState();
-
-    return current === null || currentEndpointId === null ? null : endpointKey(currentEndpointId, current.projectId);
-}
 
 export function isNotePreviewLocked(nodeId: string): boolean {
     const key = currentProjectKey();

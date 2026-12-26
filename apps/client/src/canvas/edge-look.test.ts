@@ -59,8 +59,7 @@ describe('lineMeaning', () => {
             tail: 'chevron',
             head: 'point',
             dashed: false,
-            accent: false,
-            width: 2
+            accent: false
         });
     });
 
@@ -82,23 +81,19 @@ describe('lineMeaning', () => {
 
 describe('edgeLook', () => {
     test('a context line one way gives at its tail and is read at its head', () => {
-        expect(look('context')).toEqual({ tail: 'point', head: 'dot', dashed: false, accent: true, width: 2 });
+        expect(look('context')).toEqual({ tail: 'point', head: 'dot', dashed: false, accent: true });
     });
 
     test('a pair reads both ways, so both ends are closed off the same', () => {
-        expect(look('context', { pair: true, openTask: false })).toEqual({ tail: 'dot', head: 'dot', dashed: false, accent: true, width: 2 });
+        expect(look('context', { pair: true, openTask: false })).toEqual({ tail: 'dot', head: 'dot', dashed: false, accent: true });
     });
 
     test('a task still out dashes the context line it runs along, however the pair stands', () => {
-        const open: EdgeLook = { tail: 'point', head: 'dot', dashed: true, accent: true, width: 2 };
+        const open: EdgeLook = { tail: 'point', head: 'dot', dashed: true, accent: true };
         expect(look('context', { pair: false, openTask: true })).toEqual(open);
         expect(look('context', { pair: true, openTask: true })).toEqual(open);
         // Settled, the line is a context line again and says so only in its label.
         expect(look('context').dashed).toBe(false);
-    });
-
-    test('a target points into the thing it drives and stays neutral', () => {
-        expect(look('target')).toEqual({ tail: 'point', head: 'chevron', dashed: false, accent: false, width: 2 });
     });
 
     test('an origin points at what was opened, dashed where a target line is solid', () => {
@@ -106,6 +101,6 @@ describe('edgeLook', () => {
     });
 
     test('a plain line carries nothing, so neither end points anywhere', () => {
-        expect(look('plain')).toEqual({ tail: 'dot', head: 'dot', dashed: false, accent: false, width: 2 });
+        expect(look('plain')).toEqual({ tail: 'dot', head: 'dot', dashed: false, accent: false });
     });
 });

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
-import { useNotePreviews } from '@/canvas/note-previews';
+import { setNotePreviewLocked } from '@/canvas/note-previews';
 import { liveCanvas } from '@/state/canvas';
-import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
+import { frameOf, menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, openSubmenu, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
@@ -15,16 +15,12 @@ const LOCKS_KEY = 'ruimte.canvas.notePreviews';
 let machine: FakeMachine;
 let canvas: CanvasPage;
 
-function frameOf(id: string): HTMLElement {
-    return canvas.page.host.querySelector<HTMLElement>(`[data-node-id="${id}"]`)!;
-}
-
 function lockButton(): HTMLElement | null {
-    return frameOf(PLAN.id).querySelector<HTMLElement>('header button[aria-label="Lock to preview"], header button[aria-label="Unlock to edit"]');
+    return frameOf(canvas, PLAN.id).querySelector<HTMLElement>('header button[aria-label="Lock to preview"], header button[aria-label="Unlock to edit"]');
 }
 
 function editor(): HTMLTextAreaElement | null {
-    return frameOf(PLAN.id).querySelector('textarea');
+    return frameOf(canvas, PLAN.id).querySelector('textarea');
 }
 
 beforeEach(async () => {
@@ -37,14 +33,15 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    // Before the close: without a project there is no lock to take away.
+    await act(async () => setNotePreviewLocked(PLAN.id, false));
     await canvas.close();
-    useNotePreviews.setState({ locked: {} });
     localStorage.removeItem(LOCKS_KEY);
 });
 
 describe('a right-click inside a group', () => {
     test('adds a node under New node at the click, which puts it in the group', async () => {
-        await openContextMenu(frameOf(TEAM.id), { x: 300, y: 240 });
+        await openContextMenu(frameOf(canvas, TEAM.id), { x: 300, y: 240 });
         await openSubmenu('New node');
         await clickOn(menuItem('Note'));
         await until(() => Object.keys(liveCanvas('main')!.nodes).length === 3);
@@ -57,7 +54,7 @@ describe('a right-click inside a group', () => {
     });
 
     test('offers no New node on a note', async () => {
-        await openContextMenu(frameOf(PLAN.id));
+        await openContextMenu(frameOf(canvas, PLAN.id));
         expect(menuItem('New node')).toBeNull();
     });
 });
@@ -68,7 +65,7 @@ describe('a note locked to its preview', () => {
         expect(lockButton()?.getAttribute('aria-label')).toBe('Unlock to edit');
         await act(async () => liveCanvas('main')!.activateNode(PLAN.id));
         expect(editor()).toBeNull();
-        expect(frameOf(PLAN.id).querySelector('h1')?.textContent).toBe('Plan');
+        expect(frameOf(canvas, PLAN.id).querySelector('h1')?.textContent).toBe('Plan');
         await act(async () => liveCanvas('main')!.toggleMaximizedNode(PLAN.id));
         expect(editor()).toBeNull();
         await clickOn(lockButton());

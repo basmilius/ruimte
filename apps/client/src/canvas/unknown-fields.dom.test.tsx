@@ -4,6 +4,7 @@ import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
 import { openCanvasPage, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { pressKey, until } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 
 // A key a newer Ruimte added: the types do not carry it, the file and the wire do.
@@ -29,12 +30,7 @@ describe('a node with a field this version does not know', () => {
         });
         await until(() => canvas.page.host.querySelector(`[data-node-id="${PLAN.id}"] input`) !== null);
         const input = canvas.page.host.querySelector<HTMLInputElement>(`[data-node-id="${PLAN.id}"] input`)!;
-        await act(async () => {
-            input.focus();
-            // React tracks the value it set, so the browser's own setter is what makes the change show.
-            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Roadmap');
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        });
+        await typeInto(input, 'Roadmap');
         await pressKey(input, 'Enter');
         await act(async () => windowWorkspace()!.connection.projects.flush());
 

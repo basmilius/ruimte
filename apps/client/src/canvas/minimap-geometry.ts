@@ -38,13 +38,7 @@ export function mappedNodes(nodes: Readonly<Record<string, CanvasNode>>, hidden:
     const groups: CanvasNode[] = [];
     const others: CanvasNode[] = [];
 
-    for (const id in nodes) {
-        if (!Object.hasOwn(nodes, id)) {
-            continue;
-        }
-
-        const node = nodes[id]!;
-
+    for (const node of Object.values(nodes)) {
         if (hidden.has(node.id)) {
             continue;
         }
@@ -98,12 +92,12 @@ export function minimapWorld(nodes: Rect | null, visible: Rect): Rect {
     return nodes === null ? visible : unionOf([nodes, visible])!;
 }
 
-export function minimapScale(world: Rect, size: Viewport = MINIMAP_SIZE): MinimapScale {
-    const scale = Math.min((size.w - MAP_INSET * 2) / Math.max(world.w, 1), (size.h - MAP_INSET * 2) / Math.max(world.h, 1));
+export function minimapScale(world: Rect): MinimapScale {
+    const scale = Math.min((MINIMAP_SIZE.w - MAP_INSET * 2) / Math.max(world.w, 1), (MINIMAP_SIZE.h - MAP_INSET * 2) / Math.max(world.h, 1));
     return {
         scale,
-        x: (size.w - world.w * scale) / 2 - world.x * scale,
-        y: (size.h - world.h * scale) / 2 - world.y * scale
+        x: (MINIMAP_SIZE.w - world.w * scale) / 2 - world.x * scale,
+        y: (MINIMAP_SIZE.h - world.h * scale) / 2 - world.y * scale
     };
 }
 

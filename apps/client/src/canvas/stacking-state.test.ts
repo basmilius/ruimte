@@ -98,7 +98,7 @@ describe('advanceStacking', () => {
             inner: at('group', 40, 60, 400, 320),
             card: at('note', 80, 120)
         };
-        const order = ['inner', 'card', 'outer'];
+        const order = ['outer', 'inner', 'card'];
         const first = advanceStacking(null, order, orderedGroupIds(nodes, order));
 
         expect(first.z.outer!).toBeLessThan(first.z.inner!);

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { useDocument } from '@/state/document';
 import { useUi } from '@/state/ui';
 import { windowWorkspace } from '@/workspace/window';
-import { menuItem, openCanvasPage, openContextMenu, savedNodes, type CanvasPage } from '../../testing/canvas-page';
+import { frameOf, menuItem, openCanvasPage, openContextMenu, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, openSubmenu, pressKey, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -35,7 +35,7 @@ let machine: FakeMachine;
 let canvas: CanvasPage;
 
 async function openNodeMenu(id: string): Promise<void> {
-    await openContextMenu(frameOf(id));
+    await openContextMenu(frameOf(canvas, id));
 }
 
 function savedNode(id: string): ProjectNode | undefined {
@@ -49,10 +49,6 @@ function sentNode(id: string): Record<string, unknown> {
 
 function savedChat(): ProjectNode | undefined {
     return savedNode(CHAT.id);
-}
-
-function frameOf(id: string): HTMLElement {
-    return canvas.page.host.querySelector(`[data-node-id="${id}"]`)!;
 }
 
 beforeEach(async () => {
@@ -130,7 +126,7 @@ describe('the menu of a chat node', () => {
 
 describe('the menu of a note', () => {
     test('offers one Color, checked on the paper an old note shows, and no Note color', async () => {
-        expect(frameOf(OLD_NOTE.id).dataset.paper).toBe('blue');
+        expect(frameOf(canvas, OLD_NOTE.id).dataset.paper).toBe('blue');
         await openNodeMenu(OLD_NOTE.id);
 
         expect(menuItem('Note color')).toBeNull();
@@ -145,7 +141,7 @@ describe('the menu of a note', () => {
         await openSubmenu('Color');
         await clickOn(menuItem('Teal'));
 
-        await until(() => frameOf(OLD_NOTE.id).dataset.paper === 'teal');
+        await until(() => frameOf(canvas, OLD_NOTE.id).dataset.paper === 'teal');
         await act(async () => windowWorkspace()!.connection.projects.flush());
         expect(sentNode(OLD_NOTE.id)).toMatchObject({ accent: 'teal', body: 'Buy milk' });
         expect(sentNode(OLD_NOTE.id)).not.toHaveProperty('color');
