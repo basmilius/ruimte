@@ -1,6 +1,7 @@
 import { ExtensionThemeSchema, extensionThemeCssProblem, type ExtensionTheme } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { z } from 'zod';
+import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { useContributions } from '@/state/extension-registry';
 import { useExtensionTheme } from '@/state/extension-theme';
 import { previewColors } from '@/state/settings';
@@ -17,8 +18,6 @@ const PALETTE_ID = 'ruimte-palette';
 export interface ThemeChoice {
     // The extension's id and the path in its manifest.
     key: string;
-    extensionId: string;
-    path: string;
     name: string;
     theme: ExtensionTheme;
     cssUrl: string | null;
@@ -105,13 +104,16 @@ let generation = 0;
 export function applyStoredExtensionTheme(): void {
     generation += 1;
 
-    if (!new URLSearchParams(window.location.search).has('safe-mode')) {
+    if (!extensionsInSafeMode()) {
         paint(readStoredTheme());
     }
 }
 
-export function activeExtensionTheme(): string | null {
-    return readStoredTheme()?.key ?? null;
+function storeAndPaint(choice: ThemeChoice): void {
+    const stored: StoredTheme = { key: choice.key, tokens: tokensCss(choice.theme), cssUrl: choice.cssUrl };
+
+    storedTheme.write(stored);
+    paint(stored);
 }
 
 async function loadTheme(extension: InstalledClientExtension, path: string): Promise<ThemeChoice> {
@@ -132,8 +134,6 @@ async function loadTheme(extension: InstalledClientExtension, path: string): Pro
 
     return {
         key: `${extension.manifest.id}/${path}`,
-        extensionId: extension.manifest.id,
-        path,
         name: theme.name,
         theme,
         cssUrl,
@@ -144,8 +144,6 @@ async function loadTheme(extension: InstalledClientExtension, path: string): Pro
 function builtInThemes(): ThemeChoice[] {
     return useContributions.getState().builtInThemes.map((contribution) => ({
         key: contribution.id,
-        extensionId: contribution.extensionId,
-        path: contribution.id.slice(contribution.extensionId.length + 1),
         name: contribution.theme.name,
         theme: contribution.theme,
         cssUrl: null,
@@ -181,10 +179,7 @@ export function chooseExtensionTheme(choice: ThemeChoice | null): void {
         return;
     }
 
-    const stored: StoredTheme = { key: choice.key, tokens: tokensCss(choice.theme), cssUrl: choice.cssUrl };
-
-    storedTheme.write(stored);
-    paint(stored);
+    storeAndPaint(choice);
     useTheme.getState().setTheme(choice.theme.side);
 }
 
@@ -223,10 +218,7 @@ export async function refreshExtensionTheme(installed: readonly InstalledClientE
         return;
     }
 
-    const next: StoredTheme = { key: choice.key, tokens: tokensCss(choice.theme), cssUrl: choice.cssUrl };
-
-    storedTheme.write(next);
-    paint(next);
+    storeAndPaint(choice);
 }
 
 /*
@@ -249,8 +241,5 @@ useContributions.subscribe((state, previous) => {
     }
 
     // Written again, so tokens a new Ruimte changed show from its first start.
-    const next: StoredTheme = { key: choice.key, tokens: tokensCss(choice.theme), cssUrl: null };
-
-    storedTheme.write(next);
-    paint(next);
+    storeAndPaint(choice);
 });

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { defineBuiltIn } from '@/extensions/built-ins';
 import {
-    activeExtensionTheme,
     applyStoredExtensionTheme,
     chooseExtensionTheme,
     EXTENSION_THEME_STORAGE_KEY,
@@ -14,11 +13,10 @@ import { startSharedStorage } from '@/shared-storage';
 import { useContributions } from '@/state/extension-registry';
 import { useSettings } from '@/state/settings';
 import { mount } from '../../testing/dom';
+import { fakeStorageTarget } from '../../testing/storage-target';
 
 const CHOICE: ThemeChoice = {
     key: 'acme.midnight/themes/midnight.json',
-    extensionId: 'acme.midnight',
-    path: 'themes/midnight.json',
     name: 'Midnight',
     theme: { name: 'Midnight', side: 'dark', thumbnail: 'themes/midnight.png', tokens: { '--surface': '#000' } },
     cssUrl: null,
@@ -45,25 +43,19 @@ describe('an extension theme', () => {
     });
 
     test('follows a theme another window chose or took off, without writing it back', () => {
-        const listeners = new Set<(event: StorageEvent) => void>();
-        const otherWindows = {
-            addEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.add(listener),
-            removeEventListener: (_type: string, listener: (event: StorageEvent) => void) => void listeners.delete(listener)
-        };
-        const announce = () => listeners.forEach((listener) => listener({ key: EXTENSION_THEME_STORAGE_KEY } as StorageEvent));
-        const stop = startSharedStorage(otherWindows as unknown as Window);
+        const otherWindows = fakeStorageTarget();
+        const stop = startSharedStorage(otherWindows.target);
 
         try {
             const stored = JSON.stringify({ key: CHOICE.key, tokens: `[data-theme='dark'][data-theme] { --surface: #000; }`, cssUrl: null });
             localStorage.setItem(EXTENSION_THEME_STORAGE_KEY, stored);
-            announce();
+            otherWindows.write(EXTENSION_THEME_STORAGE_KEY);
 
             expect(themeText()).toContain('--surface: #000');
-            expect(activeExtensionTheme()).toBe(CHOICE.key);
             expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toBe(stored);
 
             localStorage.removeItem(EXTENSION_THEME_STORAGE_KEY);
-            announce();
+            otherWindows.write(EXTENSION_THEME_STORAGE_KEY);
 
             expect(themeText()).toBeNull();
             expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toBeNull();
@@ -122,7 +114,7 @@ describe('an extension theme', () => {
         await refreshExtensionTheme([installed]);
 
         expect(themeText()).toBeNull();
-        expect(activeExtensionTheme()).toBe(CHOICE.key);
+        expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toContain(CHOICE.key);
     });
 
     for (const chosenIn of ['this window', 'another window'] as const) {
@@ -152,7 +144,7 @@ describe('an extension theme', () => {
                 answer(new Response(JSON.stringify({ ...CHOICE.theme, tokens: { '--surface': '#111' } })));
                 await refreshing;
 
-                expect(activeExtensionTheme()).toBeNull();
+                expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toBeNull();
                 expect(themeText()).toBeNull();
             } finally {
                 globalThis.fetch = previousFetch;
@@ -166,7 +158,7 @@ describe('an extension theme', () => {
         await refreshExtensionTheme([]);
 
         expect(themeText()).toBeNull();
-        expect(activeExtensionTheme()).toBeNull();
+        expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toBeNull();
     });
 });
 
@@ -215,7 +207,7 @@ describe("a built-in's theme", () => {
         await refreshExtensionTheme([]);
 
         expect(themeText()).toContain('--surface: #010101');
-        expect(activeExtensionTheme()).toBe(DUSK_KEY);
+        expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toContain(DUSK_KEY);
     });
 
     test('leaves the page while its built-in is off, and comes back with it', async () => {
@@ -223,7 +215,7 @@ describe("a built-in's theme", () => {
         turnDusk(false);
 
         expect(themeText()).toBeNull();
-        expect(activeExtensionTheme()).toBe(DUSK_KEY);
+        expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toContain(DUSK_KEY);
 
         turnDusk(true);
 
@@ -238,7 +230,7 @@ describe('Umbra', () => {
         localStorage.setItem(EXTENSION_THEME_STORAGE_KEY, JSON.stringify({ key: 'ruimte.umbra/umbra', tokens: '', cssUrl: null }));
         await refreshExtensionTheme([]);
 
-        expect(activeExtensionTheme()).toBe('ruimte.umbra/themes/umbra.json');
+        expect(localStorage.getItem(EXTENSION_THEME_STORAGE_KEY)).toContain('ruimte.umbra/themes/umbra.json');
         expect(themeText()).toContain('--surface: #08080a');
     });
 });

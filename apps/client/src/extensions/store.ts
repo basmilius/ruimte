@@ -1,12 +1,15 @@
+import { messageOf } from '@adecore/ui';
 import { EXTENSION_ICON_PATH, EXTENSION_PACK_MAX_UNPACKED_BYTES, PackTooLargeError, readExtensionPack, type ExtensionManifest } from '@ruimte/contracts';
 import { EXTENSION_STORE_PUBLIC_KEY, extensionStoreMessage, ExtensionStoreIndexSchema, type ExtensionStoreEntry } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-web';
+import { base64Of } from '@/base64';
 import { desktop } from '@/desktop/bridge';
 import { syncExtensions } from '@/extensions/loader';
 import { extensionRequest } from '@/extensions/machine-request';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
+import { decompress } from '@/transport/inflate';
 
 const STORE_BASE = 'https://cdn.jsdelivr.net/gh/ruimte-app/extensions@main/';
 
@@ -52,16 +55,6 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function base64Of(bytes: Uint8Array): string {
-    let binary = '';
-
-    for (let at = 0; at < bytes.length; at += 0x8000) {
-        binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-    }
-
-    return btoa(binary);
-}
-
 /*
  * The machine in front when a person pressed, taken before the first await. The shell's part of a change takes a
  * while, and a switch meanwhile must not send the rest, or the removal of `data/`, to another machine.
@@ -83,7 +76,7 @@ async function installOn(link: Transport, bytes: Uint8Array, fromStore: boolean)
         () => ({ onMachine: true, machineFailure: null }),
         (e: unknown) => ({
             onMachine: false,
-            machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : e instanceof Error ? e.message : String(e)
+            machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : messageOf(e)
         })
     );
 
@@ -124,24 +117,8 @@ export interface PackPreview {
 }
 
 /* The stream whole, refused once it grows past what a pack may unpack to. */
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-    const reader = new Blob([bytes as BufferSource]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        size += read.value.byteLength;
-
-        if (size > EXTENSION_PACK_MAX_UNPACKED_BYTES) {
-            await reader.cancel();
-
-            throw new PackTooLargeError();
-        }
-
-        chunks.push(read.value);
-    }
-
-    return new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
+function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
+    return decompress(bytes as BufferSource, 'gzip', EXTENSION_PACK_MAX_UNPACKED_BYTES, () => new PackTooLargeError());
 }
 
 /* What a `.rex` from a file says it is, so a person sees its name and permissions before it runs anywhere. */
@@ -177,7 +154,7 @@ async function changeOnMachine(link: Transport, id: string, change: () => Promis
 
         return null;
     } catch (e) {
-        return e instanceof Error ? e.message : String(e);
+        return messageOf(e);
     }
 }
 
