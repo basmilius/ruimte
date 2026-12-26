@@ -12,29 +12,21 @@ import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { setMachineProviders } from '@/transport/machine-providers';
 import { remoteMirror } from '@/workspace/connections';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
-import { menuItem } from '../../testing/dom-helpers';
+import { dialog, dialogButton, menuItem } from '../../testing/dom-helpers';
 import { FAKE_SIMULATOR } from '../../testing/fake-devices';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
-import { claudeProvider, fakeProvider } from '../../testing/fake-provider';
+import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { CLAUDE } from '../../testing/fork-page';
 import { gitIdentity, projectSummary } from '../../testing/project-fixtures';
 
 const REMOTE = 'machine-b';
 const REQUEST_TYPES = Object.keys(REQUEST_SCHEMAS) as RequestType[];
 const SHELL: ProjectNode = { id: 'shell', kind: 'terminal', title: 'Shell here', x: 0, y: 0, w: 560, h: 360 };
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [SHELL], texts: [], edges: [], layouts: [] };
-
-const CLAUDE = claudeProvider({
-    chat: true,
-    terminal: true,
-    hooks: true,
-    attachments: true,
-    mentions: true,
-    denyReason: true,
-    allowAlways: true,
-    slashCommands: true
-});
 
 let here: FakeMachine;
 let there: FakeMachine;
@@ -57,14 +49,6 @@ function withoutLink(asked: string[]): string[] {
 
 async function openDialog(kind: 'chat' | 'terminal' | 'device' = 'chat'): Promise<void> {
     await act(async () => remoteNodeDialog.set({ machineId: REMOTE, kind, viewId: 'main', at: { x: 400, y: 400 }, relink: false }));
-}
-
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
-}
-
-function button(text: string): HTMLElement | null {
-    return ([...(dialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((candidate) => candidate.textContent?.includes(text)) ?? null;
 }
 
 beforeEach(async () => {
@@ -136,15 +120,7 @@ beforeEach(async () => {
         order.push('peer.placeNodes');
         return {};
     });
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'MacBook Pro',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'MacBook Pro'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
@@ -176,16 +152,16 @@ describe('a new node on another machine', () => {
         there.answer('project.list', () => ({ projects: [] }));
         await openDialog();
         await until(() => dialog()?.textContent?.includes('No checkout of this repository') === true);
-        expect(button('Choose a folder…')).not.toBeNull();
-        expect(button('Create')?.hasAttribute('disabled')).toBe(true);
+        expect(dialogButton('Choose a folder…')).not.toBeNull();
+        expect(dialogButton('Create')?.hasAttribute('disabled')).toBe(true);
     });
 
     test('offers to clone the project there, and comes back to the node once it is in', async () => {
         there.answer('project.list', () => ({ projects: [] }));
         await openDialog();
-        await until(() => button('Clone it on MacBook Pro…') !== null);
+        await until(() => dialogButton('Clone it on MacBook Pro…') !== null);
         const request = remoteNodeDialog.get();
-        await clickOn(button('Clone it on MacBook Pro…'));
+        await clickOn(dialogButton('Clone it on MacBook Pro…'));
         expect(remoteNodeDialog.get()).toBeNull();
         expect(addToMachineDialog.get()).toEqual({ machineId: REMOTE, then: request! });
         await act(async () => addToMachineDialog.set(null));
@@ -199,15 +175,15 @@ describe('a new node on another machine', () => {
         await until(() => dialog()?.textContent?.includes('MacBook Pro is not answering.') === true);
 
         there.answer('project.list', () => ({ projects: [projectSummary('ruimte', 'ruimte', '/Users/b/ruimte')] }));
-        await clickOn(button('Try again'));
+        await clickOn(dialogButton('Try again'));
         await until(() => dialog()?.textContent?.includes('/Users/b/ruimte') === true);
     });
 
     test('Create links the machine, saves the node with its machine, and only then tells the machine', async () => {
         await openDialog();
         await until(() => dialog()?.textContent?.includes('/Users/b/ruimte') === true);
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
 
         await until(() => order.includes('peer.placeNodes') && order.includes('remote.connect'));
         expect(withoutLink(order)).toEqual(['peer.bind', 'remote.link', 'project.save', 'peer.placeNodes']);
@@ -234,8 +210,8 @@ describe('a new node on another machine', () => {
         await act(async () => setMachineProviders(REMOTE, providers));
         try {
             await openDialog();
-            await until(() => button('Create')?.hasAttribute('disabled') === false);
-            await clickOn(button('Create'));
+            await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+            await clickOn(dialogButton('Create'));
             await until(() => dialog() === null);
 
             const saved = here.requests('project.save').at(-1)!.content.views[0] as ProjectCanvasView;
@@ -256,35 +232,31 @@ describe('a new node on another machine', () => {
 
         there.answer('project.list', () => ({ projects: [projectSummary('ruimte', 'ruimte', '/Users/b/ruimte')] }));
         there.answer('device.list', () => ({ devices: [FAKE_SIMULATOR] }) as never);
-        await clickOn(button('Try again'));
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Try again'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
         expect(dialog()?.textContent).toContain(FAKE_SIMULATOR.name);
     });
 
     test('closes once the node exists, however long the account takes to vouch for the link between the machines', async () => {
-        let release: () => void = () => undefined;
-        addressBookGate = new Promise<void>((resolve) => {
-            release = resolve;
-        });
+        const gate = Promise.withResolvers<void>();
+        addressBookGate = gate.promise;
         await openDialog();
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
         await until(() => dialog() === null);
         await until(() => order.includes('address book'));
         // The node is saved and the dialog gone, while the link still waits on the address book.
         expect(order).toContain('project.save');
         expect(order).not.toContain('remote.connect');
 
-        await act(async () => release());
+        await act(async () => gate.resolve());
         await until(() => order.includes('remote.connect'));
         expect(usePeerLapse.getState().lapsed[REMOTE]).toBeUndefined();
     });
 
     test('marks the machine when the link fails after the dialog closed, and asks the address book once', async () => {
-        let release: () => void = () => undefined;
-        addressBookGate = new Promise<void>((resolve) => {
-            release = resolve;
-        });
+        const gate = Promise.withResolvers<void>();
+        addressBookGate = gate.promise;
         statementRefused = true;
         // The machine lists the link it made for this one without a word of the address book, which is what makes a renewal link again.
         there.answer('peer.list', () => {
@@ -306,11 +278,11 @@ describe('a new node on another machine', () => {
             };
         });
         await openDialog();
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
         await until(() => dialog() === null);
         await until(() => order.includes('address book'));
-        await act(async () => release());
+        await act(async () => gate.resolve());
         await until(() => usePeerLapse.getState().lapsed[REMOTE] === true && order.includes('peer.placeNodes'));
         expect(here.requests('remote.connect')).toEqual([]);
         expect(here.requests('project.save').length).toBeGreaterThan(0);
@@ -330,8 +302,8 @@ describe('a new node on another machine', () => {
     test('leaves the machines unlinked when this machine runs a Ruimte that cannot link them', async () => {
         await act(async () => here.answersOnly(['project.save', 'git.identity', 'remote.list', 'remote.link', 'project.list']));
         await openDialog();
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
         await until(() => order.includes('peer.placeNodes'));
         expect(here.requests('endpoint.signPeerAccess')).toEqual([]);
         expect(usePeerLapse.getState().lapsed[REMOTE]).toBeUndefined();
@@ -340,8 +312,8 @@ describe('a new node on another machine', () => {
     test('leaves the machines unlinked when the other machine runs a Ruimte that takes no tasks from this one', async () => {
         await act(async () => there.answersOnly(REQUEST_TYPES.filter((type) => type !== 'peer.taskStart')));
         await openDialog();
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
         await until(() => order.includes('peer.placeNodes'));
         await until(() => dialog() === null);
         expect(here.requests('endpoint.signPeerAccess')).toEqual([]);
@@ -369,8 +341,8 @@ describe('a new node on another machine', () => {
         });
         await openDialog();
         await until(() => dialog()?.textContent?.includes('Your files here (main, 2 changed)') === true);
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
 
         await until(() => order.includes('peer.placeNodes'));
         expect(withoutLink(order)).toEqual(['peer.bind', 'remote.link', 'git.bundle', 'git.bundlePut', 'git.fetchBundle', 'project.save', 'peer.placeNodes']);
@@ -417,7 +389,7 @@ describe('a new node on another machine', () => {
         await until(() => document.querySelector('[role="option"]') !== null);
         await clickOn([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'A branch on origin') ?? null);
         await until(() => dialog()?.textContent?.includes('Pushes main to origin from here') === true);
-        await clickOn(button('Create'));
+        await clickOn(dialogButton('Create'));
 
         await until(() => order.includes('peer.placeNodes'));
         expect(withoutLink(order)).toEqual(['peer.bind', 'remote.link', 'here push', 'there fetch', 'git.worktree-add', 'project.save', 'peer.placeNodes']);
@@ -429,8 +401,8 @@ describe('a new node on another machine', () => {
             throw new Error('That project is not on this machine');
         });
         await openDialog();
-        await until(() => button('Create')?.hasAttribute('disabled') === false);
-        await clickOn(button('Create'));
+        await until(() => dialogButton('Create')?.hasAttribute('disabled') === false);
+        await clickOn(dialogButton('Create'));
         await until(() => dialog()?.textContent?.includes('That project is not on this machine') === true);
         expect(here.requests('remote.link')).toEqual([]);
         expect(here.requests('project.save')).toEqual([]);
@@ -440,10 +412,7 @@ describe('a new node on another machine', () => {
 
 async function openCanvasMenu(): Promise<void> {
     const surface = page.host.querySelector('[data-canvas-surface]')!;
-    await act(async () => {
-        surface.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
+    await openContextMenu(surface, { x: 300, y: 300 });
     await openSubmenu('On another machine');
 }
 
@@ -464,13 +433,13 @@ describe('linking a machine again', () => {
     async function openRelink(): Promise<void> {
         await act(async () => remoteNodeDialog.set({ machineId: REMOTE, kind: 'chat', viewId: 'main', at: null, relink: true }));
         await until(() => dialog()?.textContent?.includes('/Users/b/ruimte') === true);
-        await until(() => button('Link')?.hasAttribute('disabled') === false);
+        await until(() => dialogButton('Link')?.hasAttribute('disabled') === false);
     }
 
     test('to the same folder under a new project there lets the old project go and places the nodes in the new one', async () => {
         await farChat('ruimte-before', '/Users/b/ruimte');
         await openRelink();
-        await clickOn(button('Link'));
+        await clickOn(dialogButton('Link'));
 
         await until(() => dialog() === null);
         await until(() => there.requests('peer.placeNodes').some((request) => request.projectId === 'ruimte'));
@@ -482,7 +451,7 @@ describe('linking a machine again', () => {
     test('to another folder is refused while the nodes there work in the checkout they had', async () => {
         await farChat('ruimte-before', '/Users/b/ruimte-before');
         await openRelink();
-        await clickOn(button('Link'));
+        await clickOn(dialogButton('Link'));
 
         await until(() => dialog()?.textContent?.includes('The nodes on MacBook Pro work in /Users/b/ruimte-before.') === true);
         expect(here.requests('remote.link')).toEqual([]);

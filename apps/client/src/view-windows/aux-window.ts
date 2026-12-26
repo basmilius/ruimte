@@ -3,14 +3,14 @@ import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
 import { useDocument } from '@/state/document';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
 import { leaveWorkspace } from '@/workspace/connections';
 import { AUX_COMMAND_RELAY } from './aux-commands';
 import { idOf, placeItems } from './items';
-import { ownWindowKey, postToWindow, projectKey, readWindowMessage } from './messages';
+import { ownWindowKey, postToWindow, readWindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { writeAuxViews } from './registry';
 import { answerWindow, grant, isGranted, isOfProject, resetWindows, ungrant } from './windows';
@@ -36,7 +36,7 @@ function ownViewIds(): string[] {
 export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => void {
     const deps = { ...REAL_DEPS, ...overrides };
     const shell = desktop();
-    const project = projectKey();
+    const project = currentProjectKey();
     const own = ownWindowKey();
     const aux = auxWindowId();
 

@@ -1,14 +1,13 @@
 import { create } from 'zustand';
-import { endpointKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 
 export const useAttentionQueue = create<{ projectKey: string | null }>(() => ({ projectKey: null }));
 
 export function openAttentionQueue(): void {
-    const { current, currentEndpointId } = useProject.getState();
+    const projectKey = currentProjectKey();
 
-    if (current !== null && currentEndpointId !== null) {
-        useAttentionQueue.setState({ projectKey: endpointKey(currentEndpointId, current.projectId) });
+    if (projectKey !== null) {
+        useAttentionQueue.setState({ projectKey });
     }
 }
 

@@ -4,9 +4,11 @@ import { act } from 'react';
 import { swapPeerLinker } from '@/clients/project/peer-linker';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { button, buttonWithText, phoneCanvas } from '../../testing/device-dom';
+import { phoneCanvas } from '../../testing/device-dom';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { button, buttonWithText } from '../../testing/dom-helpers';
 import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -26,15 +28,7 @@ beforeEach(async () => {
     here = new FakeMachine();
     there = new FakeMachine();
     devices = answerDevices(there);
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'Mac Studio',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Mac Studio'));
     disconnectThere = connectFakeMachine(there, REMOTE);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();

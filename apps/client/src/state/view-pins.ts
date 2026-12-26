@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import { endpointKey } from '@/state/keys';
-import { useProject, type ProjectState } from '@/state/project';
+import { currentProjectKey, useCurrentProjectKey } from '@/state/project';
 import { storedIdLists } from '@/state/stored-json';
 
 /*
@@ -38,19 +37,6 @@ export const useViewPins = create<ViewPinsState>((set) => ({
 /* Every project shares the key, so a window that kept its first reading would write over the pins of the others. */
 export function reloadViewPins(): void {
     useViewPins.setState({ pins: storedPins.read() ?? {} });
-}
-
-/* The project on screen, as the key its pins are under; null on the start screen. */
-function currentProjectKey(): string | null {
-    return projectKeyOf(useProject.getState());
-}
-
-export function useCurrentProjectKey(): string | null {
-    return useProject(projectKeyOf);
-}
-
-function projectKeyOf({ current, currentEndpointId }: Pick<ProjectState, 'current' | 'currentEndpointId'>): string | null {
-    return current === null || currentEndpointId === null ? null : endpointKey(currentEndpointId, current.projectId);
 }
 
 export function isViewPinned(viewId: string): boolean {

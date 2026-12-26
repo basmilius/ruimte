@@ -3,7 +3,7 @@ import { formatClock, formatElapsedShort } from '@adecore/ui/format';
 import { nodeColorOf, type RoutineRun } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Archive, History, Package, SquareArrowOutUpRight } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentColor, accentHeaderStyle, accentShades } from '@/canvas-model/accents';
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
@@ -28,6 +28,7 @@ import { CardLine } from '@/surface/canvas/DerivedCardLook';
 import { DerivedSet, type DerivedCard } from '@/surface/canvas/DerivedSet';
 import { KindIcon } from '@/surface/canvas/KindIcon';
 import { OUTPUT_MIN, RUNS_MIN_W, storedOutputSize, storedRunsWidth, type CardSize } from '@/surface/canvas/output-size';
+import { useMeasuredHeight } from '@/surface/canvas/use-measured-height';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 
 /* The card is placed by its top-left corner beside the node, so only its right and bottom edges move. */
@@ -233,24 +234,7 @@ function OpenRun({
 }) {
     const { t } = useTranslation('routines');
     const look = lookOfRun(run);
-    const wordsRef = useRef<HTMLDivElement>(null);
-    const measured = useRef(onMeasure);
-    useLayoutEffect(() => {
-        measured.current = onMeasure;
-    });
-    const report = (content: number): void => measured.current(CHROME_H + content);
-    // Before paint, so a run that opens is drawn at its height and what stands under it moves once.
-    useLayoutEffect(() => {
-        const words = wordsRef.current;
-        if (words === null) {
-            return;
-        }
-        const measure = (): void => measured.current(CHROME_H + words.offsetHeight);
-        const resizes = new ResizeObserver(measure);
-        resizes.observe(words);
-        measure();
-        return () => resizes.disconnect();
-    }, []);
+    const { contentRef, report } = useMeasuredHeight(onMeasure);
     return (
         <div className={clsx(FRAME, 'bg-surface')} style={frameStyle(accent)}>
             <header className={clsx(HEADER, 'group/header')} style={accent === undefined ? undefined : accentHeaderStyle(accent)}>
@@ -274,7 +258,7 @@ function OpenRun({
                     </div>
                 </OutputShownBesideContext>
             ) : (
-                <div ref={wordsRef} className="grid grow place-items-center p-4">
+                <div ref={contentRef} className="grid grow place-items-center p-4">
                     <EmptyState>{runWords(run, timeZone)}</EmptyState>
                 </div>
             )}

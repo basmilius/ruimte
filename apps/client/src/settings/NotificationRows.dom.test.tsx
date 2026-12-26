@@ -4,16 +4,12 @@ import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { useWindow } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, everything, installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
+import { buttonWithText, everything, installDesktop, removeDesktop, switchNamed, typeInto } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 
 let page: Mounted;
 let release: () => void;
 let before: ReturnType<typeof useSettings.getState>;
-
-function switchOf(label: string): HTMLElement | null {
-    return document.querySelector<HTMLElement>(`[role="switch"][aria-label="${label}"]`);
-}
 
 function timeInput(label: string): HTMLInputElement | null {
     return document.querySelector<HTMLInputElement>(`input[type="time"][aria-label="${label}"]`);
@@ -51,10 +47,10 @@ afterEach(async () => {
 describe('Settings > General > Notifications > Quiet hours', () => {
     test('is off with no days or times, and turned on it offers days and times and keeps what is chosen', async () => {
         await open(false);
-        expect(switchOf('Quiet hours')?.getAttribute('aria-checked')).toBe('false');
+        expect(switchNamed('Quiet hours')?.getAttribute('aria-checked')).toBe('false');
         expect(timeInput('Quiet from')).toBeNull();
         expect(buttonWithText('Mon')).toBeNull();
-        await clickOn(switchOf('Quiet hours'));
+        await clickOn(switchNamed('Quiet hours'));
         expect(useSettings.getState().quietHoursOn).toBe(true);
         await until(() => timeInput('Quiet from') !== null);
         expect(timeInput('Quiet from')?.value).toBe('22:00');
@@ -86,11 +82,11 @@ describe('Settings > General > Notifications > Break reminder', () => {
 
     test('is off to start with, and turning it on offers the stretch', async () => {
         await open(true);
-        await until(() => switchOf('Break reminder') !== null);
-        expect(switchOf('Break reminder')?.getAttribute('aria-checked')).toBe('false');
+        await until(() => switchNamed('Break reminder') !== null);
+        expect(switchNamed('Break reminder')?.getAttribute('aria-checked')).toBe('false');
         expect(everything()).not.toContain('Remind me after');
 
-        await clickOn(switchOf('Break reminder'));
+        await clickOn(switchNamed('Break reminder'));
         expect(useSettings.getState().breakReminderOn).toBe(true);
         await until(() => everything().includes('Remind me after'));
         expect(everything()).toContain('50 min');

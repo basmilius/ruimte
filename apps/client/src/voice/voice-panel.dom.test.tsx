@@ -3,7 +3,7 @@ import { act } from 'react';
 import { addVoiceAction } from '@/voice/action-log';
 import { useVoice } from '@/voice/state';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { button, everything, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -16,10 +16,6 @@ const matchMedia = window.matchMedia;
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let page: Mounted;
-
-function button(label: string): HTMLButtonElement | null {
-    return document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
-}
 
 function voiceLog(): Element | null {
     return document.querySelector('[role="log"]');

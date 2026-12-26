@@ -1,50 +1,24 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import type { ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { chatInfoOf } from '../../testing/chat-info';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { openChatPage } from '../../testing/chat-page';
+import { until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
-import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { claudeProvider, EFFORT_MODEL } from '../../testing/fake-provider';
+import { chatView } from '../../testing/project-fixtures';
 
 const CLAUDE = {
-    kind: 'claude',
-    name: 'Claude Code',
-    installed: true,
-    version: '2.1.0',
-    models: [
-        {
-            slug: 'model',
-            name: 'Model',
-            legacy: false,
-            isDefault: true,
-            options: [
-                {
-                    id: 'effort',
-                    label: 'Reasoning',
-                    type: 'select',
-                    defaultChoice: 'medium',
-                    choices: [
-                        { id: 'low', label: 'Low' },
-                        { id: 'medium', label: 'Medium' },
-                        { id: 'high', label: 'High' }
-                    ]
-                }
-            ]
-        }
-    ],
-    defaultModel: 'model',
-    capabilities: { chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true },
-    resumeCommand: 'claude --resume {id}'
-} as unknown as ProviderInfo;
+    ...claudeProvider({ chat: true, terminal: true, hooks: true, diffs: 'before-after', slashCommands: true }),
+    models: [EFFORT_MODEL]
+};
 
 let machine: FakeMachine;
-let workspace: FakeWorkspace;
 let page: Mounted;
+let close: () => Promise<void>;
 
 afterEach(async () => {
-    await page.unmount();
-    workspace.close();
+    await close();
 });
 
 // One chat on screen per test, so its composer is the only editor.
@@ -84,10 +58,7 @@ describe('the reasoning effort of the chat that has the keyboard', () => {
     test('steps one choice up and down from the composer of a chat view, and the machine is told each step', async () => {
         const chatId = 'chat-effort-view';
         machine = fakeMachine();
-        const chat = { kind: 'chat', id: chatId, name: 'Agent', node: { provider: 'claude' } };
-        workspace = await openFakeWorkspace(machine, { views: [chat] } as never, { activeViewId: chatId, views: {} });
-        page = mount();
-        await page.renderApp();
+        ({ page, close } = await openChatPage(machine, [chatView(chatId)]));
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === chatId));
         await until(() => composer() !== null);
 

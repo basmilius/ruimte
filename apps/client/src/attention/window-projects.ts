@@ -1,6 +1,6 @@
 import { useWindowTabs } from '@/project/window-tabs';
 import { endpointKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import type { ProjectPlace } from './announced-nodes';
 
 function tabLock(key: string): string {
@@ -17,10 +17,10 @@ function lockManager(): LockManager | null {
 
 /* One for each project this window keeps as a tab, and one of its own for the project on screen. */
 function windowLocks(): Set<string> {
-    const { current, currentEndpointId } = useProject.getState();
+    const shown = currentProjectKey();
     const tabs = useWindowTabs.getState().tabs.keys.map(tabLock);
 
-    return new Set(current === null || currentEndpointId === null ? tabs : [...tabs, shownLock(endpointKey(currentEndpointId, current.projectId))]);
+    return new Set(shown === null ? tabs : [...tabs, shownLock(shown)]);
 }
 
 function hold(name: string): () => void {

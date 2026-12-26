@@ -1,12 +1,13 @@
 import type { ActionRegistry } from '@ruimte/actions';
 import i18next from 'i18next';
+import { createListeners } from '@/listeners';
 import { useToasts } from '@/state/toasts';
 
 type ImportRegistry = () => Promise<ActionRegistry<void>>;
 
 let loaded: ActionRegistry<void> | null = null;
 let importer: ImportRegistry | null = null;
-const failures = new Set<() => void>();
+const failures = createListeners();
 
 /* Handed over by `wiring/client-hooks.ts`: the start screen runs no action, so the registry loads with the workspace or the first action. */
 export function provideClientActionLoader(importRegistry: ImportRegistry): void {
@@ -48,10 +49,7 @@ export async function loadClientActionRegistry(importRegistry: ImportRegistry | 
     try {
         return registerClientActionRegistry(await importRegistry());
     } catch (error) {
-        for (const listener of failures) {
-            listener();
-        }
-
+        failures.notify();
         useToasts.getState().show({
             id: 'action-load-failed',
             kind: 'error',
@@ -63,8 +61,4 @@ export async function loadClientActionRegistry(importRegistry: ImportRegistry | 
     }
 }
 
-export function onClientActionLoadError(listener: () => void): () => void {
-    failures.add(listener);
-
-    return () => failures.delete(listener);
-}
+export const onClientActionLoadError = failures.subscribe;
