@@ -176,6 +176,20 @@ describe('DatabaseConnectionStore', () => {
         expect(await readFile(sharedPath(), 'utf8')).toBe(newer);
     });
 
+    test('a file that does not parse is refused for a project nobody holds, and left as it is', async () => {
+        holders = [];
+        const broken = '<<<<<<< HEAD\n{"version": 1}';
+
+        for (const path of [sharedPath(), privatePath()]) {
+            await writeFile(path, broken);
+            await expect(store.connectionsOf('p1')).rejects.toMatchObject({ code: 'connections-invalid' });
+            expect(await readFile(path, 'utf8')).toBe(broken);
+            await rm(path);
+        }
+
+        expect(await store.connectionsOf('p1')).toEqual([]);
+    });
+
     test('a newer private file refuses a save and stays untouched', async () => {
         await store.save('p1', 0, [docker()], 'c1');
         const newer = JSON.stringify({ version: 2, rev: 7, connections: [] });

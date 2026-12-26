@@ -324,7 +324,7 @@ describe('contextChangeNote', () => {
         expect(contextChangeNote([text], [{ ...text, title: 'Renamed' }])).toBeNull();
     });
 
-    test('names what was added and points at the CLI', () => {
+    test('names what was added and the tools that read it', () => {
         expect(contextChangeNote([text], [text, terminal])).toBe(
             'Ruimte: the linked context changed since your last turn. Added: "dev server" (terminal). `context_list` lists it and `context_read` reads one item.'
         );

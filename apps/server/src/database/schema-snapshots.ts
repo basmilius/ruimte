@@ -4,7 +4,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { CheckInfo, ColumnInfo, SchemaInfo, ServerInfo, StatementResult, TableInfo, TableStructure, TriggerInfo } from '@adecore/database/protocol';
 import { Serializer } from '@adecore/utils/async';
 import type { DatabaseConnection } from '@ruimte/contracts';
-import { errorText } from '../error-text.ts';
+import { escapeRegExp } from '../escape-reg-exp.ts';
 import type { SnapshotFacts } from '../language/sql-file-context.ts';
 import { openConfig } from './agent-databases.ts';
 import { inOwnedSession, type DatabaseCalls, type SessionCall } from './owned-session.ts';
@@ -31,17 +31,13 @@ interface SchemaSnapshotsOptions {
     /* The password a client handed over for a connection as it points now; null without one. */
     passwordOf(projectId: string, connectionId: string, target: string): string | null;
     now?: () => Date;
-    limitMs?: number;
 }
 
-/* Why a snapshot could not be taken, in words a person or an agent reads. */
-class SnapshotError extends Error {}
-
 /* A read that was stopped at its limit, which a second read right after it would run into as well. */
-class SnapshotLimitError extends SnapshotError {}
+class SnapshotLimitError extends Error {}
 
-function forgotten(connection: DatabaseConnection): SnapshotError {
-    return new SnapshotError(`${connection.name} was removed while its schema was being read`);
+function forgotten(connection: DatabaseConnection): Error {
+    return new Error(`${connection.name} was removed while its schema was being read`);
 }
 
 /* A name as one segment of a path that a glob reads as itself: what `encodeURIComponent` leaves of a glob's own characters is encoded as well. */
@@ -70,10 +66,6 @@ export function generationOf(ddl: string | null, name: string): { generated: 'st
     const kind = /\bVIRTUAL\b/i.test(line) ? 'virtual' : 'stored';
     const expression = /\bAS\s*\((.*)\)\s*(?:VIRTUAL|STORED|PERSISTENT)\b/i.exec(line)?.[1]?.trim();
     return { generated: kind, ...(expression === undefined || expression === '' ? {} : { generationExpression: expression }) };
-}
-
-function escapeRegExp(text: string): string {
-    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function column(info: ColumnInfo, ordinal: number, ddl: string | null): Record<string, unknown> {
@@ -109,7 +101,7 @@ function trigger(info: TriggerInfo, table: string): Record<string, unknown> {
     return { name: info.name, table, timing: info.timing.toLowerCase(), events: [info.event.toLowerCase()] };
 }
 
-export function tableOf(info: TableInfo, structure: TableStructure): Record<string, unknown> {
+function tableOf(info: TableInfo, structure: TableStructure): Record<string, unknown> {
     const primary = structure.indexes.find((index) => index.primary);
     const unique = structure.indexes.filter((index) => index.unique && !index.primary);
     const definition = info.kind === 'view' ? viewQueryOf(structure.ddl) : undefined;
@@ -318,46 +310,42 @@ export class SchemaSnapshots {
         }
         const facts = factsOf(path, connection.id, database, unchanged ? before : text);
         if (facts === null) {
-            throw new SnapshotError(`The snapshot of ${connection.name} could not be read back`);
+            throw new Error(`The snapshot of ${connection.name} could not be read back`);
         }
         return facts;
     }
 
     /* What a connection holds, read on a read-only session that is closed before this answers. */
     private async read(projectId: string, connection: DatabaseConnection, database: string | null): Promise<Record<string, unknown>> {
-        const limit = this.options.limitMs ?? SNAPSHOT_LIMIT_MS;
         const config = openConfig(connection, (target) => this.options.passwordOf(projectId, connection.id, target));
-        try {
-            return await inOwnedSession(
-                {
-                    service: this.options.service,
-                    owner: `snapshot:${projectId}:${randomUUID()}`,
-                    connection: { ...config, readOnly: true },
-                    limitMs: limit,
-                    fail: (method, error, timedOut) => {
-                        if (timedOut) {
-                            throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${limit / 1000} s and was stopped`);
-                        }
-                        if (method === 'open' && error.code === 'auth-failed') {
-                            throw new SnapshotError(
-                                `${connection.name} needs a password this machine does not have; open the connection in the app, which hands it over`
-                            );
-                        }
-                        throw new SnapshotError(`${connection.name}: ${error.message}`);
+
+        return inOwnedSession(
+            {
+                service: this.options.service,
+                owner: `snapshot:${projectId}:${randomUUID()}`,
+                connection: { ...config, readOnly: true },
+                limitMs: SNAPSHOT_LIMIT_MS,
+                fail: (method, error, timedOut) => {
+                    if (timedOut) {
+                        throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${SNAPSHOT_LIMIT_MS / 1000} s and was stopped`);
                     }
-                },
-                (call, server) => this.snapshotOf(connection, database, server, call)
-            );
-        } catch (error) {
-            throw error instanceof SnapshotError ? error : new SnapshotError(errorText(error));
-        }
+
+                    if (method === 'open' && error.code === 'auth-failed') {
+                        throw new Error(`${connection.name} needs a password this machine does not have; open the connection in the app, which hands it over`);
+                    }
+
+                    throw new Error(`${connection.name}: ${error.message}`);
+                }
+            },
+            (call, server) => this.snapshotOf(connection, database, server, call)
+        );
     }
 
     private async snapshotOf(connection: DatabaseConnection, database: string | null, server: ServerInfo, call: SessionCall): Promise<Record<string, unknown>> {
         const { schemas } = await call<{ schemas: SchemaInfo[] }>('schemas', {});
         const names = database === null ? schemas.filter((schema) => !schema.system).map((schema) => schema.name) : [database];
         if (database !== null && !schemas.some((schema) => schema.name === database)) {
-            throw new SnapshotError(`${connection.name} has no database ${database}`);
+            throw new Error(`${connection.name} has no database ${database}`);
         }
         const mysql = server.flavor !== 'sqlite' ? await this.serverSettings(call) : {};
         const read: Record<string, unknown>[] = [];

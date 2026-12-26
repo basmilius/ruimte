@@ -3,6 +3,7 @@ import { join, relative, resolve, sep } from 'node:path';
 import { ANSWER_TIMEOUT_MS, consoleFolderOf, type DatabaseConnection, type ProjectContent } from '@ruimte/contracts';
 import type { FileChange } from '../language/file-watch.ts';
 import type { SnapshotFacts } from '../language/sql-file-context.ts';
+import { settle } from '../language/test-fakes.ts';
 import type { SessionEvent } from '../wire.ts';
 import type { SchemaSnapshots } from './schema-snapshots.ts';
 import { boundTargets, SqlAnalysis, sqlSettingsOf } from './sql-analysis.ts';
@@ -77,7 +78,6 @@ describe('what a file is read against', () => {
                 { path: join(FOLDER, 'db/stats.sql'), dialect: 'mysql' }
             ]
         });
-        expect(settings.php).toEqual(settings.sql);
         expect(settings.unbound).toEqual([join(FOLDER, 'db/loose.sql')]);
     });
 });
@@ -161,13 +161,6 @@ function analysisRig(connections: DatabaseConnection[] = [SHOP, LOCAL]) {
     });
     analysis.subscribe('c1', (event) => events.push(event));
     return { analysis, events, told, changed, snapshots, access, timers, content: () => content };
-}
-
-/* Lets the work a call left running in the background finish. */
-async function settle(): Promise<void> {
-    for (let i = 0; i < 50; i++) {
-        await Promise.resolve();
-    }
 }
 
 describe('the SQL of a project', () => {

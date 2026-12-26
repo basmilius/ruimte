@@ -76,10 +76,7 @@ interface AgentDatabasesOptions {
     passwords: DatabasePasswords;
     /* The folder of the machine's Chats project, which has no databases of its own. */
     scratchFolder: string;
-    limitMs?: number;
 }
-
-type MysqlConfig = Record<string, unknown> & { engine: 'mysql' };
 
 function refuse(code: string, message: string, lines: string[] = []): never {
     throw new DatabaseAgentError(code, message, lines);
@@ -87,7 +84,7 @@ function refuse(code: string, message: string, lines: string[] = []): never {
 
 /* What leads a connection somewhere and logs it in, so a password handed over for one never goes to another. */
 export function connectionTarget(config: DatabaseConnection['config']): string {
-    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config as Record<string, unknown>;
+    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config;
     return JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
 }
 
@@ -95,15 +92,14 @@ function describeTarget(config: DatabaseConnection['config']): string {
     if (config.engine === 'sqlite') {
         return config.path;
     }
-    const mysql = config as MysqlConfig;
     const text = (value: unknown): string => (typeof value === 'string' ? value : '');
-    const tunnel = mysql.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
-    const database = text(mysql.database) === '' ? '' : `/${text(mysql.database)}`;
-    const user = text(mysql.user);
+    const tunnel = config.tunnel as { kind?: string; host?: string; user?: string; container?: string; port?: number } | undefined;
+    const database = text(config.database) === '' ? '' : `/${text(config.database)}`;
+    const user = text(config.user);
     if (tunnel?.kind === 'docker') {
         return `${user}@docker:${text(tunnel.container)}:${tunnel.port ?? 3306}${database}`;
     }
-    const server = text(mysql.socket) !== '' ? text(mysql.socket) : `${text(mysql.host)}:${typeof mysql.port === 'number' ? mysql.port : 3306}`;
+    const server = text(config.socket) !== '' ? text(config.socket) : `${text(config.host)}:${typeof config.port === 'number' ? config.port : 3306}`;
     const through = tunnel?.kind === 'ssh' ? ` through ssh ${tunnel.user ? `${tunnel.user}@` : ''}${text(tunnel.host)}` : '';
     return `${user}@${server}${database}${through}`;
 }
@@ -129,7 +125,7 @@ function failure(error: DatabaseError): never {
  * and with the password a client handed over for exactly where the connection points now.
  */
 export function openConfig(connection: DatabaseConnection, passwordOf: (target: string) => string | null): Record<string, unknown> {
-    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config as Record<string, unknown>;
+    const { password: _password, readOnly: _readOnly, create: _create, ...stored } = connection.config;
     if (connection.config.engine === 'sqlite') {
         return stored;
     }
@@ -146,11 +142,9 @@ export function openConfig(connection: DatabaseConnection, passwordOf: (target: 
 export class AgentDatabases {
     private readonly options: AgentDatabasesOptions;
     private readonly sinks = new ClientSinks();
-    private readonly limitMs: number;
 
     constructor(options: AgentDatabasesOptions) {
         this.options = options;
-        this.limitMs = options.limitMs ?? AGENT_DATABASE_LIMIT_MS;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -508,10 +502,13 @@ export class AgentDatabases {
                 service: this.options.service,
                 owner: `agent:${caller}:${randomUUID()}`,
                 connection: config,
-                limitMs: this.limitMs,
+                limitMs: AGENT_DATABASE_LIMIT_MS,
                 fail: (method, error, timedOut) => {
                     if (timedOut) {
-                        refuse('database-timeout', `The call took longer than ${this.limitMs / 1000} s and was stopped; narrow the query or add a LIMIT`);
+                        refuse(
+                            'database-timeout',
+                            `The call took longer than ${AGENT_DATABASE_LIMIT_MS / 1000} s and was stopped; narrow the query or add a LIMIT`
+                        );
                     }
                     if (method === 'open' && error.code === 'auth-failed' && connection.config.engine === 'mysql' && !password) {
                         refuse(
