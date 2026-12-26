@@ -1,5 +1,5 @@
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { settled, type DirectoryWatcher, type Settled, type WatchSeams } from '@adecore/agents';
 import type { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
@@ -39,6 +39,7 @@ import {
     mapDesignChats
 } from '@ruimte/contracts';
 import { retryingRename } from '../disk/busy-retry.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { errorText } from '../error-text.ts';
 
 export const PROJECT_FILE = 'project.json';
@@ -106,6 +107,12 @@ export async function readJsonDocument<T>(
     return { kind: 'corrupt', setAside };
 }
 
+/* The views of a document and which of them are shared, which decides the side a view's files and folders sit on. */
+export interface ViewSides {
+    views: readonly ProjectView[];
+    shared: readonly string[];
+}
+
 /* The text that landed is the answer: a caller keeps it to tell its own write from someone else's. */
 export async function writeJsonDocument<T>(path: string, document: T, serialize: (document: T) => string): Promise<string> {
     await mkdir(dirname(path), { recursive: true });
@@ -147,14 +154,13 @@ export const GITIGNORE_TEXT = [
     ''
 ].join('\n');
 
-export async function writeGitignoreIfMissing(documentPath: string): Promise<boolean> {
+export async function writeGitignoreIfMissing(documentPath: string): Promise<void> {
     const path = gitignorePathOf(documentPath);
     if (await fileExists(path)) {
-        return false;
+        return;
     }
     await mkdir(dirname(path), { recursive: true });
     await writeAtomic(path, GITIGNORE_TEXT, 0o644);
-    return true;
 }
 
 /* JSON that is not from a newer version, or the parse result that says why there is none. */
@@ -191,6 +197,50 @@ export function serializeJson(file: unknown): string {
 /* The keys of a file this release does not know, which a write puts back as they were. */
 export function restOf(file: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
     return Object.fromEntries(Object.entries(file).filter(([key]) => !known.includes(key)));
+}
+
+/* The entries of a file this release could not read, which a write puts back as they were. */
+export function rawOf(entries: readonly object[]): unknown[] {
+    return entries.flatMap((entry) => ('raw' in entry ? [entry.raw] : []));
+}
+
+/* A file with a side a team commits and a side of one person, such as `launches.json` and `routines.json`. */
+export interface TwoSidedFile<Shared, Private> {
+    file: string;
+    /* What a message calls either side. */
+    noun: string;
+    version: number;
+    parseShared(text: string): JsonDocumentParse<Shared>;
+    parsePrivate(text: string): JsonDocumentParse<Private>;
+    refusal(message: string): Error;
+}
+
+export function sidePathsIn(folder: string, file: string): { shared: string; own: string } {
+    return { shared: join(folder, PROJECT_DIR, file), own: join(folder, PROJECT_DIR, PRIVATE_DIR, file) };
+}
+
+/* Reads both sides. One from a newer Ruimte is refused, never set aside: a later release reads it. */
+export function readSides<Shared, Private>(
+    folder: string,
+    sided: TwoSidedFile<Shared, Private>,
+    options?: JsonDocumentReadOptions
+): Promise<[JsonDocumentRead<Shared>, JsonDocumentRead<Private>]> {
+    const readSide = async <T>(path: string, parse: (text: string) => JsonDocumentParse<T>): Promise<JsonDocumentRead<T>> => {
+        const read = await readJsonDocument(path, parse, options);
+
+        if (read.kind === 'too-new') {
+            throw sided.refusal(tooNewMessage(sided.noun, read.version, sided.version));
+        }
+
+        if (read.kind === 'corrupt') {
+            console.warn(`Set aside a ${sided.noun} that would not parse: ${read.setAside}`);
+        }
+
+        return read;
+    };
+    const paths = sidePathsIn(folder, sided.file);
+
+    return Promise.all([readSide(paths.shared, sided.parseShared), readSide(paths.own, sided.parsePrivate)]);
 }
 
 /* The text a read found, empty for a missing file and null for one that did not read. */
@@ -589,10 +639,6 @@ export function writePrivateFile(path: string, file: ProjectPrivateFile): Promis
     return writeJsonDocument(path, file, serializePrivateFile);
 }
 
-function toPosix(path: string): string {
-    return path.split(sep).join('/');
-}
-
 /* Maps the folder of a node or a standalone view; undefined takes the folder away. A node on another machine keeps the folder as that machine knows it. */
 function mapCwd<T extends { cwd?: string; machine?: string }>(carrier: T, map: (cwd: string) => string | undefined): T {
     if (!carrier.cwd || carrier.machine !== undefined) {
@@ -632,10 +678,7 @@ function mapViews(views: ProjectView[], map: (cwd: string) => string | undefined
  * Paths inside the project folder are stored relative to it, so a clone on another machine
  * resolves them against its own checkout. Anything outside the folder stays absolute.
  */
-export function toPortable(content: ProjectContent, folder: string | null): ProjectContent {
-    if (!folder) {
-        return content;
-    }
+export function toPortable(content: ProjectContent, folder: string): ProjectContent {
     return {
         ...content,
         views: mapViews(content.views, (cwd) => {
@@ -652,10 +695,7 @@ export function toPortable(content: ProjectContent, folder: string | null): Proj
 }
 
 /* A relative folder that climbs out of the project is one `toPortable` never writes, so it is somebody else's and goes. */
-export function fromPortable<T extends ProjectContent>(content: T, folder: string | null): T {
-    if (!folder) {
-        return content;
-    }
+export function fromPortable<T extends ProjectContent>(content: T, folder: string): T {
     return {
         ...content,
         views: mapViews(content.views, (cwd) => {
@@ -813,10 +853,9 @@ export async function removeIconFiles(folder: string): Promise<void> {
     }
 }
 
-export async function writeIconFile(folder: string, extension: string, bytes: Uint8Array): Promise<string> {
+export async function writeIconFile(folder: string, extension: string, bytes: Uint8Array): Promise<void> {
     const path = iconPathInFolder(folder, extension);
     await mkdir(dirname(path), { recursive: true });
     await removeIconFiles(folder);
     await writeAtomic(path, bytes, 0o644);
-    return path;
 }

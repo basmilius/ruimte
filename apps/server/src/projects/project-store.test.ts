@@ -31,11 +31,15 @@ let links: ProjectLinks;
 let changed: SessionEvent[];
 let summaries: SessionEvent[];
 
-/* The summary is written to disk before it goes out, so the loop yields until it has; no clock decides. */
-async function summarySent(): Promise<void> {
-    while (summaries.length === 0) {
+/* Yields while the store reads and writes the disk, until the condition holds; no clock decides. */
+async function until(condition: () => boolean): Promise<void> {
+    while (!condition()) {
         await new Promise((resolve) => setImmediate(resolve));
     }
+}
+
+function summarySent(): Promise<void> {
+    return until(() => summaries.length > 0);
 }
 let unsubscribe: () => void;
 
@@ -428,27 +432,6 @@ describe('ProjectStore', () => {
         expect((await store.list())[0]!.icon).toEqual({ kind: 'lucide', value: 'rocket' });
     });
 
-    test('an icon put in the folder of a project no client holds shows in the next list, and watchers hear of it', async () => {
-        const opened = await store.openProject({ folder });
-        const { projectId } = opened.summary;
-        store.release(projectId);
-        store.watchList('c1');
-        const shared = join(folder, '.ruimte');
-        while (fake.openOn(shared).length === 0) {
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-        expect((await store.list())[0]!.icon).toEqual({ kind: 'initial', value: 'R' });
-
-        await writeFile(join(shared, 'icon.png'), PNG);
-        fake.on(shared).emit('icon.png');
-        await fake.settle();
-        while (!changed.some((event) => event.event === 'project.listChanged')) {
-            await new Promise((resolve) => setImmediate(resolve));
-        }
-
-        expect((await store.list())[0]!.icon).toMatchObject({ kind: 'image', value: '.ruimte/icon.png' });
-    });
-
     describe('the list a client watches', () => {
         const listChanged = (event: SessionEvent): boolean => event.event === 'project.listChanged';
 
@@ -459,12 +442,22 @@ describe('ProjectStore', () => {
             store.watchList('c1');
             const shared = dirname(documentPathInFolder(folder));
 
-            while (fake.openOn(shared).length === 0) {
-                await new Promise((resolve) => setImmediate(resolve));
-            }
+            await until(() => fake.openOn(shared).length > 0);
 
             return { projectId: opened.summary.projectId, shared };
         }
+
+        test('an icon put in the folder of a project no client holds shows in the next list, and watchers hear of it', async () => {
+            const { shared } = await watchedUnheld();
+            expect((await store.list())[0]!.icon).toEqual({ kind: 'initial', value: 'R' });
+
+            await writeFile(join(shared, 'icon.png'), PNG);
+            fake.on(shared).emit('icon.png');
+            await fake.settle();
+            await until(() => changed.some(listChanged));
+
+            expect((await store.list())[0]!.icon).toMatchObject({ kind: 'image', value: '.ruimte/icon.png' });
+        });
 
         test('hears an outside edit of a project no client holds, and a client that does not watch hears nothing of it', async () => {
             const { projectId, shared } = await watchedUnheld();
@@ -474,10 +467,7 @@ describe('ProjectStore', () => {
             await pull('renamed');
             fake.on(shared).emit(basename(documentPathInFolder(folder)));
             await fake.settle();
-
-            while (!changed.some(listChanged)) {
-                await new Promise((resolve) => setImmediate(resolve));
-            }
+            await until(() => changed.some(listChanged));
 
             off();
             expect(changed.filter(listChanged)).toEqual([{ event: 'project.listChanged', payload: { projectId } }]);
@@ -496,10 +486,7 @@ describe('ProjectStore', () => {
                 watcher.emit(basename(documentPathInFolder(folder)));
             }
             await fake.settle();
-
-            while (!summaries.some((event) => (event.payload as { summary?: { name?: string } }).summary?.name === 'renamed')) {
-                await new Promise((resolve) => setImmediate(resolve));
-            }
+            await until(() => summaries.some((event) => (event.payload as { summary?: { name?: string } }).summary?.name === 'renamed'));
 
             expect(changed.filter(listChanged)).toEqual([]);
         });
@@ -1970,16 +1957,22 @@ describe('reading the combined sidebar', () => {
     test('reads released projects without opening them, changing the registry or creating a watcher', async () => {
         const first = await store.openProject({ folder });
         const second = await store.openProject({ folder: join(root, 'Second'), createFolder: true, name: 'Second' });
+        await store.save(first.summary.projectId, 0, content());
         store.release(first.summary.projectId);
         store.release(second.summary.projectId);
         const before = await store.list();
         const watcherCount = fake.watchers.length;
         const overview = await store.sidebar();
         expect(overview.projects.map((entry) => entry.summary.projectId).sort()).toEqual(before.map((entry) => entry.projectId).sort());
-        expect(overview.projects[0]!.views).toEqual([]);
+        const viewsOf = (id: string) => overview.projects.find((entry) => entry.summary.projectId === id)?.views;
+        expect(viewsOf(second.summary.projectId)).toEqual([]);
+        const [row] = viewsOf(first.summary.projectId)!;
+        expect(row).toMatchObject({ kind: 'canvas', id: 'main', name: 'Canvas' });
+        // The rows of a sidebar, never the canvas itself.
+        expect(row).not.toHaveProperty('texts');
+        expect(row).not.toHaveProperty('edges');
         expect(await store.list()).toEqual(before);
         expect(fake.watchers.length).toBe(watcherCount);
-        expect(overview.projects.flatMap((entry) => entry.views ?? []).every((view) => !('texts' in view) && !('edges' in view))).toBe(true);
     });
 
     test('excludes closed projects and isolates an unreadable project', async () => {

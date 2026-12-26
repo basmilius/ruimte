@@ -127,7 +127,7 @@ async function apply(path: string, pending: PendingWrite, io: ProjectWriteIO): P
     await io.remove(pendingWritePathOf(path));
 }
 
-export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PROJECT_WRITE_IO): Promise<PendingWrite['after'] | null> {
+export async function recoverProjectWrite(path: string, io: ProjectWriteIO): Promise<PendingWrite['after'] | null> {
     const text = await textAt(pendingWritePathOf(path));
     if (text === null) {
         return null;
@@ -141,9 +141,9 @@ export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PRO
 export async function writeProjectFiles(
     path: string,
     after: PendingWrite['after'],
-    moved: readonly string[] = [],
-    shared: readonly string[] = [],
-    io: ProjectWriteIO = PROJECT_WRITE_IO
+    moved: readonly string[],
+    shared: readonly string[],
+    io: ProjectWriteIO
 ): Promise<void> {
     await recoverProjectWrite(path, io);
     const before = { text: await textAt(path), private: await textAt(privatePathOf(path)) };

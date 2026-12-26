@@ -7,8 +7,6 @@ import {
     designNodeChats,
     designOfChat,
     isCanvasView,
-    isChatHostView,
-    isChatNode,
     isHiddenChatView,
     isSharedDesign,
     isSessionView,
@@ -25,6 +23,7 @@ import {
     viewChats
 } from '@ruimte/contracts';
 import type { HiddenAgentStore } from './hidden-agents.ts';
+import type { ViewSides } from './project-files.ts';
 import { resolveReference, type Reference } from './references.ts';
 
 /*
@@ -51,6 +50,30 @@ export function standingWord(place: IndexedPlace | null): 'node' | 'view' | 'age
     }
 
     return place?.standing === 'hidden' ? 'agent' : 'node';
+}
+
+/* The title of a chat, a view or a node of these views; null for an id that is none of them or has no name. */
+export function titleIn(views: readonly ProjectView[], id: string): string | null {
+    // A chat goes by its own name, a later chat of a design included, which no view or node carries.
+    const chatName = chatNameOf(views, id);
+
+    if (chatName !== null) {
+        return chatName;
+    }
+
+    for (const view of views) {
+        if (view.id === id) {
+            return view.name ?? null;
+        }
+
+        const node = isCanvasView(view) ? view.nodes.find((candidate) => candidate.id === id) : undefined;
+
+        if (node) {
+            return node.title;
+        }
+    }
+
+    return null;
 }
 
 interface IndexedProject {
@@ -108,27 +131,25 @@ export function placesOf(views: readonly ProjectView[]): Map<string, string | nu
  */
 export class ProjectIndex {
     private readonly projects = new Map<string, IndexedProject>();
-    private readonly hiddenAgents: HiddenAgentStore | undefined;
+    private readonly hiddenAgents: HiddenAgentStore;
     /* Told which ids a project still places, so state the daemon holds against a node id (a first
        prompt waiting for its session) goes the moment the node does. */
     onPlaces: ((projectId: string, ids: ReadonlySet<string>) => void) | null = null;
 
-    constructor(hiddenAgents?: HiddenAgentStore) {
+    constructor(hiddenAgents: HiddenAgentStore) {
         this.hiddenAgents = hiddenAgents;
-        if (hiddenAgents) {
-            hiddenAgents.onChange = (projectId) => this.changedPlaces(projectId);
-        }
+        hiddenAgents.onChange = (projectId) => this.changedPlaces(projectId);
     }
 
     private changedPlaces(projectId: string): void {
         this.onPlaces?.(
             projectId,
-            new Set([...(this.projects.get(projectId)?.places.keys() ?? []), ...(this.hiddenAgents?.inProject(projectId).map((agent) => agent.node.id) ?? [])])
+            new Set([...(this.projects.get(projectId)?.places.keys() ?? []), ...this.hiddenAgents.inProject(projectId).map((agent) => agent.node.id)])
         );
     }
 
     /* The content in its daemon-side form: cwds absolute, file paths still as stored. */
-    set(projectId: string, folder: string, content: Pick<ProjectContent, 'views' | 'flags' | 'sql' | 'accounts'> & { shared?: readonly string[] }): void {
+    set(projectId: string, folder: string, content: IndexedProject['content']): void {
         const sources = flaggedSources(deriveProjectContextSources(content.views, folder), content.flags);
         this.projects.set(projectId, { folder, content, sources, places: placesOf(content.views) });
         this.changedPlaces(projectId);
@@ -167,7 +188,7 @@ export class ProjectIndex {
         return this.projects.get(projectId)?.content.views ?? null;
     }
 
-    designSidesOf(projectId: string): { views: readonly ProjectView[]; shared: readonly string[] } | null {
+    designSidesOf(projectId: string): ViewSides | null {
         const project = this.projects.get(projectId);
 
         return project === undefined ? null : { views: project.content.views, shared: project.content.shared ?? [] };
@@ -216,24 +237,12 @@ export class ProjectIndex {
 
     titleFor(id: string): string | null {
         for (const project of this.projects.values()) {
-            // A chat goes by its own name, a later chat of a design included, which no view or node carries.
-            const chatName = chatNameOf(project.content.views, id);
-            if (chatName !== null) {
-                return chatName;
-            }
-            for (const view of project.content.views) {
-                if (view.id === id) {
-                    return view.name ?? null;
-                }
-                if (isCanvasView(view)) {
-                    const node = view.nodes.find((node) => node.id === id);
-                    if (node) {
-                        return node.title;
-                    }
-                }
+            const title = titleIn(project.content.views, id);
+            if (title !== null) {
+                return title;
             }
         }
-        return this.hiddenAgents?.get(id)?.node.title ?? null;
+        return this.hiddenAgents.get(id)?.node.title ?? null;
     }
 
     /*
@@ -241,7 +250,7 @@ export class ProjectIndex {
      * can clear the title of a chat they see, and it then takes the suggested one, which must not be the title they cleared.
      */
     givenHiddenTitle(chatId: string): string | null {
-        const hidden = this.hiddenAgents?.get(chatId)?.node;
+        const hidden = this.hiddenAgents.get(chatId)?.node;
 
         return hidden === undefined || mayReplaceTitle(hidden.titleSource) ? null : hidden.title;
     }
@@ -288,30 +297,23 @@ export class ProjectIndex {
 
     /* The terminal or chat under `id`, a node or a view of its own, as a source a read takes; null for anything else. */
     agentSource(id: string): ContextSource | null {
-        const hidden = this.hiddenAgents?.get(id);
+        const hidden = this.hiddenAgents.get(id);
         if (hidden && this.projects.has(hidden.projectId)) {
             return { id, kind: hidden.node.kind, title: hidden.node.title };
         }
         for (const project of this.projects.values()) {
-            for (const view of project.content.views) {
+            const { views } = project.content;
+            const chatName = chatNameOf(views, id);
+            if (chatName !== null) {
+                return { id, kind: 'chat', title: chatName };
+            }
+            for (const view of views) {
                 if (view.kind === 'terminal' && view.id === id) {
                     return { id, kind: 'terminal', title: view.name };
                 }
-                const chat = isChatHostView(view) ? viewChats(view).find((candidate) => candidate.id === id) : undefined;
-                if (chat) {
-                    return { id, kind: 'chat', title: chat.name };
-                }
-                const node = isCanvasView(view) ? view.nodes.find((candidate) => candidate.id === id) : undefined;
+                const node = isCanvasView(view) ? view.nodes.find((candidate) => candidate.kind === 'terminal' && candidate.id === id) : undefined;
                 if (node) {
-                    return isChatNode(node)
-                        ? { id, kind: 'chat', title: node.title }
-                        : node.kind === 'terminal'
-                          ? { id, kind: 'terminal', title: node.title }
-                          : null;
-                }
-                const later = isCanvasView(view) ? view.nodes.flatMap(designNodeChats).find((candidate) => candidate.id === id) : undefined;
-                if (later) {
-                    return { id, kind: 'chat', title: later.name };
+                    return { id, kind: 'terminal', title: node.title };
                 }
             }
         }
@@ -325,13 +327,13 @@ export class ProjectIndex {
     sessionNodes(projectId: string): ViewSessionNode[] {
         return [
             ...(this.projects.get(projectId)?.content.views ?? []).flatMap(sessionNodesOfView),
-            ...(this.hiddenAgents?.inProject(projectId).map((agent) => ({ id: agent.node.id, kind: agent.node.kind })) ?? [])
+            ...this.hiddenAgents.inProject(projectId).map((agent) => ({ id: agent.node.id, kind: agent.node.kind }))
         ];
     }
 
     /* Every project that places this id; more than one only when two copies of one canvas are known here. */
     projectsPlacing(id: string): string[] {
-        const hidden = this.hiddenAgents?.get(id);
+        const hidden = this.hiddenAgents.get(id);
         return [...this.projects].filter(([projectId, project]) => project.places.has(id) || hidden?.projectId === projectId).map(([projectId]) => projectId);
     }
 
@@ -369,7 +371,7 @@ export class ProjectIndex {
 
     /* The folder a chat writes a design in, absolute, that of a hidden design agent included; null for any other id. */
     designFolderOfChat(id: string): string | null {
-        const hidden = this.hiddenAgents?.get(id);
+        const hidden = this.hiddenAgents.get(id);
         const project = hidden === undefined ? undefined : this.projects.get(hidden.projectId);
 
         return this.designOf(id)?.folder ?? (project === undefined || hidden?.design === undefined ? null : resolve(project.folder, hidden.design));
@@ -384,7 +386,7 @@ export class ProjectIndex {
                     : { projectId, folder: project.folder, standing: 'node', canvasId };
             }
         }
-        const hidden = this.hiddenAgents?.get(id);
+        const hidden = this.hiddenAgents.get(id);
         const project = hidden === undefined ? undefined : this.projects.get(hidden.projectId);
         if (hidden && project) {
             return { projectId: hidden.projectId, folder: project.folder, standing: 'hidden', canvasId: null };

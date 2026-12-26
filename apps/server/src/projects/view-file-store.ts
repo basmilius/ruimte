@@ -161,10 +161,13 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
     copy(projectId: string, from: string, to: string): Promise<void> {
         return this.lockedInPlace(projectId, async () => {
             const state = await this.stateOf(projectId, to);
-            const outcome = await this.kind.read(this.pathOf(projectId, from));
-            if (outcome.kind !== 'ok') {
+            const outcome = await this.kind.read(this.pathOf(projectId, from), { setAside: false });
+            if (outcome.kind === 'missing') {
                 // Nothing was ever saved for the source, so the copy has nothing to be.
                 return;
+            }
+            if (outcome.kind !== 'ok') {
+                throw this.unreadable(outcome);
             }
             const text = await this.kind.write(this.pathOf(projectId, to), this.kind.documentOf(outcome.document, 0));
             state.open.set(to, { rev: 0, lastText: text });
@@ -278,6 +281,14 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
             throw this.kind.notFound(`${viewId} is not a ${this.kind.noun} of project ${projectId}`);
         }
         return place;
+    }
+
+    /* The refusal for a file that is there and holds no document of this kind this version reads. */
+    protected unreadable(outcome: Exclude<JsonDocumentRead<TDocument>, { kind: 'ok' | 'missing' }>): Error {
+        if (outcome.kind === 'too-new') {
+            return this.kind.invalid(tooNewMessage(this.kind.noun, outcome.version, this.kind.version));
+        }
+        return this.kind.invalid(outcome.kind === 'invalid' ? outcome.message : `The ${this.kind.noun} on disk could not be read`);
     }
 
     protected pathIn(place: ProjectPlace, viewId: string): string {

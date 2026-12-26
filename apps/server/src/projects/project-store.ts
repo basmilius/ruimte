@@ -53,7 +53,7 @@ import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { errorText } from '../error-text.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
-import { moveDesignFolders, settleDesignFolders, takenDesignFolders, type DesignAtWork, type DesignSides } from './design-folders.ts';
+import { moveDesignFolders, settleDesignFolders, takenDesignFolders, type DesignAtWork } from './design-folders.ts';
 import { folderToOpen } from './folder-to-open.ts';
 import type { HiddenAgentStore } from './hidden-agents.ts';
 import { splitLegacy, type LoadedFiles, type TrackedProbe } from './legacy-split.ts';
@@ -78,7 +78,8 @@ import {
     writeGitignoreIfMissing,
     writePrivateFile,
     PROJECT_FILE,
-    WATCH_SETTLE_MS
+    WATCH_SETTLE_MS,
+    type ViewSides
 } from './project-files.ts';
 import { ProjectFolderWatch, type FolderChange } from './project-folder-watch.ts';
 import { ProjectHolds } from './project-holds.ts';
@@ -112,8 +113,7 @@ import {
     variantsOf,
     viewIconsDirOf,
     writeViewIcon,
-    type PlacedViewIcon,
-    type ViewIconSides
+    type PlacedViewIcon
 } from './view-icons.ts';
 
 function asProjectError(e: unknown): unknown {
@@ -160,7 +160,7 @@ export interface ProjectPlace {
 }
 
 /* What the store needs of the launches: they may start with a project and they end with it. */
-export interface ProjectLaunches {
+interface ProjectLaunches {
     opened(projectId: string): void;
     /* This client opened or let go of a project, which decides whose approval cards it hears. */
     holdsChanged(clientId: string): void;
@@ -170,7 +170,7 @@ export interface ProjectLaunches {
 }
 
 /* What the store needs of the language servers: they end with the project. */
-export interface ProjectLanguage {
+interface ProjectLanguage {
     end(projectId: string): Promise<void>;
 }
 
@@ -229,7 +229,6 @@ interface OpenProject {
     /* The exact text last written or read of the shared file, so the watcher can tell our own write
        from someone else's. The private file has no watcher: nothing but this daemon writes it. */
     lastText: string;
-    lastPrivate: string;
     // The node fields the private file keeps one person's, which a write has to hand to the split again.
     overlayFields: string[];
     // The views that live in the shared file, which is what a save has to be told to change.
@@ -276,7 +275,7 @@ export interface ProjectLinks {
     chatWorking?(chatId: string): boolean;
     /* The last window closed this project and its sessions are about to end; told while the index still places them. */
     closing?(name: string, nodeIds: readonly string[]): void;
-    /* The daemon's clock in milliseconds, which times a slow save. */
+    /* The daemon's clock in milliseconds, which times a slow save and decides how long a view image nobody wears is kept. */
     now(): number;
 }
 
@@ -288,17 +287,16 @@ function viewIdsIn(views: readonly ProjectView[], kind: 'drawing' | 'diagram'): 
     return new Set(views.filter((view) => view.kind === kind || view.kind === UNKNOWN_KIND).map((view) => view.id));
 }
 
-/* Takes in a write or read of both files, so the watcher can tell the next outside edit from this one. */
+/* Takes in a write or read of both files, with the text of the shared one, so the watcher can tell the next outside edit from this one. */
 function remember(
     state: OpenProject,
-    written: { text: string; private: string },
+    text: string,
     rev: number,
     shared: readonly string[],
     views: ProjectView[],
     overlayFields: readonly string[] = state.overlayFields
 ): void {
-    state.lastText = written.text;
-    state.lastPrivate = written.private;
+    state.lastText = text;
     state.overlayFields = [...overlayFields];
     state.rev = rev;
     state.shared = [...shared];
@@ -340,17 +338,8 @@ export class ProjectStore {
     private readonly links: ProjectLinks;
     private readonly seams: WatchSeams;
     private readonly writeIO: ProjectWriteIO;
-    // The daemon's clock, which stamps the view images a write let go of and decides which ones the sweep takes.
-    private readonly now: () => number;
 
-    constructor(
-        home: string,
-        links: ProjectLinks,
-        overlays: ProjectOverlays,
-        seams: WatchSeams = SYSTEM_WATCH,
-        writeIO: ProjectWriteIO = PROJECT_WRITE_IO,
-        now: () => number = Date.now
-    ) {
+    constructor(home: string, links: ProjectLinks, overlays: ProjectOverlays, seams: WatchSeams = SYSTEM_WATCH, writeIO: ProjectWriteIO = PROJECT_WRITE_IO) {
         this.home = home;
         this.hiddenAgents = overlays.hiddenAgents;
         this.remote = overlays.remote;
@@ -365,7 +354,6 @@ export class ProjectStore {
         this.links = links;
         this.seams = seams;
         this.writeIO = writeIO;
-        this.now = now;
     }
 
     /*
@@ -426,7 +414,8 @@ export class ProjectStore {
 
     /*
      * Writes whichever of the two files changed. The shared one is left alone when its text is what
-     * is already there, so moving a private node never shows up in anybody's git status.
+     * is already there, so moving a private node never shows up in anybody's git status. Answers the text
+     * of the shared one.
      */
     private async writeFiles(
         path: string,
@@ -435,14 +424,13 @@ export class ProjectStore {
         rev: number,
         moved: readonly string[],
         overlayFields: readonly string[]
-    ): Promise<{ text: string; private: string }> {
+    ): Promise<string> {
         const split = splitContent(content, shared, rev, overlayFields, await keptOverlayOf(path));
-        const sharedText = serializeSharedFile(split.shared);
-        const privateText = serializePrivateFile(split.private);
-        await writeProjectFiles(path, { text: sharedText, private: privateText }, moved, shared, this.writeIO).catch((e: unknown) => {
+        const text = serializeSharedFile(split.shared);
+        await writeProjectFiles(path, { text, private: serializePrivateFile(split.private) }, moved, shared, this.writeIO).catch((e: unknown) => {
             throw asProjectError(e);
         });
-        return { text: sharedText, private: privateText };
+        return text;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -700,13 +688,10 @@ export class ProjectStore {
             );
         }
         let text = outcome.kind === 'ok' ? outcome.text : '';
-        let privateText = loaded.privateText ?? '';
         /* A folder that has no private file yet is one this daemon never wrote: a fresh project, a
            clone of a repository with a canvas in it, or a version-2 file this open is splitting. */
         if (missing || loaded.privateText === null) {
-            const written = await this.writeFiles(path, toPortable(content, entry.folder), loaded.shared, loaded.rev, [], loaded.overlayFields);
-            text = written.text;
-            privateText = written.private;
+            text = await this.writeFiles(path, toPortable(content, entry.folder), loaded.shared, loaded.rev, [], loaded.overlayFields);
         }
         await writeGitignoreIfMissing(path);
         const document = documentOf(content, loaded.rev, loaded.shared);
@@ -745,7 +730,6 @@ export class ProjectStore {
             entry,
             rev: document.rev,
             lastText: text,
-            lastPrivate: privateText,
             overlayFields: loaded.overlayFields,
             shared: loaded.shared,
             watcher: null,
@@ -831,8 +815,8 @@ export class ProjectStore {
             throw new ProjectError('project-invalid', `The save would give two things the id "${duplicate}"`);
         }
         await this.refuseOverOutsideEdit(state);
-        // What the machine held until now; a project it has open is always indexed, and an index it lacks sets nothing.
-        const before = this.index.viewsOf(projectId);
+        // What the machine held until now; a project it has open is always indexed.
+        const before = this.index.viewsOf(projectId) ?? [];
         /* Only a person's save moves a view between the two files. A payload without a list leaves
            the folder as it is, which is what an older client and every other writer amount to. */
         const ids = [...(shared ?? state.shared)];
@@ -856,15 +840,15 @@ export class ProjectStore {
             state.entry.folder
         );
         const document: ProjectDocument = { version: PROJECT_VERSION, rev: state.rev + 1, ...portable, shared: ids };
-        await this.refuseTakenDesignFolders(state.entry.folder, { views: before ?? [], shared: sharedBefore }, { views: document.views, shared: ids });
+        const sidesBefore: ViewSides = { views: before, shared: sharedBefore };
+        const sidesAfter: ViewSides = { views: document.views, shared: ids };
+        await this.refuseTakenDesignFolders(state.entry.folder, sidesBefore, sidesAfter);
         const path = this.documentPath(state.entry);
         // A person's save is the one place a view changes sides, so its image follows it before the files say it moved.
-        const iconsBefore: ViewIconSides = { views: before ?? [], shared: sharedBefore };
-        const iconsAfter: ViewIconSides = { views: document.views, shared: ids };
-        const placed = await placeViewIcons(path, iconsBefore, iconsAfter, toShared);
+        const placed = await placeViewIcons(path, sidesBefore, sidesAfter, toShared);
         const boundBefore = { ...this.remote.nodesOf(projectId) };
         const alive = idsOf(content);
-        let written: { text: string; private: string };
+        let written: string;
 
         try {
             // A document that names a node before its binding exists would let a client start it here.
@@ -882,17 +866,17 @@ export class ProjectStore {
         }
 
         remember(state, written, document.rev, ids, document.views);
-        await this.letGoViewIcons(projectId, path, iconsBefore, iconsAfter);
-        await this.followDesigns(projectId, state.entry.folder, { views: before ?? [], shared: sharedBefore }, { views: document.views, shared: ids });
+        await this.letGoViewIcons(projectId, path, sidesBefore, sidesAfter);
+        await this.followDesigns(projectId, state.entry.folder, sidesBefore, sidesAfter);
         await this.remote.prune(projectId, alive);
         /* Not the sender: its screen is already ahead of this document, and taking it in would undo a
            drag that went on while the save was out. */
         await this.afterWrite(
             state.entry,
-            before ?? [],
+            before,
             document,
             async (daemonSide) => {
-                await this.links.personSaved(state.entry.folder, before ?? daemonSide.views, daemonSide.views);
+                await this.links.personSaved(state.entry.folder, before, daemonSide.views);
                 if (identityChanged(state.entry, content)) {
                     state.entry = { ...state.entry, name: content.name, color: content.color, icon: content.icon ?? null };
                     await this.replaceEntry(state.entry);
@@ -905,7 +889,7 @@ export class ProjectStore {
     }
 
     /* Before a write: a design that changes sides must not land on a folder that is there already, or two designs would share it. */
-    private async refuseTakenDesignFolders(folder: string, before: DesignSides, after: DesignSides): Promise<void> {
+    private async refuseTakenDesignFolders(folder: string, before: ViewSides, after: ViewSides): Promise<void> {
         const [taken] = await takenDesignFolders(folder, before, after);
         if (taken !== undefined) {
             throw new ProjectError(
@@ -921,7 +905,7 @@ export class ProjectStore {
     }
 
     /* A folder a move left on the wrong side goes back to where the document says its design is; one that cannot only says so. */
-    private async settleDesigns(projectId: string, folder: string, sides: DesignSides, atWork = this.designAtWork()): Promise<void> {
+    private async settleDesigns(projectId: string, folder: string, sides: ViewSides, atWork = this.designAtWork()): Promise<void> {
         await settleDesignFolders(folder, sides, atWork).catch((e: unknown) => {
             console.warn(`Putting back the folders of the designs of project ${projectId} failed:`, errorText(e));
         });
@@ -946,7 +930,7 @@ export class ProjectStore {
     }
 
     /* A design's folder follows its design between the two sides once the files say where it is; a folder that cannot follow only says so. */
-    private async followDesigns(projectId: string, folder: string, before: DesignSides, after: DesignSides): Promise<void> {
+    private async followDesigns(projectId: string, folder: string, before: ViewSides, after: ViewSides): Promise<void> {
         await moveDesignFolders(folder, before, after, this.designAtWork())
             .then((stuck) => stuck.forEach((id) => console.warn(`The folder of design ${id} is on both sides of the project and stayed where it was`)))
             .catch((e: unknown) => console.warn(`Moving the folders of the designs of project ${projectId} failed:`, errorText(e)));
@@ -1006,7 +990,7 @@ export class ProjectStore {
             throw new ProjectError('rev-conflict', revisionConflictMessage('The project', expectedRev, rev));
         }
         /* A bound node keeps its machine through the change so `toPortable` leaves its folder alone,
-           and a machine a tool names for any other node is dropped: only a person's save binds one. */
+           and a machine a tool names for any other node is dropped: only `bindMachines` or a person's save binds one. */
         const bound = this.remote.nodesOf(projectId);
         const content = withMachines(current.content, bound);
         const before = [...content.views];
@@ -1034,18 +1018,18 @@ export class ProjectStore {
         if (duplicate) {
             throw new ProjectError('project-invalid', `The change would give two things the id "${duplicate}"`);
         }
-        await this.refuseTakenDesignFolders(entry.folder, { views: before, shared }, { views: document.views, shared });
+        const sidesBefore: ViewSides = { views: before, shared };
+        const sidesAfter: ViewSides = { views: document.views, shared };
+        await this.refuseTakenDesignFolders(entry.folder, sidesBefore, sidesAfter);
         // A duplicate of a view the other side holds gets its image on its own side before the document names it there.
-        const iconsBefore: ViewIconSides = { views: before, shared };
-        const iconsAfter: ViewIconSides = { views: document.views, shared };
-        const placed = await placeViewIcons(path, iconsBefore, iconsAfter, iconsToShared);
+        const placed = await placeViewIcons(path, sidesBefore, sidesAfter, iconsToShared);
         const state = this.open.get(projectId);
         const written = await this.writeFiles(path, portable, shared, document.rev, [], overlayFields).catch(async (error: unknown) => {
             await this.unplaceAfterFailedWrite(projectId, path, placed);
             throw error;
         });
-        await this.letGoViewIcons(projectId, path, iconsBefore, iconsAfter);
-        await this.followDesigns(projectId, entry.folder, { views: before, shared }, { views: document.views, shared });
+        await this.letGoViewIcons(projectId, path, sidesBefore, sidesAfter);
+        await this.followDesigns(projectId, entry.folder, sidesBefore, sidesAfter);
         await this.remote.prune(projectId, idsOf(mutation.content));
         const renamed = identityChanged(entry, mutation.content);
         const nextEntry = renamed ? { ...entry, name: mutation.content.name, color: mutation.content.color, icon: mutation.content.icon ?? null } : entry;
@@ -1056,7 +1040,6 @@ export class ProjectStore {
             state.entry = nextEntry;
             remember(state, written, document.rev, shared, document.views, overlayFields);
         }
-        // Every sink, open or not: a client that released the project may still have it on screen in another workspace.
         await this.afterWrite(nextEntry, before, document, async () => {
             await mutation.landed?.();
             if (renamed) {
@@ -1068,8 +1051,8 @@ export class ProjectStore {
 
     /*
      * What every write of this daemon ends with, a save and a tool alike. `announce` runs once the files
-     * are settled and before `project.changed` goes out to every client but `origin`. The watcher reads
-     * the write as our own and stays quiet, so a second client hears of it here or not at all. It runs
+     * are settled and before `announceChange` tells the clients. The watcher reads the write as our
+     * own and stays quiet, so a second client hears of it here or not at all. It runs
      * inside the lock, so a save this write makes stale finds the new document before its refusal.
      */
     private async afterWrite(
@@ -1270,7 +1253,7 @@ export class ProjectStore {
             // The light variant is the image; without it a dark one would show only half the time.
             next = payload.variant === 'light' || worn === null ? null : { light: worn.light };
         } else if ('restore' in image) {
-            if (!sameViewImage(worn, image.expect.image) || !sameChoice(viewIconOf(view), image.expect.icon)) {
+            if (!sameViewImage(worn, image.expect.image) || !sameIcon(viewIconOf(view), image.expect.icon)) {
                 throw new ProjectError('view-image-changed', 'The view wears another image or mark since then, so the undo leaves it as it is');
             }
             // A file a write let go of may be on either side; the write below puts it on the view's own.
@@ -1307,7 +1290,7 @@ export class ProjectStore {
             (content) => {
                 const target = content.views.find((candidate) => candidate.id === viewId);
                 const previous = { image: target ? viewImageOf(target) : null, icon: target ? viewIconOf(target) : null };
-                const changed = !sameViewImage(previous.image, next) || (icon !== undefined && !sameChoice(previous.icon, icon));
+                const changed = !sameViewImage(previous.image, next) || (icon !== undefined && !sameIcon(previous.icon, icon));
                 if (!target || !changed) {
                     return { content: null, result: { wrote: false, previous } };
                 }
@@ -1368,14 +1351,14 @@ export class ProjectStore {
     }
 
     /* A write let go of these images: one that moved sides goes now, any other waits out the retention. Never fails the write that landed. */
-    private async letGoViewIcons(projectId: string, path: string, before: ViewIconSides, after: ViewIconSides): Promise<void> {
-        await letGoViewIcons(path, before, after, this.now()).catch((e: unknown) =>
+    private async letGoViewIcons(projectId: string, path: string, before: ViewSides, after: ViewSides): Promise<void> {
+        await letGoViewIcons(path, before, after, this.links.now()).catch((e: unknown) =>
             console.warn(`Letting go of the view images of project ${projectId} failed:`, errorText(e))
         );
     }
 
     private async sweepViewIcons(projectId: string, path: string, views: readonly ProjectView[], shared: readonly string[]): Promise<void> {
-        await sweepViewIcons(path, views, shared, this.now()).catch((e: unknown) =>
+        await sweepViewIcons(path, views, shared, this.links.now()).catch((e: unknown) =>
             console.warn(`Sweeping the view images of project ${projectId} failed:`, errorText(e))
         );
     }
@@ -1663,13 +1646,9 @@ export class ProjectStore {
         return this.documentPath(this.require(projectId).entry);
     }
 
-    /*
-     * Whether a view lives in the shared file, which is what its drawing or diagram file follows.
-     * A project nobody has open shares nothing as far as this answers: both callers only ask about
-     * a project they already hold, and the safe reading of "I cannot tell" is that it stays private.
-     */
+    /* Whether a view lives in the shared file, which is what its drawing or diagram file follows. */
     isSharedView(projectId: string, viewId: string): boolean {
-        return this.open.get(projectId)?.shared.includes(viewId) === true;
+        return this.require(projectId).shared.includes(viewId);
     }
 
     openProjectIds(): string[] {
@@ -1737,8 +1716,12 @@ export class ProjectStore {
         let text: string;
         try {
             text = await readFile(path, 'utf8');
-        } catch {
-            return;
+        } catch (e) {
+            // A checkout can take the file away for a moment; the event that follows its return reads it.
+            if (isNotFound(e)) {
+                return;
+            }
+            throw e;
         }
         if (text === state.lastText) {
             return;
@@ -1794,12 +1777,9 @@ export class ProjectStore {
         const loaded = await this.loadFiles(path, state.entry, read);
         const rev = state.rev + 1;
         const privateFile = splitContent(loaded.content, loaded.shared, rev, loaded.overlayFields, await keptOverlayOf(path)).private;
-        const privateText = serializePrivateFile(privateFile);
-        if (privateText !== state.lastPrivate) {
-            await writePrivateFile(privatePathOf(path), privateFile);
-        }
+        await writePrivateFile(privatePathOf(path), privateFile);
         const document = documentOf(loaded.content, rev, loaded.shared);
-        remember(state, { text, private: privateText }, rev, loaded.shared, document.views, loaded.overlayFields);
+        remember(state, text, rev, loaded.shared, document.views, loaded.overlayFields);
         state.entry = { ...state.entry, name: document.name, color: document.color, icon: document.icon ?? null };
         await this.announceChange(state.entry, await this.indexRead(state.entry, document));
         this.publish(state.entry);
@@ -1821,7 +1801,7 @@ export class ProjectStore {
         const document = documentOf(loaded.content, loaded.rev, loaded.shared);
         const state = this.open.get(entry.projectId);
         if (state) {
-            remember(state, written, loaded.rev, loaded.shared, document.views, loaded.overlayFields);
+            remember(state, written.text, loaded.rev, loaded.shared, document.views, loaded.overlayFields);
         }
         await this.announceChange(entry, await this.indexRead(entry, document));
         return true;
@@ -1867,7 +1847,10 @@ export class ProjectStore {
         if (bystanders.length === 0) {
             return;
         }
-        const summary = await this.summaries.summarize(entry).catch(() => null);
+        const summary = await this.summaries.summarize(entry).catch((e: unknown) => {
+            console.warn(`Summing up project ${projectId} failed:`, errorText(e));
+            return null;
+        });
         if (summary === null) {
             return;
         }
@@ -1953,7 +1936,7 @@ export class ProjectStore {
      * A document as the daemon holds it once read from disk: folders made absolute, and the canvases of
      * other machines hidden, which no file says.
      */
-    private fromDisk<T extends ProjectContent>(projectId: string, content: T, folder: string | null): T {
+    private fromDisk<T extends ProjectContent>(projectId: string, content: T, folder: string): T {
         return withHiddenCanvases(fromPortable(content, folder), this.peers.canvasIdsOf(projectId));
     }
 
@@ -1981,10 +1964,6 @@ function parseSharedOrRefuse(text: string): ReturnType<typeof parseSharedFile> {
         throw new ProjectError('project-too-new', tooNewMessage('project', parsed.version, PROJECT_VERSION));
     }
     return parsed;
-}
-
-function sameChoice(a: ProjectIconChoice | null, b: ProjectIconChoice | null): boolean {
-    return a === null || b === null ? a === b : a.kind === b.kind && a.value === b.value;
 }
 
 function sameVariant(a: ViewImageVariant, b: ViewImageVariant): boolean {

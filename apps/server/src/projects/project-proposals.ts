@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { ProjectProposal } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
-import { findCard, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
+import { findCard, type ProposalCardsOptions, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
 import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
 
 /* A card is a suggestion to think over, so it outlasts the turn that raised it; a day without a new ask takes it down. */
 export const PROPOSAL_CARD_MS = 24 * 60 * 60_000;
-
-type ProposalOutcome = 'declined' | 'waiting';
 
 export interface ProposalAsk {
     chatId: string;
@@ -19,16 +17,7 @@ export interface ProposalAsk {
 
 export interface ProposalAnswer {
     proposalId: string;
-    outcome: ProposalOutcome;
-}
-
-interface ProjectProposalsOptions {
-    chats: ProposalChats;
-    /* Absent in a test that only reads the cards. */
-    answered?(chatId: string, wake: ProposalWake): void;
-    now?: () => number;
-    timers?: Timers;
-    cardMs?: number;
+    outcome: 'waiting';
 }
 
 interface Pending {
@@ -61,16 +50,14 @@ export class ProjectProposals {
     private readonly answered: (chatId: string, wake: ProposalWake) => void;
     private readonly now: () => number;
     private readonly timers: Timers;
-    private readonly cardMs: number;
     private readonly sinks = new ClientSinks();
     private readonly pending = new Map<string, Pending>();
 
-    constructor(options: ProjectProposalsOptions) {
+    constructor(options: ProposalCardsOptions) {
         this.chats = options.chats;
-        this.answered = options.answered ?? (() => undefined);
+        this.answered = options.answered;
         this.now = options.now ?? Date.now;
         this.timers = options.timers ?? realTimers;
-        this.cardMs = options.cardMs ?? PROPOSAL_CARD_MS;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -113,7 +100,7 @@ export class ProjectProposals {
 
     /* A person's no. False when the card is gone already or a move took it, which tells a second client it lost the race. */
     decline(proposalId: string): boolean {
-        const found = this.find(proposalId);
+        const found = findCard(this.pending, proposalId);
         if (found === undefined || found.moving) {
             return false;
         }
@@ -152,15 +139,11 @@ export class ProjectProposals {
         }
     }
 
-    private find(proposalId: string): Pending | undefined {
-        return findCard(this.pending, proposalId);
-    }
-
     private raise(ask: ProposalAsk): Pending {
         const standing = this.pending.get(ask.chatId);
         const now = this.now();
         const words = { name: ask.name, ...(ask.folder === undefined ? {} : { folder: ask.folder }), reason: ask.reason };
-        const expiresAt = now + this.cardMs;
+        const expiresAt = now + PROPOSAL_CARD_MS;
         if (standing !== undefined) {
             standing.cancelExpiry();
             const { proposalId, chatId, createdAt } = standing.proposal;
@@ -182,7 +165,7 @@ export class ProjectProposals {
     }
 
     private expireLater(pending: Pending): () => void {
-        return this.timers.set(() => this.settle(pending), this.cardMs);
+        return this.timers.set(() => this.settle(pending), PROPOSAL_CARD_MS);
     }
 
     /* Takes the card down; a card that only lapsed tells the agent nothing. */

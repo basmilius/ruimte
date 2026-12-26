@@ -9,6 +9,7 @@ import {
     type DrawingDocument,
     type DrawingElement
 } from '@ruimte/contracts';
+import { issuePathText } from '../issue-path.ts';
 import type { SessionEvent } from '../wire.ts';
 import { ElementChanges } from './element-changes.ts';
 import { drawingsDirOf, privateDrawingsDirOf, readDrawing, tooNewMessage, writeDrawing } from './project-files.ts';
@@ -66,14 +67,7 @@ export class DrawingStore extends ProjectViewFileStore<DrawingDocument, DrawingC
             if (outcome.kind === 'missing') {
                 return [];
             }
-            throw new DrawingError(
-                'drawing-invalid',
-                outcome.kind === 'too-new'
-                    ? tooNewMessage('drawing', outcome.version, DRAWING_VERSION)
-                    : outcome.kind === 'invalid'
-                      ? outcome.message
-                      : 'The drawing on disk could not be read'
-            );
+            throw this.unreadable(outcome);
         }
         return null;
     }
@@ -134,7 +128,7 @@ export class DrawingStore extends ProjectViewFileStore<DrawingDocument, DrawingC
             const applied = applyDrawingEdit(current.elements, edit, { id: unique, seed: () => options.mint.seed() });
             if (!applied.ok) {
                 const [first] = applied.problems;
-                throw new DrawingError('bad-edit', `${pathText(first!) || 'edit'} ${first!.message}`, applied.problems.map(problemLine));
+                throw new DrawingError('bad-edit', `${issuePathText(first!.path) || 'edit'} ${first!.message}`, applied.problems.map(problemLine));
             }
             if (options.dryRun) {
                 return { rev: current.rev, added: applied.added, elements: applied.elements.length };
@@ -166,10 +160,6 @@ function changeKey(projectId: string, viewId: string): string {
     return `${projectId}\u0000${viewId}`;
 }
 
-function pathText(problem: DrawingEditProblem): string {
-    return problem.path.reduce<string>((text, key) => (typeof key === 'number' ? `${text}[${key}]` : text === '' ? key : `${text}.${key}`), '');
-}
-
 function problemLine(problem: DrawingEditProblem): string {
-    return `problem\t${pathText(problem) || 'edit'}\t${problem.message}`;
+    return `problem\t${issuePathText(problem.path) || 'edit'}\t${problem.message}`;
 }

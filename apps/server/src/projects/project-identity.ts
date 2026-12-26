@@ -1,11 +1,9 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { extname, isAbsolute, resolve, sep } from 'node:path';
+import { extname, isAbsolute, resolve } from 'node:path';
 import { isBelow } from '@adecore/utils/path';
-import { PROJECT_DIR, clipText } from '@ruimte/contracts';
+import { ICON_MAX_BYTES, PROJECT_DIR, clipText } from '@ruimte/contracts';
 import { looksLikeSvg, sniffMime } from '../disk/sniff.ts';
-
-// A logo is a few kilobytes; anything past this is a photo that happens to be called icon.png.
-export const ICON_MAX_BYTES = 256 * 1024;
+import { ICON_EXTENSION_BY_MIME } from './project-files.ts';
 
 // `.idea/.name` holds one line. A file that is bigger is not that file.
 const NAME_MAX_BYTES = 4 * 1024;
@@ -95,7 +93,7 @@ interface DerivedIdentity {
 
 const EMPTY: DerivedIdentity = { icon: null, unresolved: false };
 
-const ICON_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/heic', 'image/heif']);
+const ICON_MIMES = new Set(Object.keys(ICON_EXTENSION_BY_MIME));
 
 /*
  * What a folder may declare as its icon. An .ico is taken here on its four-byte signature alone,
@@ -312,7 +310,7 @@ export class IdentityCache {
     }
 
     async resolve(folder: string): Promise<DerivedIdentity> {
-        const key = normalizeKey(folder);
+        const key = resolve(folder);
         const cached = this.entries.get(key);
         if (cached && this.now() - cached.at < this.ttlMs) {
             return cached.identity;
@@ -326,13 +324,8 @@ export class IdentityCache {
     }
 
     invalidate(folder: string): void {
-        const key = normalizeKey(folder);
+        const key = resolve(folder);
         this.entries.delete(key);
         this.generations.set(key, (this.generations.get(key) ?? 0) + 1);
     }
-}
-
-function normalizeKey(folder: string): string {
-    const path = resolve(folder);
-    return path.length > 1 && path.endsWith(sep) ? path.slice(0, -1) : path;
 }
