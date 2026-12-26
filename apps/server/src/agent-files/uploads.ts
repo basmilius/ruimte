@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { ARTIFACT_LIMITS } from '@ruimte/contracts';
@@ -7,7 +6,7 @@ import { readOpened, type AgentFiles, type OpenedFile } from './files.ts';
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type ArtifactUploads = Pick<Artifacts, 'uploadState' | 'uploadAppend'>;
+export type ArtifactUploads = Pick<Artifacts, 'uploadState' | 'uploadAppend' | 'discardUpload'>;
 
 /* The upload a publish names: its request id, the upload the bytes went under, and each file's name and size. */
 interface StagedArtifact {
@@ -26,7 +25,7 @@ export async function stageArtifact(
     files: AgentFiles,
     caller: string,
     paths: readonly string[],
-    requestId: string | undefined
+    request: string
 ): Promise<StagedArtifact> {
     if (paths.length === 0) {
         throw new ToolRefusal('bad-arguments', 'artifact_publish needs paths, one per file');
@@ -35,8 +34,6 @@ export async function stageArtifact(
     if (paths.length > ARTIFACT_LIMITS.filesPerVersion) {
         throw new ToolRefusal('too-large', `${paths.length} files were named and a version holds at most ${ARTIFACT_LIMITS.filesPerVersion}`);
     }
-
-    const request = requestId ?? `p${randomUUID().replaceAll('-', '')}`;
 
     if (!REQUEST_ID.test(request)) {
         throw new ToolRefusal('bad-arguments', 'request_id is 1 to 64 letters, digits, dashes and underscores');

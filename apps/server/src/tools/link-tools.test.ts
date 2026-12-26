@@ -179,7 +179,7 @@ describe('link delete', () => {
         const refused = await fx.invoke('link_delete', { edge_id: [into] });
         expect(refused.status).toBe(422);
         expect(refused.lines).toEqual([
-            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link delete only removes a line whose ends are both yours`,
+            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link_delete only removes a line whose ends are both yours`,
             'made by\tnote-1\ta person',
             'you\tterm-1',
             "setting\tagentsDeleteAnyView in this machine's endpoint.json frees every node, view and line; a person turns it on from the Machines pane"
@@ -218,7 +218,7 @@ describe('link delete', () => {
 
         await fx.invoke('link_new', { to: 'note-1' });
         expect((await fx.invoke('link_delete', { edge_id: ['nope'] })).lines.slice(1)).toEqual([
-            'note\tYou have no line on main to remove; link delete takes a line whose ends are both yours'
+            'note\tYou have no line on main to remove; link_delete takes a line whose ends are both yours'
         ]);
 
         const note = await newNode('note');

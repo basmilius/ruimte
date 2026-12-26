@@ -302,6 +302,13 @@ export class Artifacts {
         });
     }
 
+    /* Lets go of an upload nobody will finish, so it no longer counts among those a session has on their way. */
+    discardUpload(caller: string, upload: string): Promise<void> {
+        const stagingId = this.stagingIdFor(caller, upload);
+
+        return this.uploadWrites.run(stagingId, () => this.dropUpload(stagingId));
+    }
+
     /* Turns an agent's finished upload into a version of an artifact of its own project. */
     async publish(caller: string, input: PublishInput): Promise<{ result: CommitResult; artifact: Artifact; version: ArtifactVersion }> {
         const projectId = this.requireCallerProject(caller);

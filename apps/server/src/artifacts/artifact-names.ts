@@ -107,8 +107,8 @@ function isUtf8Text(head: Uint8Array): boolean {
         return false;
     }
     try {
-        // A head cut inside a character is still text; only the last three bytes may be half of one.
-        new TextDecoder('utf-8', { fatal: true }).decode(head.subarray(0, Math.max(0, head.length - 3)));
+        // Streaming, since a head cut inside a character is still text.
+        new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
         return true;
     } catch {
         return false;

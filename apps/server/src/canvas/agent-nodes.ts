@@ -40,7 +40,7 @@ export function agentNode(spec: AgentNodeSpec): ProjectNode {
 export function groupLines(canvas: ProjectCanvasView): string[] {
     return orNote(
         canvas.nodes.filter((node) => node.kind === 'group').map((node) => `group\t${node.id}\t${field(node.title)}`),
-        `${canvas.id} has no groups on it yet; team opens one of its own, and a person groups nodes on the canvas`
+        `${canvas.id} has no groups on it yet; agent_team opens one of its own, and a person groups nodes on the canvas`
     );
 }
 

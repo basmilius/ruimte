@@ -37,7 +37,7 @@ async function deleteEdges(call: ServerActionCall, viewId: string, edgeIds: read
                 const maker = host.lineage.madeBy(foreign) ?? 'a person';
                 throw new ToolRefusal(
                     'not-yours',
-                    `${edgeId} runs ${foreign === edge.from ? 'from' : 'into'} ${foreign}, which ${maker} made, and link delete only removes a line whose ends are both yours`,
+                    `${edgeId} runs ${foreign === edge.from ? 'from' : 'into'} ${foreign}, which ${maker} made, and link_delete only removes a line whose ends are both yours`,
                     [
                         `made by\t${foreign}\t${maker}`,
                         `you\t${caller.caller}`,

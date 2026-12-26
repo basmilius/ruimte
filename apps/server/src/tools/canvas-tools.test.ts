@@ -105,7 +105,9 @@ describe('a closed set that is empty', () => {
     test('says so instead of listing nothing', async () => {
         const noGroups = await fx.invoke('agent_start', { cli: 'claude', group: 'note-1' });
         expect(noGroups.lines[0]).toBe('refused\tunknown-group\tnote-1 is not a group on main');
-        expect(noGroups.lines.slice(1)).toEqual(['note\tmain has no groups on it yet; team opens one of its own, and a person groups nodes on the canvas']);
+        expect(noGroups.lines.slice(1)).toEqual([
+            'note\tmain has no groups on it yet; agent_team opens one of its own, and a person groups nodes on the canvas'
+        ]);
 
         const noNodes = await fx.invoke('node_new', { kind: 'note', text: 'x', view: 'board', beside: 'ghost' });
         expect(noNodes.lines).toEqual(['refused\tunknown-node\tghost is not a node on board', 'note\tboard has no nodes on it yet']);
@@ -350,7 +352,7 @@ describe('several at once', () => {
         const refused = await fx.invoke('link_delete', { edge_id: [mine[0], into] });
         expect(refused.status).toBe(422);
         expect(refused.lines[0]).toBe(
-            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link delete only removes a line whose ends are both yours`
+            `refused\tnot-yours\t${into} runs into note-1, which a person made, and link_delete only removes a line whose ends are both yours`
         );
         expect((await fx.invoke('link_delete', { edge_id: [mine[0], 'nope'] })).lines[0]).toBe('refused\tunknown-edge\tnope is not a line on main');
         expect((await fx.canvasOnDisk()).edges).toHaveLength(4);

@@ -147,6 +147,23 @@ describe('artifact store on a real disk', () => {
         expect(await readFile(join(project, 'out', 'nested', 'b.txt'), 'utf8')).toBe('b');
     });
 
+    test('a copy that fails while it writes a file leaves nothing of it, so the same path is free again', async () => {
+        const store = await storeOn(NODE_ARTIFACT_FS);
+        const artifacts = artifactsOver(store);
+        const stagingId = await store.openStaging();
+        await store.stageAppend(stagingId, 0, new TextEncoder().encode('a'));
+        await store.stageAppend(stagingId, 1, new TextEncoder().encode('b'));
+        const made = await store.commit(stagingId, input({ names: ['a.txt', 'nested/b.txt'] }));
+        const copy = { artifactId: made.artifactId, versionId: made.versionId, projectId: 'project-1', path: 'out' };
+        const stored = store.file(made.artifactId, made.versionId, 1)!.path;
+        await rm(stored);
+        await expect(artifacts.copyToProject(copy)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readdir(project)).toEqual([]);
+
+        await writeFile(stored, 'b');
+        expect(await artifacts.copyToProject(copy)).toEqual(['out', 'out/a.txt', 'out/nested/b.txt']);
+    });
+
     test('a person saves a picture from the project or the shots, never a link, the machine own state or a file that is no image', async () => {
         const store = await storeOn(NODE_ARTIFACT_FS);
         const artifacts = artifactsOver(store);

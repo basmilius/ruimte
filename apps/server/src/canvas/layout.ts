@@ -159,14 +159,15 @@ export function sideSpot(
             return spot;
         }
 
+        // Rounded away from what is in the way, since a fractional edge rounded toward it leaves the spot blocked by the same node.
         if (side === 'right') {
-            spot.x = Math.round(Math.max(...blocking.map((node) => node.x + node.w)) + gap);
+            spot.x = Math.ceil(Math.max(...blocking.map((node) => node.x + node.w)) + gap);
         } else if (side === 'left') {
-            spot.x = Math.round(Math.min(...blocking.map((node) => node.x)) - gap - size.w);
+            spot.x = Math.floor(Math.floor(Math.min(...blocking.map((node) => node.x))) - gap - size.w);
         } else if (side === 'below') {
-            spot.y = Math.round(Math.max(...blocking.map((node) => node.y + node.h)) + gap);
+            spot.y = Math.ceil(Math.max(...blocking.map((node) => node.y + node.h)) + gap);
         } else {
-            spot.y = Math.round(Math.min(...blocking.map((node) => node.y)) - gap - size.h);
+            spot.y = Math.floor(Math.floor(Math.min(...blocking.map((node) => node.y))) - gap - size.h);
         }
     }
 }

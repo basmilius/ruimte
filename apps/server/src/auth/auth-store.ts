@@ -31,7 +31,7 @@ const StoredRecordSchema = z.object({
     account: z.string().min(1).optional().catch(undefined),
     createdAt: z.number(),
     lastSeenAt: z.number(),
-    push: PushSubscribePayloadSchema.optional()
+    push: PushSubscribePayloadSchema.optional().catch(undefined)
 });
 
 interface SessionRecord {
@@ -278,11 +278,9 @@ export class AuthStore {
      */
     async leaveAccount(): Promise<string[]> {
         const revoked = await this.transition(async (state) => {
-            const left = state.account?.id;
-            const leaving = state.sessions.filter((record) => record.account === undefined || record.account === left);
-            await this.save({ ...state, sessions: state.sessions.filter((record) => !leaving.includes(record)), account: null });
+            await this.save({ ...state, sessions: [], account: null });
 
-            return leaving;
+            return state.sessions;
         });
 
         // Outside the transition, so a listener that asks the store something does not wait on itself.
@@ -421,29 +419,45 @@ export class AuthStore {
 
     // One read of the file per store, shared by every caller, so a late first read never replaces a change made since.
     private load(): Promise<State> {
-        this.state ??= this.read();
+        this.state ??= this.read().catch((e: unknown) => {
+            this.state = null;
+
+            throw e;
+        });
 
         return this.state;
     }
 
+    /*
+     * Throws when the file is there and cannot be read right now: the next change would write an empty
+     * state over it, and a revoked device would be let in again.
+     */
     private async read(): Promise<State> {
-        try {
-            const parsed = FileSchema.safeParse(JSON.parse(await readFile(this.path, 'utf8')));
+        let text: string;
 
-            return parsed.success
-                ? {
-                      sessions: parsed.data.sessions.flatMap((record) => statementRecord(record) ?? []),
-                      spentNonces: parsed.data.spentNonces ?? [],
-                      revokedKeys: parsed.data.revokedKeys ?? [],
-                      account: parsed.data.account
-                  }
-                : emptyState(null);
+        try {
+            text = await readFile(this.path, 'utf8');
         } catch (e) {
-            if (!isNotFound(e)) {
-                console.warn('The auth file would not parse; starting with no sessions:', errorText(e));
+            if (isNotFound(e)) {
+                return emptyState(undefined);
             }
 
-            return emptyState(isNotFound(e) ? undefined : null);
+            throw e;
+        }
+
+        try {
+            const stored = FileSchema.parse(JSON.parse(text));
+
+            return {
+                sessions: stored.sessions.flatMap((record) => statementRecord(record) ?? []),
+                spentNonces: stored.spentNonces ?? [],
+                revokedKeys: stored.revokedKeys ?? [],
+                account: stored.account
+            };
+        } catch (e) {
+            console.warn('The auth file would not parse; starting with no sessions:', errorText(e));
+
+            return emptyState(null);
         }
     }
 

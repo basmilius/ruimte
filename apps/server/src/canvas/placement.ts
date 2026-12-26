@@ -45,7 +45,8 @@ export function placeFree(existing: readonly Rect[], size: { w: number; h: numbe
             if (blocking.length === 0) {
                 return spot;
             }
-            spot.x = Math.round(Math.max(...blocking.map((rect) => rect.x + rect.w)) + PLACEMENT_GAP);
+            // Up, since a fractional edge rounded down leaves the spot blocked by the same frame.
+            spot.x = Math.ceil(Math.max(...blocking.map((rect) => rect.x + rect.w)) + PLACEMENT_GAP);
         }
     }
     if (existing.length === 0) {
@@ -102,14 +103,15 @@ export function placeInGroup(group: GroupFrame, members: readonly Rect[], size: 
         if (blocking.length === 0) {
             break;
         }
-        const beside = Math.round(Math.max(...blocking.map((member) => member.x + member.w)) + PLACEMENT_GAP);
+        // Up, for the reason `placeFree` rounds up.
+        const beside = Math.ceil(Math.max(...blocking.map((member) => member.x + member.w)) + PLACEMENT_GAP);
         if (beside + size.w <= right) {
             spot.x = beside;
             continue;
         }
         // Past the right edge, so a row of its own under everything that was in the way; y only ever grows.
         spot.x = left;
-        spot.y = Math.round(Math.max(...blocking.map((member) => member.y + member.h)) + PLACEMENT_GAP);
+        spot.y = Math.ceil(Math.max(...blocking.map((member) => member.y + member.h)) + PLACEMENT_GAP);
     }
     return {
         rect: spot,

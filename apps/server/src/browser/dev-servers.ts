@@ -37,12 +37,13 @@ async function readStart(response: Response): Promise<string> {
     const decoder = new TextDecoder();
     let html = '';
     try {
-        while (html.length < TITLE_BYTES) {
-            const { done, value } = await reader.read();
-            if (done) {
+        while (html.length < TITLE_BYTES && !TITLE_PATTERN.test(html)) {
+            // A server that is still sending its page when the probe times out did answer, so what came so far counts.
+            const read = await reader.read().catch(() => null);
+            if (read === null || read.done) {
                 break;
             }
-            html += decoder.decode(value, { stream: true });
+            html += decoder.decode(read.value, { stream: true });
         }
     } finally {
         await bestEffort('reader.cancel', reader.cancel());

@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ARCHIVE_SKIPPED_MAX, type ArchiveExtractResult, type ArchiveSkipped } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
+import { writeWhole } from '../disk/write-whole.ts';
 import { deepestExisting } from '../fs/create.ts';
 import { assertOpenGround, realRoots, rootOf, stateRefusal, type WriteBoundary } from '../fs/write.ts';
 import { openArchive, walkArchive, type WalkedEntry } from './archive.ts';
@@ -163,7 +164,7 @@ export async function planExtract(request: ExtractRequest, boundary: WriteBounda
                         if (result.bytes > ARCHIVE_EXTRACT_MAX_BYTES) {
                             throw tooLarge();
                         }
-                        await handle.write(chunk);
+                        await writeWhole(handle, chunk);
                     }
                     if (entry.mtime !== null) {
                         await handle.utimes(new Date(), new Date(entry.mtime));

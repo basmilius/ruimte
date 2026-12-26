@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ToolRefusal } from '@adecore/agents/context';
 import { ARTIFACT_KINDS, type Artifact, type ArtifactSummary, type ArtifactVersion } from '@ruimte/contracts';
 import { z } from 'zod';
@@ -28,17 +29,37 @@ const artifactPublish = defineActionTool('artifact', {
         paths: z.array(z.string(), { error: 'artifact_publish needs paths, one per file' })
     }),
     async run(input, call) {
-        if (!call.uploads) {
+        const { uploads } = call;
+
+        if (!uploads) {
             throw new ToolRefusal('unavailable', 'This machine keeps no Output');
         }
 
-        const staged = await stageArtifact(call.uploads, await call.files(), call.caller, input.paths, input.request_id);
-        const { artifact, version, existing } = await runAction(call, 'artifact.publish', {
-            ...staged,
-            ...(input.title === undefined ? {} : { title: input.title }),
-            ...(input.kind === undefined ? {} : { kind: input.kind }),
-            ...(input.key === undefined ? {} : { key: input.key })
-        });
+        const publish = async (requestId: string) => {
+            const staged = await stageArtifact(uploads, await call.files(), call.caller, input.paths, requestId);
+
+            return runAction(call, 'artifact.publish', {
+                ...staged,
+                ...(input.title === undefined ? {} : { title: input.title }),
+                ...(input.kind === undefined ? {} : { kind: input.kind }),
+                ...(input.key === undefined ? {} : { key: input.key })
+            });
+        };
+
+        // The agent never learns an id made up here, so no later call can finish what a refused one staged.
+        const publishUnnamed = async () => {
+            const requestId = `p${randomUUID().replaceAll('-', '')}`;
+
+            try {
+                return await publish(requestId);
+            } catch (e) {
+                await uploads.discardUpload(call.caller, requestId);
+
+                throw e;
+            }
+        };
+
+        const { artifact, version, existing } = await (input.request_id === undefined ? publishUnnamed() : publish(input.request_id));
 
         return [
             versionLine(artifact, version),

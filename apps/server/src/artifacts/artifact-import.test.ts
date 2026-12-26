@@ -131,6 +131,15 @@ describe('ArtifactImporter', () => {
         expect(stagingLeft(fs)).toEqual([]);
     });
 
+    test('a failure of the disk here is told as that and never blamed on the other machine', async () => {
+        const { save, fs, importer } = await setup();
+        const saved = await save(new TextEncoder().encode('one'), 'r1');
+        fs.fail = (step) => (step === 'append' ? Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' }) : null);
+        await expect(
+            importer.importFrom({ machineId: 'machine-b', artifactId: saved.artifactId, versionId: saved.versionId, projectId: 'local-project' })
+        ).rejects.toMatchObject({ code: 'EIO' });
+    });
+
     test('a machine that does not answer, a project without a link and a version that is gone each say so', async () => {
         const unreachable = await setup({ unreachable: true });
         const saved = await unreachable.save(new TextEncoder().encode('one'), 'r1');

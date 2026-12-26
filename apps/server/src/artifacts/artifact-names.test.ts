@@ -39,4 +39,13 @@ describe('artifact names', () => {
             ['image', 'report', 'page', 'recording', 'export', 'build']
         );
     });
+
+    test('text is text wherever its last character ends, also when the head was cut inside it', () => {
+        for (const written of ['Tot in het café.\n', 'klaar ✅\n', 'eet café']) {
+            expect(mimeOf('report.md', text(written), text(written).length)).toBe('text/markdown');
+        }
+        const long = text('é'.repeat(100));
+        expect(mimeOf('report.md', long.subarray(0, 51), long.length)).toBe('text/markdown');
+        expect(mimeOf('report.md', new Uint8Array([0x63, 0xe9, 0x2e, 0x0a]), 4)).toBe('application/octet-stream');
+    });
 });

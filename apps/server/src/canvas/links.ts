@@ -25,7 +25,7 @@ export function edgeLines(canvas: ProjectCanvasView, takes: (edge: ProjectEdge) 
         edges.map((edge) => ['edge', edge.id, edge.from, edge.to, field(edge.label ?? '')].join('\t')),
         canvas.edges.length === 0
             ? `${canvas.id} has no lines on it`
-            : `You have no line on ${canvas.id} to remove; link delete takes a line whose ends are both yours`
+            : `You have no line on ${canvas.id} to remove; link_delete takes a line whose ends are both yours`
     );
 }
 

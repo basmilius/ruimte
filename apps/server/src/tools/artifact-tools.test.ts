@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles } from '../agent-files/files.ts';
 import { ArtifactStore } from '../artifacts/artifact-store.ts';
-import { Artifacts } from '../artifacts/artifacts.ts';
+import { Artifacts, MAX_OPEN_UPLOADS } from '../artifacts/artifacts.ts';
 import { MemoryArtifactFs } from '../artifacts/memory-artifact-fs.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 import type { ToolCaller } from './tool.ts';
@@ -84,6 +84,21 @@ describe('artifact tools', () => {
         const again = await answer('artifact_publish', input);
         expect(again[0]).toBe(first[0]);
         expect(again[1]).toStartWith('note\tAn earlier call with this request id saved this version');
+    });
+
+    test('refused publishes without a request id never use up the uploads of a session', async () => {
+        await writeFile(join(folder, 'a.txt'), 'one');
+        for (let i = 0; i <= MAX_OPEN_UPLOADS; i++) {
+            expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'My Report' }))[0]).not.toContain('too-many-uploads');
+        }
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'my-report' }))[0]).toStartWith('artifact\t');
+    });
+
+    test('a refused publish under a request id keeps what it sent for the retry', async () => {
+        await writeFile(join(folder, 'a.txt'), 'one');
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'My Report', request_id: 'up-1' }))[0]).toStartWith('refused\t');
+        expect((await artifacts.uploadState('chat-1', 'up-1', 'up-1')).sizes).toEqual([3]);
+        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'my-report', request_id: 'up-1' }))[0]).toStartWith('artifact\t');
     });
 
     test('a publish without paths is refused', async () => {
