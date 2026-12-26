@@ -202,6 +202,15 @@ describe('fs.create', () => {
         expect(Math.round(after.mtimeMs)).toBe(Math.round(before.mtimeMs));
     });
 
+    test('a disk that fills up while replacing a longer file leaves all of it', async () => {
+        const path = join(project, 'src', 'a.ts');
+        const text = `${'a'.repeat(6000)}end`;
+        await writeFile(path, text);
+
+        expect(await codeOf(onFullDisk(() => createEntry({ path, kind: 'file', text: 'x'.repeat(5000), overwrite: true }, boundary())))).toBe('ENOSPC');
+        expect(await readFile(path, 'utf8')).toBe(text);
+    });
+
     test('a disk that fills up while creating a file leaves no part of it, so the next try goes through', async () => {
         const path = join(project, 'src', 'new.ts');
 

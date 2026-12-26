@@ -1,4 +1,4 @@
-import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, futimesSync, readFileSync, writeSync, type Stats } from 'node:fs';
+import { closeSync, constants, fchmodSync, fstatSync, ftruncateSync, futimesSync, readSync, writeSync, type Stats } from 'node:fs';
 import { lstat, rm, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
@@ -67,20 +67,42 @@ function failure(e: unknown, path: string): unknown {
     return e;
 }
 
-/* Makes `bytes` the whole file. By position, since reading the old text moved the descriptor on. */
-function writeWhole(descriptor: number, bytes: Uint8Array): void {
+/* The first `length` bytes of the file. */
+function readStart(descriptor: number, length: number): Uint8Array {
+    const bytes = new Uint8Array(length);
+    let offset = 0;
+
+    while (offset < length) {
+        const read = readSync(descriptor, bytes, offset, length - offset, offset);
+
+        if (read === 0) {
+            break;
+        }
+
+        offset += read;
+    }
+
+    return bytes.subarray(0, offset);
+}
+
+function writeStart(descriptor: number, bytes: Uint8Array): void {
     let offset = 0;
 
     while (offset < bytes.length) {
         offset += writeSync(descriptor, bytes, offset, bytes.length - offset, offset);
     }
+}
 
+/* Makes `bytes` the whole file. What it had past them goes last, once everything before it is written. */
+function writeWhole(descriptor: number, bytes: Uint8Array): void {
+    writeStart(descriptor, bytes);
     ftruncateSync(descriptor, bytes.length);
 }
 
 /* Puts `bytes` in place of a file that is there, which gets its text, mode and times back when the disk refuses part of them. */
 function replaceText(descriptor: number, bytes: Uint8Array, mode: number | undefined, opened: Stats, path: string): void {
-    const before = readFileSync(descriptor);
+    // Only what the new text goes over: the file itself can be any size, and its end stays until the text is in.
+    const before = readStart(descriptor, Math.min(opened.size, bytes.length));
 
     try {
         if (mode !== undefined) {
@@ -91,8 +113,8 @@ function replaceText(descriptor: number, bytes: Uint8Array, mode: number | undef
     } catch (e) {
         try {
             // On a full disk, what the failed write added has to go before anything fits again.
-            ftruncateSync(descriptor, before.length);
-            writeWhole(descriptor, before);
+            ftruncateSync(descriptor, opened.size);
+            writeStart(descriptor, before);
             fchmodSync(descriptor, opened.mode & 0o7777);
             futimesSync(descriptor, opened.atime, new Date(Math.round(opened.mtimeMs)));
         } catch (restoreError) {
