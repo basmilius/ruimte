@@ -145,10 +145,7 @@ struct MachineAccountPage: View {
                         .padding(.horizontal, MobileSpacing.large)
                         .padding(.vertical, 14)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline)
-                        )
+                        .cardPanel()
                         .padding(.horizontal, MobileSpacing.large)
                         .pageListLoose()
                 }

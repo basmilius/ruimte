@@ -79,7 +79,7 @@ struct LicensesPage: View {
         ("Lucide-LICENSE", String(localized: "Lucide icons")),
         ("react-bits-license", "React Bits Galaxy"),
         ("package-licenses", String(localized: "Packages")),
-        ("document-renderer-licenses", String(localized: "Drawing and diagram renderer")),
+        ("document-renderer-licenses", String(localized: "Drawing renderer")),
         ("pele-license", String(localized: "Mermaid diagrams")),
         ("model-viewer-licenses", String(localized: "3D model viewer")),
         ("watch-rtc-licenses", String(localized: "Voice on Apple Watch")),

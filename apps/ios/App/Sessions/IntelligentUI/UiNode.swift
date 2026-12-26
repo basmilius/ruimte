@@ -98,7 +98,6 @@ enum UiTone: String {
 enum UiCatalog {
     static let version = UiCatalogData.version
     static let components = UiCatalogData.components
-    static let links = UiCatalogData.links
     /// Parents whose text is read as written: code, a short tag and the labels of controls, whose accessible name
     /// and sent text are that same string.
     static let literalParents: Set<String> = [

@@ -47,6 +47,10 @@ struct ChatReferenceSource {
     var viewReferences: () -> Bool = { false }
 }
 
+/// Whether the id is that of a person's external MCP client, which has no chat, as the daemon's `isExternalActor` reads
+/// it.
+func isExternalActor(_ id: String) -> Bool { id.hasPrefix("external-") }
+
 /// The views a person picked from, what each id is spelled as, and how `#Name` in a reply is found. Mirrors the
 /// desktop's `projectReferables` and the shared composer's matchers, so both clients offer and send the same.
 enum ChatReferables {
