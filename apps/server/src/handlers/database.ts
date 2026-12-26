@@ -29,7 +29,7 @@ export function databaseArea(deps: DatabaseDeps): Area {
     };
 }
 
-/* The saved connections close before the templates, and the database agents after them, in main's order. */
+/* An area of its own, so in the list of `wiring/areas.ts` the saved connections close before the templates and the database agents after them. */
 export function databaseConnectionsLifecycle(connections: Pick<DatabaseConnectionStore, 'closeAll'>): Area {
     return {
         name: 'database connections',

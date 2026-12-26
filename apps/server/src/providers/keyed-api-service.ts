@@ -1,19 +1,12 @@
-import { appendFile, mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ModelCatalog } from '@adecore/agents/providers';
-import { hostUsageLine } from '@adecore/agents/usage';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import type { z } from 'zod';
 
 export type ApiFetch = (url: string, init?: RequestInit) => Promise<Response>;
-
-interface RunSettings {
-    autoContinue: boolean;
-    roundsPerRun: number;
-    runs: number;
-}
 
 interface KeyedApiStatus<Settings> {
     configured: boolean;
@@ -29,7 +22,6 @@ interface KeyedApiWords {
     enterKey: string;
     noModels: string;
     unreadableKey: string;
-    unloggedCall: string;
 }
 
 interface KeyedApiOptions<Settings> {
@@ -44,12 +36,12 @@ const MODELS_FILE = 'models.json';
 const SETTINGS_FILE = 'settings.json';
 
 /*
- * A provider with no CLI, reached with an API key a person typed into Settings. The key, the models and the settings live
- * in a folder of `$RUIMTE_HOME`, the key in a 0600 file in a 0700 folder like the secrets of launches. No client reads the
- * folder (`MachineHome` keeps it closed) and no tool reaches it; the only reader is the chat backend. NanoGPT's puts the key in
+ * A provider reached with an API key a person typed into Settings. The key, the models and the settings live in a folder
+ * of `$RUIMTE_HOME`, the key in a 0600 file in a 0700 folder like the secrets of launches. No client reads the folder
+ * (`MachineHome` keeps it closed) and no tool reaches it; the only reader is the chat backend. NanoGPT's puts the key in
  * the header of its own requests, the Claude API's hands it to Claude Code as `ANTHROPIC_API_KEY`, and nowhere else.
  */
-export abstract class KeyedApiService<Settings extends RunSettings, Model> {
+export abstract class KeyedApiService<Settings, Model> {
     readonly catalog = new ModelCatalog({ defaultModel: '', profiles: {}, models: [] });
     readonly request: ApiFetch;
     protected models: Model[] = [];
@@ -93,13 +85,6 @@ export abstract class KeyedApiService<Settings extends RunSettings, Model> {
 
     status(): KeyedApiStatus<Settings> {
         return { configured: this.key !== '', models: this.models.length, settings: this.settings };
-    }
-
-    /* The cut of a run of tool rounds, as a person set it: without automatic continuing a chat gets one run. */
-    runLimits(): { roundsPerRun: number; runs: number } {
-        const { autoContinue, roundsPerRun, runs } = this.settings;
-
-        return { roundsPerRun, runs: autoContinue ? runs : 1 };
     }
 
     /* Keeps what a person changed, within what the wire allows, for the chats that start their next run after it. */
@@ -187,21 +172,22 @@ export abstract class KeyedApiService<Settings extends RunSettings, Model> {
         });
     }
 
+    /* What a person saves in one go. The key is checked before the settings sent along are kept, so a rejected key changes nothing. */
+    async apply({ apiKey, settings }: { apiKey?: string; settings?: Partial<Settings> }): Promise<KeyedApiStatus<Settings>> {
+        if (settings === undefined) {
+            return await this.configure(apiKey);
+        }
+
+        if (apiKey !== undefined) {
+            await this.configure(apiKey);
+        }
+
+        return await this.setSettings(settings);
+    }
+
     /* Builds the catalog again from the models it has, for when what it is built from beside them changed. */
     rebuildCatalog(): void {
         this.setModels(this.models);
-    }
-
-    /* Never fails a turn: a call that was made counts whether or not its line could be written. */
-    protected async appendUsage(usage: Omit<Parameters<typeof hostUsageLine>[0], 'at'>): Promise<void> {
-        try {
-            await mkdir(this.usageDirectory, { recursive: true, mode: 0o700 });
-            const at = Date.now();
-            const month = new Date(at).toISOString().slice(0, 7);
-            await appendFile(join(this.usageDirectory, `${month}.jsonl`), hostUsageLine({ at, ...usage }), { mode: 0o600 });
-        } catch {
-            console.warn(this.options.words.unloggedCall);
-        }
     }
 
     /* The models a key may use, which throws a sentence for a key the API refuses. */

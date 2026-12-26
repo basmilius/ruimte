@@ -63,8 +63,6 @@ export interface AuthDeps {
     };
 }
 
-export const PAIRING_REMOVED = 'Pairing links are gone. Put this machine on your account with `ruimte login`, or from the Ruimte app on it.';
-
 export function authArea(deps: AuthDeps): Area {
     return {
         name: 'auth',
@@ -81,7 +79,7 @@ function registerRequests(dispatcher: Dispatcher, host: AuthDeps): void {
         ...identity.snapshot(),
         keepAwakeAvailable: host.keepAwake.available,
         keepAwakeLidAvailable: host.closedLid.available,
-        keepAwakeLidRule: host.closedLid.available ? await host.closedLid.rule() : false,
+        keepAwakeLidRule: await host.closedLid.rule(),
         update: host.updates.state(),
         platform: process.platform,
         version: host.version,
@@ -183,11 +181,7 @@ function registerRequests(dispatcher: Dispatcher, host: AuthDeps): void {
     dispatcher.register(
         'endpoint.closedLidRule',
         async (payload, client) => {
-            const closedLid = host.closedLid;
-            if (!closedLid.available) {
-                throw new CodedError('closed-lid-unavailable', 'Only a Mac can stay awake with its lid closed');
-            }
-            await closedLid.setRule(payload.install, payload.prompt ?? DEFAULT_ADMIN_PROMPT[payload.install ? 'install' : 'remove']);
+            await host.closedLid.setRule(payload.install, payload.prompt ?? DEFAULT_ADMIN_PROMPT[payload.install ? 'install' : 'remove']);
             return info(client.access);
         },
         { owner: true }

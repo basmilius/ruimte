@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import type { ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { SessionPorts } from '../sessions/ports.ts';
 import type { ClientAccess } from '../wire.ts';
 import { sessionPortsArea } from './session-ports.ts';
+import { askOnce, OWNER } from './test-helpers.ts';
 
 test('remote or unproven clients cannot turn a session listener into a local browser URL', async () => {
     const dispatcher = new Dispatcher();
@@ -14,17 +14,14 @@ test('remote or unproven clients cannot turn a session listener into a local bro
         | ClientAccess
         | undefined
     )[]) {
-        const frames: ServerFrame[] = [];
-        await dispatcher.handle(
-            { id: 'client', access, send: (frame) => frames.push(frame) },
-            JSON.stringify({ id: 'request', type: 'session.verifyPort', payload })
-        );
-        expect(frames[0]).toMatchObject({ ok: false, error: { code: 'session-port-route-unavailable' } });
+        expect(await askOnce(dispatcher, { id: 'client', access }, 'session.verifyPort', payload)).toMatchObject({
+            ok: false,
+            error: { code: 'session-port-route-unavailable' }
+        });
     }
-    const frames: ServerFrame[] = [];
-    await dispatcher.handle(
-        { id: 'local', access: { reachability: 'loopback', sessionId: null }, send: (frame) => frames.push(frame) },
-        JSON.stringify({ id: 'request', type: 'session.verifyPort', payload })
-    );
-    expect(frames[0]).toMatchObject({ ok: false, error: { code: 'session-port-closed' } });
+
+    expect(await askOnce(dispatcher, { id: 'local', access: OWNER }, 'session.verifyPort', payload)).toMatchObject({
+        ok: false,
+        error: { code: 'session-port-closed' }
+    });
 });

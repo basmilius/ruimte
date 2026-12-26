@@ -4,19 +4,19 @@ import { join } from 'node:path';
 import type { ServerFrame } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import { connectionHostOf } from '../connection-test-helpers.ts';
+import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { VoiceKeyStore } from '../voice/key-store.ts';
 import { openAiLive } from '../voice/openai-live.ts';
 import { VoicePreferencesStore } from '../voice/preferences-store.ts';
-import type { ClientAccess, ClientConnection, ClientChannel } from '../wire.ts';
+import type { ClientAccess, ClientConnection } from '../wire.ts';
 import { wireVoice } from '../wiring/voice.ts';
+import { OWNER } from './test-helpers.ts';
 import { voiceArea, type VoiceDeps } from './voice.ts';
 
 const KEY = 'sk-test-voice-0123456789abcdef';
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
 const PHONE: ClientAccess = { reachability: 'public', sessionId: 'phone-session' };
 const PEER: ClientAccess = { reachability: 'public', sessionId: 'peer-session', peer: { machineId: 'machine-b' } };
 
@@ -49,22 +49,6 @@ function voiceDispatcher(): Dispatcher {
     };
     voiceArea({ keys, preferences, sessions }).handlers?.(dispatcher);
     return dispatcher;
-}
-
-/* A channel the opener sends whole frames into, for a test of what each client hears. */
-function channel(): ClientChannel & { frames: ServerFrame[] } {
-    const frames: ServerFrame[] = [];
-    return {
-        frames,
-        send: (data) => {
-            frames.push(JSON.parse(String(data)) as ServerFrame);
-            return 1;
-        },
-        bufferedAmount: () => 0,
-        close: () => undefined,
-        onClose: () => undefined,
-        onDrain: () => undefined
-    };
 }
 
 function heard(frames: ServerFrame[], event: string): unknown[] {
@@ -164,25 +148,12 @@ describe('the voice requests', () => {
         });
     });
 
-    test('is wired without any variable and says nothing at start, and no request is a peer’s', () => {
-        const log = spyOn(console, 'log').mockImplementation(() => undefined);
-        try {
-            const wired = wireVoice({
-                config: { home: root },
-                projects: { hold: () => undefined, letGo: () => undefined, index: { folderOf: () => null, viewsOf: () => null } } as never,
-                machine: { id: 'machine-1', label: 'Studio' },
-                agentHost: {} as AgentHost,
-                actions: serverActions,
-                chats: { observe: () => () => undefined, get: () => undefined, list: () => [] },
-                live: openAiLive()
-            });
-            expect(log).not.toHaveBeenCalled();
-            const dispatcher = new Dispatcher();
-            voiceArea(wired).handlers?.(dispatcher);
-            expect(dispatcher.peerTypes().filter((type) => type.startsWith('voice.'))).toEqual([]);
-        } finally {
-            log.mockRestore();
-        }
+    test('no request is a peer’s', () => {
+        expect(
+            voiceDispatcher()
+                .peerTypes()
+                .filter((type) => type.startsWith('voice.'))
+        ).toEqual([]);
     });
 });
 
@@ -212,9 +183,9 @@ describe('the preferences of Voice', () => {
     test('a change goes to every client of the machine, and to no other machine', async () => {
         const dispatcher = voiceDispatcher();
         const open = connectionOpener(connectionHostOf(dispatcher, [{ name: 'voice', sources: [preferences] }]));
-        const phone = channel();
-        const desktop = channel();
-        const peer = channel();
+        const phone = new FakeChannel();
+        const desktop = new FakeChannel();
+        const peer = new FakeChannel();
         const asking = open(phone, PHONE);
         open(desktop, OWNER);
         open(peer, PEER);

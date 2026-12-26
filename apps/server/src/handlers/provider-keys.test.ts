@@ -4,7 +4,7 @@ import type { AnthropicClaudeApiService } from '../providers/anthropic-claude-ap
 import { NanoGptService } from '../providers/nanogpt-service.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { providerKeysArea } from './provider-keys.ts';
-import { askOnce } from './test-helpers.ts';
+import { askOnce, OWNER } from './test-helpers.ts';
 
 const newHome = tempHomes('ruimte-provider-keys-');
 
@@ -16,8 +16,7 @@ test('a rejected NanoGPT key keeps the settings sent along with it out as well',
     providerKeysArea({ nanogpt, claudeApi: {} as AnthropicClaudeApiService }).handlers?.(dispatcher);
 
     const before = nanogpt.status().settings;
-    const client = { id: 'owner', access: { reachability: 'loopback', sessionId: null } } as const;
-    const configure = (payload: object) => askOnce(dispatcher, client, 'nanogpt.configure', payload);
+    const configure = (payload: object) => askOnce(dispatcher, { id: 'owner', access: OWNER }, 'nanogpt.configure', payload);
 
     expect(await configure({ apiKey: 'wrong', settings: { runs: 7 } })).toMatchObject({ ok: false });
     expect(nanogpt.status().settings).toEqual(before);

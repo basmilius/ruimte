@@ -14,10 +14,7 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { ClientAccess } from '../wire.ts';
 import { databaseArea } from './database.ts';
-import { askOnce } from './test-helpers.ts';
-
-const OWNER: ClientAccess = { reachability: 'loopback', sessionId: null };
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
+import { askOnce, GUEST, OWNER } from './test-helpers.ts';
 
 let root: string;
 let folder: string;

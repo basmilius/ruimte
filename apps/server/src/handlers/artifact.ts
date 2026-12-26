@@ -21,10 +21,7 @@ function registerRequests(dispatcher: Dispatcher, { artifacts, importer }: Artif
     dispatcher.register('artifact.get', ({ artifactId }) => artifacts.get(artifactId));
 
     dispatcher.register('artifact.watch', (_payload, client) => {
-        // A channel that went while this was on its way would leave a watch nobody hears.
-        if (client.closed !== true) {
-            artifacts.watch(client.id);
-        }
+        artifacts.watch(client.id);
         return {};
     });
 

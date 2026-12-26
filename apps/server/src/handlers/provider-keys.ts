@@ -13,22 +13,7 @@ export function providerKeysArea({ nanogpt, claudeApi }: ProviderKeysDeps): Area
         name: 'provider keys',
         handlers: (dispatcher) => {
             dispatcher.register('nanogpt.status', () => nanogpt.status());
-            dispatcher.register(
-                'nanogpt.configure',
-                async ({ apiKey, settings }) => {
-                    if (settings === undefined) {
-                        return await nanogpt.configure(apiKey);
-                    }
-
-                    // The key first, so a rejected one changes nothing.
-                    if (apiKey !== undefined) {
-                        await nanogpt.configure(apiKey);
-                    }
-
-                    return await nanogpt.setSettings(settings);
-                },
-                { owner: true }
-            );
+            dispatcher.register('nanogpt.configure', (payload) => nanogpt.apply(payload), { owner: true });
             dispatcher.register('anthropic.status', () => claudeApi.status());
             dispatcher.register('anthropic.configure', (payload) => claudeApi.apply(payload), { owner: true });
         }

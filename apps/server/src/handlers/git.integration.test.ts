@@ -9,7 +9,7 @@ import { Dispatcher } from '../dispatcher.ts';
 import { GitStatusWatcher } from '../git/status-watcher.ts';
 import { initRepo } from '../git/test-repo.ts';
 import { gitArea } from './git.ts';
-import { gitDepsWith } from './test-helpers.ts';
+import { askOnce, gitDepsWith } from './test-helpers.ts';
 
 let root: string;
 
@@ -21,13 +21,20 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-test('a client that closed while its git.watch was set up leaves no watcher behind', async () => {
+/* The git requests over a repository with one commit, watched through a fake. */
+async function gitDispatcher() {
     const repo = join(root, 'repo');
     await initRepo(repo, { 'a.txt': 'a\n' });
     const fake = new FakeWatch();
     const statuses = new GitStatusWatcher('darwin', fake);
     const dispatcher = new Dispatcher();
     gitArea(gitDepsWith({ statuses })).handlers?.(dispatcher);
+
+    return { repo, fake, statuses, dispatcher };
+}
+
+test('a client that closed while its git.watch was set up leaves no watcher behind', async () => {
+    const { repo, fake, statuses, dispatcher } = await gitDispatcher();
     const client = { id: 'phone', closed: false, send: (_frame: ServerFrame) => undefined };
 
     const handled = dispatcher.handle(client, JSON.stringify({ id: 'watch', type: 'git.watch', payload: { cwd: repo } }));
@@ -40,12 +47,7 @@ test('a client that closed while its git.watch was set up leaves no watcher behi
 });
 
 test('git.unwatch cancels a watch still checking its folder on an open connection', async () => {
-    const repo = join(root, 'repo');
-    await initRepo(repo, { 'a.txt': 'a\n' });
-    const fake = new FakeWatch();
-    const statuses = new GitStatusWatcher('darwin', fake);
-    const dispatcher = new Dispatcher();
-    gitArea(gitDepsWith({ statuses })).handlers?.(dispatcher);
+    const { repo, fake, dispatcher } = await gitDispatcher();
     const replies: ServerFrame[] = [];
     const client = { id: 'phone', send: (frame: ServerFrame) => replies.push(frame) };
     const watch = dispatcher.handle(client, JSON.stringify({ id: 'start', type: 'git.watch', payload: { cwd: repo } }));
@@ -58,12 +60,7 @@ test('git.unwatch cancels a watch still checking its folder on an open connectio
 });
 
 test('a git.watch that asks for the status answers it once the watch is up', async () => {
-    const repo = join(root, 'repo');
-    await initRepo(repo, { 'a.txt': 'a\n' });
-    const fake = new FakeWatch();
-    const statuses = new GitStatusWatcher('darwin', fake);
-    const dispatcher = new Dispatcher();
-    gitArea(gitDepsWith({ statuses })).handlers?.(dispatcher);
+    const { repo, statuses, dispatcher } = await gitDispatcher();
     const replies: ServerFrame[] = [];
     const client = { id: 'phone', closed: false, send: (frame: ServerFrame) => replies.push(frame) };
 
@@ -82,14 +79,7 @@ test("git.identity answers for a repository and never for the machine's own stat
     const home = join(root, 'home');
     const dispatcher = new Dispatcher();
     gitArea(gitDepsWith({ machineHome: new MachineHome(home) })).handlers?.(dispatcher);
-    const ask = async (paths: string[]): Promise<ServerFrame> => {
-        const frames: ServerFrame[] = [];
-        await dispatcher.handle(
-            { id: 'phone', send: (frame) => frames.push(frame) },
-            JSON.stringify({ id: 'identity', type: 'git.identity', payload: { paths } })
-        );
-        return frames[0]!;
-    };
+    const ask = (paths: string[]): Promise<ServerFrame> => askOnce(dispatcher, { id: 'phone' }, 'git.identity', { paths });
 
     expect(await ask([repo])).toMatchObject({ ok: true, result: { identities: [{ path: repo, branch: 'main' }] } });
     expect(await ask([repo, join(home, 'auth')])).toMatchObject({ ok: false, error: { code: 'machine-state' } });
@@ -101,11 +91,7 @@ test('git.diff forwards omitNewText and omits newText only when asked', async ()
     await writeFile(join(repo, 'a.txt'), 'one\nTWO\nthree\n');
     const dispatcher = new Dispatcher();
     gitArea(gitDepsWith({})).handlers?.(dispatcher);
-    const ask = async (payload: Record<string, unknown>): Promise<ServerFrame> => {
-        const frames: ServerFrame[] = [];
-        await dispatcher.handle({ id: 'diff', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'diff', type: 'git.diff', payload }));
-        return frames[0]!;
-    };
+    const ask = (payload: Record<string, unknown>): Promise<ServerFrame> => askOnce(dispatcher, { id: 'diff' }, 'git.diff', payload);
 
     const full = await ask({ cwd: repo, path: 'a.txt', scope: 'worktree' });
     const compact = await ask({ cwd: repo, path: 'a.txt', scope: 'worktree', omitNewText: true });

@@ -1,59 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { decodeLiveFrame, type EventMap, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
+import { decodeLiveFrame, type EventMap, type LiveFrame } from '@ruimte/contracts';
 import type { Area } from './area.ts';
 import { HIGH_WATER_MARK } from './backpressure.ts';
 import type { LiveSink } from './client-sinks.ts';
 import { ConnectedClients } from './clients/connected-clients.ts';
+import { FakeChannel } from './connection-test-helpers.ts';
 import { connectionOpener, socketCloseLine } from './connection.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { clientArea } from './handlers/client.ts';
-import { sendEvent, type SessionEvent, type SessionSink, type ClientChannel } from './wire.ts';
-
-class FakeChannel implements ClientChannel {
-    readonly frames: ServerFrame[] = [];
-    readonly binary: Uint8Array[] = [];
-    buffered = 0;
-    closedWith: { code: number; reason: string } | null = null;
-    private readonly closeListeners: Array<() => void> = [];
-    private readonly drainListeners: Array<() => void> = [];
-
-    send(data: string | Uint8Array): number {
-        if (typeof data !== 'string') {
-            this.binary.push(data);
-            return data.byteLength;
-        }
-        this.frames.push(JSON.parse(data) as ServerFrame);
-        return data.length;
-    }
-
-    bufferedAmount(): number {
-        return this.buffered;
-    }
-
-    close(code: number, reason: string): void {
-        this.closedWith = { code, reason };
-    }
-
-    onClose(listener: () => void): void {
-        this.closeListeners.push(listener);
-    }
-
-    onDrain(listener: () => void): void {
-        this.drainListeners.push(listener);
-    }
-
-    fireClose(): void {
-        for (const listener of this.closeListeners) {
-            listener();
-        }
-    }
-
-    fireDrain(): void {
-        for (const listener of this.drainListeners) {
-            listener();
-        }
-    }
-}
+import { sendEvent, type SessionEvent, type SessionSink } from './wire.ts';
 
 // A manager or store as the opener sees it: who subscribed, in which order, and who was detached.
 class FakeSource {
