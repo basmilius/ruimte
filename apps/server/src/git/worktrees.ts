@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
+import { isWithin } from '@adecore/utils/path';
 import type { GitRepo, GitReposResult, Worktree, WorktreeWork } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
@@ -157,6 +158,8 @@ export async function stopOrRefuse(
 interface ForeignWork {
     /* The local branches whose work another machine sent. */
     branches(): readonly string[];
+    /* The folders made from such work, whatever branch they are on now. */
+    folders(): readonly string[];
     /* Writes down a folder, and the branch it is on, as one this machine never vouched for. */
     untrust(path: string, branch: string): Promise<void>;
 }
@@ -430,7 +433,13 @@ export class Worktrees {
         const fork = branchExists && head ? (await git(['merge-base', `refs/heads/${branch}`, head], repo))?.trim() : head;
         const hooks = options.hooksOff === true ? ['-c', 'core.hooksPath=/dev/null'] : [];
         // Before the folder exists: a branch cut from work another machine sent holds those files.
-        if (await this.startsFromForeignWork(main, branchExists ? branch : null, branchExists ? null : (head ?? null))) {
+        const cutFromCheckout = based === null && !branchExists;
+
+        if (
+            cutFromCheckout
+                ? await this.checkoutIsForeign(repo, main, fromBranch, head)
+                : await this.startsFromForeignWork(main, branchExists ? branch : null, based?.commit ?? null)
+        ) {
             await this.foreign!.untrust(path, branch);
         }
         await options.beforeAdd?.(path, branch);
@@ -499,6 +508,26 @@ export class Worktrees {
                 ? said || 'git worktree failed'
                 : `A hook of the repository failed, so the new worktree was not kept. Git said: ${said || 'nothing'}${left}`
         );
+    }
+
+    /*
+     * Whether a branch cut from this checkout as it stands holds another machine's work. Its commit alone does not say:
+     * once a person fast-forwarded their own branch onto such work, that branch and the foreign one share a tip.
+     */
+    private async checkoutIsForeign(checkout: string, main: string, branch: string | undefined, head: string | undefined): Promise<boolean> {
+        if (this.foreign === undefined) {
+            return false;
+        }
+
+        const top = await toplevel(checkout);
+
+        if (this.foreign.folders().some((folder) => isWithin(folder, top))) {
+            return true;
+        }
+
+        return branch === undefined || branch === 'HEAD'
+            ? await this.startsFromForeignWork(main, null, head ?? null)
+            : this.foreign.branches().includes(branch);
     }
 
     /*

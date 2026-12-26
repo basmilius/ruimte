@@ -80,6 +80,7 @@ export function wireGit(
         checkoutRoot: () => identity.worktreeRoot,
         foreign: {
             branches: () => peers.peerBranches(),
+            folders: () => peers.worktreeFolders(),
             untrust: (path, branch) => peers.untrustFolder(path, branch)
         }
     });
