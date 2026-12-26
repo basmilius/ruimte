@@ -1,8 +1,8 @@
 import { mapsSecretBytes, verifyMapsTicket } from '@ruimte/pulsar';
 import type { Deps } from './deps.ts';
-import type { Env } from './env.ts';
+import type { ConfiguredEnv, Env } from './env.ts';
 import { pathFor, readGrant } from './grant.ts';
-import { allowedOrigin, corsHeaders, failure, json } from './http.ts';
+import { allowedOrigin, corsHeaders, failure, json, withHeaders } from './http.ts';
 import { fetchMapResource } from './map.ts';
 
 const STYLE_PATH = 'maps/orbis/assets/styles/0.6.*/style';
@@ -10,19 +10,23 @@ const STYLE_PATH = 'maps/orbis/assets/styles/0.6.*/style';
 // Monochrome, so the markers of a block carry the color.
 const STYLE_OF = { light: 'basic_street-light', dark: 'basic_street-dark' } as const;
 
+function isConfigured(env: Env): env is ConfiguredEnv {
+    return !!env.TOMTOM_API_KEY && !!env.MAP_TICKET_SECRET && mapsSecretBytes(env.MAP_TICKET_SECRET) !== null;
+}
+
 /* The ticket of a request: its `authorization` bearer, checked with the secret alone. */
-async function subjectOf(request: Request, env: Env, deps: Deps): Promise<string | null> {
+async function subjectOf(request: Request, env: ConfiguredEnv, deps: Deps): Promise<string | null> {
     const match = /^Bearer ([^\s]+)$/.exec(request.headers.get('authorization') ?? '');
-    if (!match?.[1] || !env.MAP_TICKET_SECRET) {
+    if (!match?.[1]) {
         return null;
     }
     return (await verifyMapsTicket(env.MAP_TICKET_SECRET, match[1], deps.now()))?.subject ?? null;
 }
 
 /* A resource the style named: `<grant>/<tail>`, taken from the path as it was sent and never decoded. */
-async function granted(rest: string, env: Env, deps: Deps): Promise<Response> {
+async function granted(rest: string, env: ConfiguredEnv, deps: Deps): Promise<Response> {
     const slash = rest.indexOf('/');
-    const grant = slash === -1 ? null : await readGrant(env.MAP_TICKET_SECRET!, rest.slice(0, slash));
+    const grant = slash === -1 ? null : await readGrant(env.MAP_TICKET_SECRET, rest.slice(0, slash));
     const path = grant === null ? null : pathFor(grant, rest.slice(slash + 1));
     return grant === null || path === null ? failure('not-found', 'No such map resource') : fetchMapResource(deps, env, { path, query: grant.query });
 }
@@ -32,7 +36,7 @@ async function api(request: Request, env: Env, deps: Deps): Promise<Response> {
     if (url.pathname === '/health' && request.method === 'GET') {
         return json({ ok: true });
     }
-    if (!env.TOMTOM_API_KEY || !env.MAP_TICKET_SECRET || mapsSecretBytes(env.MAP_TICKET_SECRET) === null) {
+    if (!isConfigured(env)) {
         return failure('maps-unconfigured', 'The maps service is not configured yet');
     }
     const subject = await subjectOf(request, env, deps);
@@ -68,7 +72,6 @@ async function api(request: Request, env: Env, deps: Deps): Promise<Response> {
 
 /* Every answer, a failure included, says which page may read it; a preflight needs no ticket. */
 export async function handle(request: Request, env: Env, deps: Deps): Promise<Response> {
-    const cors = corsHeaders(allowedOrigin(request, env));
     const response =
         request.method === 'OPTIONS'
             ? new Response(null, { status: 204 })
@@ -78,9 +81,5 @@ export async function handle(request: Request, env: Env, deps: Deps): Promise<Re
                   return failure('internal', 'Something went wrong in the maps service');
               });
 
-    const headers = new Headers(response.headers);
-    for (const [name, value] of Object.entries(cors)) {
-        headers.set(name, value);
-    }
-    return new Response(response.body, { status: response.status, headers });
+    return withHeaders(response, corsHeaders(allowedOrigin(request, env)));
 }

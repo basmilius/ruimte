@@ -9,7 +9,7 @@ export const TOMTOM_ORIGIN = 'https://api.tomtom.com';
 const JSON_TYPE = /^application\/(json|[a-z.+-]*\+json)(;|$)/i;
 const BINARY_TYPE = /^(application\/(x-protobuf|vnd\.mapbox-vector-tile|octet-stream)|image\/(pbf|png|jpeg|webp|gif))(;|$)/i;
 
-export type BodyKind = 'json' | 'binary' | 'refused';
+type BodyKind = 'json' | 'binary' | 'refused';
 
 export function bodyKind(contentType: string | null): BodyKind {
     if (contentType === null) {

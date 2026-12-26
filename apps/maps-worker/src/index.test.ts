@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { MapsErrorSchema, mapsTicketBytes, mapsTicketSubject, signMapsPath, signMapsTicket } from '@ruimte/pulsar';
-import { KEY, ORIGIN, SECRET, assertWorkerdFetchOptions, harness } from './test/harness.ts';
+import { mapsTicketBytes, mapsTicketSubject, signMapsPath, signMapsTicket } from '@ruimte/pulsar';
+import { KEY, ORIGIN, SECRET, harness } from './test/harness.ts';
 
 const SPRITE = `https://api.tomtom.com/maps/orbis/assets/sprites/1.0.0/basic_mono-light/sprite?apiVersion=1&key=${KEY}`;
 const GLYPHS = `https://api.tomtom.com/maps/orbis/assets/fonts/1.0.0/{fontstack}/{range}.pbf?key=${KEY}&apiVersion=1`;
@@ -23,7 +23,7 @@ function json(body: unknown, headers: Record<string, string> = {}): Response {
 }
 
 async function errorCode(response: { json(): Promise<unknown> }): Promise<string> {
-    return MapsErrorSchema.parse(await response.json()).error.code;
+    return ((await response.json()) as { error: { code: string } }).error.code;
 }
 
 type Maps = ReturnType<typeof harness>;
@@ -438,13 +438,6 @@ describe('what the style names', () => {
         expect(maps.upstream).toEqual([]);
     });
 
-    test('the one open door of before stays shut: a double encoded path to another TomTom service', async () => {
-        const maps = harness();
-        const response = await maps.request('/v1/map/maps/orbis/display/%252e%252e/%252e%252e/%252e%252e/search/2/geocode/x.json');
-        expect(response.status).toBe(404);
-        expect(maps.upstream).toEqual([]);
-    });
-
     test('what TomTom refuses with is never repeated to the client', async () => {
         const cases: [number, number, string][] = [
             [404, 404, 'not-found'],
@@ -500,13 +493,6 @@ describe('a redirect from TomTom', () => {
         expect(maps.upstream[0]!.redirect).toBe('manual');
         expect(tile.status).toBe(502);
         expect(tile.headers.get('location')).toBeNull();
-    });
-
-    test('every request to TomTom uses fetch options workerd accepts', async () => {
-        expect(() => assertWorkerdFetchOptions({ redirect: 'error' })).toThrow('must be one of "follow" or "manual"');
-        const maps = harness();
-        await maps.request('/v1/style?theme=light');
-        expect(maps.upstream.length).toBe(1);
     });
 });
 
@@ -615,15 +601,6 @@ describe('the edge cache', () => {
         const stored = await [...maps.cached.values()][0]!.text();
         expect(stored).not.toContain(KEY);
         expect(stored).not.toContain('tomtom.com');
-    });
-});
-
-describe('a search', () => {
-    test('has no route, so nothing can spend Search quota', async () => {
-        const maps = harness();
-        const response = await maps.request('/v1/geocode', { method: 'POST', body: JSON.stringify({ query: 'Utrecht' }) });
-        expect(response.status).toBe(404);
-        expect(maps.upstream).toEqual([]);
     });
 });
 

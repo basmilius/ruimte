@@ -1,5 +1,5 @@
 /* The platform's rate limiting binding: one count per key, per location. */
-export interface RateLimitBinding {
+interface RateLimitBinding {
     limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
@@ -17,3 +17,6 @@ export interface Env {
     OBSERVATORY_DSN?: string;
     OBSERVATORY_RELEASE?: string;
 }
+
+/* What every route but `/health` runs with. */
+export type ConfiguredEnv = Env & Required<Pick<Env, 'TOMTOM_API_KEY' | 'MAP_TICKET_SECRET'>>;
