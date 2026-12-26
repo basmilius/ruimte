@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { git, GitError, gitOrThrow, READ_ONLY_GIT, runGit } from './run.ts';
@@ -92,6 +92,22 @@ function submodulePathsIn(staged: string): Set<string> {
     return new Set(staged.split('\0').flatMap((line) => (line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : [])));
 }
 
+/* Whether a submodule path holds a checkout. Never through a symlink, which may lead to files outside the worktree that must not go with it. */
+async function holdsCheckout(checkout: string, path: string): Promise<boolean> {
+    let current = checkout;
+
+    for (const part of path.split('/')) {
+        current = join(current, part);
+        const entry = await lstat(current).catch(() => null);
+
+        if (entry === null || !entry.isDirectory()) {
+            return false;
+        }
+    }
+
+    return await fileExists(join(current, '.git'));
+}
+
 /*
  * The paths of the initialized submodules of a checkout, however deep they nest, relative to it. Not `submodule status`,
  * which stops at the first submodule commit in the index that `.gitmodules` does not name.
@@ -105,7 +121,7 @@ export async function initializedSubmodules(checkout: string): Promise<string[]>
     const found: string[] = [];
 
     for (const path of submodulePathsIn((await git(['ls-files', '--stage', '-z'], checkout)) ?? '')) {
-        if (names.has(path) && (await fileExists(join(checkout, path, '.git')))) {
+        if (names.has(path) && (await holdsCheckout(checkout, path))) {
             found.push(path, ...(await initializedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
         }
     }
@@ -121,7 +137,7 @@ async function populatedSubmodules(checkout: string): Promise<string[]> {
     const found: string[] = [];
 
     for (const path of submodulePathsIn(await gitOrThrow(['ls-files', '--stage', '-z'], checkout))) {
-        if (await fileExists(join(checkout, path, '.git'))) {
+        if (await holdsCheckout(checkout, path)) {
             found.push(path, ...(await populatedSubmodules(join(checkout, path))).map((inner) => `${path}/${inner}`));
         }
     }

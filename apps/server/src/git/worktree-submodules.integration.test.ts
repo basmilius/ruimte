@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
@@ -153,6 +153,19 @@ describe('beside a submodule commit that .gitmodules does not name', () => {
         await gitIn(extra, ['checkout', '--quiet', '-']);
 
         expect(await submodules.countOwnSubmoduleCommits(worktree.path, [stray])).toBe(1);
+    });
+
+    test('a forced removal leaves a checkout alone that a symlink on the way to a submodule leads to', async () => {
+        const { worktree } = await worktrees.add(stray, 'linked', { madeBy: 'verb' });
+        const outside = join(root, 'outside');
+        await initRepo(join(outside, 'lib'), { 'keep.txt': 'keep\n' });
+        await gitIn(worktree.path, ['update-index', '--add', '--cacheinfo', `160000,${'d'.repeat(40)},vendor/lib`]);
+        await symlink(outside, join(worktree.path, 'vendor'), 'dir');
+
+        await worktrees.remove(stray, worktree.path, { force: true });
+
+        expect(await fileExists(worktree.path)).toBe(false);
+        expect(await readFile(join(outside, 'lib', 'keep.txt'), 'utf8')).toBe('keep\n');
     });
 
     test('a merge that commits first brings the work in the submodule along', async () => {
