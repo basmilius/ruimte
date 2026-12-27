@@ -32,13 +32,13 @@ jobs:
           token: ''
           filters: |
             rust:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios-device-bridge/**'
             computer_use:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/computer-use/**'
             speech_bridge:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/speech-bridge/**'
             ios:
               - '.github/workflows/native.yml'
@@ -50,26 +50,26 @@ jobs:
           # Each filter is named after its package, so `changes` is the list `swift` runs over.
           filters: |
             RuimtePulsar:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimtePulsar/**'
             RuimteShared:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimtePulsar/**'
               - 'apps/ios/Packages/RuimteShared/**'
             RuimteTransport:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimtePulsar/**'
               - 'apps/ios/Packages/RuimteTransport/**'
             RuimteVoice:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimtePulsar/**'
               - 'apps/ios/Packages/RuimteVoice/**'
             RuimteIntelligentUI:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimtePulsar/**'
               - 'apps/ios/Packages/RuimteIntelligentUI/**'
             RuimteWatchLink:
-              - '.github/**'
+              - '.github/workflows/native.yml'
               - 'apps/ios/Packages/RuimteWatchLink/**'
 
   rust:
