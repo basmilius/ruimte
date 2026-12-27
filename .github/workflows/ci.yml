@@ -32,7 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - uses: ./.github/actions/cache-react-compiler
       # verify owns the client's typecheck; public builds still run tsc -b before bundling.
       - run: bun run --cwd apps/client build:bundle
       - run: bun run --cwd apps/desktop build
@@ -70,7 +69,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/install
-      - uses: ./.github/actions/cache-react-compiler
       - run: bun run test:dom
 
   integration:

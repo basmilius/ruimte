@@ -111,8 +111,8 @@ async function answers(agent: IceAgent, { protocol, localCandidate, remoteAddr }
 }
 
 /*
- * Moves an open connection off a relay once a direct route works. werift sends over the first route that answers and
- * stays on it, also when the client asks for a better one, so a relay that is a moment faster would carry everything.
+ * Moves an open connection off a relay once a direct route works. A relay can answer first.
+ * Keep trying direct routes even when the ICE agent has stopped checking them.
  *
  * The relay stays at hand until the direct route has held for `HOLD_MS`. Then this end gives its place there back, also
  * for a connection that was direct from the start. Answers how to stop, for when the connection ends.
@@ -197,7 +197,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }, waitMs);
     };
 
-    const attempt = (triedMs: number): void => {
+    const attempt = (triedMs: number, previousRelay: Route | null = null): void => {
         const current = agent.nominated;
 
         if (current === undefined) {
@@ -205,7 +205,12 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         if (!isRelayed(agent, current)) {
-            hold(null);
+            // Werift can switch routes between checks. Keep the old relay available for the same fallback.
+            if (previousRelay !== null) {
+                told({ kind: 'moved', afterMs: triedMs });
+            }
+
+            hold(previousRelay);
 
             return;
         }
@@ -229,7 +234,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         direct.filter((route) => route.state !== SUCCEEDED).forEach(check);
-        next(() => attempt(triedMs + TRY_EVERY_MS), TRY_EVERY_MS);
+        next(() => attempt(triedMs + TRY_EVERY_MS, current), TRY_EVERY_MS);
     };
 
     attempt(0);

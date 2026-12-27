@@ -28,7 +28,7 @@ import {
     type SessionResult
 } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
-import { Miniflare, type WorkerOptions } from 'miniflare';
+import { convertV4MiniflareOptions, Miniflare, type V4WorkerOptions } from 'miniflare';
 import { BENCHMARK_LABS } from './benchmark-labs.ts';
 import { MAX_PAGES } from './benchmarks.ts';
 import { seedStatementsOf } from './catalog-seed.ts';
@@ -104,12 +104,20 @@ interface Database {
     batch(statements: Statement[]): Promise<void>;
 }
 
+// Bun's fetch ignores the Undici dispatcher that maps pulsar.test to the local workerd listener.
+async function localFetch(on: Miniflare, path: string, init: RequestInit): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set('MF-Original-URL', `${PUBLIC_ORIGIN}${path}`);
+
+    return fetch(new URL(path, await on.ready), { ...init, headers, redirect: 'manual' });
+}
+
 function database(on: Miniflare): Database {
     const send = async (mode: string, statements: Statement[]): Promise<unknown> => {
-        const response = (await on.dispatchFetch(`${PUBLIC_ORIGIN}${SQL_PATH}`, {
+        const response = await localFetch(on, SQL_PATH, {
             method: 'POST',
             body: JSON.stringify({ mode, statements: statements.map(([query, ...params]) => ({ query, params })) })
-        })) as unknown as Response;
+        });
         if (!response.ok) {
             throw new Error(`The query failed: ${await response.text()}`);
         }
@@ -131,11 +139,11 @@ function database(on: Miniflare): Database {
 const DEPLOYED = Bun.JSONC.parse(readFileSync(join(APP_ROOT, 'wrangler.jsonc'), 'utf8')) as {
     compatibility_date: string;
     compatibility_flags: string[];
-    ratelimits: { name: string; namespace_id: string; simple: { limit: number; period: number } }[];
+    ratelimits: { name: string; namespace_id: string; simple: { limit: number; period: 10 | 60 } }[];
 };
 const DEPLOYED_RATE_LIMITS = Object.fromEntries(DEPLOYED.ratelimits.map(({ name, ...limiter }) => [name, limiter]));
 
-function miniflare(databaseId: string, options: Partial<Pick<WorkerOptions, 'bindings' | 'outboundService'>>): Miniflare {
+function miniflare(databaseId: string, options: Partial<Pick<V4WorkerOptions, 'bindings' | 'outboundService'>>): Miniflare {
     const shared = {
         modules: true,
         compatibilityDate: DEPLOYED.compatibility_date,
@@ -143,13 +151,15 @@ function miniflare(databaseId: string, options: Partial<Pick<WorkerOptions, 'bin
         d1Databases: { DB: databaseId }
     };
 
-    return new Miniflare({
-        // The Worker under test comes first, so every request outside the SQL path reaches it.
-        workers: [
-            { name: 'pulsar', script, ...shared, ...options, ratelimits: DEPLOYED_RATE_LIMITS },
-            { name: 'sql', script: SQL_WORKER, routes: [`*${SQL_PATH}`], ...shared }
-        ]
-    });
+    return new Miniflare(
+        convertV4MiniflareOptions({
+            // The Worker under test comes first, so every request outside the SQL path reaches it.
+            workers: [
+                { name: 'pulsar', script, ...shared, ...options, ratelimits: DEPLOYED_RATE_LIMITS },
+                { name: 'sql', script: SQL_WORKER, routes: [`*${SQL_PATH}`], ...shared }
+            ]
+        })
+    );
 }
 
 // Every migration by default; `files` picks some, so a test can seed the database the way an older Worker left it.
@@ -353,8 +363,7 @@ async function dispatch(path: string, init: DispatchInit = {}): Promise<Response
         headers['content-type'] = 'application/json';
         body = JSON.stringify(init.body);
     }
-    const response = await (init.on ?? mf).dispatchFetch(`${PUBLIC_ORIGIN}${path}`, { method: init.method ?? 'GET', headers, body, redirect: 'manual' });
-    return response as unknown as Response;
+    return localFetch(init.on ?? mf, path, { method: init.method ?? 'GET', headers, body });
 }
 
 function bearer(session: SessionResult): Record<string, string> {

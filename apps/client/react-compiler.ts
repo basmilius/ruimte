@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import type { PluginOptions } from 'babel-plugin-react-compiler';
+import type { ReactCompilerOptions } from 'oxc-transform-react';
 import { escapeRegExp } from './src/find/escape-regexp.ts';
 
 /*
@@ -12,11 +12,11 @@ export const REACT_COMPILER_OPTIONS = {
     target: '19',
     // A function the compiler cannot prove safe stays as written instead of failing the build.
     panicThreshold: 'none',
-    // The compiler's own default leaves out everything under `node_modules`, where the packages sit when they come from npm.
-    sources: (filename: string) => compiledByReactCompiler(filename)
-} satisfies Partial<PluginOptions>;
+    // Vite and the Bun preload already select the files. Override Oxc's exclusion of installed packages.
+    sources: ['']
+} satisfies ReactCompilerOptions;
 
-/* The modules Vite hands the compiler (`reactCompilerPreset`): one that names no component or hook has nothing for it. */
+/* Match the native compiler filter in @vitejs/plugin-react. */
 export const MAY_HOLD_REACT = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
 
 /* What the compiled code imports in place of `react/compiler-runtime`. */

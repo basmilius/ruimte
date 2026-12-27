@@ -10,16 +10,16 @@ options:
 packages:
   LucideSwift:
     url: https://github.com/ajaxjiang96/lucide-swift.git
-    exactVersion: 0.9.5
+    exactVersion: 0.9.52
   Highlightr:
     url: https://github.com/raspu/Highlightr.git
     exactVersion: 2.3.0
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm.git
-    exactVersion: 1.15.0
+    exactVersion: 1.99.6
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa.git
-    exactVersion: 9.30.2
+    exactVersion: 9.38.0
   RuimtePulsar:
     path: Packages/RuimtePulsar
   RuimteShared:

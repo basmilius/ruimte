@@ -1,8 +1,8 @@
 diff --git a/lib/index.mjs b/lib/index.mjs
-index 548b317..6fc8630 100644
+index 871a105..d131237 100644
 --- a/lib/index.mjs
 +++ b/lib/index.mjs
-@@ -16488,7 +16488,8 @@ var SCTP = class _SCTP {
+@@ -34827,7 +34827,8 @@ var SCTP = class _SCTP {
      this.mtu = options.mtu ?? DEFAULT_SCTP_MTU;
      validateSctpMtu(this.mtu);
      this.maxPayloadSize = maxPayloadSizeForMtu(this.mtu);
@@ -12,7 +12,7 @@ index 548b317..6fc8630 100644
      this.localPort = this.port;
      this.transport.onData = (buf) => {
        this.handleData(buf);
-@@ -17055,13 +17056,15 @@ var SCTP = class _SCTP {
+@@ -35451,13 +35452,15 @@ var SCTP = class _SCTP {
            this.partialBytesAcked += doneBytes;
            if (this.partialBytesAcked >= this.cwnd) {
              this.partialBytesAcked -= this.cwnd;
@@ -30,7 +30,7 @@ index 548b317..6fc8630 100644
            4 * this.maxPayloadSize
          );
          this.cwnd = this.ssthresh;
-@@ -17268,7 +17271,8 @@ var SCTP = class _SCTP {
+@@ -35671,7 +35674,8 @@ var SCTP = class _SCTP {
          this.timer3Start();
        }
      }
@@ -41,10 +41,10 @@ index 548b317..6fc8630 100644
      let abandoned = false;
      let retransmitEarliest = true;
 diff --git a/lib/sctp/src/sctp.js b/lib/sctp/src/sctp.js
-index 5728502..5c09e63 100644
+index 5dba55b..d40ca99 100644
 --- a/lib/sctp/src/sctp.js
 +++ b/lib/sctp/src/sctp.js
-@@ -794,7 +794,8 @@ class SCTP {
+@@ -932,7 +932,8 @@ class SCTP {
          this.mtu = options.mtu ?? exports.DEFAULT_SCTP_MTU;
          validateSctpMtu(this.mtu);
          this.maxPayloadSize = maxPayloadSizeForMtu(this.mtu);
@@ -54,7 +54,7 @@ index 5728502..5c09e63 100644
          this.localPort = this.port;
          this.transport.onData = (buf) => {
              this.handleData(buf);
-@@ -1443,12 +1444,14 @@ class SCTP {
+@@ -1653,12 +1654,14 @@ class SCTP {
                      this.partialBytesAcked += doneBytes;
                      if (this.partialBytesAcked >= this.cwnd) {
                          this.partialBytesAcked -= this.cwnd;
@@ -71,7 +71,7 @@ index 5728502..5c09e63 100644
                  this.cwnd = this.ssthresh;
                  this.partialBytesAcked = 0;
                  this.fastRecoveryExit = this.sentQueue.last().tsn;
-@@ -1625,9 +1628,10 @@ class SCTP {
+@@ -1843,9 +1846,10 @@ class SCTP {
                  this.timer3Start();
              }
          }

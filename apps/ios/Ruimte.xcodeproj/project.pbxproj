@@ -4054,7 +4054,7 @@
 			repositoryURL = "https://github.com/ajaxjiang96/lucide-swift.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.9.5;
+				version = 0.9.52;
 			};
 		};
 		AEF0A7420442EE44D62A6523 /* XCRemoteSwiftPackageReference "Highlightr" */ = {
@@ -4070,7 +4070,7 @@
 			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.15.0;
+				version = 1.99.6;
 			};
 		};
 		E8EEA50CF7B9665C3CED9E32 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
@@ -4078,7 +4078,7 @@
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
 			requirement = {
 				kind = exactVersion;
-				version = 9.30.2;
+				version = 9.38.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

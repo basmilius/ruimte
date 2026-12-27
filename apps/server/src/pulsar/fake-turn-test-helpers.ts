@@ -32,6 +32,11 @@ export class FakeTurn {
             return null;
         }
 
+        // ICE connectivity checks can reach this loopback address too. Only TURN uses the allocation nonce.
+        if (request.messageMethod !== methods.ALLOCATE && request.messageMethod !== methods.REFRESH) {
+            return null;
+        }
+
         if (request.messageMethod === methods.REFRESH) {
             this.refreshes += 1;
         }

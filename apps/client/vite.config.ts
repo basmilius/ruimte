@@ -2,15 +2,13 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, normalize, sep } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
-import babel from '@rolldown/plugin-babel';
 import { CLIENT_DEV_PORT, DEV_PORT, EXTENSION_FILES_DEV_PORT } from '@ruimte/service/runtime';
 import tailwindcss from '@tailwindcss/vite';
-import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, type Plugin, type PluginOption } from 'vite';
+import react from '@vitejs/plugin-react';
+import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import { adecoreSources } from './adecore-sources.ts';
 import { builtInExtensions } from './built-ins.ts';
 import { scriptFilesGuard } from './inline-scripts.ts';
-import { compiledThroughCache } from './react-compiler-vite.ts';
 import { COMPILER_RUNTIME, REACT_COMPILED, REACT_COMPILED_PACKAGES, REACT_COMPILER_LEFT_OUT, REACT_COMPILER_OPTIONS } from './react-compiler.ts';
 import { shikiModules, shikiOnce } from './shiki-once.ts';
 import { startChunkGuard } from './start-chunk.ts';
@@ -151,20 +149,8 @@ function pdfjsAssets(): Plugin {
     };
 }
 
-/*
- * The React Compiler (`react-compiler.ts` says over what). The Babel plugin, since the native compiler
- * of the Vite React plugin is still experimental; Babel 7, since 8 bails on every destructuring default.
- */
-function reactCompiler(): PluginOption[] {
-    const compiler = compiledThroughCache(
-        babel({
-            presets: [reactCompilerPreset(REACT_COMPILER_OPTIONS)],
-            include: REACT_COMPILED,
-            // In place of the default, which leaves out everything under `node_modules`, where the packages sit when they come from npm.
-            exclude: [...REACT_COMPILER_LEFT_OUT, /^\0rolldown\/runtime\.js$/]
-        })
-    );
-    const runtime: Plugin = {
+function compilerRuntime(): Plugin {
+    return {
         name: 'ruimte-compiler-runtime',
         enforce: 'pre',
         resolveId: {
@@ -172,7 +158,6 @@ function reactCompiler(): PluginOption[] {
             handler: (_source, importer) => (importer === COMPILER_RUNTIME ? null : COMPILER_RUNTIME)
         }
     };
-    return [compiler, runtime];
 }
 
 const shiki = shikiModules();
@@ -188,8 +173,12 @@ export default defineConfig(({ command, mode }) => ({
     plugins: [
         adecoreSources(),
         builtInExtensions(),
-        react(),
-        ...reactCompiler(),
+        react({
+            include: REACT_COMPILED,
+            exclude: REACT_COMPILER_LEFT_OUT,
+            compiler: REACT_COMPILER_OPTIONS
+        }),
+        compilerRuntime(),
         tailwindcss(),
         ...(mode === 'bench' ? [] : [bytesWorker(), pdfjsAssets(), visualHostPage()]),
         shikiOnce(shiki, true),

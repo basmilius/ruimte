@@ -1,50 +1,27 @@
 import type { BunPlugin } from 'bun';
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { transform } from 'oxc-transform-react';
 import { builtInModule } from '../built-ins';
-import { COMPILER_RUNTIME, compiledByReactCompiler, MAY_HOLD_REACT, REACT_COMPILED, REACT_COMPILED_PACKAGES } from '../react-compiler';
-import type { Compiled } from '../react-compiler-babel';
-import { CompilerCache } from '../react-compiler-cache';
-import { CompilerPool } from '../react-compiler-pool';
+import { COMPILER_RUNTIME, compiledByReactCompiler, MAY_HOLD_REACT, REACT_COMPILED, REACT_COMPILED_PACKAGES, REACT_COMPILER_OPTIONS } from '../react-compiler';
 import { withViteGlobs } from './vite-glob-transform';
-
-/*
- * The React Compiler over the client and ADE CORE's React sources the way Vite hands it them
- * (`react-compiler.ts`), with the runtime behind the client's own, for the DOM run's preload. What it made is kept on disk with Vite's (`react-compiler-cache.ts`).
- */
-
-const cache = new CompilerCache();
 
 const compiled = new Map<string, Promise<string>>();
 
-/* On a thread of `pool` when one is given and still in use, and on this one otherwise. */
-async function compile(path: string, pool?: CompilerPool): Promise<string> {
+async function compile(path: string): Promise<string> {
     const code = await Bun.file(path).text();
+
     if (!compiledByReactCompiler(path) || !MAY_HOLD_REACT.test(code)) {
         return code;
     }
-    const cached = await cache.read(path, code);
-    if (cached !== null) {
-        return cached.code ?? code;
+
+    const result = await transform(path, code, { reactCompiler: REACT_COMPILER_OPTIONS });
+
+    if (result.fatal) {
+        throw new Error(`${path}: ${result.errors.map((error) => error.message).join('\n')}`);
     }
 
-    const pooled = (await pool?.compile(code, path)) ?? null;
-
-    if (pooled !== null) {
-        return kept(path, code, pooled);
-    }
-
-    // Loaded only once a test reaches a module the cache lacks, so a warm run skips Babel.
-    const { compileWithBabel } = await import('../react-compiler-babel');
-
-    return kept(path, code, await compileWithBabel(code, path));
-}
-
-async function kept(path: string, code: string, result: Compiled): Promise<string> {
-    if (result.code !== null) {
-        await cache.write(path, code, result);
-    }
-    return result.code ?? code;
+    return result.code;
 }
 
 function compiledOnce(path: string): Promise<string> {
@@ -58,30 +35,24 @@ function compiledOnce(path: string): Promise<string> {
 
 /*
  * Compiles every module up front, for a run whose tests draw the window or bundle the client: the lazy
- * views would otherwise be compiled inside the first test that opens them, against its timeout. On the
- * pool's threads, which also keep Babel's stack trace rewriter away from a Vite this run loads after.
+ * views would otherwise be compiled inside the first test that opens them, against its timeout.
  */
 export async function compileReactSourcesAhead(): Promise<void> {
     const client = join(import.meta.dir, '..');
     const extensions = join(client, '..', '..', 'extensions');
     const builtIns = [...ownModules(extensions, '**/package.json')].map(dirname);
     const roots = [join(client, 'src'), extensions, ...packageSources([client, ...builtIns])];
-    const pool = new CompilerPool();
     const pending: Promise<string>[] = [];
-    try {
-        for (const root of roots) {
-            for (const file of ownModules(root, '**/*.{ts,tsx}')) {
-                if (compiledByReactCompiler(file) && !compiled.has(file)) {
-                    const code = compile(file, pool);
-                    compiled.set(file, code);
-                    pending.push(code);
-                }
+
+    for (const root of roots) {
+        for (const file of ownModules(root, '**/*.{ts,tsx}')) {
+            if (compiledByReactCompiler(file)) {
+                pending.push(compiledOnce(file));
             }
         }
-        await Promise.all(pending);
-    } finally {
-        pool.close();
     }
+
+    await Promise.all(pending);
 }
 
 /*

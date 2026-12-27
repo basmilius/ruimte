@@ -217,14 +217,16 @@ private struct NativeTerminal: UIViewRepresentable {
         container.terminal.onClear = { Task { await model.clear() } }
         model.render = { [weak container] text, reset in
             guard let terminal = container?.terminal else { return }
-            if reset { terminal.getTerminal().resetToInitialState() }
+            if reset { terminal.resetToInitialState() }
             terminal.feed(text: text)
         }
         model.resizeDisplay = { [weak container] cols, rows in container?.setDimensions(cols: cols, rows: rows) }
-        model.applicationCursor = { [weak container] in container?.terminal.getTerminal().applicationCursor ?? false }
+        model.applicationCursor = { [weak container] in
+            container?.terminal.terminalInputStateSnapshot()?.applicationCursor ?? false
+        }
         model.toggleKeyboard = { [weak container] in container?.toggleKeyboard() }
         model.bufferText = { [weak container] in
-            guard let data = container?.terminal.getTerminal().getBufferAsData() else { return "" }
+            guard let data = container?.terminal.getBufferAsData() else { return "" }
             return String(decoding: data, as: UTF8.self)
         }
         model.flushOutput()
@@ -317,18 +319,13 @@ final class TerminalContainer: UIScrollView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let emulator = terminal.getTerminal()
-        if emulator.cols != cols || emulator.rows != rows {
-            // The view's own `resize` soft-resets as well, which drops the cursor, modes and scroll region a program
-            // on the remote set.
-            emulator.resize(cols: cols, rows: rows)
-            terminal.sizeChanged(source: emulator)
-        }
-        // SwiftTerm sizes its grid from the frame on its own, so the frame is the remote grid and nothing else. Half a
-        // cell over it keeps its division by the cell size from rounding a row or column away.
+        // SwiftTerm derives its grid from the frame without the soft reset its explicit resize performs.
+        // Leave half a cell for rounding so a font change never costs the remote a row or column.
+        let dimensions = terminal.terminalDimensions
         let grid = terminal.getOptimalFrameSize().size
         let size = CGSize(
-            width: grid.width + grid.width / CGFloat(2 * cols), height: grid.height + grid.height / CGFloat(2 * rows))
+            width: grid.width / CGFloat(max(1, dimensions.cols)) * (CGFloat(cols) + 0.5),
+            height: grid.height / CGFloat(max(1, dimensions.rows)) * (CGFloat(rows) + 0.5))
         if terminal.frame.size != size {
             terminal.frame = CGRect(origin: .zero, size: size)
         }
@@ -411,7 +408,7 @@ final class RemoteTerminalView: TerminalView {
         alert.addAction(
             UIAlertAction(title: String(localized: "Paste"), style: .default) { [weak self] _ in
                 guard let self else { return }
-                let bracketed = getTerminal().bracketedPasteMode
+                let bracketed = terminalInputStateSnapshot()?.bracketedPasteMode ?? false
                 if bracketed { send(txt: "\u{1b}[200~") }
                 send(txt: text)
                 if bracketed { send(txt: "\u{1b}[201~") }

@@ -72,14 +72,17 @@
     "@adecore/diagram": "catalog:",
     "@adecore/drawing": "catalog:",
     "@adecore/ui": "catalog:",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "typescript": "^7.1.2",
-    "oxc-parser": "^0.163.0"
+    "oxc-parser": "^0.164.0"
   },
   "trustedDependencies": [
     "electron"
   ],
+  "overrides": {
+    "@pierre/trees": "1.5.0"
+  },
   "patchedDependencies": {
-    "werift@0.27.0": "patches/werift@0.27.0.patch"
+    "werift@0.29.4": "patches/werift@0.29.4.patch"
   }
 }

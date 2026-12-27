@@ -128,6 +128,23 @@ test('a connection on a relay moves to a direct route once that answers and the 
     expect(news).toEqual([{ kind: 'moved', afterMs: 2 * TRY_EVERY_MS }]);
 });
 
+test('when werift switched between checks, a failed direct route can still return to the relay', async () => {
+    const relay = route('relay', RELAY, working);
+    const direct = route('srflx', DIRECT);
+    const { agent, news, pass } = connection([relay, direct]);
+
+    Object.assign(direct, working);
+    agent.nominated = direct;
+    await pass(TRY_EVERY_MS);
+    expect(news).toEqual([{ kind: 'moved', afterMs: TRY_EVERY_MS }]);
+    expect(agent.consents).toBe(0);
+
+    direct.protocol.request = () => Promise.reject(new Error('timeout'));
+    await pass(PROBE_EVERY_MS + (MISSES_BEFORE_RETURN - 1) * PROBE_AGAIN_MS);
+    expect(agent.nominated).toBe(relay);
+    expect(news.at(-1)).toEqual({ kind: 'returned' });
+});
+
 test('the end that chooses needs nobody to ask for the route', () => {
     const direct = route('host', DIRECT, { state: CandidatePairState.SUCCEEDED });
     const { agent } = connection([route('relay', RELAY, working), direct], { iceControlling: true });
