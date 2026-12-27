@@ -130,7 +130,11 @@ open apps/ios/Ruimte.xcodeproj
 
 Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `apps/ios/Signing.xcconfig` (ignored by git, optional for simulator builds and CI) to keep your team across regeneration. The bundle ID is `app.ruimte.mobile`, the extensions `app.ruimte.mobile.notifications`, `app.ruimte.mobile.activity` and `app.ruimte.mobile.share`, the watch app `app.ruimte.mobile.watchkitapp`, with automatic signing. Regenerate from `project.yml` when adding files or dependencies, and commit the generated project and resolved packages without user state or build products.
 
-Pins: SwiftTerm 1.99.6, Highlightr 2.3.0, Sentry 9.38.0, WebRTC 159.0.0, LiveKit's WebRTC 150.7871.10, and [LucideSwift](https://github.com/ajaxjiang96/lucide-swift) 0.9.52 with upstream icons 1.96.0 (notices in `App/Design/Lucide-LICENSE.txt`). SwiftTerm's shaders need the Metal Toolchain. Before a command-line build, review and trust `SwiftTermBuildInfoPlugin` in Xcode for the pinned SwiftTerm revision. It generates build metadata and the terminal capability table. A ```` ```mermaid ```` fence is laid out by Pele at the version `@adecore/agents-react` pins, copied by `Scripts/generate-mermaid.ts` to `App/Resources/pele.js` with its notice. It runs in one web view in its own content world, and each diagram shows as an image.
+Pins: SwiftTerm 1.99.6, Highlightr 2.3.0, Sentry 9.38.0, WebRTC 159.0.0, LiveKit's WebRTC 150.7871.10, and [LucideSwift](https://github.com/ajaxjiang96/lucide-swift) 0.9.52 with upstream icons 1.96.0 (notices in `App/Design/Lucide-LICENSE.txt`). SwiftTerm's shaders need the Metal Toolchain. Before a command-line device build, review and trust `SwiftTermBuildInfoPlugin` in Xcode for the pinned SwiftTerm revision. It generates build metadata and the terminal capability table.
+
+For simulator builds, use `apps/ios/ci_scripts/simulator-build.sh` in place of `xcodebuild`. It reads `ci_scripts/plugins.json` in a temporary profile, leaving local trust settings alone. Xcode Cloud uses the same list. When updating SwiftTerm, review the plugin and its generator before replacing the fingerprint with the new revision from `Package.resolved`.
+
+A ```` ```mermaid ```` fence is laid out by Pele at the version `@adecore/agents-react` pins, copied by `Scripts/generate-mermaid.ts` to `App/Resources/pele.js` with its notice. It runs in one web view in its own content world, and each diagram shows as an image.
 
 ```sh
 xcodebuild -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \

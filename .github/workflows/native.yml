@@ -195,7 +195,7 @@ jobs:
         env:
           SIMULATOR: ${{ steps.setup.outputs.simulator }}
         run: |
-          xcodebuild build-for-testing -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \
+          apps/ios/ci_scripts/simulator-build.sh build-for-testing -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \
             -destination "platform=iOS Simulator,id=$SIMULATOR" -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO \
             -IgnoreFileSystemDeviceInodeChanges=YES
       # Only main's builds: a pull request reads those as well, and each one is 1.6 GB of the 10 GB all caches share.
