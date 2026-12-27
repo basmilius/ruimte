@@ -44,6 +44,7 @@ async function start(answer: () => ProviderAccounts | Promise<ProviderAccounts> 
     workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
     await page.renderApp();
+    await until(() => page!.host.querySelector('[aria-label="Add"]') !== null);
 }
 
 async function accountsChange(accounts: Accounts): Promise<void> {
