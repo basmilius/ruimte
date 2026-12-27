@@ -148,25 +148,48 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         void bestEffort('checking a direct route', agent.checkStart(route).awaitable).finally(() => checking.delete(route));
     };
 
-    const hold = (relayed: Route | null, heldMs = 0, misses = 0): void => {
+    // A previous nomination can still look successful after the client switched back to a relay.
+    const superseded = new Set<Route>();
+
+    const hold = (route: Route, relayed: Route | null, heldMs = 0, misses = 0): void => {
         const waitMs = misses > 0 ? PROBE_AGAIN_MS : PROBE_EVERY_MS;
 
-        next(() => {
-            const route = agent.nominated;
+        // Werift follows new nominations both between probes and while a probe is in flight.
+        const stillCurrent = (): boolean => {
+            const current = agent.nominated;
 
-            if (route === undefined) {
-                return;
+            if (stopped || current === undefined) {
+                return false;
             }
 
-            // The client named this address as its relay only after the connection opened on it.
-            if (relayed === null && isRelayed(agent, route)) {
+            if (isRelayed(agent, current)) {
+                if (relayed !== null) {
+                    told({ kind: 'returned' });
+                }
+
+                superseded.add(route);
                 attempt(0);
 
+                return false;
+            }
+
+            if (current !== route) {
+                superseded.add(route);
+                hold(current, relayed);
+
+                return false;
+            }
+
+            return true;
+        };
+
+        next(() => {
+            if (!stillCurrent()) {
                 return;
             }
 
             void answers(agent, route).then((answered) => {
-                if (stopped || agent.nominated !== route) {
+                if (!stillCurrent()) {
                     return;
                 }
 
@@ -192,7 +215,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
                     return;
                 }
 
-                hold(relayed, held, missed);
+                hold(route, relayed, held, missed);
             });
         }, waitMs);
     };
@@ -210,19 +233,19 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
                 told({ kind: 'moved', afterMs: triedMs });
             }
 
-            hold(previousRelay);
+            hold(current, previousRelay);
 
             return;
         }
 
         const direct = agent.checkList.filter((route) => !isRelayed(agent, route));
         // The controlling end chooses; the other one follows what it asked for.
-        const working = direct.find((route) => route.state === SUCCEEDED && (agent.iceControlling || route.remoteNominated));
+        const working = direct.find((route) => !superseded.has(route) && route.state === SUCCEEDED && (agent.iceControlling || route.remoteNominated));
 
         if (working !== undefined) {
             sendOver(working);
             told({ kind: 'moved', afterMs: triedMs });
-            hold(current);
+            hold(working, current);
 
             return;
         }
