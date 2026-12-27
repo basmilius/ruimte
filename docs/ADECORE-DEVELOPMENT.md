@@ -38,6 +38,8 @@ After a dependency change, run `bun install` in the repository whose manifest ch
 
 ## Taking a new ADE CORE release
 
+Remove the root `@pierre/trees` override when `@adecore/ui` ships with 1.5.0 or later. ADE CORE 0.90.0 pins 1.4.0, so without the override the client and UI disagree on the private members of `FileTree`. Check the client types again after removing it.
+
 ```sh
 bun run adecore:npm
 bun run adecore:bump 0.24.0

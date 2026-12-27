@@ -9,7 +9,14 @@ import { build, defaultClientConditions, defineConfig, searchForWorkspaceRoot, t
 import { adecoreSources } from './adecore-sources.ts';
 import { builtInExtensions } from './built-ins.ts';
 import { scriptFilesGuard } from './inline-scripts.ts';
-import { COMPILER_RUNTIME, REACT_COMPILED, REACT_COMPILED_PACKAGES, REACT_COMPILER_LEFT_OUT, REACT_COMPILER_OPTIONS } from './react-compiler.ts';
+import {
+    COMPILER_RUNTIME,
+    REACT_COMPILED,
+    REACT_COMPILED_PACKAGES,
+    REACT_COMPILER_LEFT_OUT,
+    REACT_COMPILER_OPTIONS,
+    REACT_DEV_SOURCES
+} from './react-compiler.ts';
 import { shikiModules, shikiOnce } from './shiki-once.ts';
 import { startChunkGuard } from './start-chunk.ts';
 import { visualHostPage } from './visual-host.ts';
@@ -174,7 +181,7 @@ export default defineConfig(({ command, mode }) => ({
         adecoreSources(),
         builtInExtensions(),
         react({
-            include: REACT_COMPILED,
+            include: command === 'serve' ? REACT_DEV_SOURCES : REACT_COMPILED,
             exclude: REACT_COMPILER_LEFT_OUT,
             compiler: REACT_COMPILER_OPTIONS
         }),
