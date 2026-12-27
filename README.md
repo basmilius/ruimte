@@ -95,7 +95,7 @@ bun dev
 
 One test file runs with `bun test --conditions=source <file>`. A DOM test adds `--config=dom.bunfig.toml` and an integration test `--config=integration.bunfig.toml`, both before `test`.
 
-CI (`.github/workflows/ci.yml`) runs the types, lint and formatting checks, the builds, the unit tests on Linux and Windows, the DOM tests, and the integration and packaged suites on macOS and Linux. The Rust and Swift checks run only when their paths changed.
+CI (`.github/workflows/ci.yml`) runs the types, lint and formatting checks, the builds, the unit tests on Linux and Windows, the DOM tests, and the integration and packaged suites on Linux. Their macOS runs and `check:generated` wait for the push to main, so run `bun run check` before opening a pull request. The Rust and Swift checks run only when their paths changed.
 
 To work on ADE CORE alongside Ruimte, `bun run adecore:link` uses the live packages in `../adecore` and `bun run adecore:npm` restores the pins. See [developing with ADE CORE](docs/ADECORE-DEVELOPMENT.md).
 

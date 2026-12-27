@@ -73,8 +73,11 @@ jobs:
       - uses: ./.github/actions/cache-react-compiler
       - run: bun run test:dom
 
+  # Only on main: an account runs five macOS jobs at once, and a pull request runs the same suites on Linux. What
+  # only a Mac shows fails on main, and no release leaves without a green run there.
   integration:
     name: integration (macOS)
+    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,8 +92,10 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run test:integration --suite core
 
+  # Only on main, like `integration`.
   packaged:
     name: packaged (macOS)
+    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
