@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { integrationFiles, parseShard, pathWithDeveloperTools, shardFiles, testRuns } from './test-integration.ts';
+import { integrationFiles, parseShard, pathWithDeveloperTools, resolveRuns, shardFiles, testRuns } from './test-integration.ts';
 
 let root: string;
 beforeAll(async () => {
@@ -101,4 +101,5 @@ test('sharding partitions parallel and machine-measuring integration files acros
     expect(first.some((file) => second.includes(file))).toBe(false);
     expect(() => parseShard('0/2')).toThrow();
     expect(() => parseShard('3/2')).toThrow();
+    expect(() => resolveRuns(files, parseShard('1/2'), ['a.integration.test.ts'])).toThrow('--shard cannot be combined with file filters');
 });

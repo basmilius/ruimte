@@ -137,6 +137,15 @@ async function runTests(args: readonly string[], env: Record<string, string | un
     }
 }
 
+export function resolveRuns(discovered: readonly string[], shard: ReturnType<typeof parseShard> | null, files: readonly string[]): string[][] {
+    if (shard !== null && files.length > 0) {
+        throw new Error('--shard cannot be combined with file filters.');
+    }
+    const selected = shard === null ? discovered : shardFiles(discovered, shard);
+    // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
+    return files.length > 0 ? [[...files]] : testRuns(selected);
+}
+
 async function main(): Promise<void> {
     const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-integration-')));
     try {
@@ -151,9 +160,7 @@ async function main(): Promise<void> {
         }
         const shard = values.shard === undefined ? null : parseShard(values.shard);
         const discovered = integrationFiles(process.cwd(), suite as IntegrationSuite);
-        const selected = shard === null ? discovered : shardFiles(discovered, shard);
-        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
-        const runs = files.length > 0 ? [files] : testRuns(selected);
+        const runs = resolveRuns(discovered, shard, files);
         if (runs.length === 0) {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }
