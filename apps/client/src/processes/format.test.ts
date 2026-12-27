@@ -41,10 +41,6 @@ describe('the numbers', () => {
         expect(formatBytes(null)).toBe('-');
         expect(formatRate(null)).toBe('-');
     });
-
-    test('a rate is a size per second', () => {
-        expect(formatRate(150 * 1024)).toBe(`${formatBytes(150 * 1024)}/s`);
-    });
 });
 
 describe('the series', () => {

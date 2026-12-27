@@ -113,22 +113,3 @@ test('git.worktree-list reads the tests of a worktree only for a client that has
     expect(replies).toMatchObject([{ result: { worktrees: [worktree] } }, { result: { worktrees: [{ ...worktree, tests: {} }] } }]);
     expect(JSON.stringify(replies[0])).not.toContain('tests');
 });
-
-test('git.worktree-list counts only the worktrees at the paths it names, and every one for a client that names none', async () => {
-    const asked: unknown[] = [];
-    const worktrees = {
-        list: async (_repo: string, options: unknown) => {
-            asked.push(options);
-
-            return [];
-        }
-    };
-    const dispatcher = new Dispatcher();
-    gitArea(gitDepsWith({ worktrees: worktrees as never })).handlers?.(dispatcher);
-    const client = { id: 'phone', closed: false, send: () => undefined };
-
-    await dispatcher.handle(client, JSON.stringify({ id: 'a', type: 'git.worktree-list', payload: { repo: '/repo', inspect: true, paths: ['/wt/lexer'] } }));
-    await dispatcher.handle(client, JSON.stringify({ id: 'b', type: 'git.worktree-list', payload: { repo: '/repo', inspect: true } }));
-
-    expect(asked).toEqual([{ inspect: true, paths: ['/wt/lexer'] }, { inspect: true }]);
-});

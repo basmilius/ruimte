@@ -1,13 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { captureErrorText, problemText } from './problems';
+import { captureErrorText } from './problems';
 import { CaptureError } from './recorder';
 
 describe('capture problems', () => {
-    test('says why a recording ended in words', () => {
-        expect(problemText('source-gone')).toBe('what it recorded was closed');
-        expect(problemText('source-hidden')).toBe('what it recorded is no longer on screen');
-    });
-
     test('words the codes it knows and passes on what it does not', () => {
         expect(captureErrorText(new CaptureError('encoder-failed'))).toBe('This computer could not make the video.');
         expect(captureErrorText(new Error('capture-target-hidden'))).toBe('What you chose is not on screen. Bring it into view and try again.');

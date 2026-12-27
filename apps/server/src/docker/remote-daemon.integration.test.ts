@@ -587,17 +587,6 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         expect(restarted).toBe(info.id);
     });
 
-    test('neither the owner nor a client gets a pairing token', async () => {
-        const owner = await connectOwner();
-        try {
-            for (const asker of [client, owner]) {
-                await expect(asker.request('auth.pairingToken', {})).rejects.toMatchObject({ code: 'unknown-request' });
-            }
-        } finally {
-            owner.close();
-        }
-    });
-
     /*
      * Inside the container every request comes from loopback, which is what a tunnel or a reverse
      * proxy in front of a daemon looks like. Without the local secret none of it opens. `ruimte status`

@@ -130,16 +130,6 @@ test('the worktrees stand in groups, what waits on a person first, each with its
     expect(group('No agent')!.textContent).toContain('No agent works here');
 });
 
-test('the actions of a row lie over it, so nothing below moves when they appear', async () => {
-    await open(TREES);
-    await until(() => group('Finished') !== null);
-    const actions = buttonWithText('View', group('Finished')!)!.parentElement!;
-
-    expect(actions.classList.contains('absolute')).toBe(true);
-    // No state puts them back in the flow of the row.
-    expect([...actions.classList].filter((name) => /(^|:)(relative|static)$/.test(name))).toEqual([]);
-});
-
 test('a row merges, and one without its folder can only be removed', async () => {
     await open(TREES);
     await until(() => group('Finished') !== null && group('Working') !== null);

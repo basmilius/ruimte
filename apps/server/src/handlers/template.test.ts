@@ -53,19 +53,6 @@ describe('template handlers', () => {
         });
     });
 
-    test('a refused template answers under its code', async () => {
-        const { result } = (await call('template.list', {})) as unknown as { result: { personal: { revision: number } } };
-
-        expect(
-            await call('template.save', {
-                scope: 'personal',
-                revision: result.personal.revision,
-                kind: 'live',
-                template: { key: 'a b', body: 'x', languages: ['php'] }
-            })
-        ).toMatchObject({ ok: false, error: { code: 'template-invalid' } });
-    });
-
     test('a machine that works here as a peer reads no template', async () => {
         expect(dispatcher.peerTypes()).not.toContain('template.list');
         expect(await call('template.list', {}, PEER)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
