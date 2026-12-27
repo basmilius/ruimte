@@ -91,48 +91,47 @@ jobs:
       # The crates deny an unsafe block without a SAFETY comment, which only clippy checks.
       - run: cargo clippy --locked --all-targets
 
+  # One job for all packages: an account runs five macOS jobs at once, so a job per package left most of them, and
+  # every other macOS job, in the queue. Nearly all of the time is compiling, and the shared build folder compiles
+  # RuimtePulsar, which most packages depend on, only once.
   # The packages declare swift-tools-version 6.4, which takes Xcode 27; macos-latest still carries 26.
   swift:
-    name: swift (${{ matrix.package }})
+    name: swift packages
     needs: changes
     if: ${{ !cancelled() && (inputs.full || (needs.changes.result == 'success' && needs.changes.outputs.swift != '[]')) }}
     runs-on: xcode-27
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(inputs.full && '["RuimtePulsar", "RuimteShared", "RuimteTransport", "RuimteVoice", "RuimteIntelligentUI", "RuimteWatchLink"]' || needs.changes.outputs.swift) }}
-    defaults:
-      run:
-        working-directory: apps/ios/Packages/${{ matrix.package }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift test
+      - name: Test the packages
+        env:
+          PACKAGES: ${{ inputs.full && '["RuimtePulsar", "RuimteShared", "RuimteTransport", "RuimteVoice", "RuimteIntelligentUI", "RuimteWatchLink"]' || needs.changes.outputs.swift }}
+        run: |
+          packages=$(jq -er '.[]' <<< "$PACKAGES")
+          failed=""
+          for package in $packages; do
+            echo "::group::$package"
+            swift test --package-path "apps/ios/Packages/$package" --scratch-path "$RUNNER_TEMP/swift" || failed="$failed $package"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
 
-  # The same runner as the iOS packages, for the tests. `packaged` in ci.yml compiles the helper for release
-  # on macos-latest, the runner the release itself builds on.
-  computer-use:
+  # The same runner as the iOS packages, for the tests, and one job for both. `packaged` in ci.yml compiles the
+  # helpers for release on macos-latest, the runner the release itself builds on.
+  helpers:
+    name: swift helpers
     needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true') }}
+    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.computer_use == 'true' || needs.changes.outputs.speech_bridge == 'true') }}
     runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/computer-use
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift build
-      - run: swift test
-
-  speech-bridge:
-    needs: changes
-    if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.speech_bridge == 'true') }}
-    runs-on: xcode-27
-    defaults:
-      run:
-        working-directory: apps/speech-bridge
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: swift build
-      - run: swift test
+      # `swift test` builds the executables as well.
+      - if: ${{ inputs.full || needs.changes.outputs.computer_use == 'true' }}
+        run: swift test --package-path apps/computer-use
+      - if: ${{ !cancelled() && (inputs.full || needs.changes.outputs.speech_bridge == 'true') }}
+        run: swift test --package-path apps/speech-bridge
 
   # Xcode Cloud builds the app only from a release tag, so a contract change that breaks it shows here first. Only on a
   # change under apps/ios and only a build: the app's own tests take long on these runners, and a release, whose full
@@ -210,7 +209,7 @@ jobs:
   native:
     name: Native checks
     if: ${{ always() }}
-    needs: [changes, rust, swift, computer-use, speech-bridge, ios-build]
+    needs: [changes, rust, swift, helpers, ios-build]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
