@@ -7,6 +7,12 @@ runs:
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       with:
         bun-version-file: package.json
+    # Bun links packages out of its cache, which only works on one drive: from C: it copies every file to the
+    # checkout on D:, which took over a minute.
+    - name: Keep Bun's cache on the drive of the checkout
+      if: runner.os == 'Windows'
+      shell: bash
+      run: echo "BUN_INSTALL_CACHE_DIR=${GITHUB_WORKSPACE%%\\*}\\bun-cache" >> "$GITHUB_ENV"
     # No package cache: restoring one takes longer here than a fresh install.
     - name: Install
       shell: bash
