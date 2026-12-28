@@ -136,7 +136,7 @@ private struct ChatSubagentOwnRow: View {
 
     /// One line, as a tool call's: what it is, what it was asked, and where it stands.
     private var subagentLine: some View {
-        let failed = item.status == .failed
+        let failed = ChatSubagents.statusWord(item, task: nil) == .failed
         return HStack(spacing: 8) {
             Image(lucide: "bot", size: 14)
             ChatLiveLabel(text: String(localized: "Sub-agent"), active: running).lineLimit(1).layoutPriority(2)

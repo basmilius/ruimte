@@ -242,6 +242,7 @@ enum ChatSubagents {
     static func outcome(_ agent: ChatSubagentItem) -> String? {
         guard agent.status != .running else { return nil }
         let duration = agent.finishedAt.map { Format.elapsedShort(milliseconds: $0 - agent.startedAt) }
+        if statusWord(agent, task: nil) == .cancelled { return duration ?? String(localized: "Canceled") }
         if agent.status == .failed {
             return duration.map { String(localized: "failed in \($0)") } ?? String(localized: "Failed")
         }
