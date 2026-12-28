@@ -439,6 +439,7 @@
         "@adecore/agent-contracts": "catalog:",
         "@adecore/diagram": "catalog:",
         "@adecore/drawing": "catalog:",
+        "@adecore/intelligent-ui": "catalog:",
         "@adecore/lsp": "catalog:",
         "@adecore/plan": "catalog:",
         "@adecore/utils": "catalog:",
