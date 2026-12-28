@@ -294,6 +294,8 @@ private struct ChatFoldingBody<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             content
+                // Without its full height, every paragraph shrinks to one truncated line to fit the fold.
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: long && !expanded ? 180 : nil, alignment: .top)
                 .clipped()
                 .mask {
