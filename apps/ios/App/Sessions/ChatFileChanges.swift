@@ -177,8 +177,9 @@ enum ChatFileChanges {
     }
 
     private static func replacement(path: String, before: String, after: String) -> ChatFileChange {
-        let old = textLines(before)
-        let new = textLines(after)
+        // The end of the last line stays in sight, since it may be all that changes.
+        let old = before.isEmpty ? [] : before.components(separatedBy: "\n")
+        let new = after.isEmpty ? [] : after.components(separatedBy: "\n")
         // Provider edits describe a replacement fragment, not the complete file or its line numbers.
         let diff =
             String(localized: "Replacement", comment: "Header of a diff that shows a replaced fragment") + "\n"

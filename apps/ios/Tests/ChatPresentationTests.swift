@@ -321,6 +321,18 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.scrollRequest, 1)
     }
 
+    func testAReplacementShowsThatOnlyTheEndOfItsLastLineGoes() throws {
+        let tool = ChatWire.item([
+            "id": .string("edit"), "kind": .string("tool"), "name": .string("Edit"), "toolUseId": .string("edit"),
+            "createdAt": .number(0), "state": .string("done"),
+            "input": .object([
+                "file_path": .string("a.ts"), "old_string": .string("// off\n"), "new_string": .string("// off"),
+            ]),
+        ]).chatItem
+        let change = try XCTUnwrap(ChatFileChanges.fromTool(XCTUnwrap(tool.toolItem)).first)
+        XCTAssertEqual(change.diff.components(separatedBy: "\n").dropFirst(), ["-// off", "-", "+// off"])
+    }
+
     func testProviderReplacementDiffsPreserveMultipleEditsToOneFile() {
         let tool = item("edit", "tool").setting("name", .string("MultiEdit")).setting(
             "input",
