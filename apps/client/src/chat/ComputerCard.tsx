@@ -13,7 +13,7 @@ import { AppIcon } from '@/computer/AppIcon';
 import { useComputer, useNodeComputerApprovals } from '@/computer/computer';
 import { useNodeComputerSession } from '@/computer/indicator';
 import { rememberPicture, useLastPictures } from '@/computer/last-pictures';
-import { computerPictureDialog, useEnlarged } from '@/computer/picture-dialog';
+import { computerPictureDialog, enlargePicture, useEnlarged } from '@/computer/picture-dialog';
 import { pressComputer } from '@/computer/press';
 import { useComputerFrame, type WindowPicture } from '@/computer/use-computer-frame';
 import { WindowStage } from '@/computer/WindowStage';
@@ -142,7 +142,7 @@ function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
             aria-label={t('card.enlarge')}
             disabled={picture.frame.picture === null}
             className="h-20 w-32 shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-accent-on-surface disabled:cursor-default"
-            onClick={() => computerPictureDialog.set({ run, picture })}
+            onClick={() => enlargePicture(run, picture)}
         >
             <WindowStage picture={picture} small className="size-full" />
         </button>
@@ -351,7 +351,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     // The large picture follows this one, and keeps the last of them once the card is gone.
     useEffect(() => {
         if (enlarged && watches && frame !== null && frame.picture !== null) {
-            computerPictureDialog.set({ run, picture: { frame, video } });
+            enlargePicture(run, { frame, video });
         }
     }, [run, enlarged, watches, frame, video]);
 

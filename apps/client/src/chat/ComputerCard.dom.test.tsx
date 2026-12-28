@@ -220,6 +220,11 @@ describe('the card of what an agent does in the apps of a Mac', () => {
             await enterWorkspace(currentEndpointId(), { projectId: summary.projectId });
         });
         await until(() => document.querySelector('[role="dialog"]') === null);
+
+        // One asked for in the project before, whose dialog was still loading.
+        await act(async () => computerPictureDialog.set({ run: 'before', project: 'elsewhere', picture: { frame: null, video: null } }));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => computerPictureDialog.set(null));
     });
 
     test('keeps the large picture open once the agent is done and its card is gone', async () => {

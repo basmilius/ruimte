@@ -8,7 +8,9 @@ import { useCurrentProjectKey } from '@/state/project';
 export function ComputerPictureDialog() {
     const { t } = useTranslation('computer');
     const project = useCurrentProjectKey();
-    const requested = computerPictureDialog.useRequest();
+    const request = computerPictureDialog.useRequest();
+    // The window may have gone on to another project while this dialog was still loading.
+    const requested = request?.project === project ? request : null;
     // The last one asked for, so it stays drawn while the dialog closes.
     const [shown, setShown] = useState(requested);
 
