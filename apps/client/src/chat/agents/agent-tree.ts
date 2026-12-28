@@ -2,7 +2,7 @@ import { statusWordOf, subagentTitle, taskStatusWord } from '@adecore/agents-rea
 import type { ChatStatuses } from '@adecore/agents-react/state';
 import { HOST_TASK_ORIGIN, taskIdOfRow, taskRowId, type AgentKind, type ChatSubagentItem, type ChatSubagentSummary, type Task } from '@ruimte/contracts';
 import { nodeWork } from '@/state/agent-work';
-import { taskWait } from '@/state/delegation';
+import { childNeedsYou } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
 import type { TasksById } from '@/state/tasks';
@@ -38,6 +38,8 @@ export interface TreeAgent {
     /* The chat that started it, and the machine that chat runs on. */
     readonly openedBy: string;
     readonly openerMachine: string;
+    /* The one it runs on itself. */
+    readonly machine: string;
     /* The row of the chat that started it, which stopping it goes by; null when that chat no longer has one and no task is open. */
     readonly call: AgentCall | null;
     /* False for one the CLI runs itself, whose conversation is read in the chat that started it. */
@@ -87,17 +89,25 @@ export function agentTree(chatId: string, items: readonly ChatSubagentItem[], st
     return itemAgents(undefined);
 }
 
-function agentsUnder(chatId: string, machine: string, stores: TreeStores, seen: Set<string>): TreeAgent[] {
+/* `since` is when the chat got the work it is on, so what it started for an earlier task is left out. */
+function agentsUnder(chatId: string, machine: string, since: number, stores: TreeStores, seen: Set<string>): TreeAgent[] {
+    const summaries = (stores.chats[endpointKey(machine, chatId)]?.info.subagents ?? []) as readonly ChatSubagentSummary[];
+    const rows = new Map(
+        summaries.flatMap((summary) => {
+            const taskId = taskIdOfRow(summary);
+
+            return taskId === null ? [] : [[taskId, summary] as const];
+        })
+    );
     const given = Object.values(stores.tasks[machine] ?? {})
-        .filter((task) => task.parentId === chatId)
+        .filter((task) => task.parentId === chatId && (task.status === 'open' || task.createdAt >= since || rows.has(task.id)))
         .sort((left, right) => left.createdAt - right.createdAt);
     const newest = new Map(given.map((task) => [task.childId, task]));
-    const summaries = (stores.chats[endpointKey(machine, chatId)]?.info.subagents ?? []) as readonly ChatSubagentSummary[];
-    const calls = new Set(summaries.map((summary) => summary.toolUseId));
+    const natives = summaries.filter((summary) => summary.childId === undefined && taskIdOfRow(summary) === null);
+    const calls = new Set(natives.map((summary) => summary.toolUseId));
 
     const own = (parentToolUseId: string | undefined): TreeAgent[] =>
-        summaries
-            .filter((summary) => summary.childId === undefined && taskIdOfRow(summary) === null)
+        natives
             .filter((summary) => {
                 const parent = summary.parentToolUseId !== undefined && calls.has(summary.parentToolUseId) ? summary.parentToolUseId : undefined;
 
@@ -112,20 +122,19 @@ function agentsUnder(chatId: string, machine: string, stores: TreeStores, seen: 
 
         seen.add(task.childId);
 
-        const call = summaries.findLast((summary) => summary.childId === task.childId) ?? openCall(task);
-
-        return [nodeAgent(task.childId, call, task, chatId, machine, stores, seen)];
+        return [nodeAgent(task.childId, rows.get(task.id) ?? openCall(task), task, chatId, machine, stores, seen)];
     });
 
     // An agent whose task this client does not know still has its row in the chat that started it.
-    const untasked = summaries.flatMap((summary) => {
-        if (summary.childId === undefined || seen.has(summary.childId)) {
+    const latest = new Map(summaries.flatMap((summary) => (summary.childId === undefined ? [] : [[summary.childId, summary] as const])));
+    const untasked = [...latest].flatMap(([childId, summary]) => {
+        if (seen.has(childId)) {
             return [];
         }
 
-        seen.add(summary.childId);
+        seen.add(childId);
 
-        return [nodeAgent(summary.childId, summary, null, chatId, machine, stores, seen)];
+        return [nodeAgent(childId, summary, null, chatId, machine, stores, seen)];
     });
 
     // A machine dates a task and never a sub-agent of the CLI's own, so between the two there is no order to keep.
@@ -160,8 +169,8 @@ function nodeAgent(
     const key = endpointKey(machine, id);
     const info = chats[key]?.info;
     const node = { id, kind: info === undefined && sessions[key] !== undefined ? 'terminal' : 'chat' } as const;
-    const word = task === null ? (call?.status ?? 'done') : taskStatusWord(task);
-    const waits = task?.status === 'open' && taskWait(task, sessions, chats, openerMachine)?.kind === 'needs-you';
+    const word = task !== null ? taskStatusWord(task) : call === null ? 'done' : statusWordOf(call, null);
+    const waits = (task === null ? word === 'running' : task.status === 'open') && childNeedsYou(key, sessions, chats);
     const work = word === 'running' ? nodeWork(node, sessions, chats, machine, tasks[machine]) : null;
     const state = waits ? 'waiting' : work === 'delegating' || work === 'background' ? 'delegating' : word;
     const item = call !== null && 'kind' in call ? call : null;
@@ -177,12 +186,14 @@ function nodeAgent(
         resumesAt: state === 'paused' ? (task?.paused?.until ?? null) : null,
         openedBy,
         openerMachine,
+        machine,
         call,
         ownChat: true,
         task,
         provider: info?.provider ?? sessions[key]?.agent?.kind ?? null,
         model: info?.model ?? info?.selection.model ?? null,
-        agents: agentsUnder(id, machine, stores, seen)
+        // Two machines keep two clocks, so a time of one says nothing about a task of the other.
+        agents: agentsUnder(id, machine, machine === openerMachine ? (task?.createdAt ?? 0) : 0, stores, seen)
     };
 }
 
@@ -200,6 +211,7 @@ function nativeAgent(call: ChatSubagentItem | ChatSubagentSummary, openedBy: str
         resumesAt: null,
         openedBy,
         openerMachine,
+        machine: openerMachine,
         call,
         ownChat: false,
         task: null,
@@ -222,14 +234,19 @@ export function isSettled(agent: TreeAgent): boolean {
     return SETTLED.includes(agent.state);
 }
 
-/* The first agent below this one that waits on a person. */
-export function waitBelow(agent: TreeAgent): TreeAgent | null {
-    return everyAgent(agent.agents).find(({ state }) => state === 'waiting') ?? null;
+/*
+ * The first agent below this one a person should see: one that waits on them, else one that failed under an agent that
+ * settled. While that agent is still at work, the failure is its own to deal with.
+ */
+export function troubleBelow(agent: TreeAgent): TreeAgent | null {
+    const below = everyAgent(agent.agents);
+
+    return below.find(({ state }) => state === 'waiting') ?? (isSettled(agent) ? below.find(({ state }) => state === 'failed') : undefined) ?? null;
 }
 
-/* Whether a row may fold away with the finished ones: nothing failed in it and nothing below it still goes on. */
+/* Whether a row may fold away with the finished ones: nothing in it failed and nothing in it still goes on. */
 export function isFinished(agent: TreeAgent): boolean {
-    return isSettled(agent) && agent.state !== 'failed' && everyAgent(agent.agents).every(isSettled);
+    return [agent, ...everyAgent(agent.agents)].every((one) => isSettled(one) && one.state !== 'failed');
 }
 
 export interface TreeCount {

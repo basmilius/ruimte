@@ -71,7 +71,7 @@ export function waitsThroughChild(
     );
 }
 
-function childNeedsYou(key: string, sessions: SessionsByKey, chats: ChatStatuses): boolean {
+export function childNeedsYou(key: string, sessions: SessionsByKey, chats: ChatStatuses): boolean {
     const chat = chats[key]?.info;
 
     return chat === undefined ? sessionStatus(sessions[key]) === 'needs-you' : chat.status === 'needs-you' || (chat.requests ?? []).length > 0;

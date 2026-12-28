@@ -10,10 +10,12 @@ import { agentTree, countAgents, summaryState, everyAgent } from './agent-tree';
 import { AgentStateMark } from './AgentStateMark';
 import { AgentTreeRows } from './AgentTreeRows';
 import { registerAgentTree } from './open-trees';
+import { useStateWord } from './state-word';
 
 /* The line over the composer that says how far the agents of a chat are, those they started included. It opens the list of them. */
 export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     const { t } = useTranslation(['agent-chat', 'shell']);
+    const stateWord = useStateWord();
     const { id: endpointId, keyOf } = useChatScope();
     const key = keyOf(chatId);
     const tasks = useTasks((state) => state.byEndpoint);
@@ -42,7 +44,7 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     return (
         <Popover.Root open={column !== null} onOpenChange={setOpen}>
             <Surface
-                render={<Popover.Trigger ref={pill} />}
+                render={<Popover.Trigger ref={pill} aria-label={summary === 'waiting' ? label : `${label}, ${stateWord(summary)}`} />}
                 className="pointer-events-auto inline-flex h-7.5 max-w-full min-w-0 items-center gap-1.5 rounded-full px-3 text-xs text-text-muted tabular-nums hover:text-text"
             >
                 <AgentStateMark state={summary} wait={everyAgent(agents).find(({ state }) => state === summary)?.wait ?? null} />

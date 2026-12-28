@@ -3,12 +3,15 @@ import { REQUEST_SCHEMAS, type AgentUsageResult, type ChatInfo, type ProjectView
 import { act } from 'react';
 import { behaviorOf } from '@/commands/behavior';
 import { CommandMoment } from '@/commands/moment';
+import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { useTasks } from '@/state/tasks';
 import { agentChatDialog } from '@/surface/agent-chat-dialog';
 import { foundTextDialog } from '@/surface/found-text';
 import { startTaskWatch } from '@/tasks/watch';
 import { chatInfoOf, subagentItem } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
-import { FakeMachine } from '../../../testing/fake-machine';
+import { remoteEndpoint } from '../../../testing/fake-link';
+import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
 
 const LEAD: ProjectView = { kind: 'chat', id: 'lead', name: 'Ship offline mode', node: {} };
@@ -225,6 +228,54 @@ describe('the sub-agents of a chat', () => {
             { chatId: 'writer', toolUseId: 'look' },
             { chatId: 'writer', toolUseId: 'task-task-checker' }
         ]);
+    });
+
+    test('an agent that one on another machine started is stopped there', async () => {
+        const there = new FakeMachine();
+        there.answer('agent.children', () => ({ nodeIds: ['deeper'] }));
+        there.answer('chat.stopSubagent', () => ({}) as never);
+        useEndpoints.getState().add(remoteEndpoint('machine-b', 'MacBook Pro'));
+        const disconnect = connectFakeMachine(there, 'machine-b');
+
+        try {
+            await open({ tasks: [task('writer', 'Write the queue', 20, { machine: 'machine-b' })], infos: [chatInfoOf(LEAD.id)], rows: [ROWS[0]!] });
+            await act(async () => useTasks.getState().putTask('machine-b', task('checker', 'Check the versions', 30, { parentId: 'writer' })));
+            await until(() => pill()?.textContent === '0 of 2 sub-agents done');
+            await openList();
+            await clickOn(named('Sub-agents of Write the queue')!);
+            await clickOn(named('Stop Check the versions')!);
+            await until(() => confirmStop() !== undefined);
+            expect(there.requests('agent.children')).toEqual([{ nodeId: 'checker' }]);
+
+            await clickOn(confirmStop()!);
+            await until(() => there.requests('chat.stopSubagent').length === 1);
+            expect(there.requests('chat.stopSubagent')).toEqual([{ chatId: 'writer', toolUseId: 'task-task-checker' }]);
+            expect(machine.requests('chat.stopSubagent')).toEqual([]);
+        } finally {
+            await act(async () => {
+                disconnect();
+                useTasks.getState().forget('machine-b');
+                useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
+                useEndpoints.getState().remove('machine-b');
+            });
+        }
+    });
+
+    test('a failed agent below one that finished is in sight, and the pill says it in words', async () => {
+        const failed = { status: 'failed', settledAt: 60, wake: 'sent', result: { text: 'No disk', source: 'exit', at: 60 } } as const;
+        await open({
+            tasks: [task('writer', 'Write the queue', 20, DONE), task('checker', 'Check the versions', 30, { parentId: 'writer', ...failed })],
+            infos: [chatInfoOf(LEAD.id)],
+            rows: [ROWS[0]!]
+        });
+        await openList();
+
+        expect(pill()!.getAttribute('aria-label')).toBe('2 sub-agents, failed');
+        expect(row('Check the versions')).toBeDefined();
+
+        await clickOn(named('Sub-agents of Write the queue')!);
+        expect(row('Check the versions')).toBeUndefined();
+        expect(row('Write the queue')!.textContent).toContain('failed');
     });
 
     test('the command opens the same list, and is not offered for a chat without sub-agents', async () => {

@@ -1,5 +1,5 @@
 import { useChatHost, useChatScope } from '@adecore/agents-react';
-import { stopOf, useChatActions } from '@adecore/agents-react/chat';
+import { stopOf } from '@adecore/agents-react/chat';
 import { modelName } from '@adecore/agents-react/providers';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { Icon, IconButton, messageOf, ScrollArea, Tooltip, useNow } from '@adecore/ui';
@@ -18,10 +18,11 @@ import { useToasts } from '@/state/toasts';
 import { nodesOfView } from '@/state/view-nodes';
 import { waitAskLine } from '@/state/wait-ask';
 import { foundTextDialog } from '@/surface/found-text';
-import { transportFor } from '@/transport';
+import { machineTransport, transportFor } from '@/transport';
 import { useMachineAnswers } from '@/transport/features';
-import { everyAgent, isFinished, isSettled, waitBelow, type TreeAgent } from './agent-tree';
+import { everyAgent, isFinished, isSettled, troubleBelow, type TreeAgent } from './agent-tree';
 import { AgentStateMark } from './AgentStateMark';
+import { useStateWord } from './state-word';
 
 const MINUTE_MS = 60_000;
 
@@ -113,6 +114,7 @@ export function AgentTreeRows({ chatId, agents, folds, onFolds, onClose }: RowsP
         everyAgent(agents).some((agent) => !isSettled(agent))
     );
     const spent = useSpent(endpointId, chatId);
+    const listed = useChatsById();
     const finished = agents.filter(isFinished);
     const rest = agents.filter((agent) => !isFinished(agent));
     const showsFinished = folds[FINISHED] ?? rest.length === 0;
@@ -130,7 +132,18 @@ export function AgentTreeRows({ chatId, agents, folds, onFolds, onClose }: RowsP
     };
 
     const branch = (agent: TreeAgent, depth: number) => (
-        <AgentBranch key={agent.id} agent={agent} depth={depth} now={now} chatId={chatId} spent={spent} folds={folds} onFold={fold} onClose={onClose} />
+        <AgentBranch
+            key={agent.id}
+            agent={agent}
+            depth={depth}
+            now={now}
+            chatId={chatId}
+            spent={spent}
+            listed={listed}
+            folds={folds}
+            onFold={fold}
+            onClose={onClose}
+        />
     );
 
     return (
@@ -162,6 +175,7 @@ interface BranchProps {
     now: number;
     chatId: string;
     spent: ReadonlyMap<string, AgentSpent | null>;
+    listed: ReturnType<typeof useChatsById>;
     folds: Folds;
     onFold: (id: string, open: boolean, byItself: boolean) => void;
     onClose: () => void;
@@ -169,12 +183,12 @@ interface BranchProps {
 
 function AgentBranch(props: BranchProps) {
     const { agent, depth, folds } = props;
-    const waiting = waitBelow(agent);
-    const open = agent.agents.length > 0 && (folds[agent.id] ?? waiting !== null);
+    const trouble = troubleBelow(agent);
+    const open = agent.agents.length > 0 && (folds[agent.id] ?? trouble !== null);
 
     return (
         <li>
-            <AgentLine {...props} open={open} waiting={open ? null : waiting} opensByItself={waiting !== null} />
+            <AgentLine {...props} open={open} trouble={open ? null : trouble} opensByItself={trouble !== null} />
             {open && (
                 <ul>
                     {agent.agents.map((child) => (
@@ -192,14 +206,16 @@ function AgentLine({
     now,
     chatId,
     spent,
+    listed: chats,
     onFold,
     onClose,
     open,
-    waiting,
+    trouble,
     opensByItself
-}: BranchProps & { open: boolean; waiting: TreeAgent | null; opensByItself: boolean }) {
-    const { t } = useTranslation(['shell', 'agent-chat', 'canvas', 'common']);
-    const listed = useChatsById().get(agent.id);
+}: BranchProps & { open: boolean; trouble: TreeAgent | null; opensByItself: boolean }) {
+    const { t } = useTranslation(['shell', 'agent-chat', 'canvas']);
+    const stateWord = useStateWord();
+    const listed = chats.get(agent.id);
     const title = listed?.title || agent.title || t('agentTree.untitled');
     const opens = useOpenAgent(agent, chatId, listed !== undefined);
     const spentHint = useSpentHint(agent, spent.get(agent.id));
@@ -207,7 +223,7 @@ function AgentLine({
     const [titleCut, setTitleCut] = useState(false);
     const branches = agent.agents.length > 0;
     const below = everyAgent(agent.agents).length;
-    const state = waiting === null || agent.state === 'waiting' ? agent.state : 'waiting';
+    const state = trouble === null || agent.state === 'waiting' ? agent.state : trouble.state;
     const time = timeOf(agent, now);
     const inset = Math.min(depth, MAX_INDENT) * INDENT_PX;
 
@@ -224,7 +240,7 @@ function AgentLine({
         <>
             <AgentStateMark
                 state={state}
-                wait={agent.wait ?? waiting?.wait ?? null}
+                wait={agent.wait ?? trouble?.wait ?? null}
                 className={clsx(
                     reason !== null && 'mt-1 self-start',
                     branches && 'group-hover:invisible group-has-focus-visible:invisible pointer-coarse:invisible'
@@ -241,10 +257,7 @@ function AgentLine({
                             <span className="sr-only">, {t('agent-chat:activity.subagents', { count: below })}</span>
                         </span>
                     )}
-                    <span className="sr-only">
-                        ,{' '}
-                        {state === 'waiting' ? t('canvas:status.needs-you') : t(state === 'delegating' ? 'canvas:status.delegating' : `common:status.${state}`)}
-                    </span>
+                    <span className="sr-only">, {stateWord(state)}</span>
                 </span>
                 {reason !== null && <span className="truncate text-xs text-text-muted">{reason}</span>}
             </span>
@@ -263,7 +276,8 @@ function AgentLine({
     );
 
     const row = {
-        className: 'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 pr-2.5 text-left',
+        // The stop button takes the place of the time, and would cover the title in a row without one.
+        className: clsx('flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 pr-2.5 text-left', time === '' && 'group-has-[[data-stop]]:pr-9'),
         style: { paddingLeft: 10 + inset }
     };
 
@@ -323,9 +337,8 @@ function AgentLine({
 /* The model and the cost of an agent, for the tooltip of its row; null when neither is known. */
 function useSpentHint(agent: TreeAgent, spent: AgentSpent | null | undefined): string | null {
     const { t } = useTranslation('shell');
-    const { id } = useChatScope();
     const slug = agent.model ?? spent?.models[0];
-    const models = useProvidersStore((state) => state.byScope[id]?.providers.find(({ kind }) => kind === agent.provider)?.models);
+    const models = useProvidersStore((state) => state.byScope[agent.machine]?.providers.find(({ kind }) => kind === agent.provider)?.models);
     const model = slug === undefined || slug === null ? null : modelName(slug, models);
 
     if (spent === undefined) {
@@ -370,8 +383,7 @@ function useOpenAgent(agent: TreeAgent, chatId: string, listed: boolean): (() =>
 function StopAgent({ agent, title, onClose }: { agent: TreeAgent; title: string; onClose: () => void }) {
     const { t } = useTranslation('shell');
     const host = useChatHost();
-    const { stopSubagent } = useChatActions();
-    const { openedBy, openerMachine, call } = agent;
+    const { openedBy, openerMachine, machine, call } = agent;
     const turnRunning = useChats((state) => (state.statusByKey[endpointKey(openerMachine, openedBy)]?.info.activeTurnId ?? null) !== null);
     const stop = call === null || isSettled(agent) ? null : stopOf(call, turnRunning);
 
@@ -380,16 +392,19 @@ function StopAgent({ agent, title, onClose }: { agent: TreeAgent; title: string;
     }
 
     const send = (): void => {
-        stopSubagent(openedBy, call.toolUseId).catch((e: unknown) => {
-            useToasts.getState().show({ kind: 'error', title: t('agentTree.stopFailed', { title }), description: messageOf(e) });
-        });
+        // Straight to the machine of the chat that started it: the action finds a chat's machine by its node, which a hidden one has not.
+        machineTransport(openerMachine)
+            .request('chat.stopSubagent', { chatId: openedBy, toolUseId: call.toolUseId })
+            .catch((e: unknown) => {
+                useToasts.getState().show({ kind: 'error', title: t('agentTree.stopFailed', { title }), description: messageOf(e) });
+            });
     };
 
     const run = (): void => {
         if (stop === 'task' && call.childId !== undefined) {
             // A popup lies over every dialog, so the open list would cover the question.
             onClose();
-            host.confirm.stopTask(openerMachine, call.childId, title, send);
+            host.confirm.stopTask(machine, call.childId, title, send);
 
             return;
         }

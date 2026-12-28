@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatInfo, ChatSubagentItem, Task } from '@ruimte/contracts';
 import { chatInfoOf, subagentItem } from '../../../testing/chat-info';
-import { agentTree, countAgents, everyAgent, isFinished, summaryState, waitBelow, type TreeAgent, type TreeStores } from './agent-tree';
+import { agentTree, countAgents, everyAgent, isFinished, summaryState, troubleBelow, type TreeAgent, type TreeStores } from './agent-tree';
 
 function task(parentId: string, childId: string, createdAt: number, patch: Partial<Task> = {}): Task {
     return {
@@ -98,6 +98,48 @@ describe('the agents of a chat', () => {
         expect(agents[0]!.agents).toMatchObject([{ id: 'gone', title: 'Gone', state: 'failed' }]);
     });
 
+    test('an agent below another that got a second task goes by the row of that task', () => {
+        const first = task('child', 'deep', 20, { id: 'task-one', ...DONE });
+        const second = task('child', 'deep', 30, { id: 'task-two' });
+        const settled = { id: 'task-task-one', toolUseId: 'spawn-one', title: 'One', status: 'done', origin: 'ruimte', childId: 'deep' } as const;
+        const below = (subagents: ChatInfo['subagents']) =>
+            agentTree('lead', [row('child')], stores([task('lead', 'child', 10), first, second], [chatInfoOf('child', { subagents })]), 'here')[0]!.agents;
+
+        expect(below([settled])).toMatchObject([{ state: 'running', call: { toolUseId: 'task-task-two' } }]);
+        expect(below([settled, { ...settled, id: 'task-task-two', toolUseId: 'spawn-two', status: 'running' }])).toMatchObject([
+            { state: 'running', call: { toolUseId: 'spawn-two' } }
+        ]);
+    });
+
+    test('an agent on a second task leaves out what it started for the first', () => {
+        const tasks = [
+            task('lead', 'child', 10, DONE),
+            task('child', 'old', 20, DONE),
+            task('child', 'going', 21),
+            task('lead', 'child', 100, { id: 'task-again' }),
+            task('child', 'new', 110, DONE)
+        ];
+        const again = subagentItem('task-task-again', { childId: 'child', origin: 'ruimte' });
+
+        expect(shapeOf(agentTree('lead', [again], stores(tasks), 'here'))).toEqual([['child', ['going', 'new']]]);
+    });
+
+    test('an agent without a known task goes by its newest row, and says when it was stopped or waits', () => {
+        const gone = { id: 'x', toolUseId: 'one', title: 'Gone', origin: 'ruimte', childId: 'gone' } as const;
+        const below = (subagents: ChatInfo['subagents'], infos: ChatInfo[] = []) =>
+            agentTree('lead', [row('child')], stores([task('lead', 'child', 10)], [chatInfoOf('child', { subagents }), ...infos]), 'here')[0]!.agents;
+
+        expect(
+            below([
+                { ...gone, status: 'done' },
+                { ...gone, id: 'y', toolUseId: 'two', status: 'failed', stopped: true }
+            ])
+        ).toMatchObject([{ state: 'cancelled', call: { toolUseId: 'two' } }]);
+        expect(below([{ ...gone, status: 'running' }], [chatInfoOf('gone', { status: 'needs-you', requests: [APPROVAL] })])).toMatchObject([
+            { state: 'waiting', wait: { kind: 'approval' } }
+        ]);
+    });
+
     test('two agents that gave each other a task end the walk', () => {
         const agents = agentTree('lead', [row('child')], stores([task('lead', 'child', 10), task('child', 'lead', 20)]), 'here');
 
@@ -112,7 +154,7 @@ describe('how an agent stands', () => {
 
         expect(countAgents(agents).waiting).toBe(1);
         expect(summaryState(agents)).toBe('waiting');
-        expect(waitBelow(agents[0]!)?.wait).toMatchObject({ kind: 'approval', since: 60, ask: { detail: 'bun run move' } });
+        expect(troubleBelow(agents[0]!)?.wait).toMatchObject({ kind: 'approval', since: 60, ask: { detail: 'bun run move' } });
     });
 
     test('one whose turn is over while its agents go on is not at work itself', () => {
@@ -137,5 +179,16 @@ describe('how an agent stands', () => {
         expect(isFinished(tree({ status: 'cancelled' }, DONE))).toBe(true);
         expect(isFinished(tree(DONE, {}))).toBe(false);
         expect(isFinished(tree({ status: 'failed' }, DONE))).toBe(false);
+        expect(isFinished(tree(DONE, { status: 'failed' }))).toBe(false);
+    });
+
+    test('a failure below an agent shows on it only once that agent settled', () => {
+        const trouble = (own: Partial<Task>) =>
+            troubleBelow(
+                agentTree('lead', [row('child')], stores([task('lead', 'child', 10, own), task('child', 'deep', 20, { status: 'failed' })]), 'here')[0]!
+            )?.id;
+
+        expect(trouble({})).toBeUndefined();
+        expect(trouble(DONE)).toBe('deep');
     });
 });
