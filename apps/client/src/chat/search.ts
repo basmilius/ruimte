@@ -66,8 +66,8 @@ interface SearchOptions {
 const NO_LINES: ReadonlyMap<string, string> = new Map();
 
 /* The steps of the one list each turn draws, by the call that began it. */
-function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, string> {
-    const texts = new Map<string, string>();
+function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, readonly string[]> {
+    const texts = new Map<string, readonly string[]>();
     const turns = new Map<string | null, ChatThreadItem[]>();
 
     for (const item of items) {
@@ -84,17 +84,20 @@ function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, string
         const list = todoListOf(turnItems);
 
         if (list !== null) {
-            texts.set(list.tool.id, list.todos.map((todo) => todo.text).join('\n'));
+            texts.set(
+                list.tool.id,
+                list.todos.map((todo) => todo.text)
+            );
         }
     }
 
     return texts;
 }
 
-/* What a reader can find in an item, part by part, in the order its row draws them. */
+/* What a reader can find in an item, part by part, in the order its row draws them. Parts of one field stand in elements of their own, and no match runs from one into the next. */
 function findableFields(
     item: ChatThreadItem,
-    todos: ReadonlyMap<string, string>,
+    todos: ReadonlyMap<string, readonly string[]>,
     { nameOf, hideTools = false, cardLines = NO_LINES }: SearchOptions
 ): { field: ChatFindField; text: string }[] {
     if (isChild(item)) {
@@ -108,7 +111,7 @@ function findableFields(
         case 'tool': {
             // The updates of a list are drawn as that one list, where it began and as the last one left it.
             if (todosOf(item) !== null) {
-                return [{ field: 'output', text: todos.get(item.id) ?? '' }];
+                return (todos.get(item.id) ?? []).map((text) => ({ field: 'output', text }));
             }
             const report = handbackReportOf(item);
             if (report !== null) {
@@ -179,14 +182,18 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
             continue;
         }
 
+        const counts = new Map<ChatFindField, number>();
+
         for (const { field, text } of findableFields(item, todos, options)) {
             if (text === '') {
                 continue;
             }
             const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
-            for (let occurrence = 0; occurrence < matches.length; occurrence++) {
-                hits.push({ itemId: item.id, field, occurrence });
+            const before = counts.get(field) ?? 0;
+            for (let i = 0; i < matches.length; i++) {
+                hits.push({ itemId: item.id, field, occurrence: before + i });
             }
+            counts.set(field, before + matches.length);
             if (hits.length >= MATCH_LIMIT) {
                 return { hits, invalid: false };
             }

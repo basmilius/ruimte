@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { ChatItem } from '@ruimte/contracts';
+import { act } from 'react';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { useFiles } from '@/state/files';
+import { enterWorkspace } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { openChatPage } from '../../testing/chat-page';
 import { clickOn, layOutChat, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
+import { FAKE_PROJECT } from '../../testing/fake-workspace';
 import { chatView } from '../../testing/project-fixtures';
 
 const SHA = '30e7316e3c1f4b6a9d2e8f7a5b4c3d2e1f0a9b8c';
@@ -70,6 +74,27 @@ test('a commit opens where the machine has it now, and not in the worktree it wa
     await clickOn(page.host.querySelector('[data-commit]'));
     await until(() => useFiles.getState().tabs.length > 0);
     expect(useFiles.getState().tabs[0]).toMatchObject({ view: { cwd: '/work/atlas', commit: SHA } });
+    // By its full name, which no other commit can fit.
+    expect(machine.requests('git.findCommits').at(-1)!.hashes).toEqual([SHA]);
+});
+
+test('a commit does not open in the project the window went on to while the machine looked', async () => {
+    await openReply(() => machine.answer('git.findCommits', () => found('/work/atlas')));
+    await until(() => page.host.querySelector('[data-commit]') !== null);
+
+    const answer = Promise.withResolvers<ReturnType<typeof found>>();
+    machine.answer('git.findCommits', () => answer.promise);
+    await clickOn(page.host.querySelector('[data-commit]'));
+
+    const summary = { ...FAKE_PROJECT, projectId: 'project-other', name: 'Other' };
+    const project = { version: 3 as const, rev: 1, name: summary.name, color: summary.color, views: [], shared: [] };
+    machine.answer('project.open', () => ({ summary, document: project, local: { activeViewId: null, views: {} } }));
+    await act(async () => {
+        await enterWorkspace(currentEndpointId(), { projectId: summary.projectId });
+        answer.resolve(found('/work/atlas'));
+        await answer.promise;
+    });
+    expect(useFiles.getState().tabs).toEqual([]);
 });
 
 test('a commit the machine no longer has says so and stops being a link', async () => {

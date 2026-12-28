@@ -358,7 +358,6 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     const lastApp = actions.findLast((action) => action.app !== null)?.app ?? null;
     const app = approval?.app ?? (lastApp !== null && lastApp.bundleId === null && sessionApp?.name === lastApp.name ? sessionApp : (lastApp ?? sessionApp));
     const appName = app?.name ?? t('card.anApp');
-    // The one it is at now is in the line of the card.
     const step =
         last?.state === 'running' ? (
             <span data-find-item={last.id} data-find-field="summary">
@@ -367,7 +366,11 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
         ) : (
             t('card.thinking')
         );
-    const past = last?.state === 'running' ? actions.slice(0, -1) : actions;
+    // A wait folds the actions away, except where a person has them open or find opened them.
+    const lists = !waits || expanded;
+    const held = waits || locked || session === 'paused' || session === 'takenOver';
+    // The one it is at now is in the line of the card. That line says what holds it up instead, so an open list has it then.
+    const past = last?.state === 'running' && !(held && expanded) ? actions.slice(0, -1) : actions;
     const first = expanded ? 0 : Math.max(0, past.length - TAIL);
 
     const { mark, now }: { mark: ReactNode; now: ReactNode } =
@@ -392,10 +395,10 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
             detail={now}
             side={steps[0] !== undefined && <Elapsed since={steps[0].createdAt} />}
             open={expanded}
-            onToggle={waits || past.length <= TAIL ? null : onToggle}
+            onToggle={(waits ? expanded : past.length > TAIL) ? onToggle : null}
         >
             {place !== null && approval === null && <HeldApp endpointId={endpointId} app={appName} holder={place.holder} />}
-            {!waits && (
+            {lists && (
                 <>
                     {!locked && session === 'takenOver' && <p>{t('card.takenOver')}</p>}
                     {!views && <p>{t('card.older', { machine })}</p>}

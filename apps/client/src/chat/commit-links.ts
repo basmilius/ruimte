@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import { openUiLink } from '@/chat/ui-links';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
@@ -93,7 +93,14 @@ function lookFor(endpointId: string, cwd: string, hash: string): void {
  */
 async function openCommit(endpointId: string, cwd: string, known: GitFoundCommit): Promise<void> {
     const key = keyOf(endpointId, cwd, known.hash);
-    const answer = await findOn(endpointId, cwd, [known.hash]);
+    const project = currentProjectKey();
+    // By its full name, since a short one may fit another commit by now.
+    const answer = await findOn(endpointId, cwd, [known.sha]);
+
+    if (currentProjectKey() !== project) {
+        return;
+    }
+
     const commit = answer === null ? known : answer[0];
 
     if (commit === undefined) {
@@ -105,7 +112,7 @@ async function openCommit(endpointId: string, cwd: string, known: GitFoundCommit
         return;
     }
 
-    useCommitLinks.setState(({ found }) => ({ found: { ...found, [key]: commit } }));
+    useCommitLinks.setState(({ found }) => ({ found: { ...found, [key]: { ...commit, hash: known.hash } } }));
     openUiLink(endpointId, { state: 'chip', target: { type: 'Commit', sha: commit.sha }, cwd: commit.cwd });
 }
 

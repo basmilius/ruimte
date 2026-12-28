@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { computerPictureDialog } from '@/computer/picture-dialog';
 import { WindowStage } from '@/computer/WindowStage';
+import { useCurrentProjectKey } from '@/state/project';
 
 export function ComputerPictureDialog() {
     const { t } = useTranslation('computer');
+    const project = useCurrentProjectKey();
     const requested = computerPictureDialog.useRequest();
     // The last one asked for, so it stays drawn while the dialog closes.
     const [shown, setShown] = useState(requested);
@@ -14,8 +16,8 @@ export function ComputerPictureDialog() {
         setShown(requested);
     }
 
-    // A window of this project is none of the next one's.
-    useEffect(() => () => computerPictureDialog.set(null), []);
+    // A window of this project is none of the next one's, which opens in the same shell.
+    useEffect(() => () => computerPictureDialog.set(null), [project]);
 
     return (
         <Dialog.Root open={requested !== null} onOpenChange={(open) => !open && computerPictureDialog.set(null)}>

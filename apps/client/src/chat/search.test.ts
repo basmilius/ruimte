@@ -81,11 +81,13 @@ describe('searchChat', () => {
 
         expect(keys(items, query('sort'))).toEqual(['first:output:0', 'first:output:1']);
         expect(searchChat(items, query('columns'), { hideTools: true }).hits).toHaveLength(1);
+        // Each step stands in an element of its own.
+        expect(keys(items, query('rows[^x]*columns', { regex: true }))).toEqual([]);
     });
 
     test('the call that asked a question is not found beside the question', () => {
         const asks = tool('ask', { questions: [{ question: 'Which sidebar?' }] }, 'The left one', { name: 'AskUserQuestion' });
-        const question = { id: 'question', kind: 'question', createdAt: 2, turnId: 't1', questions: [] } as unknown as ChatItem;
+        const question = { id: 'question', kind: 'question', createdAt: 2, turnId: 't1', questions: [{ question: 'Which sidebar?' }] } as unknown as ChatItem;
 
         expect(keys([asks], query('left one'))).toEqual(['ask:output:0']);
         expect(keys([asks, question], query('left one'))).toEqual([]);
@@ -102,6 +104,18 @@ describe('searchChat', () => {
 
         expect(searchChat(calls, query('Clicked New Message'), { cardLines }).hits).toEqual([{ itemId: 'click', field: 'summary', occurrence: 0 }]);
         expect(searchChat(calls, query('com.apple.mail'), { cardLines }).hits).toEqual([]);
+    });
+
+    test('a call after a to-do list is read without the window from before it, as the second card draws it', () => {
+        const calls = [
+            tool('look', { app: 'Mail' }, 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)', {
+                name: 'mcp__ruimte__computer_state'
+            }),
+            tool('list', { todos: [{ content: 'Write it', status: 'pending', activeForm: 'Writing it' }] }, '', { name: 'TodoWrite' }),
+            tool('click', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail', { name: 'mcp__ruimte__computer_act' })
+        ];
+
+        expect(computerLines(calls, i18next.getFixedT('en', 'computer')).get('click')).not.toContain('New Message');
     });
 
     test('a note drawn as a bubble is found in the words the bubble shows', () => {
