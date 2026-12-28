@@ -1,4 +1,6 @@
 import { installCapture } from '@/capture/install';
+import { offerDatabaseSelection } from '@/chat-offer/database-selection';
+import { provideDatabaseSelection } from '@/database/selection-port';
 import { InlineEditFeature } from '@/editor-ai/inline-edit';
 import { provideInlineEdit } from '@/language/ruimte-editor-language';
 import { launchApprovalAnswers } from '@/launches/approval-answer';
@@ -22,6 +24,7 @@ export function installWorkspaceRegistries(): void {
     installed = true;
     provideInlineEdit((language) => new InlineEditFeature(language));
     provideLaunchApprovalAnswers(launchApprovalAnswers);
+    provideDatabaseSelection(offerDatabaseSelection);
     installCapture();
     installPanels();
     installWorkspaceEffects();

@@ -283,6 +283,9 @@ struct ScheduledBoard: Equatable {
         needsYou.isEmpty && today.isEmpty && overnight.isEmpty && later.isEmpty && held.isEmpty && ended.isEmpty
     }
 
+    /// Every routine once.
+    var items: [ScheduledItem] { today + overnight + later + held + ended }
+
     static func build(_ inputs: [ScheduledMachineInput], now: Date, calendar: Calendar = .current) -> ScheduledBoard {
         var board = ScheduledBoard()
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now

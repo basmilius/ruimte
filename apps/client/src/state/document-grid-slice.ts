@@ -6,7 +6,6 @@ import {
     closeCell,
     closeCellsRightOf,
     closeOtherCells,
-    dropView,
     focusCell,
     focusDirection,
     focusedViewId,
@@ -18,7 +17,7 @@ import {
     undoShowView
 } from '@/layout/split';
 import type { DocumentState } from '@/state/document';
-import { canStandInCell, type DocumentKit } from '@/state/document-model';
+import { canStandInCell, dropBesideHeld, isHeldInCell, type DocumentKit } from '@/state/document-model';
 import { isElsewhere, reachElsewhere } from '@/state/view-homes';
 
 export function createDocumentGridSlice({
@@ -66,7 +65,7 @@ export function createDocumentGridSlice({
                 commit(singleLayout(id));
                 return null;
             }
-            const shown = showViewIn(state.layout, id, options);
+            const shown = showViewIn(state.layout, id, { newTab: options?.newTab === true || isHeldInCell(focusedViewId(state.layout)) });
             if (shown !== null) {
                 commit(shown.layout);
             }
@@ -75,11 +74,17 @@ export function createDocumentGridSlice({
 
         undoShowView(shown) {
             const state = get();
-            if (state.layout !== null) {
-                // A loose view that was replaced is closed by now, and a closed tab does not come back with this.
-                const back = shown.replaced !== null && !canStandInCell(state, shown.replaced) ? { ...shown, replaced: null } : shown;
-                commit(undoShowView(state.layout, back));
+            if (state.layout === null) {
+                return;
             }
+            const leaving = shown.tab?.viewId ?? cellAt(state.layout, shown.at)?.viewId;
+            if (leaving !== undefined && isHeldInCell(leaving)) {
+                commit(focusCell(state.layout, shown.from));
+                return;
+            }
+            // A loose view that was replaced is closed by now, and a closed tab does not come back with this.
+            const back = shown.replaced !== null && !canStandInCell(state, shown.replaced) ? { ...shown, replaced: null } : shown;
+            commit(undoShowView(state.layout, back));
         },
 
         dropViewAt(viewId, at, zone) {
@@ -87,7 +92,7 @@ export function createDocumentGridSlice({
             if (state.layout === null || !canStandInCell(state, viewId) || !canSplit(state.layout, at, zone, viewId)) {
                 return;
             }
-            commit(dropView(state.layout, viewId, at, zone));
+            commit(dropBesideHeld(state.layout, viewId, at, zone));
         },
 
         moveCellTo(from, at, zone) {

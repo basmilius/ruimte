@@ -15,6 +15,8 @@ const HELPER: ProjectView = { kind: 'chat', id: 'helper', name: 'Changelog draft
 
 const TASK = taskOf('task-changelog', { parentId: LEAD.id, childId: HELPER.id, title: 'Draft the changelog' });
 
+let machine: FakeMachine;
+let infos: Map<string, ChatInfo>;
 let workspace: FakeWorkspace;
 let page: Mounted;
 
@@ -22,20 +24,22 @@ function leadRow(): HTMLElement | null {
     return page.host.querySelector<HTMLElement>(`[data-sidebar-row="view:${LEAD.id}"]`);
 }
 
-/* A chat between turns as its machine reports it, with what the test adds; a chat in a closed view is in the store as well. */
+/*
+ * A chat between turns as its machine reports it, with what the test adds. The machine also answers with it from then
+ * on, so an attach that lands later says the same.
+ */
 async function setChat(id: string, patch: Partial<ChatInfo> = {}): Promise<void> {
-    const key = `${useEndpoints.getState().activeId}:${id}`;
+    const info: ChatInfo = { ...(infos.get(id) ?? chatInfoOf(id)), status: 'idle', ...patch };
+    infos.set(id, info);
 
-    await act(async () => {
-        useChats.setState((state) => {
-            const statusByKey = {
-                ...state.statusByKey,
-                [key]: { info: { ...(state.statusByKey[key]?.info ?? chatInfoOf(id)), status: 'idle' as const, ...patch } }
-            };
+    await act(async () => machine.emit('chat.status', { chatId: id, info }));
+}
 
-            return { statusByKey, activityByKey: statusByKey };
-        });
-    });
+/* The thread on screen has its answer, which would replace a state told before it. */
+function leadAttached(): boolean {
+    const lead = useChats.getState().byKey[`${useEndpoints.getState().activeId}:${LEAD.id}`];
+
+    return lead !== undefined && lead.historyPending !== true;
 }
 
 async function putTask(task: Task): Promise<void> {
@@ -45,10 +49,13 @@ async function putTask(task: Task): Promise<void> {
 }
 
 beforeEach(async () => {
-    workspace = await openFakeWorkspace(new FakeMachine(), { views: [LEAD, HELPER] }, { activeViewId: LEAD.id, views: {} });
+    machine = new FakeMachine();
+    infos = new Map();
+    machine.answer('chat.attach', ({ chatId }) => ({ info: infos.get(chatId) ?? chatInfoOf(chatId), items: [], seq: 0 }));
+    workspace = await openFakeWorkspace(machine, { views: [LEAD, HELPER] }, { activeViewId: LEAD.id, views: {} });
     page = mount();
     await page.renderApp();
-    await until(() => leadRow() !== null);
+    await until(() => leadRow() !== null && leadAttached());
 });
 
 afterEach(async () => {

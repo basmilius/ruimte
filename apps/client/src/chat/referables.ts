@@ -1,6 +1,8 @@
 import type { OutsideReference } from '@adecore/agents-react';
 import { REFERENCE_ICONS, type Referable, type ReferableKind, type Referables } from '@adecore/agents-react/chat';
 import {
+    artifactOfReference,
+    artifactReferenceId,
     canvasTextName,
     designNodeChats,
     isCanvasView,
@@ -8,17 +10,20 @@ import {
     isDividerView,
     isExternalActor,
     isUnlistedView,
+    type ArtifactSummary,
     type ProjectNode,
     type ProjectReferablesResult,
     type ProjectText,
     type ProjectView
 } from '@ruimte/contracts';
-import { Plug } from 'lucide-react';
+import { Package, Plug } from 'lucide-react';
 import { useRef, useSyncExternalStore } from 'react';
 import { useReachedProjects, useReachedReferables } from '@/chat/reached-referables';
 import { useExtensionReferables } from '@/extensions/chat-references';
 import { useChatDrawers } from '@/extensions/drawn-chats';
-import { openProject } from '@/project/open';
+import { listedArtifacts, useArtifactList } from '@/output/artifacts';
+import { openArtifact } from '@/output/open';
+import { showInProject } from '@/project/open';
 import { readProjectSource, subscribeProjectSource, type ProjectSource } from '@/project/project-source';
 import { revealNode, showView } from '@/project/views';
 import { loadedCanvas, type TextElement } from '@/state/canvas';
@@ -316,8 +321,25 @@ function openHere(id: string): void {
     revealNode(id);
 }
 
+/* An artifact in the Output of the open project, which `useOutputReferables` keeps read while a chat is on screen. */
+function keptArtifact(endpointId: string, artifactId: string): ArtifactSummary | undefined {
+    const projectId = useProject.getState().current?.projectId;
+
+    return projectId === undefined ? undefined : listedArtifacts(endpointId, { projectId }).find((artifact) => artifact.artifactId === artifactId);
+}
+
 /* A reference in another project opens that project first. Two projects can hold one id, such as the `main` canvas, and then the one on screen wins. */
 export function openReference(endpointId: string, id: string): void {
+    const named = artifactOfReference(id);
+
+    if (named !== null) {
+        const kept = keptArtifact(endpointId, named.artifactId);
+
+        // The latest is opened as the latest, so the view goes on to the next version by itself.
+        openArtifact(named.artifactId, kept?.title ?? '', named.versionId === kept?.latest.versionId ? null : named.versionId);
+        return;
+    }
+
     const holders = (useReachedReferables.getState().byEndpoint[endpointId] ?? []).filter(({ items }) => items.some((item) => item.id === id));
     const own = useProject.getState().current?.projectId;
     const elsewhere = holders[0];
@@ -327,11 +349,20 @@ export function openReference(endpointId: string, id: string): void {
         return;
     }
 
-    void openProject(endpointId, elsewhere.project.projectId).then(() => openHere(id));
+    // Another window is told of a view, so a node there comes up as its canvas.
+    const viewId = elsewhere.items.find((item) => item.id === id)?.canvas?.id ?? id;
+    void showInProject(endpointId, elsewhere.project.projectId, viewId, () => openHere(id));
 }
 
-/* An external MCP client that sent a message: the MCP tab lists it, and only this machine's settings show its clients. */
+/* What a chip stands for that is none of the items. An external MCP client that sent a message: the MCP tab lists it, and only this machine's settings show its clients. */
 export function outsideReference(endpointId: string, id: string): OutsideReference | null {
+    const named = artifactOfReference(id);
+
+    // The list names each artifact at its latest version, so an earlier one is found here.
+    if (named !== null) {
+        return keptArtifact(endpointId, named.artifactId) === undefined ? null : { icon: Package, open: () => openReference(endpointId, id) };
+    }
+
     if (!isExternalActor(id)) {
         return null;
     }
@@ -342,14 +373,36 @@ export function outsideReference(endpointId: string, id: string): OutsideReferen
     };
 }
 
-/* The open project's views and nodes for a chat's `#`; a machine from before `viewReferences` is offered its chats only. */
+/* An array per list the machine sent, so every row of every chat reads the same one. */
+const outputReferables = memoByIdentity((artifacts: readonly ArtifactSummary[]): readonly Referable[] =>
+    artifacts.map(({ artifactId, title, latest }) => ({
+        id: artifactReferenceId(artifactId, latest.versionId),
+        name: title,
+        kind: 'artifact',
+        group: 'output'
+    }))
+);
+
+const NO_ARTIFACTS: readonly ArtifactSummary[] = [];
+
+/* The Output of the open project, each artifact at its latest version. */
+function useOutputReferables(endpointId: string, projectId: string | undefined): readonly Referable[] {
+    const answers = useServers((s) => s.byEndpoint[endpointId]?.outputReferences === true) && projectId !== undefined;
+    const list = useArtifactList(endpointId, projectId === undefined ? {} : { projectId }, answers);
+
+    return outputReferables(list?.artifacts ?? NO_ARTIFACTS);
+}
+
+/* The open project's views, nodes and Output for a chat's `#`; a machine from before `viewReferences` is offered its chats only. */
 export function useReferables(endpointId: string, chatId: string): Referables {
     const draws = useChatDrawers();
     const items = useProjectReferables(chatId, draws);
     const chatsOnly = useServers((s) => s.byEndpoint[endpointId]?.viewReferences !== true);
     const own = useProject((s) => s.current);
     const reached = useReachedProjects(endpointId);
+    const output = useOutputReferables(endpointId, own?.projectId);
     const fromExtensions = useExtensionReferables();
+    const inProject = output.length === 0 ? items : [...items, ...output];
 
-    return { items: [...withReachedProjects(items, own, reached), ...fromExtensions], chatsOnly };
+    return { items: [...withReachedProjects(inProject, own, reached), ...fromExtensions], chatsOnly };
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { deleteProject } from '@/project/open';
+import { closeProject, deleteProject } from '@/project/open';
+import { liveDrawing } from '@/state/drawing';
 import { textDrafts, useTextDrafts } from '@/state/text-drafts';
 import { setAuxWindowId } from '@/state/window-target';
 import { TransportError } from '@/transport-api/transport';
@@ -53,6 +54,30 @@ test('text typed while the machine was gone goes to its file once the project is
 
     await until(() => !textDrafts.isUnsaved(ENDPOINT_ID, PATH));
     expect(machine.requests('fs.write').at(-1)).toEqual({ path: PATH, text: 'typed', expectedMtime: 1 });
+});
+
+test('a stroke drawn while the machine was gone is written when its closed project opens again', async () => {
+    const sketch = { kind: 'drawing', id: 'drawing-sketch', name: 'Sketch' } as const;
+    const box = { kind: 'rect', id: 'box', x: 0, y: 0, w: 100, h: 60, stroke: 'ink', strokeWidth: 2, seed: 1 } as const;
+    const openSketch = async (): Promise<void> => {
+        workspace = await openFakeWorkspace(machine, { views: [sketch] }, { activeViewId: sketch.id, views: {} });
+        await until(() => liveDrawing(sketch.id)?.rev === 3);
+    };
+    machine.answer('drawing.open', () => ({ document: { version: 1 as const, rev: 3, elements: [] } }));
+    machine.answer('drawing.save', ({ baseRev }) => ({ rev: baseRev + 1 }));
+    await openSketch();
+    machine.drop();
+    liveDrawing(sketch.id)!.addElement(box);
+    await closeProject();
+    workspace?.close();
+
+    machine.reopen();
+    await openSketch();
+
+    // Leaving the window writes what is pending at once, instead of after the save delay.
+    window.dispatchEvent(new Event('beforeunload'));
+    await until(() => machine.requests('drawing.save').length > 0);
+    expect(machine.requests('drawing.save')).toMatchObject([{ viewId: sketch.id, baseRev: 3, content: { elements: [{ id: 'box' }] } }]);
 });
 
 test('text typed a moment before the page went is written when the project opens again', async () => {

@@ -1,9 +1,12 @@
 import { Icon, Menu } from '@adecore/ui';
-import type { Artifact, ArtifactVersion } from '@ruimte/contracts';
-import { Download, FilePlus, MonitorDown, PanelLeft, Pin, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
+import { artifactReferenceId, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
+import { Download, FilePlus, MessageSquarePlus, MonitorDown, PanelLeft, Pin, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { offerSelection } from '@/chat-offer/selection-to-chat';
 import { pinArtifact, useCanRemove, useCopyToThisMachine, usePinCanvases } from '@/output/artifact-actions';
 import { addArtifactToSidebar } from '@/output/artifact-drag';
+import { useProject } from '@/state/project';
+import { useServers } from '@/state/server';
 
 interface ArtifactMenuItemsProps {
     endpointId: string;
@@ -67,6 +70,7 @@ export function ArtifactMenuItems({
         <>
             {open}
             {onOpen !== undefined && <Menu.Separator />}
+            <AddToChatItem endpointId={endpointId} artifact={artifact} version={version} />
             {onCopy !== undefined && (
                 <Menu.Item onClick={onCopy}>
                     <Icon icon={FilePlus} size={14} /> {t('menu.copyToProject')}
@@ -103,6 +107,37 @@ export function ArtifactMenuItems({
                 </>
             )}
         </>
+    );
+}
+
+/* Only for the Output of the open project, since a chat reads no other. */
+function AddToChatItem({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
+    const { t } = useTranslation('chat');
+    const project = useProject((state) => state.current);
+    const answers = useServers((state) => state.byEndpoint[endpointId]?.outputReferences === true);
+
+    if (!answers || project?.projectId !== artifact.projectId) {
+        return null;
+    }
+
+    return (
+        <Menu.Item
+            onClick={(event) => {
+                const { left, top } = event.currentTarget.getBoundingClientRect();
+
+                offerSelection(
+                    {
+                        block: `#${artifact.title}`,
+                        label: artifact.title,
+                        source: { folder: project.folder },
+                        reference: { id: artifactReferenceId(artifact.artifactId, version.versionId), name: artifact.title }
+                    },
+                    { x: left, y: top }
+                );
+            }}
+        >
+            <Icon icon={MessageSquarePlus} size={14} /> {t('selection.title')}
+        </Menu.Item>
     );
 }
 

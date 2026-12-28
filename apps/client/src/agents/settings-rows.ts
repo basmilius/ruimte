@@ -45,6 +45,7 @@ export const AGENT_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
 
 export const COMPUTER_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     { id: 'computer.enable', label: 'settings:computer.allow', description: 'settings:computer.description' },
+    { id: 'computer.agentScreen', label: 'settings:computer.agentScreen.label', description: 'settings:computer.agentScreen.description' },
     {
         id: 'computer.grant.accessibility',
         label: 'settings:computer.grant.accessibility.label',

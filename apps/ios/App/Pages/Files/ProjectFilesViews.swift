@@ -320,7 +320,7 @@ struct FileDeleteConfirmation: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("It goes to the Trash on the machine, where it can be put back.")
+                Text("It goes to the Trash on the machine.")
             }
             .alert(
                 "Could not delete", isPresented: $problem.isPresent()

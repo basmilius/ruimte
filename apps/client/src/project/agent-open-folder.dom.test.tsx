@@ -8,7 +8,7 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
 
-const ASKED = 'An agent asks to open /work/fresh as a project. It opens in this window.';
+const ASKED = 'An agent wants to open /work/fresh as a project in this window.';
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;

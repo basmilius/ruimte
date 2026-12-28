@@ -77,7 +77,8 @@ final class NowModel {
                     waitingChildren: feed.session.tasks.waitingChildren {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
-                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt),
+                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
+                    stops: attention.stops, silentSince: feed.session.alerts.silentSince),
                 snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
                 launches: feed.session.proposals.launchCards)
         }
@@ -116,14 +117,24 @@ final class NowModel {
         guard let chatID = wait.run.chatId else { return nil }
         let machineID = wait.item.machineID
         let chat = feeds[machineID]?.session.attention.waits[chatID]
-        let requests = unanswered(chat?.requests ?? [], machineID: machineID)
-        return ProjectViewEntry(
-            target: ProjectViewTarget(
-                machineID: machineID, projectID: wait.item.entry.projectId, viewID: chatID, itemID: chatID),
-            machineName: wait.item.machineName, projectName: wait.item.entry.projectName,
-            title: wait.item.entry.title, kind: "chat", iconName: "workflow", status: .needsYou, requests: requests,
-            cards: feeds[machineID]?.session.proposals.waiting.filter { $0.chatID == chatID } ?? [],
-            repliesWithMessage: chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false)
+        var entry = ProjectViewEntry(run: wait.run, of: wait.item)
+        entry.requests = unanswered(chat?.requests ?? [], machineID: machineID)
+        entry.cards = feeds[machineID]?.session.proposals.waiting.filter { $0.chatID == chatID } ?? []
+        entry.repliesWithMessage = chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false
+        return entry
+    }
+
+    /// The board with the runs of routines a person still has something to do with: what waits, goes on or stands
+    /// still, and what failed while nobody looked at it.
+    func board(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> NowBoard {
+        let runs = routines.items.compactMap { item -> ProjectViewEntry? in
+            guard let run = failures.openRun(machineID: item.machineID, entry: item.entry) else { return nil }
+            if run.state == .needsYou { return entry(for: ScheduledWait(item: item, run: run)) }
+            var entry = ProjectViewEntry(run: run, of: item)
+            entry.silentSince = run.chatId.flatMap { feeds[item.machineID]?.session.alerts.silentSince[$0] }
+            return entry
+        }
+        return board.adding(runs)
     }
 
     /// A request answered from this device leaves its card before the machine says it settled.

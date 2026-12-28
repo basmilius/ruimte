@@ -5,13 +5,13 @@ import { NODE_SIZE, NODE_SIZE_MAX, NODE_SIZE_MIN, NodeKindSchema, type NodeKind,
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatNodeSize, setDefaultSize } from '@/canvas/default-size';
+import { useMachineWait } from '@/machines/machine-wait';
 import { usePickedMachine } from '@/machines/picked-machine';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { readNodeSide, storedNodeSize, type NodeSide } from '@/settings/node-size-fields';
 import type { Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
-import { useEndpointConnection } from '@/transport/status';
 
 /* The search lands on the first row. */
 const SEARCH_ID = 'views.nodeSizes';
@@ -28,11 +28,12 @@ interface NodeSizeRowProps {
     endpoint: Endpoint;
     kind: NodeKind;
     custom: NodeSize | undefined;
-    connected: boolean;
+    /* Why the machine cannot save a size right now, or null while it can. */
+    wait: string | null;
     searchId?: string;
 }
 
-function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRowProps) {
+function NodeSizeRow({ endpoint, kind, custom, wait, searchId }: NodeSizeRowProps) {
     const { t } = useTranslation('settings');
     const [drafts, setDrafts] = useState<Partial<Record<NodeSide, string>>>({});
     const [resetting, setResetting] = useState(false);
@@ -139,7 +140,7 @@ function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRo
             spellCheck={false}
             aria-label={t(side === 'w' ? 'views.nodeSizes.widthLabel' : 'views.nodeSizes.heightLabel', { kind: name, machine: endpoint.label })}
             aria-invalid={problemOf(side) !== null || undefined}
-            disabled={!connected}
+            disabled={wait !== null}
             value={drafts[side] ?? String(current[side])}
             onChange={(event) => setDrafts((before) => ({ ...before, [side]: event.target.value }))}
             onBlur={() => leave(side)}
@@ -154,11 +155,11 @@ function NodeSizeRow({ endpoint, kind, custom, connected, searchId }: NodeSizeRo
             label={name}
             description={custom === undefined ? t('views.nodeSizes.builtIn') : t('views.nodeSizes.custom', { builtIn: formatNodeSize(builtIn) })}
             control={
-                <DisabledReason reason={connected ? null : t('machine.notAnswering')}>
+                <DisabledReason reason={wait}>
                     <div className="flex items-start gap-2">
                         {custom !== undefined && (
                             <Button
-                                disabled={resetting || !connected}
+                                disabled={resetting || wait !== null}
                                 aria-label={t('views.nodeSizes.resetLabel', { kind: name, machine: endpoint.label })}
                                 onClick={() => void reset()}
                             >
@@ -185,9 +186,8 @@ export function NodeSizeSection() {
     const { t } = useTranslation('settings');
     useFormatLocale();
     const endpoint = usePickedMachine();
-    // Nothing here holds a link, so the section reads what the machine last said.
     const sizes = useServers((s) => (endpoint === null ? undefined : s.byEndpoint[endpoint.id]?.nodeSizes));
-    const connection = useEndpointConnection(endpoint?.id ?? '');
+    const wait = useMachineWait(endpoint?.id ?? '');
 
     if (endpoint === null) {
         return null;
@@ -204,7 +204,7 @@ export function NodeSizeSection() {
                         endpoint={endpoint}
                         kind={kind}
                         custom={sizes[kind]}
-                        connected={connection.status === 'open'}
+                        wait={wait}
                         searchId={index === 0 ? SEARCH_ID : undefined}
                     />
                 ))}

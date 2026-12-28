@@ -27,8 +27,12 @@ struct PadDetailColumn: View {
         case .now:
             NavigationStack {
                 PadNowPage(
-                    runtime: runtime, now: now, scheduled: scheduled, open: open, openProject: openProject,
-                    addMachine: addMachine
+                    runtime: runtime, now: now, scheduled: scheduled, open: open,
+                    openRoutine: { route in
+                        scheduledPath = [route]
+                        router.detail = .scheduled
+                    },
+                    openProject: openProject, addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
                 .toolbar { toolbar }

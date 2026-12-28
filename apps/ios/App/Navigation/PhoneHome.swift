@@ -29,7 +29,7 @@ struct PhoneHome: View {
                 stack(.inbox) {
                     InboxPage(
                         runtime: runtime, now: now, scheduled: scheduled,
-                        open: { open($0, from: .inbox) },
+                        open: { open($0, from: .inbox) }, openRoutine: { router.show($0) },
                         openProject: { target in
                             guard let workspace = workspace(for: target) else { return }
                             router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
@@ -72,7 +72,7 @@ struct PhoneHome: View {
                         runtime: runtime, addMachine: addMachine, open: router.showMachine,
                         counts: { [projects, now] machineID in
                             let open = projects.open.filter { $0.machine.id == machineID && !$0.summary.isChats }
-                            let working = now.board.working.filter { $0.target.machineID == machineID }
+                            let working = now.board.atWork.filter { $0.target.machineID == machineID }
                             return (open.count, working.count)
                         })
                 }

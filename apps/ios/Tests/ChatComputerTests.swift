@@ -1,0 +1,266 @@
+import RuimtePulsar
+import RuimteTransport
+import UIKit
+import XCTest
+
+@testable import Ruimte
+
+/// A call of one of the machine's computer tools, as Claude Code names it.
+private func call(
+    _ id: String, _ tool: String, _ input: [String: JSONValue] = [:], _ output: String? = nil, state: String = "done",
+    createdAt: Double = 0
+) -> JSONValue {
+    ChatWire.item([
+        "id": .string(id), "kind": .string("tool"), "name": .string("mcp__ruimte__\(tool)"), "input": .object(input),
+        "output": output.map(JSONValue.string) ?? .null, "state": .string(state), "createdAt": .number(createdAt),
+    ])
+}
+
+private func act(
+    _ id: String, _ action: String, _ input: [String: JSONValue] = [:], _ output: String? = nil,
+    state: String = "done"
+) -> JSONValue {
+    call(id, "computer_act", input.merging(["action": .string(action)]) { given, _ in given }, output, state: state)
+}
+
+final class ChatComputerRunTests: XCTestCase {
+    private func actions(_ calls: [JSONValue]) -> [ComputerAction] {
+        ChatComputerRun.actions(calls.compactMap(\.chatItem.toolItem))
+    }
+
+    private func told(_ calls: [JSONValue]) -> [String] {
+        actions(calls).map { "\($0.verb) \($0.object ?? "-") \($0.app?.name ?? "-") \($0.state)" }
+    }
+
+    func testARunIsToldWithTheAppAndTheElementAlsoWhereACallNamesThemByNumber() {
+        let calls = [
+            call(
+                "a", "computer_state", ["app": .string("com.apple.mail")],
+                [
+                    "app\tMail\tcom.apple.mail\t812", "tree\t[0] Window:StandardWindow \"Inbox\" (0,0 900x600)",
+                    "tree\t  [4] Button \"New Message\" (10,10 20x20)",
+                    "tree\t  [9] TextField \"Subject\" value=\"\" (10,40 200x20)",
+                ].joined(separator: "\n")),
+            act(
+                "b", "click", ["app": .number(812), "element": .number(4)],
+                "done\tclick\tMail\ntarget\tButton\tNew Message\t-\tInbox"),
+            call(
+                "c", "computer_menu", ["app": .string("Mail"), "item": .array([.string("File > Save")])],
+                "done\tmenu\tMail"),
+            act(
+                "d", "type", ["app": .string("812"), "element": .number(9), "text": .string("Final headcount")],
+                state: "running"),
+        ]
+        XCTAssertEqual(
+            told(calls),
+            [
+                "look - Mail done", "click New Message Mail done", "menu File > Save Mail done",
+                "type Subject Mail running",
+            ])
+        XCTAssertEqual(
+            ChatComputerRun.apps(actions(calls)), [ComputerApp(name: "Mail", bundleID: "com.apple.mail")])
+    }
+
+    func testAnAppKeepsOneNameWhateverTheAgentCallsIt() {
+        let calls = [
+            call("a", "computer_open", ["app": .string("Rekenmachine")], "done\topen\tRekenmachine"),
+            call(
+                "b", "computer_state", ["app": .string("Calculator")], "app\tRekenmachine\tcom.apple.calculator\t91"),
+            act("c", "click", ["app": .string("Calculator"), "element": .number(1)], state: "running"),
+        ]
+        XCTAssertEqual(
+            ChatComputerRun.apps(actions(calls)),
+            [ComputerApp(name: "Rekenmachine", bundleID: "com.apple.calculator")])
+    }
+
+    func testAnAppAskedForByItsBundleIDHasANameBeforeTheMacAnswers() {
+        let calls = [call("a", "computer_open", ["app": .string("com.apple.Chess")], state: "running")]
+        XCTAssertEqual(
+            ChatComputerRun.apps(actions(calls)), [ComputerApp(name: "Chess", bundleID: "com.apple.Chess")])
+    }
+
+    func testWhatWasTypedIsNeverTold() {
+        let secret = "hunter2 is the word"
+        let field: [String: JSONValue] = ["app": .string("Mail"), "element": .number(1)]
+        let calls = [
+            act(
+                "a", "type", field.merging(["text": .string(secret)]) { $1 },
+                "done\ttype\tMail\ntarget\tTextField\t\(secret)\t-\t-"),
+            act(
+                "b", "type", field.merging(["text": .string(secret)]) { $1 },
+                "done\ttype\tMail\ntarget\tTextField\thunter2\t-\t-"),
+            act(
+                "c", "key", ["app": .string("Mail"), "combo": .array("hunter".map { .string(String($0)) })],
+                "done\tkey\tMail"),
+            act("d", "click", field, "done\tclick\tMail\ntarget\tTextField\t\(secret)\t-\t-"),
+        ]
+        XCTAssertEqual(actions(calls).compactMap(\.object), [])
+        XCTAssertEqual(
+            told([
+                act("e", "key", ["app": .string("Mail"), "combo": .array([.string("cmd+s")])], "done\tkey\tMail")
+            ]), ["key cmd+s Mail done"])
+    }
+
+    func testACallThatWentWrongIsToldApartFromOneTheAgentMakesAgain() {
+        let calls = [
+            act("a", "click", [:], "refused awaiting-approval: A card is up", state: "error"),
+            act("b", "click", [:], "refused app-refused: the button is disabled", state: "error"),
+            act("c", "click", [:], "The connection closed", state: "error"),
+            call("d", "computer_wait", [:], "refused timeout: Waited 20 s", state: "error"),
+        ]
+        XCTAssertEqual(actions(calls).map(\.state), [.held, .failed, .failed, .held])
+        XCTAssertEqual(actions(calls).map(\.code), ["awaiting-approval", "app-refused", nil, "timeout"])
+    }
+}
+
+@MainActor final class ChatComputerRowsTests: XCTestCase {
+    private func presentation(_ items: [JSONValue], hidden: Bool = false) -> ChatPresentation {
+        let presentation = ChatPresentation()
+        presentation.setHidesToolCalls(hidden)
+        presentation.replace(items.map { $0.setting("turnId", .string("turn")).chatItem }, info: nil)
+        return presentation
+    }
+
+    private var turn: JSONValue { ChatWire.item(["id": .string("turn"), "kind": .string("turn")]) }
+
+    private func item(_ id: String, _ kind: String) -> JSONValue {
+        ChatWire.item(["id": .string(id), "kind": .string(kind), "text": .string("Some words.")])
+    }
+
+    func testARunHoldsTheThoughtsBetweenItsCallsAndStaysInSightOfASettledTurn() {
+        let presentation = presentation([
+            turn, item("before", "thinking"), call("a", "computer_state"), item("between", "thinking"),
+            call("b", "computer_act"), item("after", "thinking"), item("answer", "assistant"),
+        ])
+        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "computer-a", "answer"])
+        XCTAssertEqual(presentation.entries[1].items.map(\.id), ["a", "between", "b"])
+        XCTAssertEqual(presentation.latestComputerRun, "computer-a")
+    }
+
+    func testAReplyOrAnotherToolStartsTheNextRun() {
+        let presentation = presentation([
+            call("a", "computer_state"), item("reply", "assistant"), call("b", "computer_act"),
+            ChatWire.item(["id": .string("read"), "kind": .string("tool")]), call("c", "computer_act"),
+        ])
+        XCTAssertEqual(
+            presentation.entries.map(\.id), ["computer-a", "reply", "computer-b", "tools-read", "computer-c"])
+        XCTAssertEqual(presentation.latestComputerRun, "computer-c")
+    }
+
+    func testWithoutToolLinesThereIsNoCard() {
+        let presentation = presentation([call("a", "computer_state"), item("reply", "assistant")], hidden: true)
+        XCTAssertEqual(presentation.entries.map(\.id), ["reply"])
+    }
+}
+
+@MainActor final class ComputerStoreTests: XCTestCase {
+    private func status(_ fields: [String: JSONValue]) -> JSONValue {
+        .object(
+            [
+                "enabled": .bool(true), "present": .bool(true), "running": .bool(true), "accessibility": .bool(true),
+                "screenRecording": .bool(true),
+            ].merging(fields) { $1 })
+    }
+
+    func testTheStoreTellsTheAgentsAtWorkApart() throws {
+        let machine = ScriptedMachine()
+        let store = ComputerStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        machine.emit(
+            .computerStatus,
+            status([
+                "sessions": .array([
+                    .object([
+                        "nodeId": .string("one"), "mode": .string("paused"),
+                        "app": .object(["name": .string("Mail"), "bundleId": .string("com.apple.mail")]),
+                    ]),
+                    .object(["nodeId": .string("two"), "mode": .string("running"), "app": .null]),
+                ])
+            ]))
+        XCTAssertEqual(store.mode(of: "one"), .paused)
+        XCTAssertEqual(store.app(of: "one"), ComputerApp(name: "Mail", bundleID: "com.apple.mail"))
+        XCTAssertEqual(store.mode(of: "two"), .running)
+        XCTAssertNil(store.mode(of: "three"))
+
+        machine.emit(
+            .computerStatus,
+            status(["session": .object(["nodeId": .string("three"), "mode": .string("running")])]))
+        XCTAssertEqual(store.mode(of: "three"), .running, "a machine that lets one agent at a time names only that one")
+    }
+
+    func testTheWindowKeepsAPictureThatDidNotChangeAndAsksAfterItsStamp() async throws {
+        let pixel = try XCTUnwrap(
+            UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).jpegData(withCompressionQuality: 1) {
+                $0.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+            }
+        ).base64EncodedString()
+        func frame(_ image: JSONValue, title: String) -> JSONValue {
+            .object([
+                "locked": .bool(false),
+                "picture": .object([
+                    "image": image, "stamp": .string("s1"), "width": .number(4), "height": .number(4),
+                    "scale": .number(2), "title": .string(title), "cursor": .null, "still": .bool(false),
+                ]),
+            ])
+        }
+        var answers = [
+            frame(.string(pixel), title: "Inbox"), frame(.null, title: "Draft"),
+            .object(["locked": .bool(true), "picture": .null]),
+        ]
+        let machine = ScriptedMachine([.computerFrame: { _ in answers.removeFirst() }])
+        var seen: [String] = []
+        weak var following: ComputerWindow?
+        let window = ComputerWindow(client: machine, nodeID: "chat") { _ in
+            seen.append("\(following?.shot?.picture.title ?? "-") \(following?.locked == true)")
+            if answers.isEmpty { throw CancellationError() }
+        }
+        following = window
+        await window.follow(width: 1_600)
+
+        XCTAssertEqual(seen, ["Inbox false", "Draft false", "Draft true"])
+        XCTAssertEqual(machine.sent.map { $0.payload["since"]?.stringValue }, [nil, "s1", "s1"])
+    }
+
+    func testACloseUpFollowsTheCursorAndStaysOnTheWindow() {
+        func box(_ x: Double, _ y: Double, closeUp: Bool = true) -> CGRect {
+            ComputerStageLayout.box(
+                in: CGSize(width: 340, height: 200),
+                of: ComputerFramePicture(
+                    image: nil, stamp: "", width: 2_000, height: 1_600, scale: 2, title: nil,
+                    cursor: ComputerFramePictureCursor(x: x, y: y, state: "act"), still: false),
+                closeUp: closeUp)
+        }
+        XCTAssertEqual(box(0.5, 0.5), CGRect(x: -255, y: -240, width: 850, height: 680))
+        XCTAssertEqual(box(0, 1).origin, CGPoint(x: 0, y: -480), "an edge of the window stays at the edge of the room")
+        XCTAssertEqual(box(0.5, 0.5, closeUp: false), CGRect(x: 60, y: 12, width: 220, height: 176))
+    }
+}
+
+final class ComputerCardStateTests: XCTestCase {
+    private let mail = ComputerApp(name: "Mail", bundleID: "com.apple.mail")
+
+    private func state(
+        _ last: ComputerAction.State = .done, code: String? = nil, latest: Bool = true,
+        mode: ComputerSessionMode? = nil, locked: Bool = false
+    ) -> ComputerCardState {
+        ComputerCardState(
+            actions: [ComputerAction(id: "a", verb: .click, object: nil, app: mail, state: last, code: code)],
+            latest: latest, mode: mode, wait: nil, sessionApp: nil, shows: true, locked: locked)
+    }
+
+    func testOnlyTheLastRunOfAnAgentAtWorkIsLive() {
+        XCTAssertTrue(state(mode: .running).isLive)
+        XCTAssertTrue(state(mode: .running).watches)
+        XCTAssertFalse(state(latest: false, mode: .running).isLive)
+        XCTAssertFalse(state().isLive)
+        XCTAssertFalse(state().watches)
+    }
+
+    func testALockShowsOnceTheMachineSaysItIsStillLocked() {
+        let left = state(.held, code: "desktop-unavailable")
+        XCTAssertTrue(left.watches)
+        XCTAssertFalse(left.isLive)
+        XCTAssertTrue(state(.held, code: "desktop-unavailable", locked: true).isLive)
+    }
+}

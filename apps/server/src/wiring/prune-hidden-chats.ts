@@ -12,6 +12,8 @@ export interface HiddenChatPruning {
     tasks: Pick<TaskStore, 'involving'>;
     lineage: Pick<AgentLineageStore, 'descendants'>;
     chats: Pick<ChatManager, 'dropStored'>;
+    /* Writes down the sessions of a chat that is about to go, since what it used is read by them. */
+    keepSessions(chatId: string): Promise<void>;
     now: () => number;
 }
 
@@ -20,7 +22,7 @@ export interface HiddenChatPruning {
  * less the keep, no view of any project holds it, and no agent it opened lives on. A chat of a
  * project the daemon could not read stays, since one of that project's views may hold it.
  */
-function prunableHiddenChats(deps: Omit<HiddenChatPruning, 'chats' | 'now'>, now: number): Set<string> {
+function prunableHiddenChats(deps: Omit<HiddenChatPruning, 'chats' | 'keepSessions' | 'now'>, now: number): Set<string> {
     const settledBefore = now - HIDDEN_CHAT_KEEP_MS;
     const settledLongAgo = (id: string): boolean => {
         const given = deps.tasks.involving(id).filter((task) => task.childId === id);
@@ -56,6 +58,7 @@ function prunableHiddenChats(deps: Omit<HiddenChatPruning, 'chats' | 'now'>, now
 export async function pruneHiddenChats(deps: HiddenChatPruning): Promise<string[]> {
     const removed = new Set<string>();
     for (const id of prunableHiddenChats(deps, deps.now())) {
+        await deps.keepSessions(id);
         if (await deps.chats.dropStored(id)) {
             removed.add(id);
         }

@@ -294,7 +294,7 @@ struct LaunchEditorSheet: View {
         case .service:
             String(
                 localized:
-                    "Keeps running, like a web server. With an address, it counts as running once the port answers.")
+                    "Keeps running, like a web server. With an address, Ruimte waits until it answers.")
         }
     }
 }
@@ -320,7 +320,7 @@ struct LaunchImportSheet: View {
             MobileForm {
                 Section {
                     Text(
-                        "Ruimte saves nothing until you import. Before a launch first runs, this machine asks for your approval."
+                        "Nothing is saved until you import. You approve each launch before its first run."
                     )
                     .font(.caption).foregroundStyle(MobileStyle.muted)
                     if let failure {

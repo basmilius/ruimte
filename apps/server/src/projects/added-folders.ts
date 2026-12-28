@@ -139,7 +139,7 @@ export class AddedFolders {
             }
 
             if (folders.length >= MAX_ADDED_FOLDERS) {
-                throw new CodedError('too-many-folders', `A project takes at most ${MAX_ADDED_FOLDERS} folders outside it.`);
+                throw new CodedError('too-many-folders', `You can add at most ${MAX_ADDED_FOLDERS} folders to a project.`);
             }
 
             return [...folders, real];

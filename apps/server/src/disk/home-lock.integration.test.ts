@@ -20,7 +20,7 @@ async function startHolder(home: string, port: number): Promise<{ pid: number; c
         import { holdHome } from ${JSON.stringify(join(import.meta.dir, 'home-lock.ts'))};
         holdHome(${JSON.stringify(home)}, ${port});
         const child = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'ignore'], detached: true });
-        console.log(child.pid);
+        process.stdout.write(String(child.pid));
         setInterval(() => {}, 1000);
     `;
     const holder = Bun.spawn([process.execPath, '--conditions=source', '-e', script], { stdout: 'pipe', stderr: 'inherit' });
@@ -54,7 +54,7 @@ test('a second `ruimte` on another port refuses to start on the home of the firs
     try {
         const holder = await startHolder(home, machine.port!);
         const second = Bun.spawn([process.execPath, '--conditions=source', join(import.meta.dir, '../main.ts'), '--port', String(await freePort())], {
-            env: { ...process.env, RUIMTE_HOME: home },
+            env: { ...process.env, FORCE_COLOR: undefined, NO_COLOR: '1', RUIMTE_HOME: home },
             stdout: 'ignore',
             stderr: 'pipe'
         });

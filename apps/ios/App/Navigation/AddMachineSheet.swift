@@ -10,7 +10,7 @@ struct AddMachineSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Open Ruimte on the Mac and sign in with this account. It shows up here by itself.")
+                    Text("Open Ruimte on the Mac and sign in with this account. The Mac then shows up here.")
                         .font(.callout).foregroundStyle(MobileStyle.muted)
                         .padding(.horizontal, PageMetrics.margin)
                         .padding(.bottom, MobileSpacing.medium)

@@ -1,6 +1,6 @@
 import { Switch, Button, ErrorBoundary, FormError } from '@adecore/ui';
 import { SettingsRow } from '@adecore/ui/settings';
-import type { ComputerGrant } from '@ruimte/contracts';
+import type { ComputerGrant, ComputerUseStatus } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ComputerAppGrants } from '@/computer/ComputerAppGrants';
@@ -69,7 +69,7 @@ function ThisMacUnavailable() {
 function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boolean }) {
     const { t } = useTranslation('settings');
 
-    const { connected, status, grants, setup, local, busy, error, setEnabled, openGrant, checkAgain, revoke } = useComputerMachine(endpoint.id);
+    const { connected, status, grants, setup, local, busy, error, setEnabled, setAgentScreen, openGrant, checkAgain, revoke } = useComputerMachine(endpoint.id);
 
     return (
         <>
@@ -89,12 +89,47 @@ function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boole
                 >
                     {(error ?? status?.problem) && <FormError>{error ?? status?.problem}</FormError>}
                 </SettingsRow>
+                {connected && status?.enabled === true && status.agentScreen !== undefined && (
+                    <AgentScreenRow screen={status.agentScreen} busy={busy} searchable={first} onChange={setAgentScreen} />
+                )}
             </SettingsSection>
             {connected && showsGrants(setup) && (
                 <GrantSection setup={setup} local={local} busy={busy} machine={endpoint.label} first={first} onOpen={openGrant} onCheck={checkAgain} />
             )}
             {connected && status?.enabled === true && grants !== null && <ComputerAppGrants grants={grants} busy={busy} onRevoke={revoke} />}
         </>
+    );
+}
+
+interface AgentScreenRowProps {
+    screen: NonNullable<ComputerUseStatus['agentScreen']>;
+    busy: boolean;
+    searchable: boolean;
+    onChange(enabled: boolean): void;
+}
+
+/* A machine that can have no such screen says why, and its switch still turns off. */
+function AgentScreenRow({ screen, busy, searchable, onChange }: AgentScreenRowProps) {
+    const { t } = useTranslation('settings');
+
+    return (
+        <SettingsRow
+            searchId={searchable ? 'computer.agentScreen' : undefined}
+            label={t('computer.agentScreen.label')}
+            description={
+                screen.problem === null
+                    ? t('computer.agentScreen.description')
+                    : t(`computer.agentScreen.problem.${screen.problem === 'shared-spaces' ? 'sharedSpaces' : 'unsupported'}`)
+            }
+            control={
+                <Switch
+                    checked={screen.enabled}
+                    label={t('computer.agentScreen.label')}
+                    disabled={busy || (screen.problem !== null && !screen.enabled)}
+                    onCheckedChange={onChange}
+                />
+            }
+        />
     );
 }
 

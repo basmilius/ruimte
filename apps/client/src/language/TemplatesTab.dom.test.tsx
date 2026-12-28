@@ -44,7 +44,7 @@ describe('the Templates tab of the editor settings', () => {
     test('a person without templates of their own is told how to get one, and still sees the built-ins', async () => {
         await openTemplates();
 
-        await until(() => everything().includes('No templates of your own yet. Add one, or select code and choose Save as Live Template.'));
+        await until(() => everything().includes('No templates yet. Add one, or select code and choose Save as Live Template.'));
         expect(everything()).toContain('Prints a value to the console');
         expect(everything()).toContain('Built in');
         expect(machine.requests('template.list')).toEqual([{ projectId: 'project-atlas' }]);
@@ -71,7 +71,7 @@ describe('the Templates tab of the editor settings', () => {
             { scope: 'personal', revision: 1, kind: 'live', template: { key: 'hi', body: 'hello($0);', languages: ['javascript'], places: ['code'] } }
         ]);
         expect(everything()).toContain('Yours');
-        expect(everything()).not.toContain('No templates of your own yet.');
+        expect(everything()).not.toContain('No templates yet.');
     });
 
     test('the switch of a built-in sends the list of disabled ids against the revision read', async () => {
@@ -89,7 +89,7 @@ describe('the Templates tab of the editor settings', () => {
     test('a project whose templates are from a newer Ruimte says they are left alone and cannot take new ones', async () => {
         await openTemplates({ personal: EMPTY, project: null, projectTooNew: true });
 
-        await until(() => everything().includes("This project's templates come from a newer Ruimte and are left alone."));
+        await until(() => everything().includes("Update Ruimte to use this project's templates."));
         await clickOn(buttonWithText('Add template'));
         await until(() => dialog() !== null);
 

@@ -1,4 +1,4 @@
-import { boundsOfElements } from '@adecore/drawing';
+import { boundsOfElements, elementsIn } from '@adecore/drawing';
 import type {
     DrawingColor,
     DrawingContent,
@@ -15,7 +15,7 @@ import type {
 import { createStore, type StoreApi } from 'zustand';
 import { createCameraSlice, type CameraSlice } from '@/canvas-model/camera-slice';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
-import { intersects, type Rect } from '@/canvas-model/math';
+import type { Rect } from '@/canvas-model/math';
 import { editorBindings } from '@/state/editor-bindings';
 import { createEditorRegistry, finishLoad, savedFileSetters, type SavedFileSetters } from '@/state/editors';
 import { mergeSelection } from '@/state/selection';
@@ -265,9 +265,7 @@ export function createDrawingStore(): StoreApi<DrawingState> {
             set({ selection: [] });
         },
         selectInRect(rect, additive = false) {
-            const hit = get()
-                .elements.filter((element) => !element.locked && intersects(element, rect))
-                .map((element) => element.id);
+            const hit = elementsIn(get().elements, rect).map((element) => element.id);
             set((state) => ({ selection: mergeSelection(state.selection, hit, additive ? 'add' : 'replace') }));
         },
 
@@ -411,18 +409,20 @@ export function createDrawingStore(): StoreApi<DrawingState> {
             const editing = state.editingTextId;
             // A change from elsewhere is one step the person can take back, and their own steps before it stay.
             const same = JSON.stringify(state.elements) === JSON.stringify(document.elements);
-            set({
-                loading: true,
-                elements: document.elements,
-                rev: document.rev,
-                dirty: false,
-                conflict: null,
-                // The camera never moves on a reload, and what still exists stays selected.
-                selection: state.selection.filter((id) => alive.has(id)),
-                editingTextId: editing && alive.has(editing) ? editing : null,
-                ...(same ? {} : remember(state))
+            state.fitArrival(() => {
+                set({
+                    loading: true,
+                    elements: document.elements,
+                    rev: document.rev,
+                    dirty: false,
+                    conflict: null,
+                    // What still exists stays selected.
+                    selection: state.selection.filter((id) => alive.has(id)),
+                    editingTextId: editing && alive.has(editing) ? editing : null,
+                    ...(same ? {} : remember(state))
+                });
+                set({ loading: false });
             });
-            set({ loading: false });
         }
     }));
 }

@@ -70,6 +70,15 @@ describe('the chats over the composer of a design', () => {
         expect(rows.map((row) => row.querySelector('[aria-label="Running"]') !== null)).toEqual([true, false]);
     });
 
+    test('say that another chat has an error once its last turn failed, never that it is done', async () => {
+        const endpointId = currentEndpointId();
+        useAttention.getState().setUnseen(new Set([endpointKey(endpointId, 'pricing')]));
+        chatSinkFor(endpointId).status('pricing', chatInfoOf('pricing', { failure: { at: 1, kind: 'error' } }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+
+        expect(mounted.host.querySelector('[aria-label="Another chat has an error"]')).not.toBeNull();
+    });
+
     test('leave out what the chat in front does itself', async () => {
         chatSinkFor(currentEndpointId()).status('pricing-2', chatInfoOf('pricing-2', { status: 'running' }));
         await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);

@@ -66,7 +66,7 @@ export function relativeSegments(path: string): string[] {
         throw new ArtifactError('bad-path', 'The path stays inside the project folder, without ..');
     }
     if (GUARDED_FOLDERS.has(segments[0]!)) {
-        throw new ArtifactError('bad-path', 'A copy never goes into .ruimte or .git');
+        throw new ArtifactError('bad-path', 'You cannot copy into .ruimte or .git');
     }
     return segments;
 }

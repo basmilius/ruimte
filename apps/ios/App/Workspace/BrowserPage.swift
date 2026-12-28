@@ -122,7 +122,7 @@ private final class BrowserState {
         let hosts = Array(NSOrderedSet(array: refused)) as? [String] ?? []
         return String(
             localized:
-                "Refused \(hosts.prefix(3).joined(separator: ", ")). A shared port's page loads only from its own port.",
+                "Blocked \(hosts.prefix(3).joined(separator: ", ")). This page can only load from its own port.",
             comment: "The addresses a page of a shared dev port asked for and did not get")
     }
 }

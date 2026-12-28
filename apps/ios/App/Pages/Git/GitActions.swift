@@ -22,21 +22,21 @@ enum GitConfirmation {
 
     var detail: String {
         switch self {
-        case .discard: String(localized: "The file goes back to what it was, and git keeps a stash to undo it with.")
+        case .discard: String(localized: "The file goes back to what it was. You can undo this from a stash.")
         case .forcePush:
             String(
                 localized:
-                    "Overwrites the remote branch, so commits only the remote has are lost. Stops if someone pushed since the last fetch."
+                    "Overwrites the remote branch. You lose commits that are only there. Stops if someone pushed after your last fetch."
             )
         case .deleteBranch(_, _, let force):
             force
-                ? String(localized: "This branch has not been merged anywhere. Its commits are only reachable by hash.")
+                ? String(localized: "This branch is not merged anywhere. You lose its commits.")
                 : String(localized: "Removes the branch here. The remote keeps its own.")
-        case .checkout: String(localized: "Stashes the changes in the working tree first, so nothing is lost.")
+        case .checkout: String(localized: "Stashes your changes first, so nothing is lost.")
         case .rebase:
             String(
                 localized:
-                    "Rewrites your commits on top of that branch. A pushed branch then needs a force push. A conflict pauses the rebase for you to resolve or abort."
+                    "Rewrites your commits on top of that branch. If you pushed them, you need a force push. The rebase pauses on a conflict."
             )
         }
     }

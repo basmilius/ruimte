@@ -44,7 +44,7 @@ export function summaryPrompt(original: { id: string; kind: 'node' | 'view' | 'a
     ].join(' ');
 }
 
-const FORK_BUSY = 'The fork is working on a turn; ask for the summary once it ends';
+const FORK_BUSY = 'The fork is working. Ask for the summary when this turn ends';
 
 interface SummarizeDeps {
     source(chatId: string): Promise<{ info: ChatInfo; items: ChatItem[] } | null>;
@@ -61,7 +61,7 @@ interface SummarizeDeps {
  */
 async function summarizeFork(deps: SummarizeDeps, chatId: string): Promise<ChatSummarizeResult> {
     if (deps.relocating(chatId)) {
-        throw new ChatError('chat-busy', 'The fork is being moved to a project; ask for the summary once that is done');
+        throw new ChatError('chat-busy', 'The fork is moving to a project. Ask for the summary when that is done');
     }
     const fork = await deps.source(chatId);
     if (fork === null) {

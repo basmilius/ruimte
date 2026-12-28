@@ -1,5 +1,6 @@
 import { rebaseDrawingElements } from '@adecore/drawing';
-import { isDrawingView, type DrawingContent, type DrawingDocument } from '@ruimte/contracts';
+import { DrawingContentSchema, DrawingOpenResultSchema, isDrawingView, type DrawingContent, type DrawingDocument } from '@ruimte/contracts';
+import { z } from 'zod';
 import type { DrawingState } from '@/state/drawing';
 import type { EditorRegistry } from '@/state/editors';
 import { FileEditorClient, type DocumentAccess, type FileEditorChannel, type FileEditorClientOptions, type ProjectAccess } from '@/state/file-editor-client';
@@ -20,7 +21,8 @@ const DRAWINGS: FileEditorChannel<DrawingDocument, DrawingContent> = {
         open: 'drawing:error.drawingOpen',
         save: 'drawing:error.drawingSave',
         copy: 'drawing:error.drawingCopy'
-    }
+    },
+    keptSchema: z.object({ base: DrawingOpenResultSchema.shape.document.nullable(), content: DrawingContentSchema })
 };
 
 export class DrawingClient extends FileEditorClient<DrawingState, DrawingDocument, DrawingContent> {

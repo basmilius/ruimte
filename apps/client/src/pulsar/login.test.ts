@@ -58,7 +58,7 @@ describe('signIn', () => {
         const route = fakeRoute(() => ({ code: 'stolen', state: 'someone-elses', error: null }));
         await expect(
             signIn({ redirect: route.redirect, keeper: route.keeper, addressBookUrl: 'https://pulsar.ruimte.app', provider: 'github', label: 'x' })
-        ).rejects.toThrow('does not belong');
+        ).rejects.toThrow('does not match');
         expect(route.exchanged).toEqual([]);
     });
 
@@ -114,7 +114,7 @@ describe('linkIdentity', () => {
                     completed += 1;
                 }
             })
-        ).rejects.toThrow('does not belong');
+        ).rejects.toThrow('does not match');
         expect(completed).toBe(0);
     });
 });

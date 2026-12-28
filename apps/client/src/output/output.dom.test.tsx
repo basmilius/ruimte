@@ -12,9 +12,12 @@ import {
 } from '@ruimte/contracts';
 import { act } from 'react';
 import { visibleRect } from '@/canvas-model/math';
+import { useChatChooser } from '@/chat-offer/chat-chooser';
 import { liveCanvas } from '@/state/canvas';
+import { currentEndpointId } from '@/state/current-endpoint';
 import { artifactTabKey, useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
+import { useServers, type ServerInfo } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { enterWorkspace } from '@/workspace/connections';
@@ -167,6 +170,32 @@ afterEach(async () => {
     workspace.close();
     useFiles.setState({ tabs: [] });
     setSystemTime();
+});
+
+describe('adding an artifact to a chat', () => {
+    const answering = (outputReferences: boolean) =>
+        act(async () => useServers.setState({ byEndpoint: { [currentEndpointId()]: { outputReferences } as ServerInfo } }));
+
+    afterEach(() => {
+        useChatChooser.getState().close();
+        useServers.setState({ byEndpoint: {} });
+    });
+
+    test('offers its latest version by id, and not on a machine that would drop it', async () => {
+        await openPanel();
+        await until(() => panelRow('Dependency report') !== undefined);
+        await rightClick(panelRow('Dependency report'));
+        expect(menuItemNamed('Add to chat') ?? null).toBeNull();
+        await closeMenus();
+
+        await answering(true);
+        await rightClick(panelRow('Dependency report'));
+        await clickOn(menuItemNamed('Add to chat')!);
+        expect(useChatChooser.getState().request?.offer).toMatchObject({
+            block: '#Dependency report',
+            reference: { id: 'artifact:deps:v-new', name: 'Dependency report' }
+        });
+    });
 });
 
 describe('the Output panel', () => {
@@ -495,7 +524,7 @@ describe('the artifact view', () => {
 
     test('Copy to project refuses a name that is taken, beside the name', async () => {
         machine.answer('artifact.copyToProject', () => {
-            throw new TransportError('exists', 'That name exists in the project already. Ruimte never overwrites a file.');
+            throw new TransportError('exists', 'The project already has a file with that name. Choose another name.');
         });
         await openDependencies();
         await openMore();

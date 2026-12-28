@@ -19,6 +19,7 @@ import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { stripOf } from '@/state/panel-state';
+import { same } from '@/state/same';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
@@ -26,11 +27,11 @@ import { fireAndForget, orNull } from '@/transport-api/transport';
 import { forgetClosedProject, rememberClosedProject } from '../../state/closed-projects';
 import { isConnectionError, TransportError, type Transport, type TransportStatus } from '../../transport-api/transport';
 import { localIdOf, overlayLocal, readClientLocal, withoutClientBrowserState, writeClientLocal } from './client-local';
-import { readDeletedViews, writeDeletedViews } from './deleted-views';
+import { goneAuxWithDeletions, readDeletedViews, writeDeletedViews } from './deleted-views';
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
 import { rememberProject } from './last-project';
-import { mergeProject, same } from './merge';
+import { mergeProject } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, readProjectDraft, writeProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
@@ -632,7 +633,12 @@ export class ProjectClient {
                 this.scheduleSave();
             }
             this.remember(result.summary.projectId);
-            this.finishDeletions(result.summary.projectId, result.document);
+            this.purging = new Set();
+            this.finishDeletions(
+                result.summary.projectId,
+                readDeletedViews(this.endpointId(), result.summary.projectId, this.aux, this.storage),
+                result.document.views
+            );
             // The open reply carries the fresh summary, and the full list already loads when the link opens.
             this.sink.patchProject(result.summary);
         } finally {
@@ -692,18 +698,30 @@ export class ProjectClient {
 
     private rememberDeletions(projectId: string): void {
         const viewIds = new Set([...this.documents.getState().trashed.map((entry) => entry.view.id), ...this.purging]);
-        writeDeletedViews(this.endpointId(), projectId, [...viewIds], this.storage);
+        writeDeletedViews(this.endpointId(), projectId, this.aux, [...viewIds], this.storage);
     }
 
-    /* A page that went while a deletion waited on its undo or its save leaves it here, to be done now. */
-    private finishDeletions(projectId: string, document: ProjectDocument): void {
-        this.purging = new Set(
-            readDeletedViews(this.endpointId(), projectId, this.storage).filter((viewId) => document.views.some((view) => view.id === viewId))
-        );
-        for (const viewId of this.purging) {
+    /* A page that went while a deletion waited on its undo or its save leaves it in the storage, to be done now. */
+    private finishDeletions(projectId: string, left: readonly string[], views: readonly ProjectView[]): void {
+        for (const viewId of left.filter((id) => views.some((view) => view.id === id))) {
+            this.purging.add(viewId);
             this.documents.getState().deleteView(viewId);
         }
         this.rememberDeletions(projectId);
+    }
+
+    /* Finishes what the auxiliary windows that are not in `alive` deleted, for the window that has the project. */
+    finishAuxDeletions(alive: readonly string[]): void {
+        const current = this.sink.getState().current;
+        if (!this.opened || !current || this.aux !== null) {
+            return;
+        }
+        const { projectId } = current;
+        for (const aux of goneAuxWithDeletions(this.endpointId(), projectId, alive, this.storage)) {
+            // A view that waits on an undo in this window is not in the list, and keeps it.
+            this.finishDeletions(projectId, readDeletedViews(this.endpointId(), projectId, aux, this.storage), this.documents.getState().views);
+            writeDeletedViews(this.endpointId(), projectId, aux, [], this.storage);
+        }
     }
 
     // A drag edits on every move, so the wait runs from where it was let go.
@@ -1128,7 +1146,8 @@ export class ProjectClient {
      * dialog (or, on a clean screen, the whole document).
      */
     private adopt(document: ProjectDocument): boolean {
-        if (!this.base) {
+        const { current, chosenIcon } = this.sink.getState();
+        if (!this.base || !current) {
             return false;
         }
         const merge = mergeProject(this.base, this.contentOfScreen(), contentOf(document), this.documents.getState().heldNodeIds());
@@ -1138,6 +1157,11 @@ export class ProjectClient {
         }
         this.setBase(document);
         this.sink.setRev(document.rev);
+        const { name, color, icon } = merge.content;
+        if (name !== current.name || color !== current.color || !same(icon, chosenIcon ?? undefined)) {
+            this.sink.setChosenIcon(icon ?? null);
+            this.sink.setSummary({ ...current, name, color, icon: icon ?? current.icon });
+        }
         /* Which file a view is in is the folder's answer and not this screen's. A colleague's pull
            can share one, and nothing here may argue with what the daemon just read off disk. */
         this.documents.getState().applyMerge(merge.content.views, merge.changes.canvases, document.shared ?? [], merge.content.flags ?? {});

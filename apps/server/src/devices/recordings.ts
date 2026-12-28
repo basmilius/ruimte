@@ -68,7 +68,7 @@ export class DeviceRecordings {
             throw new DeviceError('device-recording', 'This device is already being recorded');
         }
         if (state === 'ended') {
-            throw new DeviceError('device-recording', 'The last recording of this device ended and was not saved yet: stop it to get its video first');
+            throw new DeviceError('device-recording', 'The last recording of this device is not saved yet. Stop it first to get the video');
         }
         const process = this.launch(command);
         const recording: Recording = { file, process, ended: false, failed: false, cancelLimit: () => undefined };

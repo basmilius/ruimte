@@ -136,7 +136,7 @@ describe('view file safety', () => {
         const target = fileOf(['view']);
         await mkdir(dirname(target), { recursive: true });
         await writeFile(target, 'other work');
-        await expect(projects.save(projectId, 1, content, ['view'])).rejects.toThrow('both sides');
+        await expect(projects.save(projectId, 1, content, ['view'])).rejects.toThrow('Keep one of the two');
         expect(await readFile(target, 'utf8')).toBe('other work');
         expect(await idsOf()).toEqual(['old']);
         expect(await projects.revision(projectId)).toBe(1);

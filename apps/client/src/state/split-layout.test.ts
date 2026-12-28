@@ -31,6 +31,60 @@ beforeEach(() => {
     });
 });
 
+describe('a view another writer removed', () => {
+    const beside: SplitLayout = {
+        columns: [
+            { size: 0.5, cells: [{ viewId: 'a', size: 1 }] },
+            { size: 0.5, cells: [{ viewId: 'b', size: 1, tabs: ['b', '/p/notes.md', 'c'] }] }
+        ],
+        focus: { column: 1, cell: 0 }
+    };
+    const alone: SplitLayout = { columns: [{ size: 1, cells: [{ viewId: 'a', size: 1 }] }], focus: { column: 0, cell: 0 } };
+    const all = [view('a', [node('n1')]), view('b', [node('n2')]), view('c'), view('d')];
+
+    const open = (layout: SplitLayout): void => {
+        useDocument.getState().load(document(all), { activeViewId: null, views: {}, layout }, { keys: ['/p/notes.md'], active: null });
+    };
+
+    const screen = () => {
+        const { layout, emptyLayout, activeViewId, lastCanvasViewId, viewLocal } = useDocument.getState();
+        return { layout, emptyLayout, activeViewId, lastCanvasViewId, stood: Object.keys(viewLocal).sort(), editors: openEditors().sort() };
+    };
+
+    test.each<{ what: string; layout: SplitLayout; gone: string[] }>([
+        { what: 'a cell of its own', layout: beside, gone: ['a'] },
+        { what: 'the front tab of the focused cell', layout: beside, gone: ['b'] },
+        { what: 'a tab in the back', layout: beside, gone: ['c'] },
+        { what: 'the only cell', layout: alone, gone: ['a'] },
+        { what: 'the only cell, with every other view', layout: alone, gone: ['a', 'b', 'c', 'd'] }
+    ])('leaves $what the way it does when the project is read again', ({ layout, gone }) => {
+        const left = all.filter((entry) => !gone.includes(entry.id));
+        open(layout);
+        useDocument.getState().reload(document(left), useDocument.getState().exportLocal());
+        const reread = screen();
+
+        open(layout);
+        useDocument.getState().applyMerge(left, {}, [], {});
+        expect(screen()).toEqual(reread);
+    });
+
+    test('that stood in no cell leaves the grid, and the view that fills it, alone', () => {
+        open(beside);
+        useDocument.getState().toggleMaximized();
+        const { layout, maximized } = useDocument.getState();
+
+        useDocument.getState().applyMerge(
+            all.filter((entry) => entry.id !== 'd'),
+            {},
+            [],
+            {}
+        );
+        expect(useDocument.getState().layout).toBe(layout);
+        expect(maximized).toBe('b');
+        expect(useDocument.getState().maximized).toBe('b');
+    });
+});
+
 describe('a project without a layout on disk', () => {
     test('opens as one cell on the view that was active', () => {
         expect(shape()).toEqual([['a']]);
@@ -227,12 +281,10 @@ describe('loose views in cells', () => {
         expect(useDocument.getState().layout!.columns[0]!.cells[0]!.tabs).toBeUndefined();
     });
 
-    test('shown over a loose view replace it, unless a person holds on to that one', () => {
+    test('shown over a loose view replace it', () => {
         useDocument.getState().dropLooseAt(NOTES, { column: 0, cell: 0 }, 'right');
         useDocument.getState().showLoose('/p/other.md');
         expect(tabsOf()).toEqual([['a'], ['/p/other.md']]);
-        useDocument.getState().showLoose('/p/third.md', { keeps: (id) => id === '/p/other.md' });
-        expect(useDocument.getState().layout!.columns[1]!.cells[0]).toMatchObject({ viewId: '/p/third.md', tabs: ['/p/other.md', '/p/third.md'] });
     });
 
     test('shown over a loose view that is gone take the way back without it', () => {

@@ -174,7 +174,7 @@ export class AfterSettleLaunches {
                 return 'wait';
             }
             // Marked already, so the outbox trying again would run nothing; the chat hears why instead.
-            await note('failed', `The launch chosen to run after this turn did not start in this worktree: ${errorText(e)}`);
+            await note('failed', `The task that runs after this turn did not start: ${errorText(e)}`);
             return;
         }
         const name = resolved.launch.name;

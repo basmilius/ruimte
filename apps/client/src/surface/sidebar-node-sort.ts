@@ -25,7 +25,7 @@ function statusRank(node: SidebarNode): number {
         return node.snoozedUntil ? 4 : 0;
     }
 
-    if (node.status === 'error' || node.status === 'exited') {
+    if (node.stop || node.status === 'error' || node.status === 'exited') {
         return 1;
     }
 

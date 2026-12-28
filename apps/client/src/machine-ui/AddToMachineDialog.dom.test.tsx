@@ -155,10 +155,10 @@ describe('adding a project to another machine', () => {
         await until(() => text().includes('Clones into C:\\Users\\b\\atlas'));
     });
 
-    test('a project on a machine that cannot list its ignored files says only that', async () => {
+    test('a project on a machine that to choose ignored files says only that', async () => {
         await act(async () => here.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'git.ignoredFiles')));
         await act(async () => addToMachineDialog.set({ machineId: REMOTE }));
-        await until(() => text().includes('cannot list its ignored files'));
+        await until(() => text().includes('to choose ignored files'));
         expect(here.requests('git.ignoredFiles')).toEqual([]);
         expect(text()).not.toContain('Reading');
     });

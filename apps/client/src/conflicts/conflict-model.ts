@@ -1,6 +1,8 @@
 import { draftOf, fingerprint, joinLines, shapeOf, splitBlocks, splitLines, type MergeBlock, type MergeSpan, type TextShape } from '@adecore/merge';
-import type { GitConflictKind, GitConflictResult, GitResolveBlock } from '@ruimte/contracts';
+import type { GitConflictFile, GitConflictKind, GitConflictResult, GitResolveBlock } from '@ruimte/contracts';
 import type { ConflictDraft, LiveSpan } from '@/conflicts/editor';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { endpointKey } from '@/state/keys';
 import { fireAndForget } from '@/transport-api/transport';
 
 /* One unmerged file as the overlay works on it: the three versions split into stretches, the merged
@@ -215,17 +217,37 @@ interface ConflictWriter {
 }
 
 /* A file read again, so the next write goes over what stands on disk now. The same versions keep the file as it was, editor and all. */
-export async function rereadConflict(cache: ConflictCache, path: string, read: ConflictWriter['read']): Promise<void> {
+export async function rereadConflict(cache: ConflictCache, path: string, read: ConflictWriter['read']): Promise<ConflictFile> {
     const after = fileOf(await read(path));
     const before = cache.files.get(path);
-    if (before === undefined) {
-        cache.files.set(path, after);
-        return;
-    }
-    cache.files.set(path, sameBlocks(before, after) ? { ...before, hash: after.hash } : after);
     const draft = cache.drafts.get(path);
-    if (draft !== undefined) {
+    const file = before !== undefined && !after.whole && sameBlocks(before, after) ? { ...before, hash: after.hash } : after;
+    cache.files.set(path, file);
+    if (after.whole) {
+        // An empty draft would read as answered, and write the file empty.
+        cache.drafts.delete(path);
+    } else if (before !== undefined && draft !== undefined) {
         cache.drafts.set(path, carryDraft(before, after, draft));
+    }
+    return file;
+}
+
+const work = new Map<string, ConflictCache>();
+
+/* The work on the conflicts of one checkout, which outlives the window so closing it loses no answer. A kept file is read again before its draft is used. */
+export function workIn(cwd: string): ConflictCache {
+    const key = endpointKey(currentEndpointId(), cwd);
+    const kept = work.get(key) ?? { files: new Map(), drafts: new Map() };
+    work.set(key, kept);
+    return kept;
+}
+
+/* A file that is out of the list was resolved, here or elsewhere, so what was made of it answers nothing any more. */
+export function forgetSettled(cache: ConflictCache, listed: readonly GitConflictFile[]): void {
+    const open = new Set(listed.map((file) => file.path));
+    for (const path of [...cache.files.keys()].filter((candidate) => !open.has(candidate))) {
+        cache.files.delete(path);
+        cache.drafts.delete(path);
     }
 }
 

@@ -1,9 +1,22 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { join } from 'node:path';
 import { ChatError } from '@adecore/agents/chat';
 import { AccountError } from '@adecore/agents/providers';
-import type { AgentRoutine, ChatConfigurePayload } from '@ruimte/contracts';
+import { FakeWatch } from '@adecore/agents/testing';
+import type { AgentRoutine, ChatConfigurePayload, LaunchConfigEntry } from '@ruimte/contracts';
+import { launchSessionIdOf, LaunchRunner } from '../launches/runner.ts';
+import { managerSessions } from '../launches/sessions.ts';
+import type { LaunchStore } from '../launches/store.ts';
+import { launchStoreFor } from '../launches/test-helpers.ts';
 import { referenceNote, type Reference } from '../projects/references.ts';
-import { adaptRunChat, continuedBrief, endRunProcess, type AdaptableChats, type RunChats } from './routines.ts';
+import { FakePtyAdapter } from '../pty/fake-pty.ts';
+import type { RoutineLaunches } from '../routines/routines.ts';
+import { CommandApprovals } from '../sessions/command-approvals.ts';
+import { SessionManager } from '../sessions/manager.ts';
+import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
+import { TEST_GIT_BASH } from '../sessions/test-helpers.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
+import { adaptRunChat, continuedBrief, endRunProcess, routineLaunches, type AdaptableChats, type RunChats } from './routines.ts';
 
 const SKETCH: Reference = { id: 'sketch', kind: 'drawing', name: 'Sketch', canvas: null, sources: [] };
 
@@ -85,6 +98,93 @@ describe('setting the chat a routine continues to the routine as it is now', () 
         });
 
         expect(adaptRunChat(chats, 'chat-run', routine, undefined)).toBe(true);
+    });
+});
+
+describe('the launches a routine starts', () => {
+    const newHome = tempHomes('ruimte-routine-launches-');
+    const lint: LaunchConfigEntry = { id: 'lint', name: 'Lint', kind: 'task', command: 'bun lint', shared: false };
+    const tests: LaunchConfigEntry = { id: 'tests', name: 'Tests', kind: 'task', command: 'bun test', shared: false };
+    const all: LaunchConfigEntry = { id: 'all', name: 'All checks', kind: 'group', launches: ['lint', 'tests'], shared: false };
+    let adapter: FakePtyAdapter;
+    let manager: SessionManager;
+    let store: LaunchStore;
+    let runner: LaunchRunner;
+    let launches: RoutineLaunches;
+
+    const ptyOf = (launchId: string) => adapter.forSession(launchSessionIdOf('p1', launchId));
+
+    async function startedRun(launchId: string): Promise<{ ended: Promise<{ exitCode: number; output: string }> }> {
+        const run = await launches.run('p1', launchId);
+
+        if (run.outcome !== 'started') {
+            throw new Error(`The start answered ${run.outcome}`);
+        }
+
+        return { ended: run.ended.then(({ exitCode, output }) => ({ exitCode, output: new TextDecoder().decode(output) })) };
+    }
+
+    beforeEach(async () => {
+        const home = await newHome();
+        const approvals = new CommandApprovals(join(home, 'ruimte'));
+        await approvals.load();
+        store = launchStoreFor(home, approvals, new FakeWatch());
+        adapter = new FakePtyAdapter();
+        manager = new SessionManager({
+            ...OPEN_BOUNDS,
+            adapter,
+            env: { PATH: '/usr/bin:/bin', HOME: home, SHELL: '/bin/zsh' },
+            findGitBash: () => TEST_GIT_BASH
+        });
+        runner = new LaunchRunner({ store, sessions: managerSessions(manager, () => Promise.resolve(null)), checkCwd: () => Promise.resolve() });
+        launches = routineLaunches(store, runner, async (sessionId) => (await manager.get(sessionId)?.plainText()) ?? '');
+    });
+
+    afterEach(() => {
+        runner.close();
+        store.closeAll();
+        manager.killAll();
+    });
+
+    test('a group is approved once every launch it starts is', async () => {
+        await store.save('p1', 0, [lint, tests, all], ['tests']);
+        expect(await launches.approved('p1', 'all')).toBe(false);
+
+        await runner.start('p1', 'tests', { actor: 'person', approve: true });
+        expect(await launches.approved('p1', 'all')).toBe(true);
+    });
+
+    test('a group ends with its last launch, with the output of each and the code of the first that failed', async () => {
+        await store.save('p1', 0, [lint, tests, all]);
+        const { ended } = await startedRun('all');
+        let over = false;
+        void ended.then(() => {
+            over = true;
+        });
+
+        ptyOf('tests').emit('12 pass');
+        ptyOf('tests').exit(0);
+        await runner.ended('p1', 'tests');
+        await Bun.sleep(0);
+        expect(over).toBe(false);
+
+        ptyOf('lint').emit('1 warning');
+        ptyOf('lint').exit(3);
+        expect(await ended).toEqual({ exitCode: 3, output: '[Lint, exit code 3]\n1 warning\n\n[Tests, exit code 0]\n12 pass\n' });
+    });
+
+    test('a launch that ended before its start answered still counts, alone and in a group', async () => {
+        await store.save('p1', 0, [lint, tests, all]);
+        const spawn = adapter.spawn.bind(adapter);
+        spyOn(adapter, 'spawn').mockImplementation((options) => {
+            const pty = spawn(options);
+            queueMicrotask(() => adapter.spawned.at(-1)!.exit(0));
+
+            return pty;
+        });
+
+        expect((await (await startedRun('lint')).ended).exitCode).toBe(0);
+        expect((await (await startedRun('all')).ended).exitCode).toBe(0);
     });
 });
 

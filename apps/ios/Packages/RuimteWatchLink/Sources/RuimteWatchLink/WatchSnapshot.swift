@@ -116,6 +116,10 @@ public struct WatchAgent: Codable, Hashable, Identifiable, Sendable {
     public var since: Date?
     public var unseen: Bool?
     public var failed: Bool?
+    /// Stands still on a limit.
+    public var paused: Bool?
+    /// When a paused agent goes on by itself.
+    public var resumesAt: Date?
     public var id: String { "\(machineID):\(nodeID)" }
 
     public init(

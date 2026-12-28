@@ -139,7 +139,7 @@ struct RoutineApprovalCard: View {
                 case .changed:
                     warning(
                         String(
-                            localized: "This routine changed while you had it open. Read it again before you answer."),
+                            localized: "This routine changed while you looked at it. Check it again before you answer."),
                         icon: "triangle-alert")
                 }
                 if !connected {

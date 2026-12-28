@@ -17,7 +17,7 @@ enum NeedsYouWidgetRecorder {
         }
         let known = (before?.items ?? []).filter { unheard.contains($0.machineID) }
         var working = (before?.workingByMachine ?? [:]).filter { unheard.contains($0.key) }
-        for entry in board.working {
+        for entry in board.atWork {
             working[entry.target.machineID, default: [:]][entry.target.projectID, default: 0] += 1
         }
         return NeedsYouWidgetSnapshot(items: heard + known, workingByMachine: working, updatedAt: date)

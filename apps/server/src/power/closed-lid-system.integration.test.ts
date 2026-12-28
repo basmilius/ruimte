@@ -52,8 +52,7 @@ describe.skipIf(process.platform === 'win32')('the closed-lid watchdog', () => {
                 `const watchdog = spawnWatchdog(watchdogCommand(['/usr/bin/touch', ${JSON.stringify(fired)}]));`,
                 // Started after the watchdog, as a terminal of the daemon would be: it must not hold the pipe open.
                 `const child = Bun.spawn(['/bin/sleep', '60'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });`,
-                'console.log(watchdog.pid);',
-                'console.log(child.pid);',
+                'process.stdout.write(`${watchdog.pid}\\n${child.pid}\\n`);',
                 'setInterval(() => watchdog, 1000);'
             ].join('\n')
         );

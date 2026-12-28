@@ -223,6 +223,13 @@ describe('an agent in an open project that is not on screen', () => {
         expect(bodies()).toEqual(['Stopped on a usage limit', 'Finished']);
     });
 
+    test('says that a turn failed, though its chat reads idle', async () => {
+        await start();
+        await status({ status: 'running' });
+        await status({ status: 'idle', failure: { at: 1, kind: 'error' } });
+        expect(bodies()).toEqual(['Stopped with an error']);
+    });
+
     test('a wait is not announced again when its project comes on screen', async () => {
         await start();
         await status({ status: 'running' });

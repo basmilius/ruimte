@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parentOf, separatorFor, shownPath } from './machine-path';
+import { folderAbove, parentOf, separatorFor, shownPath } from './machine-path';
 
 describe('separatorFor', () => {
     test('a Windows daemon answers in backslashes, every other one in slashes', () => {
@@ -30,6 +30,17 @@ describe('parentOf', () => {
         expect(parentOf('/', '/')).toBeNull();
         expect(parentOf('C:\\', '\\')).toBeNull();
         expect(parentOf('~/', '/')).toBeNull();
+    });
+});
+
+describe('folderAbove', () => {
+    test('is named without a separator on the end, except at a root, and a root has none', () => {
+        expect(folderAbove('/Users/bas', '/')).toBe('/Users');
+        expect(folderAbove('/Users', '/')).toBe('/');
+        expect(folderAbove('/', '/')).toBeNull();
+        expect(folderAbove('C:\\Users\\bas', '\\')).toBe('C:\\Users');
+        expect(folderAbove('C:\\Users', '\\')).toBe('C:\\');
+        expect(folderAbove('C:\\', '\\')).toBeNull();
     });
 });
 

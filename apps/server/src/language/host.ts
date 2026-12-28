@@ -135,7 +135,7 @@ function catalogKindOf(kind: LanguageServerKind): CatalogKind {
     return kind;
 }
 
-const HELD_MESSAGE = 'Its command was changed outside Ruimte. Open it and save it again to start it.';
+const HELD_MESSAGE = 'Its command changed outside Ruimte. Check it and save it to start this server.';
 
 /* Whether the project still holds the document, which a client or the project going may have ended during an await. */
 function isOpenIn(project: ProjectLanguage, document: SharedDocument): boolean {

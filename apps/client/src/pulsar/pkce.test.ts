@@ -45,13 +45,13 @@ describe('codeFromCallback', () => {
 
     test('refuses a redirect with another state before it looks at the code or the error', () => {
         expect(() => codeFromCallback({ code: 'the-code', state: 'theirs', error: null }, 'mine')).toThrow(LoginError);
-        expect(() => codeFromCallback({ code: 'the-code', state: null, error: null }, 'mine')).toThrow('does not belong to this sign-in');
-        expect(() => codeFromCallback({ code: null, state: 'theirs', error: 'access_denied' }, 'mine')).toThrow('does not belong to this sign-in');
+        expect(() => codeFromCallback({ code: 'the-code', state: null, error: null }, 'mine')).toThrow('does not match the one you started');
+        expect(() => codeFromCallback({ code: null, state: 'theirs', error: 'access_denied' }, 'mine')).toThrow('does not match the one you started');
     });
 
     test('says what the provider said, and refuses a redirect without a code', () => {
         expect(() => codeFromCallback({ code: null, state: 'mine', error: 'access_denied' }, 'mine')).toThrow('canceled');
         expect(() => codeFromCallback({ code: null, state: 'mine', error: 'server_error' }, 'mine')).toThrow('server_error');
-        expect(() => codeFromCallback({ code: '', state: 'mine', error: null }, 'mine')).toThrow('without a sign-in code');
+        expect(() => codeFromCallback({ code: '', state: 'mine', error: null }, 'mine')).toThrow('did not finish');
     });
 });

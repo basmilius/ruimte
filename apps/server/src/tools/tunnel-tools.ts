@@ -182,7 +182,7 @@ function rowAsk(
     }
 
     if (row.kind === 'mcp') {
-        throw new ToolRefusal('mcp-fixed', 'The MCP always points at Ruimte itself');
+        throw new ToolRefusal('mcp-fixed', 'You cannot change where the MCP points');
     }
 
     if (!retargets) {

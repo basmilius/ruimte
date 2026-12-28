@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { foldedProjects, moveInOrder, movableKeys, placeSeparators, separatorKey } from '../project/sidebar-projects';
+import { foldedProjects, moveInOrder, movableKeys, placeSeparators, separatorKey, withNewProjects } from '../project/sidebar-projects';
 
 describe('moveInOrder', () => {
     test('moves a project among the ones on screen', () => {
@@ -52,5 +52,28 @@ describe('foldedProjects', () => {
 
     test('a bare line hides nothing, whatever it says it is', () => {
         expect(foldedProjects([separatorKey('line'), 'a'], [{ id: 'line', label: '', folded: true }]).size).toBe(0);
+    });
+});
+
+describe('withNewProjects', () => {
+    const work = { id: 'work', label: 'Work', folded: true };
+    const old = { id: 'old', label: 'Old', folded: true };
+    const line = { id: 'line', label: '', folded: true };
+
+    test('a new project goes last, also under a heading that is open or a bare line', () => {
+        expect(withNewProjects(['a', separatorKey('work'), 'b'], ['new'], [{ ...work, folded: false }])).toEqual(['a', separatorKey('work'), 'b', 'new']);
+        expect(withNewProjects([separatorKey('work'), 'a', separatorKey('line')], ['new'], [work, line])).toEqual([
+            separatorKey('work'),
+            'a',
+            separatorKey('line'),
+            'new'
+        ]);
+    });
+
+    test('it goes above the folded headings at the bottom, and everything else keeps its order', () => {
+        const order = ['a', separatorKey('work'), 'b', separatorKey('gone'), separatorKey('old'), 'closed'];
+
+        expect(withNewProjects(order, ['new', 'newer'], [work, old])).toEqual(['a', 'new', 'newer', ...order.slice(1)]);
+        expect(withNewProjects(order.slice(1), ['new'], [work, old])).toEqual(['new', ...order.slice(1)]);
     });
 });

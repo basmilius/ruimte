@@ -68,7 +68,7 @@ struct ProjectGroupsList: View {
                     ViewGlyph(kind: view.kind, icon: view.icon, provider: view.provider, artwork: view.artwork)
                     Text(verbatim: view.title).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
-                    MobileStateMark(tone: view.tone)
+                    MobileStateMark(tone: view.tone, label: view.stateLabel)
                 }
                 .padding(.leading, 38)
                 .modifier(MobileSidebarLabel())
@@ -97,6 +97,7 @@ struct SidebarShownView: Identifiable, Equatable {
     let icon: String
     var provider: String?
     var tone = MobileTone.idle
+    var stateLabel: String?
     /// The image the view wears over `icon`.
     var artwork: ViewArtworkReference?
 
@@ -118,6 +119,7 @@ struct SidebarShownView: Identifiable, Equatable {
         icon = entry.iconName
         provider = entry.agent?.provider
         tone = ProjectOverview.tone(entry)
+        stateLabel = entry.stop?.label(now: .now)
         artwork = entry.artwork
     }
 }

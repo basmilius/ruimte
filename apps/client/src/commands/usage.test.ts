@@ -20,6 +20,7 @@ const UNCOUNTED_ROWS = [
     'git-compare-branches',
     'view-window-new',
     'view-window-main',
+    'chat-agent-tree',
     'chat-turn-previous',
     'chat-turn-next',
     'capture-record',

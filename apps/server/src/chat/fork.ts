@@ -359,11 +359,11 @@ async function forkFolder(
     const tree = payload.filesAfterTurn === true ? await filesTree(deps, cwd, source.turns, source.index) : null;
     const named = payload.worktree.branch;
     if (named !== undefined && branches.includes(named)) {
-        throw new ChatError('branch-exists', `The branch ${named} exists already; name another one`);
+        throw new ChatError('branch-exists', `The branch ${named} already exists. Choose another name`);
     }
     const want = named === undefined ? { fresh: branchSlug(fork.title) } : { branch: named };
     const made = await deps.addWorktree({ cwd, want, projectId: fork.projectId, nodeId: fork.id, from: payload.chatId }).catch((error: unknown) => {
-        throw new ChatError('worktree-failed', `The worktree for ${named ?? branchSlug(fork.title)} could not be made: ${errorText(error)}`);
+        throw new ChatError('worktree-failed', `Could not create the worktree for ${named ?? branchSlug(fork.title)}: ${errorText(error)}`);
     });
     undo.push(() => made.undo());
     if (tree !== null) {
@@ -421,12 +421,12 @@ async function copyConversation(
  */
 export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, opener?: ForkOpener, takesOver = false): Promise<ChatForkResult> {
     if (deps.relocating?.(payload.chatId) === true) {
-        throw new ChatError('chat-busy', 'The chat is being moved to a project; fork it once that is done');
+        throw new ChatError('chat-busy', 'The chat is moving to a project. Fork it when that is done');
     }
     const source = await forkSource(deps, payload.chatId, payload.turnId);
     const { info, turns, index, turn } = source;
     if (turn.state === 'running') {
-        throw new ChatError('turn-running', 'That turn is still running; fork it once it ends');
+        throw new ChatError('turn-running', 'That turn is still running. Fork it when it ends');
     }
     const provider = payload.provider ?? info.provider;
     const switching = provider !== info.provider;
@@ -445,7 +445,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     // so a turn that ended before the running one is a stable cut.
     const nativeCut = !asText && deps.provider(info.provider).threads !== undefined && turns.slice(index + 1).some((later) => later.id === info.activeTurnId);
     if (info.activeTurnId !== null && !nativeCut) {
-        throw new ChatError('chat-busy', 'The chat is working on a turn; fork it once that turn ends');
+        throw new ChatError('chat-busy', 'The chat is working. Fork it when this turn ends');
     }
     // A handoff copies only the thread, so a chat on a provider this machine lost can go on elsewhere.
     if (!forkable(deps, provider) || (!asText && !forkable(deps, info.provider))) {
@@ -620,6 +620,7 @@ function forkInfoOf(
         skills: _skills,
         resumeAt: _resumeAt,
         limit: _limit,
+        failure: _failure,
         account: _account,
         requests: _requests,
         ...kept
@@ -804,7 +805,7 @@ async function filesTree(deps: ChatForkDeps, cwd: string, turns: readonly ChatTu
         throw new ChatError('checkpoint-missing', 'The files of this turn were not saved, so the fork starts from the latest commit');
     }
     if (!(await deps.treeExists(cwd, tree))) {
-        throw new ChatError('checkpoint-missing', 'The files of this turn are no longer in the repository, so the fork starts from the latest commit');
+        throw new ChatError('checkpoint-missing', 'The files of this turn are gone, so the fork starts from the latest commit');
     }
     return tree;
 }
@@ -909,10 +910,7 @@ export function chatForkDeps(wiring: {
         branchesOf: (folder) => worktrees.branches(folder).catch(() => null),
         addWorktree: async ({ cwd, want, projectId, nodeId, from }) => {
             if ((await worktrees.sets.holding(cwd)) !== null) {
-                throw new ChatError(
-                    'worktree-several-repos',
-                    'The chat works in a worktree of every repository, and a fork into one is not made yet; fork without a worktree'
-                );
+                throw new ChatError('worktree-several-repos', 'This chat has a worktree in every repository. Fork it without a worktree');
             }
             // A chat in a subfolder of the repository goes on in the same subfolder of the worktree.
             const prefix = ((await git(['rev-parse', '--show-prefix'], cwd)) ?? '').trim();

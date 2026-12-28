@@ -32,6 +32,6 @@ afterEach(async () => {
 
 describe('the terminal shell on a Windows machine', () => {
     test('says what is missing without Git for Windows', async () => {
-        expect(await rowText()).toContain('Git for Windows is not installed');
+        expect(await rowText()).toContain('Agents and launches need Git for Windows');
     });
 });

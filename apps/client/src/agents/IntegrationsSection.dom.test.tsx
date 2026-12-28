@@ -54,5 +54,5 @@ test('names the files Ruimte writes to', async () => {
 test('files that could not be read are said, not shown as none', async () => {
     machine.answer('endpoint.agentIntegrations', () => Promise.reject(new Error('The disk is busy')));
     await openSection();
-    await until(() => everything().includes('Could not read which files Ruimte writes to: The disk is busy'));
+    await until(() => everything().includes('Could not read which files this changes: The disk is busy'));
 });

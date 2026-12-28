@@ -137,6 +137,53 @@ import Testing
         #expect(entry.waitingRun == nil)
     }
 
+    @Test func aRunStandsInTheInboxWhileItGoesOnAndItsFailureUntilSomebodyLooks() throws {
+        let suite = "routine-failures-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let failed = entry("failed", next: nil, runs: [run("f1", state: "failed")])
+        let entries = [
+            entry("waits", next: nil, runs: [run("w1", state: "needs-you", chat: "chat-w")]),
+            entry("runs", next: nil, runs: [run("r1", state: "running", chat: "chat-r")]),
+            entry("limited", next: nil, runs: [run("l1", state: "limit", chat: "chat-l")]),
+            entry("fine", next: nil, runs: [run("d1", state: "done"), run("d0", state: "failed")]),
+        ]
+        let failures = RoutineFailures(defaults: defaults)
+        let now = NowModel()
+        func board(_ entries: [RoutineEntry]) -> NowBoard {
+            let routines = ScheduledBoard.build([input(entries)], now: Self.now, calendar: Self.calendar)
+            return now.board(with: routines, failures: failures)
+        }
+
+        failures.start(machineID: "mac", entries: entries + [failed])
+        let first = board(entries + [failed])
+        #expect(first.needsYou.map(\.target.itemID) == ["chat-w"])
+        #expect(first.working.map(\.target.itemID) == ["chat-r"])
+        #expect(first.paused.map(\.target.itemID) == ["chat-l"])
+        #expect(first.failed.isEmpty)
+
+        // A command's run has no chat, so its row leads to the routine.
+        let again = entry("failed", next: nil, runs: [run("f2", state: "failed"), run("f1", state: "failed")])
+        let row = try #require(board(entries + [again]).failed.first)
+        let target = RoutineTarget(machineID: "mac", projectID: again.projectId, routineID: "failed")
+        #expect(row.run?.route == .routine(target))
+        #expect(!row.canSnooze)
+        failures.markSeen(machineID: "mac", entry: again)
+        #expect(board(entries + [again]).failed.isEmpty)
+        let restarted = RoutineFailures(defaults: defaults)
+        #expect(restarted.openRun(machineID: "mac", entry: again) == nil)
+        #expect(restarted.openRun(machineID: "mac", entry: failed)?.runId == "f1")
+    }
+
+    @Test func aRunWhoseChatAlreadyStandsOnTheBoardIsNotListedTwice() throws {
+        let item = ScheduledItem(machineID: "mac", machineName: "Mac", entry: entry("runs", next: nil))
+        let running = try run("r1", state: "running", chat: "chat-r").decoded(as: RoutineRun.self)
+        let row = ProjectViewEntry(run: running, of: item)
+        let board = NowBoard().adding([row])
+        #expect(board.working == [row])
+        #expect(board.adding([row]).working == [row])
+    }
+
     private func input(_ entries: [RoutineEntry]) -> ScheduledMachineInput {
         ScheduledMachineInput(machineID: "mac", machineName: "Mac", answers: true, entries: entries)
     }

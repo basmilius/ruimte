@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import {
     NODE_ACCENT_COLORS,
     notePaperOf,
@@ -18,6 +18,7 @@ import { base64Of } from '@/base64';
 import { notePaperFill } from '@/canvas-model/accents';
 import { inTheme } from '@/canvas-model/drawing-palette';
 import { paintDrawingSvg } from '@/drawing/export';
+import * as fonts from '@/drawing/fonts';
 import { clientApiFor } from '@/extensions/host/client-api';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { provideRender, type RenderTarget } from '@/render-port/render-port';
@@ -283,8 +284,6 @@ function loaded(permissions: Record<string, string>) {
 
 const READS = { 'context.read': 'Reads the canvas', 'files.read': 'Reads notes' };
 
-// A copy, since a mock changes a module's exports in place, and the tests after it get the real ones back.
-const fonts = { ...(await import('@/drawing/fonts')) };
 const text = new TextDecoder();
 
 let machine: FakeMachine;
@@ -410,14 +409,11 @@ describe('a render of a diagram or a drawing, which needs no desktop app', () =>
         });
         let asked = 0;
 
-        await mock.module('@/drawing/fonts', () => ({
-            ...fonts,
-            loadDrawingFont: () => {
-                asked += 1;
+        const loadFont = spyOn(fonts, 'loadDrawingFont').mockImplementation(() => {
+            asked += 1;
 
-                return kalam;
-            }
-        }));
+            return kalam;
+        });
 
         try {
             const api = loaded(READS);
@@ -435,7 +431,7 @@ describe('a render of a diagram or a drawing, which needs no desktop app', () =>
 
             expect(await drawn).toMatchObject({ ok: true });
         } finally {
-            await mock.module('@/drawing/fonts', () => fonts);
+            loadFont.mockRestore();
         }
     });
 

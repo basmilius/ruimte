@@ -195,15 +195,15 @@ struct ChatForkSheet: View {
             ? origin == .node
                 ? String(
                     localized:
-                        "A new chat view continues from there, right after its canvas. Ruimte sends nothing until you write the first message."
+                        "A new chat continues from there, right after its canvas. Nothing is sent until you write."
                 )
                 : String(
                     localized:
-                        "A new chat view continues from there, right after the original. Ruimte sends nothing until you write the first message."
+                        "A new chat continues from there, right after the original. Nothing is sent until you write."
                 )
             : String(
                 localized:
-                    "A new chat node continues from there, beside the original. Ruimte sends nothing until you write the first message."
+                    "A new chat continues from there, beside the original. Nothing is sent until you write."
             )
         var lines = [place]
         if chosenProvider != originalProvider && !pickable.isEmpty {
@@ -242,7 +242,7 @@ struct ChatForkSheet: View {
         if !canRestoreFiles {
             return String(
                 localized:
-                    "The files of this turn are no longer in the repository, so the worktree starts from the latest commit."
+                    "The files of this turn are gone, so the worktree starts from the latest commit."
             )
         }
         return filesAfterTurn

@@ -4,6 +4,7 @@ import fixture from '../../../ios/Tests/Fixtures/view-references.json';
 import { storeWith } from '../context/context-store-test-helpers.ts';
 import { emptyIndex } from './project-file-test-helpers.ts';
 import {
+    artifactReference,
     attachedReferences,
     referablesOfViews,
     referenceNote,
@@ -167,6 +168,14 @@ describe('the note in front of a message', () => {
         const note = referenceNote([{ id: 'runner', kind: 'terminal', name: 'Fix [RP-1] now', canvas: null, sources: [] }]);
 
         expect(note).toContain('`[Fix RP-1 now](#runner)`');
+    });
+
+    test('a note of nothing but Output that is gone asks for no link back', () => {
+        const note = referenceNote([artifactReference('artifact:art-1:ver-1', 'project-a', () => null)!]);
+
+        expect(note).toContain('(artifact art-1) that is no longer in this project');
+        expect(note).not.toContain('write a link');
+        expect(artifactReference('sketch', 'project-a', () => null)).toBeNull();
     });
 
     test('a diagram node is written under the view it shows', () => {

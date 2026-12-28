@@ -1,7 +1,7 @@
 import type { DiffSource } from '@adecore/editor-react';
 import type { DiffSourceLine } from '@adecore/merge';
 import { isApplePlatform } from '@adecore/ui';
-import { useRef, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type RefCallback } from 'react';
 import { create } from 'zustand';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
@@ -58,38 +58,61 @@ export function openFileAtDiffCaret(): boolean {
  * Jump to Source and keep the caret's place under `tabKey`. The key is the diff's own, bound on its editors
  * and not on `window`, since a file's editor gives the same key to Text End or Method Down.
  */
-export function useDiffCaret(path: string, tabKey: string): { surface: RefObject<HTMLDivElement | null>; onSource(source: DiffSource): () => void } {
-    const surface = useRef<HTMLDivElement>(null);
+export function useDiffCaret(path: string, tabKey: string): { surface: RefCallback<HTMLElement>; onSource(source: DiffSource): () => void } {
+    // State and not a ref: panes whose engine is already loaded mount before the element around them is attached.
+    const [surface, setSurface] = useState<HTMLElement | null>(null);
+    const sources = useRef(new Set<DiffSource>());
     // The pane that had the keyboard last, which is the one a split diff means.
     const last = useRef<DiffSource | null>(null);
 
-    // The panes mount once the diff is read, so they register the element around them, which exists by then.
+    // Only the pane with the keyboard speaks: the caret of the other one also moves when a gap unfolds.
+    const take = (source: DiffSource): void => {
+        if (!source.editor.hasFocus?.()) {
+            return;
+        }
+
+        last.current = source;
+        useDiffCarets.getState().setCaret(tabKey, source.at());
+    };
+
+    // A pane takes over as it gets the keyboard, also before its caret first moves.
+    const onFocusIn = useEffectEvent((): void => sources.current.forEach(take));
+    const openAtLast = useEffectEvent((): boolean => last.current !== null && openAt(path, last.current));
+
+    useEffect(() => {
+        if (surface === null) {
+            return;
+        }
+
+        const follow = (): void => onFocusIn();
+        const offFocus = diffs.register(() => openAtLast(), surface);
+        surface.addEventListener('focusin', follow);
+
+        return () => {
+            offFocus();
+            surface.removeEventListener('focusin', follow);
+        };
+    }, [surface]);
+
     const onSource = (source: DiffSource): (() => void) => {
         const apple = isApplePlatform();
-        // Only the pane with the keyboard speaks: the caret of the other one also moves when a gap unfolds.
-        const take = (): void => {
-            if (!source.editor.hasFocus?.()) {
-                return;
-            }
-            last.current = source;
-            useDiffCarets.getState().setCaret(tabKey, source.at());
-        };
-        const element = surface.current;
-        const offFocus = element === null ? undefined : diffs.register(() => last.current !== null && openAt(path, last.current), element);
-        // A pane takes over as it gets the keyboard, also before its caret first moves.
-        element?.addEventListener('focusin', take);
-        const offCaret = source.editor.onCaret(take);
+        const offCaret = source.editor.onCaret(() => take(source));
+
         const offKey = source.editor.onKeyDown((event) => {
             if (!matchesKeymapRow('jumpToSource', event, apple)) {
                 return false;
             }
+
             return openAt(path, source);
         });
+
+        sources.current.add(source);
+
         return () => {
-            offFocus?.();
-            element?.removeEventListener('focusin', take);
+            sources.current.delete(source);
             offCaret();
             offKey();
+
             if (last.current === source) {
                 last.current = null;
                 useDiffCarets.getState().setCaret(tabKey, null);
@@ -97,5 +120,5 @@ export function useDiffCaret(path: string, tabKey: string): { surface: RefObject
         };
     };
 
-    return { surface, onSource };
+    return { surface: setSurface, onSource };
 }

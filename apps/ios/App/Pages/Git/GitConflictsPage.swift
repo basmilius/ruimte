@@ -163,7 +163,7 @@ struct GitAbortConfirmation: ViewModifier {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "The checkout goes back to how it was before the \(operation). What was resolved so far is lost.",
+                "Everything goes back to before the \(operation). You lose what you resolved so far.",
                 comment: "%@ is a git operation: merge, rebase, cherry-pick or revert")
         }
     }

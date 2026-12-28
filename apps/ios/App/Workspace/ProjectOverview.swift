@@ -110,28 +110,44 @@ struct ProjectMachineGroup: Identifiable {
 }
 
 enum ProjectOverview {
-    /// The views of a project that move, as they stand under it in a list of projects: what waits, works or just
-    /// finished, the latest first, as the design orders them: what started working now above what waits since a while.
+    /// The views of a project that move, as they stand under it in a list of projects: what waits, failed, stands still,
+    /// works or just finished, the latest first, as the design orders them: what started working now above what waits since a while.
     static func moving(_ id: UnifiedProjectRow.ID, board: NowBoard) -> [ProjectViewEntry] {
-        (board.needsYou + board.working + board.finished).filter {
+        (board.needsYou + board.failed + board.paused + board.atWork + board.finished).filter {
             $0.target.machineID == id.machineID && $0.target.projectID == id.projectID && !$0.target.isLaunch
         }
-        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
+        .sorted { sorting($0) > sorting($1) }
+    }
+
+    private static func sorting(_ entry: ProjectViewEntry) -> Date {
+        // A paused row shows when it goes on, and sorts by when it stopped.
+        let stopped = entry.finishedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+        return moment(entry) ?? stopped ?? .distantFuture
     }
 
     static func tone(_ entry: ProjectViewEntry) -> MobileTone {
         if entry.status == .needsYou { return .waiting }
-        return entry.status == .running || entry.delegating ? .working : .done
+        if entry.stop?.hasFailed == true { return .failed }
+        let works = entry.works || entry.onlyBackground
+        if works && entry.silentSince != nil { return .silent }
+        if entry.stop != nil { return .paused }
+        return works ? .working : .done
     }
 
     static func moment(_ entry: ProjectViewEntry) -> Date? {
+        if case .failed(let at) = entry.stop, entry.status != .needsYou {
+            return Date(timeIntervalSince1970: at / 1000)
+        }
+        let tone = tone(entry)
+        if tone == .paused { return nil }
         // A working row's last turn says nothing about the one that runs.
-        let ended = tone(entry) == .working ? nil : entry.finishedAt
-        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? ended {
+        let ended = tone == .working ? nil : entry.finishedAt
+        let silent = tone == .silent ? entry.silentSince : nil
+        if let milliseconds = entry.waitingSince ?? silent ?? entry.workingSince ?? ended {
             return Date(timeIntervalSince1970: milliseconds / 1000)
         }
         // A turn tells no client when it started, so a working row reads as now, as on the project's page.
-        return tone(entry) == .working ? .now : nil
+        return tone == .working ? .now : nil
     }
 
     static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity

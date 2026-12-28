@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { useDrafts } from '@adecore/agents-react/chat';
+import { projectSidebarViews, type ChatInfo, type ProjectView, type RoutineEntry } from '@ruimte/contracts';
+import { act } from 'react';
+import { useProcessWarnings } from '@/state/processes';
+import { useProjectList } from '@/state/project-list';
+import { useRoutinesStage } from '@/state/routines-stage';
+import { useSettings } from '@/state/settings';
+import { useTasks } from '@/state/tasks';
+import { chatInfoOf } from '../../testing/chat-info';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { routineEntry, routineRun } from '../../testing/routine-fixtures';
+import { taskOf } from '../../testing/task';
+
+const ENDPOINT = 'fake-machine';
+const NOW = Date.UTC(2026, 9, 30, 10);
+const HERE = projectSummary('project-atlas', 'Atlas', '/work/atlas');
+const THERE = projectSummary('project-borealis', 'Borealis', '/work/borealis');
+const MAIN = emptyCanvas();
+const chat = (id: string, name: string): ProjectView => ({ kind: 'chat', id, name, node: { provider: 'claude' } });
+/* The same three chats and a shell in both projects, under ids of their own. */
+const agentsOf = (prefix: string): ProjectView[] => [
+    chat(`${prefix}-busy`, 'Refactor'),
+    chat(`${prefix}-idle`, 'Notes'),
+    { kind: 'terminal', id: `${prefix}-shell`, name: 'Shell', node: {} }
+];
+const VIEWS_HERE = [MAIN, ...agentsOf('here')];
+const VIEWS_THERE = agentsOf('there');
+
+let machine: FakeMachine;
+let workspace: FakeWorkspace;
+let page: Mounted;
+let routines: RoutineEntry[];
+let previousSettings: Partial<ReturnType<typeof useSettings.getState>>;
+
+function row(id: string): HTMLElement | null {
+    return page.host.querySelector<HTMLElement>(`[data-sidebar-row$="${id}"]`);
+}
+
+/* The marks at the right edge of a row, by what a screen reader hears or by the icon. */
+function marks(id: string): string[] {
+    return [...row(id)!.querySelectorAll<HTMLElement>('[role="img"], [role="status"], .lucide, .rounded-full')]
+        .map((mark) => mark.getAttribute('aria-label') ?? mark.getAttribute('class') ?? '')
+        .filter((mark) => mark !== '');
+}
+
+beforeEach(async () => {
+    setSystemTime(NOW);
+    const { sidebarScope, needsYouAllProjects } = useSettings.getState();
+    previousSettings = { sidebarScope, needsYouAllProjects };
+    routines = [];
+    const infos: ChatInfo[] = ['here', 'there'].flatMap((prefix) => [
+        chatInfoOf(`${prefix}-busy`, { status: 'running', activeTurnId: 'turn' }),
+        chatInfoOf(`${prefix}-idle`)
+    ]);
+    machine = new FakeMachine();
+    machine.answer('chat.list', () => ({ chats: infos }));
+    machine.answer('session.list', () => ({
+        sessions: ['here', 'there'].map((prefix) => ({
+            sessionId: `${prefix}-shell`,
+            cwd: '/work',
+            pid: 1,
+            cols: 80,
+            rows: 24,
+            createdAt: 1,
+            attached: 0,
+            exited: false,
+            agent: null
+        }))
+    }));
+    machine.answer('project.sidebar', () => ({
+        projects: [
+            { summary: HERE, views: projectSidebarViews(VIEWS_HERE, []) },
+            { summary: THERE, views: projectSidebarViews(VIEWS_THERE, []) }
+        ]
+    }));
+    machine.answer('routine.list', () => ({ routines, revs: {}, timeZone: 'Europe/Amsterdam' }));
+    workspace = await openFakeWorkspace(machine, { views: VIEWS_HERE }, { activeViewId: MAIN.id, views: {} });
+    machine.answer('project.list', () => ({ projects: [HERE, THERE] }));
+    useProjectList.getState().setProjects(ENDPOINT, [HERE, THERE]);
+    useSettings.setState({ sidebarScope: 'all-open', needsYouAllProjects: true });
+    page = mount();
+    await page.renderApp();
+    await act(async () => {
+        for (const info of infos) {
+            machine.emit('chat.status', { chatId: info.chatId, info });
+        }
+    });
+    await until(() => row('there-busy') !== null);
+});
+
+afterEach(async () => {
+    await act(async () => {
+        useProcessWarnings.getState().forget(ENDPOINT);
+        useTasks.setState({ byEndpoint: {} });
+        useDrafts.setState({ ids: [] });
+        useRoutinesStage.setState({ open: false, routine: null, runId: null });
+    });
+    await page.unmount();
+    workspace.close();
+    useSettings.setState(previousSettings);
+    setSystemTime();
+});
+
+describe('the row of an agent', () => {
+    test('says the same in the project on screen and in another one', async () => {
+        await act(async () => {
+            useProcessWarnings.getState().setAlerts(
+                ENDPOINT,
+                ['here', 'there'].map((prefix) => ({
+                    id: prefix,
+                    kind: 'silent' as const,
+                    nodeId: `${prefix}-busy`,
+                    pid: null,
+                    startTime: null,
+                    name: null,
+                    since: NOW - 60_000,
+                    value: null
+                })),
+                []
+            );
+            useDrafts.setState({ ids: ['here-idle', 'there-idle'] });
+            for (const prefix of ['here', 'there']) {
+                useTasks.getState().putTask(ENDPOINT, taskOf(`task-${prefix}`, { parentId: 'lead', childId: `${prefix}-idle`, title: 'Write the notes' }));
+            }
+        });
+
+        for (const name of ['busy', 'idle', 'shell']) {
+            expect(marks(`there-${name}`)).toEqual(marks(`here-${name}`));
+        }
+
+        expect(row('there-busy')!.querySelector('[aria-label="Working, but nothing heard for a while"]')).not.toBeNull();
+        expect(row('there-busy')!.querySelector('[aria-label="Running"]')).not.toBeNull();
+        expect(marks('there-idle').length).toBeGreaterThan(1);
+        // A shell at its prompt has no agent at work.
+        expect(marks('there-shell').some((mark) => mark.includes('rounded-full'))).toBe(false);
+    });
+
+    test('a routine run that waits on a person stands under Needs you and opens in Routines', async () => {
+        routines = [
+            routineEntry('morning', 'Morning summary', {
+                projectId: THERE.projectId,
+                runs: [routineRun('run-1', 25, { state: 'needs-you', chatId: 'run-chat', endedAt: undefined })]
+            }),
+            routineEntry('nightly', 'Nightly build', { projectId: 'project-closed', runs: [routineRun('run-2', 25, { state: 'needs-you', chatId: 'closed' })] })
+        ];
+        await act(async () => machine.emit('routine.changed', { projectId: THERE.projectId }));
+        await until(() => row('needs:run-chat') !== null);
+
+        expect(row('needs:run-chat')!.textContent).toContain('Morning summary');
+        expect(row('needs:run-chat')!.textContent).toContain('Routine');
+        expect(row('needs:closed')).toBeNull();
+        expect(page.host.querySelector('[data-sidebar-row^="project:"][aria-label^="Borealis"] [aria-label="1 waiting"]')).not.toBeNull();
+
+        machine.answer('project.open', () => ({
+            summary: THERE,
+            document: { version: 3 as const, rev: 1, name: THERE.name, color: THERE.color, views: VIEWS_THERE },
+            local: { activeViewId: 'there-busy', views: {} }
+        }));
+        await clickOn(row('needs:run-chat'));
+        await until(() => useRoutinesStage.getState().open);
+        expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId: THERE.projectId, routineId: 'morning' }, runId: 'run-1' });
+    });
+});

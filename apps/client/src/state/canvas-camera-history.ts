@@ -55,6 +55,7 @@ export function withCameraHistory(base: Omit<CanvasState, 'stepCamera'>, set: Ca
         // A camera that waited for its first size lands without being a jump.
         setViewport: (viewport) => quietly(() => base.setViewport(viewport)),
         loadView: (view, local) => quietly(() => base.loadView(view, local)),
+        applyExternal: (patch) => quietly(() => base.fitArrival(() => base.applyExternal(patch))),
         fitAll: jumping(base.fitAll, () => null),
         zoomToSelection: jumping(base.zoomToSelection, () => null),
         goToNode: jumping(base.goToNode, (_state, [id]) => id),

@@ -126,7 +126,7 @@ describe('an agent that suggests a tunnel hostname', () => {
 
     test('a stale card says the hostname changed and only declines', async () => {
         await show([{ ...ADD, action: 'off', origin: undefined, reason: undefined, stale: true }]);
-        await until(() => text().includes('ruimte-app.bmnw.nl changed since the agent asked.'));
+        await until(() => text().includes('ruimte-app.bmnw.nl changed after the agent asked.'));
 
         expect(text()).toContain('Turn off ruimte-app.bmnw.nl');
         expect(text()).not.toContain('Anyone with the address');

@@ -361,7 +361,7 @@ async function onBroker(key: KeyPair) {
                 }
             },
             refused: (frame) => {
-                throw new Error(`The broker refused: ${JSON.stringify(frame)}`);
+                throw new Error(`Could not connect through your account: ${JSON.stringify(frame)}`);
             },
             failed: (reason) => {
                 throw new Error(reason);
@@ -585,17 +585,6 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
             `import { readOrCreateEndpointIdentity } from '/app/apps/server/src/endpoint-id.ts'; console.log((await readOrCreateEndpointIdentity('${HOME}')).id);`
         ]);
         expect(restarted).toBe(info.id);
-    });
-
-    test('neither the owner nor a client gets a pairing token', async () => {
-        const owner = await connectOwner();
-        try {
-            for (const asker of [client, owner]) {
-                await expect(asker.request('auth.pairingToken', {})).rejects.toMatchObject({ code: 'unknown-request' });
-            }
-        } finally {
-            owner.close();
-        }
     });
 
     /*

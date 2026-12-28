@@ -369,7 +369,7 @@ describe('the git panel over a folder of two repositories', () => {
 
 describe('an agent in a turn in the checkout', () => {
     const LEXER: GitWorkingAgent = { nodeId: 'chat-lexer', title: 'Lexer' };
-    const NOTE = 'Lexer is working here. Its files will change while it works.';
+    const NOTE = 'Lexer is still changing files here.';
 
     async function showStatus(files: GitStatus['files']): Promise<void> {
         machine.answer('git.status', ({ cwd }) => ({ ...status('main', cwd === API ? 3 : 0), files }));
@@ -425,7 +425,7 @@ describe('an agent in a turn in the checkout', () => {
         }));
         await pickIn('release');
         await until(() => document.body.textContent?.includes('Switch to release?') === true);
-        expect(document.body.textContent).toContain('2 agents are working here.');
+        expect(document.body.textContent).toContain('2 agents are still changing files here.');
     });
 
     test('a pull goes ahead without a question', async () => {

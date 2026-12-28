@@ -176,7 +176,7 @@ function changedError(name: string): CodedError<string> {
 }
 
 function closedError(name: string): CodedError<string> {
-    return new CodedError('launch-closed', `The project of ${name} closed while you answered, so nothing started.`);
+    return new CodedError('launch-closed', `The project of ${name} closed, so nothing started.`);
 }
 
 /* The turn that tells a chat how the person answered the card about the launch it asked to start. */

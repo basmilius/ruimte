@@ -72,7 +72,7 @@ describe('deleting the account', () => {
         expect(calls.signOuts).toBe(1);
         expect(left).toEqual(['account-1']);
         expect(usePulsarAccount.getState()).toMatchObject({ status: 'signed-out', account: null });
-        expect(useAccountConfirmation.getState().text).toBe("Account deleted and signed out. This computer's machine is no longer on it.");
+        expect(useAccountConfirmation.getState().text).toBe("Account deleted. This computer's machine is off it too.");
     });
 
     test('a name the address book refuses keeps the person signed in', async () => {

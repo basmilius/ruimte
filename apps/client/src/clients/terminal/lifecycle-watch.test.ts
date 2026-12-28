@@ -265,6 +265,20 @@ describe('a node another writer took out of the file', () => {
         expect(gone).toEqual(['local terminal:t2']);
     });
 
+    test('is only let go of here when the whole view it stood on went, on screen or not, never ended', async () => {
+        useDocument.getState().addCanvasView('c');
+        useDocument.getState().setActiveView('a');
+        const kept = useDocument
+            .getState()
+            .exportViews()
+            .filter((entry) => entry.id !== 'a' && entry.id !== 'b');
+        useDocument.getState().applyMerge(kept, {}, [], {});
+        await settled();
+
+        expect(ended).toEqual([]);
+        expect(gone.sort()).toEqual(['local browser:b1', 'local chat:c1', 'local terminal:t1', 'local terminal:t2']);
+    });
+
     test('is only let go of here when the project on screen is read again without it, never ended', async () => {
         useDocument.getState().reload(project(without('b1')), { activeViewId: 'a', views: {} });
         await settled();

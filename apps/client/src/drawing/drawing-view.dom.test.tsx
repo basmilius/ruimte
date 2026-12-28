@@ -138,17 +138,53 @@ describe('the pointer on a drawing', () => {
         expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: 48, y: 56 });
     });
 
+    /* The page has no layout, so the handle under test is put where the drawing shows it and the others out of reach. */
+    const placeHandle = (kind: string, [x, y]: [number, number]): void => {
+        page.host.querySelectorAll<HTMLElement>('[data-handle]').forEach((handle) => {
+            const at = handle.dataset.handle === kind ? { x, y } : { x: 9000, y: 9000 };
+            handle.getBoundingClientRect = () => new DOMRect(at.x - 4, at.y - 4, 8, 8);
+        });
+    };
+
     test('a handle dragged past the other side leaves a shape that can still be clicked', async () => {
         await act(async () => liveDrawing(SKETCH.id)!.select(['box']));
-        const handle = page.host.querySelector<HTMLElement>('[data-handle="e"]')!;
-        handle.getBoundingClientRect = () => new DOMRect(96, 26, 8, 8);
-        page.host.querySelectorAll<HTMLElement>('[data-handle]').forEach((other) => {
-            if (other !== handle) {
-                other.getBoundingClientRect = () => new DOMRect(9000, 9000, 8, 8);
-            }
-        });
+        placeHandle('e', [100, 30]);
         await drag([100, 30], [-50, 30]);
         expect(liveDrawing(SKETCH.id)!.elements[0]).toMatchObject({ x: -50, y: 0, w: 50, h: 60 });
+    });
+
+    test('a turned shape grows the way its handle is dragged, from the side across that stays put', async () => {
+        await act(async () => {
+            liveDrawing(SKETCH.id)!.replaceElements([{ ...FILLED, angle: Math.PI / 2 }]);
+            liveDrawing(SKETCH.id)!.select(['box']);
+        });
+        // A quarter turn around (50, 30) puts the right side of the box at the bottom.
+        placeHandle('e', [50, 80]);
+        await drag([50, 80], [50, 130]);
+
+        const { x, y, w, h } = liveDrawing(SKETCH.id)!.elements[0]!;
+        expect([w, h]).toEqual([expect.closeTo(150), expect.closeTo(60)]);
+        // Upright it runs from (20, -20) to (80, 130), so its center moved half of what it grew.
+        expect([x + w / 2, y + h / 2]).toEqual([expect.closeTo(50), expect.closeTo(55)]);
+    });
+
+    test('the frame of several shapes holds a turned one, and is the frame a handle drags', async () => {
+        const frame = (): number[] => {
+            const { left, top, width, height } = page.host.querySelector<HTMLElement>('[data-handle]')!.parentElement!.style;
+
+            return [left, top, width, height].map(parseFloat);
+        };
+
+        await act(async () => {
+            // A quarter turn draws the second one from (230, -30) to (270, 70).
+            liveDrawing(SKETCH.id)!.replaceElements([FILLED, { ...FILLED, id: 'turned', x: 200, w: 100, h: 40, angle: Math.PI / 2 }]);
+            liveDrawing(SKETCH.id)!.select(['box', 'turned']);
+        });
+        expect(frame()).toEqual([0, -30, 270, 100].map((side) => expect.closeTo(side)));
+
+        placeHandle('e', [270, 20]);
+        await drag([270, 20], [540, 20]);
+        expect(frame()).toEqual([0, -30, 540, 100].map((side) => expect.closeTo(side)));
     });
 
     test('shows the grab cursor for as long as Space is held', async () => {

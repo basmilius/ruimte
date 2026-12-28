@@ -984,7 +984,7 @@ async function step(world: World): Promise<void> {
         const state = await service.state();
 
         if (failed === null && state.tunnel === null) {
-            if (state.message?.includes('stay in Cloudflare') === true) {
+            if (state.message?.includes('are still in Cloudflare') === true) {
                 hostnames.forEach((hostname) => world.abandoned.add(hostname));
             } else {
                 checkGone(world, tunnelId, hostnames);

@@ -96,7 +96,7 @@
         "resetPosition": "Positie terugzetten",
         "empty": {
             "title": "Leeg diagram",
-            "description": "Vakken en lijnen voor architectuur en flows. Een agent tekent ze vanuit de code.",
+            "description": "Vakken en lijnen voor architectuur en flows. Vraag een agent er een te tekenen vanuit de code.",
             "agent": "Vraag het een agent"
         }
     },
@@ -121,6 +121,6 @@
     },
     "empty": {
         "title": "Nog niets getekend",
-        "description": "Schets een scherm of een flow met de hand. Kies gereedschap met <tools/> of plak met <paste/>."
+        "description": "Schets een scherm of een flow. Kies gereedschap met <tools/> of plak met <paste/>."
     }
 }

@@ -19,6 +19,10 @@ struct ProjectRowMarks: Equatable {
     var snoozedUntil: Date?
     /// Between turns, only commands or monitors it left running, which wake it once they end.
     var background: ProjectBackground?
+    /// What the last turn of its chat stopped on.
+    var stop: NodeStop?
+    /// Works, but nothing was heard of it for a while.
+    var silent = false
 
     var needsYou: Bool { status == .needsYou && snoozedUntil == nil }
     var working: Bool { !needsYou && (status == .running || delegating) }
@@ -42,6 +46,9 @@ struct ProjectMarkSources {
     var background: [String: [ChatActivity.Background]] = [:]
     var drafts: Set<String> = []
     var warnings: Set<String> = []
+    /// Since when a node works without a word, in epoch milliseconds.
+    var silentSince: [String: Double] = [:]
+    var stops: [String: NodeStop] = [:]
     var shared: Set<String> = []
     var snoozes: [String: Date] = [:]
     var waits: [String: ChatWait] = [:]
@@ -70,6 +77,9 @@ enum ProjectListLogic {
     /// terminal whose shell ended reads as an error too, which is no failure to time.
     static func tone(_ marks: ProjectRowMarks, kind: String) -> MobileTone? {
         if marks.needsYou { return .waiting }
+        if marks.stop?.hasFailed == true { return .failed }
+        if marks.silent && (marks.working || marks.background != nil) { return .silent }
+        if marks.stop != nil { return .paused }
         if marks.working { return .working }
         if kind == "chat" && marks.status == .error { return .error }
         return marks.unseen ? .done : nil
@@ -80,6 +90,9 @@ enum ProjectListLogic {
         if marks.needsYou, let since = sources.waits[id]?.requests.map(\.createdAt).filter({ $0 > 0 }).min() {
             return Date(timeIntervalSince1970: since / 1000)
         }
+        if case .failed(let at) = marks.stop { return Date(timeIntervalSince1970: at / 1000) }
+        if marks.silent, let since = sources.silentSince[id] { return Date(timeIntervalSince1970: since / 1000) }
+        if marks.stop != nil { return nil }
         if marks.working { return now }
         return sources.finishedAt[id].map { Date(timeIntervalSince1970: $0 / 1000) }
     }
@@ -99,13 +112,16 @@ enum ProjectListLogic {
         let ids = nodes.map(\.id)
         // A canvas keeps the draft dot and the snooze on the row of the node itself.
         let waking = ids.filter { sources.snoozes[$0] == nil }
+        let stops = waking.compactMap { sources.stops[$0] }
         return ProjectRowMarks(
             status: heaviest(waking.map { sources.statuses[$0] }),
             delegating: ids.contains { sources.delegating.contains($0) },
             unseen: ids.contains { sources.unseen.contains($0) },
             warning: sources.warnings.contains(id) || ids.contains { sources.warnings.contains($0) },
             shared: sources.shared.contains(id),
-            background: waking.lazy.compactMap { background(of: $0, sources: sources) }.first)
+            background: waking.lazy.compactMap { background(of: $0, sources: sources) }.first,
+            stop: stops.first(where: \.hasFailed) ?? stops.first,
+            silent: waking.contains { sources.silentSince[$0] != nil })
     }
 
     static func marks(node: ProjectItem, sources: ProjectMarkSources) -> ProjectRowMarks {
@@ -115,7 +131,8 @@ enum ProjectListLogic {
             unseen: sources.unseen.contains(id),
             draft: node.kind == "chat" && sources.drafts.contains(id),
             warning: sources.warnings.contains(id), snoozedUntil: sources.snoozes[id],
-            background: background(of: id, sources: sources))
+            background: background(of: id, sources: sources), stop: sources.stops[id],
+            silent: sources.silentSince[id] != nil)
     }
 
     static func backgroundLine(_ background: ProjectBackground, now: Date = .now) -> String {
@@ -125,7 +142,9 @@ enum ProjectListLogic {
         }
         return background.description.isEmpty
             ? String(localized: "A command it started still runs.")
-            : String(localized: "\(background.description) still runs.", comment: "%@ is a command or monitor, such as Run the tests")
+            : String(
+                localized: "\(background.description) still runs.",
+                comment: "%@ is a command or monitor, such as Run the tests")
     }
 
     /// Only a chat between turns: a turn, sub-agents and a wait on a person each say more than a command left running.
@@ -139,7 +158,8 @@ enum ProjectListLogic {
     }
 
     /// The actions a view offers; a node of a canvas only offers what acts on its session.
-    static func actions(for item: ProjectItem, isView: Bool, status: AgentStatus?, canFork: Bool) -> [ProjectRowAction] {
+    static func actions(for item: ProjectItem, isView: Bool, status: AgentStatus?, canFork: Bool) -> [ProjectRowAction]
+    {
         let kind = item.kind
         var actions: [ProjectRowAction] = []
         if isView && kind != "unknown" { actions += [.rename, .icon, .settings] }
@@ -172,14 +192,12 @@ enum ProjectListLogic {
     }
 }
 
-/// The part of a project's list that lives on this phone: which canvases are unfolded while the page shows, which
-/// chats hold a draft, and which nodes the machine warns about.
+/// The part of a project's list that lives on this phone: which canvases are unfolded while the page shows, and which
+/// chats hold a draft.
 @MainActor @Observable
 final class ProjectListState {
     private(set) var expanded: Set<String> = []
     private(set) var drafts: Set<String> = []
-    private(set) var warnings: Set<String> = []
-    @ObservationIgnored private var live: LiveResource?
 
     func isExpanded(_ id: String) -> Bool { expanded.contains(id) }
 
@@ -190,30 +208,8 @@ final class ProjectListState {
     func readDrafts(machineID: String, chatIDs: [String]) {
         drafts = Set(
             chatIDs.filter { id in
-                (try? ChatDraftFiles(machineID: machineID, chatID: id).read())?.holdsMessage == true
+                let saved = try? ChatDraftFiles(machineID: machineID, chatID: id).read()
+                return DraftSync.of(machineID)?.holdsDraft(id, saved: saved) ?? (saved?.holdsMessage == true)
             })
-    }
-
-    /// Follows the machine's process warnings, which it pushes to every client whether or not it watches processes.
-    func watchWarnings(_ client: any MachineRequesting) {
-        guard live == nil else { return }
-        let live = LiveResource(
-            client: client, events: [.apply(.processesAlerts, as: ProcessesAlerts.self) { [weak self] in self?.receive($0) }],
-            read: { [weak self] in
-                guard let list = try? await client.request(.processesListAlerts).decoded(as: ProcessesAlerts.self)
-                else { return }
-                self?.receive(list)
-            })
-        self.live = live
-        live.start()
-    }
-
-    func stopWatching() {
-        live?.stop()
-        live = nil
-    }
-
-    private func receive(_ list: ProcessesAlerts) {
-        warnings = Set(list.alerts.compactMap(\.nodeId))
     }
 }

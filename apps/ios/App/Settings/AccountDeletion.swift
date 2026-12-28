@@ -167,7 +167,7 @@ struct DeleteAccountPage: View {
         String(localized: "Notifications to your phones and tablets."),
         String(
             localized:
-                "Your machines from the account. Each keeps its projects. Before a machine joins a different account, take it off on that machine."
+                "The machines on your account. To move one to another account, remove it on that machine first."
         ),
     ]
 }

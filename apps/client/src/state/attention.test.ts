@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { projectSidebarViews, type ProjectCanvasView, type PushAttentionEntry } from '@ruimte/contracts';
+import { projectSidebarViews, type AgentStatus, type ChatInfo, type ProjectCanvasView, type PushAttentionEntry } from '@ruimte/contracts';
 import {
     groupAttention,
     nextUnseen,
@@ -126,6 +126,38 @@ describe('the counts', () => {
     test('a marked node counts as finished, and a mark of another machine is about another node', () => {
         expect(groupAttention(nodes, {}, {}, 'local', { 'local:t2': true }, {}).finished).toEqual(['t2']);
         expect(groupAttention(nodes, {}, {}, 'local', { 'Xk3p:t2': true }, {}).finished).toEqual([]);
+    });
+
+    describe('a chat whose last turn stopped', () => {
+        const chat: StatusOf[] = [{ id: 'c1', kind: 'chat' }];
+        const seenAndUnseen: Record<string, true>[] = [{}, { 'local:c1': true }];
+        const statesOf = (patch: Partial<ChatInfo>, status: AgentStatus = 'idle'): string[][] =>
+            seenAndUnseen.map((unseen) => {
+                const groups = groupAttention(chat, {}, { 'local:c1': chatStateOf(status, patch) }, 'local', unseen, {});
+
+                return (['needsYou', 'working', 'failed', 'paused', 'finished'] as const).filter((state) => groups[state].length > 0);
+            });
+
+        test.each<[string, Partial<ChatInfo>, string[], string[]]>([
+            ['on an error failed', { failure: { at: 1, kind: 'error' } }, ['failed'], ['failed']],
+            ['on an overload failed', { failure: { at: 1, kind: 'overload' }, limit: { kind: 'overload' } }, ['failed'], ['failed']],
+            ['on an overload it tries again is paused', { limit: { kind: 'overload' }, resumeAt: 2 }, ['paused'], ['paused']],
+            ['on a usage limit is paused', { failure: { at: 1, kind: 'usage' }, limit: { kind: 'usage' } }, ['paused'], ['paused']],
+            ['because a person stopped it finished', {}, [], ['finished']],
+            ['on an overload, on a machine that names no failure, finished', { limit: { kind: 'overload' } }, [], ['finished']],
+            [
+                'on an error with a command still running works and failed',
+                { failure: { at: 1, kind: 'error' }, background: [{ id: 'b', kind: 'shell', description: 'dev', command: 'dev', startedAt: 1 }] },
+                ['working', 'failed'],
+                ['working', 'failed']
+            ]
+        ])('%s, looked at or not', (_name, patch, seen, unseen) => {
+            expect(statesOf(patch)).toEqual([seen, unseen]);
+        });
+
+        test('with an error as its status alone failed until somebody looked', () => {
+            expect(statesOf({}, 'error')).toEqual([[], ['failed']]);
+        });
     });
 
     test('the badge is everything waiting to be looked at, and never the same node twice', () => {

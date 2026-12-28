@@ -92,7 +92,7 @@ describe('moveBundle', () => {
 
     test('stops when the other machine did not keep a piece', async () => {
         const forgetful: BundleTarget = { request: async () => ({ received: 0 }) as never };
-        await expect(moveBundle(source([]), forgetful, 'bundle-one', BUNDLE.length)).rejects.toThrow('lost');
+        await expect(moveBundle(source([]), forgetful, 'bundle-one', BUNDLE.length)).rejects.toThrow('did not receive everything');
     });
 });
 

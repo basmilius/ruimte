@@ -194,9 +194,10 @@ enum OutputMachine {
         self.projectID = projectID
     }
 
-    func start() {
+    /// `gated` for a chat, which also opens on a machine without Output.
+    func start(gated: Bool = false) {
         watch.start(
-            client,
+            client, gated: gated,
             changed: { [weak self] event in
                 guard let self, event.projectId == projectID else { return }
                 Task { await self.load() }

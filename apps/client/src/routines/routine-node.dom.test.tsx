@@ -334,7 +334,7 @@ describe('beside a routine node', () => {
         await open([routineNode('node-1', 'morning')]);
         await until(() => (card('Output')?.textContent ?? '').includes('All green'));
         expect(card('Output')!.textContent).toContain('v14');
-        expect(card('Output')!.textContent).toContain('This run saved no version. Showing the one from Wed, Oct 21.');
+        expect(card('Output')!.textContent).toContain('This run saved nothing. You see the version of Wed, Oct 21.');
     });
 
     test("a person sizes the Output card, and the size stays this client's", async () => {

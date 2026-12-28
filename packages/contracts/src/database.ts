@@ -107,6 +107,27 @@ export const DatabaseAgentAccessChangedEventSchema = DatabaseAgentAccessMapSchem
 export type DatabaseAgentAccessChangedEvent = z.infer<typeof DatabaseAgentAccessChangedEventSchema>;
 
 /*
+ * Somebody wrote to a database of the project through this machine. A schema or a table left out is not
+ * known, so every open table of the connection may be about it. It goes out once a transaction is
+ * committed, and just before the answer to the client that wrote.
+ */
+export const DatabaseChangedEventSchema = z.object({
+    projectId: ProjectIdSchema,
+    connectionId: z.string().min(1),
+    // Whether the shape of a table changed, or else its rows.
+    structure: z.boolean(),
+    schema: z.string().optional(),
+    table: z.string().optional(),
+    // The agent whose tool wrote.
+    agent: z.string().optional(),
+    // This client wrote it.
+    own: z.boolean(),
+    // SQL that somebody ran, or else edits submitted or a file imported in a table view, which reads its own table again.
+    statement: z.boolean()
+});
+export type DatabaseChangedEvent = z.infer<typeof DatabaseChangedEventSchema>;
+
+/*
  * Every password this client holds for the project's connections, by connection id, replacing what it
  * handed over before. The daemon keeps them in memory only, for the agents and the schema snapshots of
  * the project, until the last client lets the project go.
@@ -143,5 +164,7 @@ export const DATABASE_EVENT_SCHEMAS = {
     // To every client that holds the project, except the one whose save it answers.
     'database.connections.changed': DatabaseConnectionsChangedEventSchema,
     // To every client that holds the project, except the one that set it.
-    'database.agentAccess.changed': DatabaseAgentAccessChangedEventSchema
+    'database.agentAccess.changed': DatabaseAgentAccessChangedEventSchema,
+    // To every client that holds a project with that connection, the one that wrote it included.
+    'database.changed': DatabaseChangedEventSchema
 } as const;

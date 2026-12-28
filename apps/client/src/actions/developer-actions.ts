@@ -763,7 +763,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                     operations.push({
                         operationId: `${GIT_OPERATION}${each}`,
                         status: 'left' as const,
-                        detail: 'Finishing an operation or taking one back cannot be stopped halfway, so git goes on with it.'
+                        detail: 'Git cannot stop halfway here, so it goes on.'
                     });
                     continue;
                 }

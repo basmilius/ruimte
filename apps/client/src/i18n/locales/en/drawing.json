@@ -96,7 +96,7 @@
         "resetPosition": "Reset position",
         "empty": {
             "title": "Empty diagram",
-            "description": "Boxes and lines for architecture and flows. An agent draws them from the code.",
+            "description": "Boxes and lines for architecture and flows. Ask an agent to draw one from the code.",
             "agent": "Ask an agent"
         }
     },
@@ -121,6 +121,6 @@
     },
     "empty": {
         "title": "Nothing drawn yet",
-        "description": "Sketch a screen or a flow by hand. Pick a tool with <tools/> or paste with <paste/>."
+        "description": "Sketch a screen or a flow. Pick a tool with <tools/> or paste with <paste/>."
     }
 }

@@ -8,6 +8,7 @@ struct PadNowPage: View {
     let now: NowModel
     let scheduled: ScheduledModel
     let open: (ProjectViewTarget) -> Void
+    let openRoutine: (ScheduledRoute) -> Void
     let openProject: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
 
@@ -15,8 +16,8 @@ struct PadNowPage: View {
 
     var body: some View {
         InboxPage(
-            runtime: runtime, now: now, scheduled: scheduled, open: open, openProject: openProject,
-            addMachine: addMachine
+            runtime: runtime, now: now, scheduled: scheduled, open: open, openRoutine: openRoutine,
+            openProject: openProject, addMachine: addMachine
         )
         .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
         .onGeometryChange(for: CGFloat.self) {

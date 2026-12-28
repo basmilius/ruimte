@@ -37,8 +37,10 @@ import type { DeviceActionBody } from '@/devices/control';
 import { copyScreenshot, placeScreenshotOnCanvas, saveScreenshot, startRecording, stopRecording } from '@/devices/device-capture';
 import { isInstallable, isMedia } from '@/devices/device-files';
 import { MachineFilePicker } from '@/devices/MachineFilePicker';
+import { lastSegment, separatorFor } from '@/paths/machine-path';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { useServers } from '@/state/server';
 import { useMachineAnswers } from '@/transport/features';
 import { deviceClientFor } from '@/workspace/connections';
 
@@ -617,6 +619,7 @@ function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: st
     const { t } = useTranslation('machines');
     const endpointId = useEndpointId();
     const folder = useProjectFolderOn(endpointId);
+    const platform = useServers((state) => state.byEndpoint[endpointId]?.platform ?? null);
     const [appId, setAppId] = useState('');
     const [source, setSource] = useState<'off' | 'placeholder' | 'file'>('off');
     const [file, setFile] = useState<string | null>(null);
@@ -669,7 +672,7 @@ function CameraTools({ appIdPlaceholder, disabled, act }: { appIdPlaceholder: st
             )}
             {source === 'file' && file !== null && (
                 <ToolRow label={t('device.tools.camera.file')}>
-                    <span className="min-w-0 truncate text-xs text-text">{file.split('/').pop()}</span>
+                    <span className="min-w-0 truncate text-xs text-text">{lastSegment(file, separatorFor(platform))}</span>
                 </ToolRow>
             )}
             <p className="text-xs text-text-muted">{t('device.tools.camera.note')}</p>

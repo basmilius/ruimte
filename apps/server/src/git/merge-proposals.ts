@@ -97,7 +97,7 @@ function holdKeyOf(proposalId: string): string {
 function staleError(proposal: MergeProposal): CodedError<string> {
     return new CodedError(
         'proposal-stale',
-        `A hook changed since the agent asked to ${mergeWords(proposal)}, so nothing was merged. Decline this and ask the agent again.`
+        `A hook changed after the agent asked to ${mergeWords(proposal)}, so nothing was merged. Decline this and let it ask again.`
     );
 }
 

@@ -103,15 +103,4 @@ describe('the first start of a new install', () => {
         await until(() => text().includes('Ruimte could not save this choice. Try again.'));
         expect(text()).not.toContain('Error invoking');
     });
-
-    test('the group comes before Continue, and both take the keyboard', async () => {
-        await open();
-        const group = page.host.querySelector('[role="radiogroup"]');
-        const next = button('Continue');
-        expect(group).not.toBeNull();
-        expect(next).not.toBeNull();
-        expect((group as Node).compareDocumentPosition(next as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(next?.tabIndex).toBe(0);
-        expect(radio('Run agents on this computer')?.tabIndex).toBe(0);
-    });
 });

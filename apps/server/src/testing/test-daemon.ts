@@ -65,7 +65,7 @@ export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'code
     /* Resolves once the chats a restart cut off are taken up, `chatId` loaded among them if it was one. */
     recovered(chatId: string): Promise<void>;
     /* Flips switches of the machine, as a person does in its settings. */
-    setSwitches(flags: { resumeAtReset?: boolean; visualReplies?: boolean }): Promise<void>;
+    setSwitches(flags: { resumeAtReset?: boolean; visualReplies?: boolean; shareClaudeMemory?: boolean }): Promise<void>;
     stop(): Promise<void>;
 }
 

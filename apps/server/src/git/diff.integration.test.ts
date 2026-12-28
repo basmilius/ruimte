@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { applyUnifiedDiff, hydrateGitDiff, textCheck } from '@ruimte/contracts';
 import { diffCheckout, diffFile, type DiffOptions } from './diff.ts';
 import { mergeBaseWith } from './status.ts';
-import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
+import { conflictOver, gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
 const ORIGINAL = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n';
 
@@ -77,6 +77,27 @@ describe('diffFile with the whole texts', () => {
         await unlink(join(repo, 'tracked.txt'));
         const diff = await diffFile(repo, 'tracked.txt', worktree(), null);
         expect(diff).toMatchObject({ oldText: ORIGINAL, newText: '' });
+    });
+
+    test('a staged deletion shows what it deletes, also beside a new file at the same path', async () => {
+        await gitIn(repo, ['rm', '--quiet', 'tracked.txt']);
+        const deletion = { oldText: ORIGINAL, newText: '', added: 0, deleted: 10 };
+        expect(await diffFile(repo, 'tracked.txt', worktree(true), null)).toMatchObject(deletion);
+
+        await write('tracked.txt', 'fresh\n');
+        expect(await diffFile(repo, 'tracked.txt', worktree(true), null)).toMatchObject(deletion);
+        expect(await diffFile(repo, 'tracked.txt', worktree(), null)).toMatchObject({ oldText: '', newText: 'fresh\n', added: 1, deleted: 0 });
+    });
+
+    test('a file in conflict shows the working tree against HEAD, whichever half was open', async () => {
+        const ours = ORIGINAL.replace('two', 'our two');
+        await conflictOver(repo, 'tracked.txt', ours, ORIGINAL.replace('two', 'their two'));
+
+        const diff = await diffFile(repo, 'tracked.txt', worktree(), null);
+        expect(diff).toMatchObject({ added: 4, deleted: 0, oldText: ours });
+        expect(diff.diff).toStartWith('diff --git ');
+        expect(diff.diff).toContain('+their two\n');
+        expect(await diffFile(repo, 'tracked.txt', worktree(true), null)).toEqual(diff);
     });
 
     test('the base scope reads the merge base against the working tree', async () => {

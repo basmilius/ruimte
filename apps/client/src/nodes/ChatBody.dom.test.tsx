@@ -116,7 +116,7 @@ describe('a chat view', () => {
         });
         await typeInComposer(first, 'Look at the failing test');
         await pressKey(composerOf(first)!.contentDOM, 'Enter');
-        await until(() => page.host.textContent?.includes('this message may have been sent') === true);
+        await until(() => page.host.textContent?.includes('before you put it back') === true);
         expect(text(first)).toBe('');
         expect(machine.requests('chat.send')).toHaveLength(1);
     });

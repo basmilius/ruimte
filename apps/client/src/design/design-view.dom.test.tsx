@@ -158,7 +158,7 @@ describe('a design view', () => {
         machine.answer('fs.read', () => ({ kind: 'too-large' as const, size: 17 * 1024 * 1024, mtime: 300 }));
         await remount();
 
-        await until(() => mounted.host.textContent?.includes('a page holds at most') === true);
+        await until(() => mounted.host.textContent?.includes('The limit is') === true);
 
         expect(mounted.host.textContent).toContain('Could not show 2a Dense.html');
     });
@@ -379,7 +379,7 @@ describe('a design view on a machine that builds its pages', () => {
         machine.answer('design.page', ({ file }) => ({ kind: 'too-large' as const, name: file, size: 17 * 1024 * 1024, limit: 16 * 1024 * 1024 }));
         await showAgain();
 
-        await until(() => mounted.host.textContent?.includes('a page holds at most') === true);
+        await until(() => mounted.host.textContent?.includes('The limit is') === true);
 
         expect(mounted.host.textContent).toContain('Could not show 2a Dense.html');
         expect(machine.requests('bytes.read')).toEqual([]);
@@ -447,6 +447,28 @@ describe('the tools of the stage', () => {
         await until(() => button('Send 1 comment') !== null);
 
         expect(machine.requests('chat.send')).toHaveLength(1);
+    });
+
+    test('a text change goes to the chat only from Edit, the last one of it included when another tool is picked', async () => {
+        const { say } = await standInPage();
+        const change = (after: string): Promise<void> => say(DESIGN_METHODS.text, { element: ELEMENT, before: 'Pricing', after });
+        const sent = (): string[] => machine.requests('chat.send').map((request) => JSON.stringify(request));
+
+        await change('Nobody typed this');
+        expect(sent()).toEqual([]);
+
+        await clickOn(button('Edit'));
+        await change('Plans');
+        await until(() => sent().length === 1);
+
+        // The page hears of the new tool only now, and lets go of the text it still had open.
+        await clickOn(button('Comment'));
+        await change('Plans and prices');
+        await until(() => sent().length === 2);
+        expect(sent()[1]).toContain('Plans and prices');
+
+        await change('Nobody typed this either');
+        expect(sent()).toHaveLength(2);
     });
 
     test('a style goes back to what the page had before it was set', async () => {

@@ -1,4 +1,4 @@
-import { offerDraft } from '@adecore/agents-react/chat';
+import { EMPTY_DRAFT, joinDrafts, offerDraft, readDraft, setDraft } from '@adecore/agents-react/chat';
 import type { Shortcut } from '@adecore/ui';
 import type { AgentKind } from '@ruimte/contracts';
 import i18next from 'i18next';
@@ -8,6 +8,7 @@ import { chatsLinkedTo } from '@/context/sources';
 import { focusChat } from '@/plan/plan-actions';
 import { canvasForNode, showFileOnCanvas, showView } from '@/project/views';
 import { canvasOfNode } from '@/state/canvas';
+import { noteDraftChange } from '@/state/draft-sync';
 import { chatWrittenTo, hiddenAgents } from '@/state/hidden-agents';
 import { defaultNodeSize } from '@/state/node-size';
 import { useProject } from '@/state/project';
@@ -24,6 +25,8 @@ export interface SelectionOffer {
     readonly block: string;
     readonly label: string;
     readonly source: SelectionSource;
+    /* What the block names with `#`, so the chat reads it by id. */
+    readonly reference?: { readonly id: string; readonly name: string };
     /* The key that opens the chooser, shown in its header. */
     readonly shortcut?: Shortcut;
     /* Called when the chooser closes without a pick, so the keyboard goes back to where the text was. */
@@ -51,15 +54,22 @@ export function selectionBlock(heading: string, text: string, language: string |
 }
 
 /*
- * Puts text in the draft of a chat, or for a hidden agent that takes no more work in the draft of the chat that opened
- * it, with a line that says which agent it is about. Answers the chat that got it.
+ * The chat whose draft gets text for `chatId`: itself, or for a hidden agent that takes no more work the chat that
+ * opened it, with a line that says which agent it is about.
  */
-export function offerToChat(chatId: string, text: string): string {
+function addressed(chatId: string, text: string): { target: string; text: string } {
     const hidden = hiddenAgents();
     const target = chatWrittenTo(chatId, hidden);
     const agent = hidden.find((candidate) => candidate.id === chatId);
 
-    offerDraft(target, target === chatId || agent === undefined ? text : `About the work of the agent "${agent.title}":\n\n${text}`);
+    return { target, text: target === chatId || agent === undefined ? text : `About the work of the agent "${agent.title}":\n\n${text}` };
+}
+
+/* Puts text in the draft of a chat and answers the chat that got it. */
+export function offerToChat(chatId: string, text: string): string {
+    const { target, text: words } = addressed(chatId, text);
+
+    offerDraft(target, words);
 
     return target;
 }
@@ -72,8 +82,21 @@ export function sendToChat(chatId: string, block: string): void {
     focusChat(offerToChat(chatId, `${block}\n\n`));
 }
 
+/* `offerDraft` takes text alone, so a block with a `#` in it goes in with the whole draft, below what was typed. */
+function sendReference(chatId: string, block: string, { id, name }: NonNullable<SelectionOffer['reference']>): void {
+    const { target, text } = addressed(chatId, `${block} `);
+
+    setDraft(target, joinDrafts(readDraft(target), { ...EMPTY_DRAFT, text, references: [id], referenceNames: { [id]: name } }).draft);
+    noteDraftChange(target);
+    focusChat(target);
+}
+
 export function sendOffer(chatId: string, offer: SelectionOffer): void {
-    sendToChat(chatId, offer.block);
+    if (offer.reference === undefined) {
+        sendToChat(chatId, offer.block);
+    } else {
+        sendReference(chatId, offer.block, offer.reference);
+    }
     offer.onSent?.();
 }
 

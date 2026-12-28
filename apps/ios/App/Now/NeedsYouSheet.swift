@@ -82,9 +82,9 @@ struct NeedsYouSheet: View {
     }
 
     @ViewBuilder private func working(_ board: NowBoard) -> some View {
-        if !board.working.isEmpty {
+        if !board.atWork.isEmpty {
             PageGroup(String(localized: "Working elsewhere")) {
-                ForEach(board.working) { entry in
+                ForEach(board.atWork) { entry in
                     Button {
                         go(entry.target)
                     } label: {
@@ -93,7 +93,7 @@ struct NeedsYouSheet: View {
                         } trailing: {
                             HStack(spacing: MobileSpacing.small) {
                                 Text(verbatim: entry.projectName)
-                                MobileStateMark(tone: .working)
+                                MobileStateMark(tone: ProjectOverview.tone(entry))
                             }
                         }
                     }

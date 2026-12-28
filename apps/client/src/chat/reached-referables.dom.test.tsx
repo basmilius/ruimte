@@ -5,11 +5,13 @@ import { useReachedReferables } from '@/chat/reached-referables';
 import { openReference } from '@/chat/referables';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { setAuxWindowId } from '@/state/window-target';
 import { chatInfoOf } from '../../testing/chat-info';
 import { composerMachine, openComposerPage, type ComposerPage } from '../../testing/chat-page';
 import { layOutChat, until } from '../../testing/dom';
-import { menuItem } from '../../testing/dom-helpers';
+import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import type { FakeMachine } from '../../testing/fake-machine';
 import { chatView, emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 
@@ -69,6 +71,61 @@ test('a chip for an id that also stands in another open project opens it in the 
 
     expect(useDocument.getState().activeViewId).toBe(BOARD.id);
     expect(machine.requests('project.open').filter(({ projectId }) => projectId === BEACON.projectId)).toEqual([]);
+});
+
+describe('a chip for another project that this window does not take', () => {
+    let handed: unknown[][];
+
+    beforeEach(async () => {
+        handed = [];
+        installDesktop({ claimWindow: async () => false, openWindow: (...args) => void handed.push(args) });
+        await open(true, [BOARD]);
+        machine.answer('project.referables', () => ({
+            projects: [
+                {
+                    project: BEACON,
+                    items: [
+                        { id: 'chat-plans', name: 'Plans', kind: 'chat' },
+                        { id: 'note-plans', name: 'Todo', kind: 'note', canvas: { id: 'canvas-plans', name: 'Plans' } }
+                    ]
+                }
+            ]
+        }));
+        await act(async () => machine.emit('project.summary', { summary: BEACON }));
+        await until(() => useReachedReferables.getState().byEndpoint[currentEndpointId()]?.[0]?.items.length === 2);
+    });
+
+    afterEach(() => {
+        setAuxWindowId(undefined);
+        removeDesktop();
+    });
+
+    test('goes from an auxiliary window to the window of that project, a node as the canvas it is on', async () => {
+        const own = useProject.getState().current!.projectId;
+        const before = useDocument.getState().activeViewId;
+        setAuxWindowId('w1');
+
+        await act(async () => {
+            openReference(currentEndpointId(), 'chat-plans');
+            openReference(currentEndpointId(), 'note-plans');
+        });
+
+        const key = endpointKey(currentEndpointId(), BEACON.projectId);
+        expect(handed).toEqual([
+            [key, 'chat-plans'],
+            [key, 'canvas-plans']
+        ]);
+        expect(useProject.getState().current?.projectId).toBe(own);
+        expect(useDocument.getState().activeViewId).toBe(before);
+        expect(machine.requests('project.open').filter(({ projectId }) => projectId === BEACON.projectId)).toEqual([]);
+    });
+
+    test('goes to the window that has that project already', async () => {
+        await act(async () => openReference(currentEndpointId(), 'chat-plans'));
+        await until(() => handed.length === 1);
+
+        expect(handed).toEqual([[endpointKey(currentEndpointId(), BEACON.projectId), 'chat-plans']]);
+    });
 });
 
 describe('the other open projects of a machine, after # in the composer', () => {

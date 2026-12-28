@@ -18,7 +18,7 @@
     "empty": {
         "listening": "Luistert…",
         "title": "Praat met je werkruimte",
-        "description": "Vraag wat er op het scherm staat, ga naar een andere weergave, maak een notitie of open een terminal."
+        "description": "Vraag wat er op het scherm staat, open een andere weergave, maak een notitie of start een terminal."
     },
     "actions": {
         "undo": "Actie ongedaan maken",
@@ -46,9 +46,9 @@
     "waveformLines": "Jouw stem boven de lijn en Voice Control eronder",
     "dictation": {
         "title": "Speech to text",
-        "description": "Dicteer in elk tekstveld. Herkenning gebeurt op deze computer. Ruimte verstuurt of bewaart nooit audio.",
+        "description": "Dicteer in elk tekstveld. Je audio blijft op deze computer.",
         "enable": "Speech to text inschakelen",
-        "hint": "Gebruikt Apple Speech. macOS downloadt het model van een taal de eerste keer dat je erin dicteert.",
+        "hint": "Gebruikt Apple Speech. macOS downloadt een taal de eerste keer dat je hem gebruikt.",
         "desktopOnly": "Beschikbaar in de desktop-app.",
         "unavailable": "Speech to text werkt alleen in de desktop-app op macOS.",
         "start": "Dicteren starten",
@@ -67,8 +67,8 @@
         "noEnter": "Plakt tekst zonder op Enter te drukken.",
         "errors": {
             "noBridge": "Speech to text werkt alleen in de desktop-app.",
-            "overrun": "De spraakherkenning kon de microfoon niet bijhouden. Probeer het opnieuw.",
-            "recognition": "De spraakherkenning stopte met een fout. Probeer het opnieuw.",
+            "overrun": "Kon de microfoon niet bijhouden. Probeer het opnieuw.",
+            "recognition": "Speech to text werkt niet meer. Probeer het opnieuw.",
             "unknown": "Dicteren stopte. Probeer het opnieuw.",
             "targetChanged": "Het tekstveld is gewijzigd. Dicteer opnieuw.",
             "unsupportedLanguage": "Speech to text ondersteunt deze taal niet. Kies een andere in de Voice-instellingen."

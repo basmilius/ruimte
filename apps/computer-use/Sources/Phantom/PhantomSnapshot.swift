@@ -14,11 +14,17 @@ public enum PhantomSnapshot {
         public var time: Double?
         public var scrollDirection = ScrollDirection.down
         public var reduceMotion = false
+        /// Named, the states wear the label of one of several agents.
+        public var name: String?
+        public var color = ProjectColor.standard
 
         public init() {}
     }
 
-    static let tile = CGSize(width: 160, height: 120)
+    /// A name needs more room beside the cursor.
+    static func tile(_ options: Options) -> CGSize {
+        CGSize(width: options.name == nil ? 160 : 260, height: 120)
+    }
 
     static func defaultTime(_ state: PhantomState) -> Double {
         switch state {
@@ -32,7 +38,8 @@ public enum PhantomSnapshot {
     }
 
     public static func state(_ state: PhantomState, options: Options) -> CGImage? {
-        render(size: tile, scale: options.scale) { stage in
+        let tile = tile(options)
+        return render(size: tile, scale: options.scale) { stage in
             canvas(stage, size: tile, theme: options.theme)
             stage.addSublayer(cursor(state, at: hotspot(in: tile), options: options))
         }
@@ -42,7 +49,8 @@ public enum PhantomSnapshot {
     public static func sheet(options: Options) -> CGImage? {
         let caption: CGFloat = 30
         let gap: CGFloat = 16
-        let columns = 6
+        let tile = tile(options)
+        let columns = options.name == nil ? 6 : 4
         let rows = (PhantomState.allCases.count + columns - 1) / columns
         let formsHeight: CGFloat = 150
         let width = CGFloat(columns) * tile.width + CGFloat(columns + 1) * gap
@@ -93,7 +101,7 @@ public enum PhantomSnapshot {
 
     /// Room on every side for the ring of a click and for the signs beside the arrow.
     static func hotspot(in size: CGSize) -> CGPoint {
-        CGPoint(x: size.width / 2 - 14, y: size.height / 2 - 12)
+        CGPoint(x: 66, y: size.height / 2 - 12)
     }
 
     static func cursor(_ state: PhantomState, at hotspot: CGPoint, options: Options, effects: Bool = true) -> CALayer {
@@ -102,6 +110,8 @@ public enum PhantomSnapshot {
         scene.scrollDirection = options.scrollDirection
         scene.effects = effects
         cursor.show(state, scene: scene, motion: FrozenMotion(time: options.time ?? defaultTime(state), reduceMotion: options.reduceMotion), animated: false)
+        cursor.wear(effects ? options.name : nil, color: options.color)
+        cursor.label.place(NameLabel.Placement())
         cursor.layer.position = hotspot
         return cursor.layer
     }

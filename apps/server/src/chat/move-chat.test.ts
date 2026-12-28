@@ -304,7 +304,7 @@ describe('moving a chat from Chats into a project', () => {
         await daemon.lineage.put({ projectId: chatsId, nodeId: 'child', openedBy: chatId, depth: 1, agent: true });
         await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject({
             code: 'move-refused',
-            message: expect.stringContaining('started agents of its own')
+            message: expect.stringContaining('started agents, or an agent started it')
         });
         expect(existsSync(join(root, 'vinyl'))).toBe(false);
     });
@@ -585,7 +585,7 @@ describe('moving a chat from Chats into a project', () => {
                         }
                     }))
                 )
-            ).rejects.toMatchObject({ code: 'move-failed', message: expect.stringContaining('finishes the move the next time it starts') });
+            ).rejects.toMatchObject({ code: 'move-failed', message: expect.stringContaining('tries again at the next start') });
             expect(told).toEqual([chatId]);
             const targetId = await vinylId();
             expect(await viewIds(targetId)).toEqual([chatId]);

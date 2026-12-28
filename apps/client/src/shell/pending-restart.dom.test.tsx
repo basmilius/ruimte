@@ -8,7 +8,7 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { machineBridge } from '../../testing/machine-bridge';
 
-const MARK = 'Ruimte was updated. This machine still runs the old version and restarts once idle.';
+const MARK = 'Ruimte is updated. This machine restarts once nothing is running.';
 
 function serviceState(pendingRestart: BackgroundServiceState['pendingRestart']): BackgroundServiceState {
     return { support: 'supported', keepRunning: true, owner: 'service', failure: null, linger: null, pendingRestart };

@@ -1,4 +1,4 @@
-import { LINE_HEIGHT, NOTE_PADDING, RESIZE_HANDLES, boundsOfElements, handlePoint, writingFrameOf, type WrittenElement } from '@adecore/drawing';
+import { LINE_HEIGHT, NOTE_PADDING, RESIZE_HANDLES, handlePoint, writingFrameOf, type WrittenElement } from '@adecore/drawing';
 import type { Rect } from '@adecore/utils/geometry';
 import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -6,6 +6,7 @@ import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { readFontStacks } from '@/canvas-model/drawing-palette';
 import type { Camera } from '@/canvas-model/math';
 import { isWritten, useDrawing, useDrawingStore } from '@/state/drawing';
+import { selectionFrame } from './gestures';
 import { HANDLE_HIT_SIZE } from './handle-hit';
 
 /* The squares on a selection box, in screen pixels whatever the zoom is. */
@@ -58,7 +59,7 @@ export function DrawingOverlay({ marquee }: { marquee: Rect | null }) {
     const elements = useDrawing((s) => s.elements);
     const editingTextId = useDrawing((s) => s.editingTextId);
     const selected = elements.filter((element) => selection.includes(element.id));
-    const bounds = editingTextId ? null : boundsOfElements(selected);
+    const bounds = editingTextId ? null : selectionFrame(selected);
     const single = selected.length === 1 ? selected[0]! : null;
     const editing = elements.find((element) => element.id === editingTextId);
 

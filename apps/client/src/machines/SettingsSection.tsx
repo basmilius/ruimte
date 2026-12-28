@@ -8,6 +8,7 @@ import { useListedMachines } from '@/machines/machine-list';
 import { usePickedMachine, usePickedMachineState } from '@/machines/picked-machine';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpointLabel } from '@/state/endpoints';
+import { useMachineHold } from '@/transport/status';
 
 /*
  * Where a setting applies when it is not this device, which goes without a tag: the computer this
@@ -45,6 +46,7 @@ function MachinePicker() {
     const listed = useListedMachines();
     const picked = usePickedMachine();
     const pick = usePickedMachineState((s) => s.pick);
+    useMachineHold(picked);
 
     if (picked === null) {
         return null;

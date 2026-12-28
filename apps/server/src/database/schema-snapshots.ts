@@ -327,7 +327,9 @@ export class SchemaSnapshots {
                 limitMs: SNAPSHOT_LIMIT_MS,
                 fail: (method, error, timedOut) => {
                     if (timedOut) {
-                        throw new SnapshotLimitError(`Reading the schema of ${connection.name} took longer than ${SNAPSHOT_LIMIT_MS / 1000} s and was stopped`);
+                        throw new SnapshotLimitError(
+                            `Reading the schema of ${connection.name} took longer than ${SNAPSHOT_LIMIT_MS / 1000} seconds and stopped`
+                        );
                     }
 
                     if (method === 'open' && error.code === 'auth-failed') {

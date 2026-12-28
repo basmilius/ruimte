@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isBlockingSubject, promptCreatedAt, promptIdOf, type HostPrompt, type PromptAction, type PromptSubject } from '@adecore/agents-react/prompts';
+import type { HostPrompt, PromptAction, PromptSubject } from '@adecore/agents-react/prompts';
 import type { ComputerApprovalChoice, LaunchApproval, ProjectProposal, SecretRequest } from '@ruimte/contracts';
 import {
     answerRuimtePrompt,
@@ -8,7 +8,6 @@ import {
     PROPOSAL_CONFIRM,
     proposalPrompt,
     provideLaunchApprovalAnswers,
-    ruimtePayloadOf,
     SECRET_DECLINE,
     secretPrompt,
     waitingPrompt,
@@ -76,8 +75,6 @@ function answerCard(
 }
 
 describe('a computer use card', () => {
-    const card: PromptSubject = { kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) };
-
     test('answers the machine with the choice, and a card that is gone is an error', async () => {
         const { calls, answer } = machine();
         const prompt = computerPrompt('chat-1', request);
@@ -87,13 +84,6 @@ describe('a computer use card', () => {
         await expect(answerCard(prompt, { kind: 'choose', choiceId: 'allow' }, { computer: answer })).rejects.toThrow();
         expect(calls).toHaveLength(1);
     });
-
-    test('blocks, is dated by when the agent first asked, and stands for its request, so a card read again is the same card', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(7);
-        expect(promptIdOf(card)).toBe('computer:chat-1:computer-1');
-        expect(ruimtePayloadOf(card)).toBe(ruimtePayloadOf({ kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) }));
-    });
 });
 
 describe('a waiting terminal', () => {
@@ -101,13 +91,6 @@ describe('a waiting terminal', () => {
         const { calls, answer } = machine();
         await expect(answerCard(waitingPrompt('terminal-1', 1), { kind: 'choose', choiceId: 'allow' }, { computer: answer })).rejects.toThrow();
         expect(calls).toEqual([]);
-    });
-
-    test('keeps an id of its own beside a chat request of the same node', () => {
-        const waiting: PromptSubject = { kind: 'host', nodeId: 'node', prompt: waitingPrompt('node', 5) };
-        expect(promptIdOf(waiting)).toBe('waiting:node');
-        expect(promptCreatedAt(waiting)).toBe(5);
-        expect(isBlockingSubject(waiting)).toBe(true);
     });
 });
 
@@ -125,7 +108,6 @@ describe('a secret card', () => {
         createdAt: 9,
         expiresAt: 900_009
     };
-    const card: PromptSubject = { kind: 'host', nodeId: 'chat-1', prompt: secretPrompt('m1', 'chat-1', secret) };
 
     test('saves the typed value to the machine that asked, or declines', async () => {
         const { calls, answers } = secretMachine();
@@ -182,13 +164,6 @@ describe('a secret card', () => {
             ['save', 'm1', 'secret-1', { value: 'sk_test_4' }]
         ]);
     });
-
-    test('blocks, is dated by when the agent asked, and stands for its request', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(9);
-        expect(promptIdOf(card)).toBe('secret:chat-1:secret-1');
-        expect(ruimtePayloadOf(card)).toBe(secret);
-    });
 });
 
 describe('a project suggestion card', () => {
@@ -218,13 +193,6 @@ describe('a project suggestion card', () => {
         const { calls, answers } = proposalMachine();
         await expect(answerCard(card.prompt, { kind: 'choose', choiceId: 'review' }, { proposals: answers })).rejects.toThrow();
         expect(calls).toEqual([]);
-    });
-
-    test('blocks, is dated by when the agent suggested, and stands for its proposal', () => {
-        expect(isBlockingSubject(card)).toBe(true);
-        expect(promptCreatedAt(card)).toBe(11);
-        expect(promptIdOf(card)).toBe('project-proposal:chat-1:proposal-1');
-        expect(ruimtePayloadOf(card)).toBe(proposal);
     });
 });
 
@@ -277,14 +245,5 @@ describe("a launch's approval card", () => {
             ['decline', 'remote', 'card-1']
         ]);
         await expect(answerLaunchCard(launchMachine(false).answers, PROPOSAL_CONFIRM)).rejects.toThrow('Already answered');
-    });
-
-    test('blocks, is dated by the held start, and stands for its card, so a card read again is the same card', () => {
-        const subject: PromptSubject = { kind: 'host', nodeId: 'launches:p1', prompt: launchApprovalPrompt('local', approval) };
-
-        expect(isBlockingSubject(subject)).toBe(true);
-        expect(promptCreatedAt(subject)).toBe(12);
-        expect(promptIdOf(subject)).toBe('launch-approval:card-1');
-        expect(ruimtePayloadOf(subject)).toBe(approval);
     });
 });

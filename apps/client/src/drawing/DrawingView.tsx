@@ -1,11 +1,10 @@
-import { boundsOfElements, elementAt, resizeRect, scaleElement, type ResizeHandle } from '@adecore/drawing';
+import { boundsOfElements, elementAt, type ResizeHandle } from '@adecore/drawing';
 import { EmptyState, isInFloatingLayer, Kbd, isModHeld, ContextMenu, isApplePlatform } from '@adecore/ui';
 import { rectFromPoints, type Point, type Rect } from '@adecore/utils/geometry';
 import type { DrawingElement } from '@ruimte/contracts';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
-import { fitTextBox } from '@/canvas-model/drawing-measure';
 import { groundPlacement, toWorld } from '@/canvas-model/math';
 import { DrawingDock } from '@/drawing/DrawingDock';
 import { DrawingMenuPopup } from '@/drawing/DrawingMenu';
@@ -17,13 +16,13 @@ import {
     DEFAULT_SHAPE,
     constrainAngle,
     lineElement,
-    scaledTextSize,
+    resizeElements,
+    selectionFrame,
     settleStroke,
     shapeElement,
     shapeRect,
     snapPoint,
-    textElement,
-    uprightElement
+    textElement
 } from '@/drawing/gestures';
 import { applyCamera, clearPathCache, paintElements, paintOptions } from '@/drawing/paint';
 import { DRAWING_SHORTCUTS, DRAWING_TOOL_KEYS } from '@/drawing/shortcuts';
@@ -249,7 +248,7 @@ export function DrawingView({ id }: { id: string }) {
         const handle = nearestHandle({ x: e.clientX, y: e.clientY }, handles);
         const selected = state.elements.filter((element) => state.selection.includes(element.id));
         if (handle && selected.length > 0) {
-            const bounds = boundsOfElements(selected)!;
+            const bounds = selectionFrame(selected)!;
             if (handle === 'rotate') {
                 start({ kind: 'rotate', center: { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }, id: selected[0]!.id, first: true }, e);
                 return;
@@ -370,18 +369,8 @@ export function DrawingView({ id }: { id: string }) {
                 return;
             }
             case 'resize': {
-                const to = resizeRect(active.from, active.handle, snapPoint(point, snap), e.shiftKey);
-                // A note dragged by a corner scales what it says along with the paper; every other
-                // handle only makes the box wider or taller, and the wrapped lines follow.
-                const corner = active.handle.length === 2;
-                const factor = active.from.w === 0 ? 1 : Math.abs(to.w / active.from.w);
-                const moved = new Map(
-                    active.elements.map((element) => {
-                        const scaled = uprightElement(scaleElement(element, active.from, to));
-                        const grown = scaled.kind === 'note' && corner ? { ...scaled, size: scaledTextSize(scaled.size, factor) } : scaled;
-                        return [element.id, isWritten(grown) ? { ...grown, ...fitTextBox(grown) } : grown];
-                    })
-                );
+                const resized = resizeElements(active.elements, active.from, active.handle, snapPoint(point, snap), e.shiftKey);
+                const moved = new Map(resized.map((element) => [element.id, element]));
                 state.replaceElements(
                     state.elements.map((element) => moved.get(element.id) ?? element),
                     active.first

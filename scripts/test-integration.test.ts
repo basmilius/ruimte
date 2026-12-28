@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { integrationFiles, pathWithDeveloperTools, testRuns } from './test-integration.ts';
+import { integrationFiles, parseShard, pathWithDeveloperTools, resolveRuns, shardFiles, testRuns } from './test-integration.ts';
 
 let root: string;
 beforeAll(async () => {
@@ -84,4 +84,22 @@ test('a file that measures the machine waits until the others are done', () => {
 
 test.skipIf(process.platform === 'win32')('the developer tools go right in front of their stand-ins, behind what a person put before them', () => {
     expect(pathWithDeveloperTools('/opt/homebrew/bin:/usr/bin:/bin', '/Xcode/usr/bin/git')).toBe('/opt/homebrew/bin:/Xcode/usr/bin:/usr/bin:/bin');
+});
+
+test('sharding partitions parallel and machine-measuring integration files across shards without drops or duplicates', () => {
+    const files = [
+        './a.integration.test.ts',
+        './b.integration.test.ts',
+        './c.integration.test.ts',
+        './apps/desktop/src/login-path.integration.test.ts',
+        './apps/server/src/sessions/shell-integration.integration.test.ts'
+    ];
+    const first = shardFiles(files, parseShard('1/2'));
+    const second = shardFiles(files, parseShard('2/2'));
+
+    expect([...first, ...second].sort()).toEqual([...files].sort());
+    expect(first.some((file) => second.includes(file))).toBe(false);
+    expect(() => parseShard('0/2')).toThrow();
+    expect(() => parseShard('3/2')).toThrow();
+    expect(() => resolveRuns(files, parseShard('1/2'), ['a.integration.test.ts'])).toThrow('--shard cannot be combined with file filters');
 });

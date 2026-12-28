@@ -14,7 +14,7 @@ interface CopySource {
     path: string;
 }
 
-const EXISTS = 'That name exists in the project already. Ruimte never overwrites a file.';
+const EXISTS = 'The project already has a file with that name. Choose another name.';
 
 /* Each folder below the project folder on the way to a file, made when it is missing and refused when it is a link. */
 async function ensureFolders(folder: string, segments: readonly string[], made: string[]): Promise<void> {
@@ -33,10 +33,10 @@ async function ensureFolders(folder: string, segments: readonly string[], made: 
             info = await lstat(current);
         }
         if (info.isSymbolicLink()) {
-            throw new ArtifactError('symlink', 'A folder on the way is a link; a copy only goes into real folders of the project');
+            throw new ArtifactError('symlink', 'A folder in this path is a link. Choose a folder in the project');
         }
         if (!info.isDirectory()) {
-            throw new ArtifactError('bad-path', 'A part of the path is a file, not a folder');
+            throw new ArtifactError('bad-path', 'Part of this path is a file, not a folder');
         }
     }
 }
@@ -98,7 +98,7 @@ export async function copyVersionInto(folder: string, path: string, sources: rea
             await rm(written, { force: true }).catch(() => bestEffort('rmdir', rmdir(written)));
         }
         if (isDiskFull(e)) {
-            throw new ArtifactError('disk-full', 'The disk is full; nothing was copied');
+            throw new ArtifactError('disk-full', 'The disk is full. Nothing was copied');
         }
         throw e;
     }

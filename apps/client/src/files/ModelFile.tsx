@@ -137,7 +137,7 @@ export function ModelFile({ source, name, read }: { source: FileSource; name: st
                 <FileToolbar />
             )}
             <FileContextMenu className="relative min-h-0 grow overflow-hidden bg-surface-sunken">
-                <div ref={hostRef} className={clsx('absolute inset-0', !ready && 'invisible')} />
+                <div ref={hostRef} data-space-pans className={clsx('absolute inset-0', !ready && 'invisible')} />
                 {!ready && (
                     <ScrollArea className="absolute inset-0" viewportClassName="grid place-items-center p-4">
                         {overlay()}

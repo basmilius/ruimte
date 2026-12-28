@@ -196,7 +196,7 @@ describe('the machine of a node', () => {
     test('older than the nodes need says so and offers nothing to press', async () => {
         await act(async () => there.answersOnly(['session.attach', 'chat.attach']));
         await until(() => cardOf(REMOTE_SHELL.id) !== null);
-        expect(cardOf(REMOTE_SHELL.id)).toContain('MacBook Pro runs an older Ruimte. Update it to use this node.');
+        expect(cardOf(REMOTE_SHELL.id)).toContain('Update Ruimte on MacBook Pro to use this node.');
         expect(frame(REMOTE_SHELL.id).querySelectorAll('[role="status"] button')).toHaveLength(0);
     });
 

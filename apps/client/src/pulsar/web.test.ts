@@ -49,7 +49,7 @@ describe('signing in on the web', () => {
     test('a return for another login, a second return and a return nobody started are refused', async () => {
         const storage = memoryStorage();
         const query = await leave(storage);
-        expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: 'someone-elses-state' }), 2_000)).toThrow('does not belong');
+        expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: 'someone-elses-state' }), 2_000)).toThrow('does not match');
         expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000)).toThrow('did not start');
     });
 

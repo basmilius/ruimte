@@ -272,3 +272,34 @@ public enum PhantomTravel {
         )
     }
 }
+
+/// One way of the cursor to its target, in points of the screen, y down. It rests at the end once the time is over.
+public struct PhantomJourney: Equatable, Sendable {
+    public let start: CGPoint
+    public let end: CGPoint
+    public let startedAt: TimeInterval
+    public let duration: TimeInterval
+
+    public init(from start: CGPoint, to end: CGPoint, startedAt: TimeInterval, duration: TimeInterval) {
+        self.start = start
+        self.end = end
+        self.startedAt = startedAt
+        self.duration = duration
+    }
+
+    public func isUnderway(at time: TimeInterval) -> Bool {
+        time < startedAt + duration
+    }
+
+    public func point(at time: TimeInterval) -> CGPoint {
+        guard isUnderway(at: time) else {
+            return end
+        }
+        return PhantomTravel.point(from: start, to: end, progress: PhantomTravel.easing.progress(CGFloat((time - startedAt) / duration)))
+    }
+
+    /// The same way after the window under it moved.
+    public func shifted(x: CGFloat, y: CGFloat) -> PhantomJourney {
+        PhantomJourney(from: CGPoint(x: start.x + x, y: start.y + y), to: CGPoint(x: end.x + x, y: end.y + y), startedAt: startedAt, duration: duration)
+    }
+}

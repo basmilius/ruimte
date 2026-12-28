@@ -39,8 +39,15 @@ export function dictationKeys(): WorkspaceKeys {
                 return true;
             }
             if (event.key === 'Escape' && useDictation.getState().targetId !== null) {
+                const failed = useDictation.getState().phase === 'error';
                 cancelDictation();
                 press = null;
+
+                // Nothing is being recorded any more, so the key is also for what has the focus.
+                if (failed) {
+                    return false;
+                }
+
                 event.preventDefault();
                 event.stopPropagation();
 

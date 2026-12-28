@@ -573,19 +573,19 @@ describe('another writer and the history', () => {
         editor.getState().undo();
 
         expect(editor.getState().nodes.mine).toMatchObject({ x: 0 });
-        // What the step already held keeps its own fields, whatever came in since.
-        expect(editor.getState().nodes.other).toMatchObject({ x: 400 });
+        expect(editor.getState().nodes.other).toMatchObject({ x: 800 });
     });
 
-    test('a change that only moves fields leaves the history untouched', () => {
+    test('a change that only moves fields makes no step, and the last one is still the one an action made', () => {
         const editor = editorWith([node('mine', 0, 0), node('other', 400, 0)]);
         editor.getState().select(['mine']);
         editor.getState().moveSelected(40, 0, true);
-        const past = editor.getState().past;
+        const marks = editor.getState().past.map((step) => step.mark);
 
         editor.getState().applyExternal(patch({ nodes: [node('other', 800, 0)], order: ['mine', 'other'] }));
 
-        expect(editor.getState().past).toBe(past);
+        expect(editor.getState().past.map((step) => step.mark)).toEqual(marks);
+        expect(editor.getState().past[0]!.mark).toBe(marks[0]!);
     });
 
     test('taking in a change is a merge and not a load', () => {

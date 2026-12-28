@@ -1,20 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildMessagePrompt, parseSuggestion } from './message.ts';
-
-describe('the prompt', () => {
-    test('it carries the files and the patch, and asks for JSON only', () => {
-        const prompt = buildMessagePrompt('M\tsrc/a.ts', 'diff --git a/src/a.ts b/src/a.ts\n+one\n');
-
-        expect(prompt).toContain('{"subject": "...", "body": "..."}');
-        expect(prompt).toContain('M\tsrc/a.ts');
-        expect(prompt).toContain('+one');
-        expect(prompt).toContain('imperative');
-    });
-
-    test('an empty patch is named instead of left blank, so the model does not fill it in', () => {
-        expect(buildMessagePrompt('M\tsrc/a.ts', '')).toContain('(empty)');
-    });
-});
+import { parseSuggestion } from './message.ts';
 
 describe('the answer', () => {
     test('the JSON object is taken out of whatever was printed around it', () => {

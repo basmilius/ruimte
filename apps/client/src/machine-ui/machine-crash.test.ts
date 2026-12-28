@@ -9,7 +9,7 @@ describe('machineCrashToast', () => {
             id: 'machine-crash',
             kind: 'error',
             title: 'Machine stopped unexpectedly',
-            description: 'Ruimte starts it again. What was running on it has ended.',
+            description: 'Ruimte is starting it again. What was running has stopped.',
             lifetime: LONG_MS
         });
         expect(machineCrashToast({ total: 1, restarting: true }, { total: 1, restarting: true })).toBeNull();

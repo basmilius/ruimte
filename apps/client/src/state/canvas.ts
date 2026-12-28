@@ -89,8 +89,11 @@ export interface CanvasState extends CameraSlice {
     locks: Locks;
     /* Node currently under a resize handle, so it can show its size, or the id of a resizable card. Transient. */
     resizing: string | null;
-    /* The nodes a resize changes and the group each node stood in when the handle went down, for the frames that grow on release. Transient. */
-    resizeHomes: { ids: readonly string[]; containers: ReadonlyMap<string, string> } | null;
+    /*
+     * The nodes a resize changes and the group each node stood in when the handle went down, for the frames that grow
+     * on release. `started` once a size changed, which is when the resize gets its step: a press alone makes none. Transient.
+     */
+    resizeHomes: { ids: readonly string[]; containers: ReadonlyMap<string, string>; started: boolean } | null;
     /*
      * The cards drawn beside a node, by an id no node has. Transient. One is a stop when moving with the
      * keys: it is then `navigationId` with nothing selected, since nothing moves or removes it, and a
@@ -144,6 +147,7 @@ export interface CanvasState extends CameraSlice {
      * history it emptied comes back, unless another edit made a step after it.
      */
     takeBackMove(): void;
+    /* Part of the step of the resize under way, and a change without a step for a node no handle holds. */
     resizeNode(id: string, rect: Rect): void;
     /* Several nodes at once, as one change. */
     resizeNodes(rects: Readonly<Record<string, Rect>>): void;
@@ -187,8 +191,11 @@ export interface CanvasState extends CameraSlice {
     groupSelection(ids?: readonly string[]): string | null;
     /* Tidies the members that stand directly in a group into a grid, as one undo step; the ids of what moved, or why not. */
     arrangeGroup(id: string): { moved: string[] } | { refused: ArrangeRefusal };
+    /* Places a text and opens it. What there was to redo stays until it gets its first words, for a text left without any. */
     addText(at: Point): string;
     updateText(id: string, text: string): void;
+    /* Ends the editing of a text with the words in its field. Without words it goes, and a text just placed goes without a trace. */
+    commitText(id: string, text: string): void;
     styleText(
         id: string,
         patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>
@@ -225,7 +232,8 @@ export interface CanvasState extends CameraSlice {
      * What another writer (an agent or a second client) changed on this canvas, put in beside what
      * the person is doing: no history step and no camera move, so a drag in progress and an undo
      * stack both survive it. What it adds or deletes goes into every step of that stack as well
-     * (`patchSnapshot`). Only what was deleted leaves the selection.
+     * (`patchSnapshot`), and what it changes into the steps that hold the value it replaced
+     * (`writePatcher`). Only what was deleted leaves the selection.
      */
     applyExternal(patch: CanvasPatch): void;
     /* The nodes a gesture is moving or resizing right now, which a merge leaves where the person has them. */
@@ -293,7 +301,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
             ...createCanvasSelectionSlice(set, get),
             ...createCanvasGestureSlice(set, get),
             ...createCanvasNodesSlice(set, get),
-            ...createCanvasTextsSlice(set),
+            ...createCanvasTextsSlice(set, get),
             ...createCanvasLinesSlice(set, get),
             ...createCanvasEdgesSlice(set, get),
             ...createCanvasLayoutsSlice(set, get),

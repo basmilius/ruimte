@@ -10,13 +10,13 @@ import { cancelGitRunAction } from '@/action-port/person-actions';
 import {
     answerInto,
     conflictIndexes,
-    fileOf,
+    forgetSettled,
     nextConflict,
     openInDraft,
     rereadConflict,
     usableBlocks,
+    workIn,
     writeConflict,
-    type ConflictCache,
     type ConflictFile
 } from '@/conflicts/conflict-model';
 import { ConflictEditor, type EditorHandle } from '@/conflicts/ConflictEditor';
@@ -83,8 +83,9 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
     const [busy, setBusy] = useState(false);
     const [run, setRun] = useState<AiRun | null>(null);
     /* Every file read so far and what was made of it, so coming back to one finds the work where it was. */
-    const files = useRef(new Map<string, ConflictFile>());
-    const drafts = useRef(new Map<string, ConflictDraft>());
+    const work = useRef(workIn(cwd));
+    /* The files read since this window opened. One that is only in the work from before may have another conflict by now. */
+    const fresh = useRef(new Set<string>());
     const editor = useRef<EditorHandle | null>(null);
     const asking = useRef<string | null>(null);
 
@@ -101,11 +102,27 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
     const read = useCallback((): void => {
         perform('git.conflicts', { repository: cwd })
             .then((next) => {
+                forgetSettled(work.current, next.files);
                 setAnswer(next);
                 setListFailure(null);
             })
             .catch((error: unknown) => setListFailure(errorText(error)));
     }, [cwd, errorText]);
+
+    const readConflict = useCallback((path: string) => perform('git.conflict', { repository: cwd, path }), [cwd]);
+
+    const fileFor = useCallback(
+        async (path: string): Promise<ConflictFile> => {
+            const known = work.current.files.get(path);
+            if (known !== undefined && fresh.current.has(path)) {
+                return known;
+            }
+            const file = await rereadConflict(work.current, path, readConflict);
+            fresh.current.add(path);
+            return file;
+        },
+        [readConflict]
+    );
 
     // Nobody sees what an agent answers once the window is gone.
     useEffect(
@@ -130,21 +147,18 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
             setHeld(null);
             return;
         }
-        const known = files.current.get(activeFile);
-        if (known !== undefined) {
+        const known = work.current.files.get(activeFile);
+        if (known !== undefined && fresh.current.has(activeFile)) {
             setHeld({ path: activeFile, file: known });
             return;
         }
         let cancelled = false;
         setLoading(true);
-        perform('git.conflict', { repository: cwd, path: activeFile })
-            .then((result) => {
-                if (cancelled) {
-                    return;
+        fileFor(activeFile)
+            .then((file) => {
+                if (!cancelled) {
+                    setHeld({ path: activeFile, file });
                 }
-                const file = fileOf(result);
-                files.current.set(activeFile, file);
-                setHeld({ path: activeFile, file });
             })
             .catch((error: unknown) => {
                 if (!cancelled) {
@@ -159,7 +173,25 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         return () => {
             cancelled = true;
         };
-    }, [cwd, activeFile, errorText]);
+    }, [fileFor, activeFile, errorText]);
+
+    // The files with work from before this window opened, so the list counts what is answered in them. The one in hand is read above.
+    useEffect(() => {
+        const { drafts } = work.current;
+        for (const { path } of answer?.files ?? []) {
+            if (path === activeFile || fresh.current.has(path) || !drafts.has(path)) {
+                continue;
+            }
+            const count = async (): Promise<void> => {
+                await fileFor(path);
+                const draft = drafts.get(path);
+                if (draft !== undefined) {
+                    setOpen((previous) => ({ ...previous, [path]: openInDraft(draft).length }));
+                }
+            };
+            void fireAndForget('git.conflict', count());
+        }
+    }, [answer, activeFile, fileFor]);
 
     const file = held !== null && held.path === activeFile ? held.file : null;
     const failure = listFailure ?? (file === null && unread !== null && unread.path === activeFile ? unread.failure : null);
@@ -173,10 +205,10 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         if (activeFile === null) {
             return;
         }
-        drafts.current.set(activeFile, next);
+        work.current.drafts.set(activeFile, next);
         const left = openInDraft(next);
         setOpen((previous) => (previous[activeFile] === left.length ? previous : { ...previous, [activeFile]: left.length }));
-        const target = files.current.get(activeFile);
+        const target = work.current.files.get(activeFile);
         setWandable(target === undefined ? 0 : left.filter((index) => wandLines(target.blocks[index]!) !== null).length);
         setCurrent(at);
         setSettled(at !== null && (next.spans.find((span) => span.block === at)?.settled ?? false));
@@ -201,7 +233,7 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
         if (file === null) {
             return;
         }
-        for (const index of openInDraft(drafts.current.get(file.path) ?? { text: '', spans: [] })) {
+        for (const index of openInDraft(work.current.drafts.get(file.path) ?? { text: '', spans: [] })) {
             const lines = wandLines(file.blocks[index]!);
             if (lines !== null) {
                 apply(index, lines);
@@ -213,6 +245,10 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
        read and take back, since this is a proposal and not a commit. */
     const askOne = async (target: ConflictFile, actionId: string): Promise<number> => {
         const result = await perform('git.proposeResolution', { repository: cwd, path: target.path, run: actionId });
+        // The window is gone, and the same checkout may be open in a new one that would not show the answer.
+        if (asking.current !== actionId) {
+            return 0;
+        }
         const usable = usableBlocks(target, result.blocks);
         // Read when the answer lands, not when it was asked for: the file on screen may have changed since.
         const onScreen = editor.current;
@@ -222,22 +258,11 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
             }
         } else {
             const answered = new Map(usable.map((entry) => [entry.index, entry.lines] as const));
-            const next = answerInto(drafts.current.get(target.path), target, answered);
-            drafts.current.set(target.path, next);
+            const next = answerInto(work.current.drafts.get(target.path), target, answered);
+            work.current.drafts.set(target.path, next);
             setOpen((previous) => ({ ...previous, [target.path]: openInDraft(next).length }));
         }
         return usable.length;
-    };
-
-    const fileFor = async (path: string): Promise<ConflictFile> => {
-        const known = files.current.get(path);
-        if (known !== undefined) {
-            return known;
-        }
-        const result = await perform('git.conflict', { repository: cwd, path });
-        const made = fileOf(result);
-        files.current.set(path, made);
-        return made;
     };
 
     const ask = async (paths: readonly string[]): Promise<void> => {
@@ -273,23 +298,21 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
     };
 
     const close = (): void => conflictsDialog.set(null);
-    const cache = (): ConflictCache => ({ files: files.current, drafts: drafts.current });
-    const readerOf = (repository: string) => (path: string) => perform('git.conflict', { repository, path });
 
     /* A file read again after a refusal: the editor takes it up only when what it draws changed, and a conflict that came back open counts again. */
     const showReread = (): void => {
-        setOpen((previous) => ({ ...previous, ...Object.fromEntries([...drafts.current].map(([path, draft]) => [path, openInDraft(draft).length])) }));
+        setOpen((previous) => ({ ...previous, ...Object.fromEntries([...work.current.drafts].map(([path, draft]) => [path, openInDraft(draft).length])) }));
         setHeld((previous) => {
-            const fresh = previous === null ? undefined : files.current.get(previous.path);
+            const fresh = previous === null ? undefined : work.current.files.get(previous.path);
             return previous === null || fresh === undefined || fresh.blocks === previous.file.blocks ? previous : { path: previous.path, file: fresh };
         });
     };
 
     /* One file written as it stands and staged, which is what takes it out of the list. */
     const write = async (path: string): Promise<void> => {
-        await writeConflict(cache(), path, {
+        await writeConflict(work.current, path, {
             resolve: (target, content, hash) => perform('git.resolveConflict', { repository: cwd, path: target, content, take: null, hash }),
-            read: readerOf(cwd)
+            read: readConflict
         });
         setOpen((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== path)));
     };
@@ -313,17 +336,18 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
 
     /* One side of a file nobody merges line by line, or the file itself taken out. */
     const take = async (path: string, side: 'ours' | 'theirs' | 'delete'): Promise<void> => {
+        const { files, drafts } = work.current;
         setBusy(true);
         try {
-            await perform('git.resolveConflict', { repository: cwd, path, content: null, take: side, hash: files.current.get(path)?.hash ?? null });
-            files.current.delete(path);
-            drafts.current.delete(path);
+            await perform('git.resolveConflict', { repository: cwd, path, content: null, take: side, hash: files.get(path)?.hash ?? null });
+            files.delete(path);
+            drafts.delete(path);
             setActivePath(null);
             read();
         } catch (error: unknown) {
             showFailure(t('save.failed'), errorText(error));
-            if (files.current.has(path)) {
-                await fireAndForget('rereadConflict', rereadConflict(cache(), path, readerOf(cwd)));
+            if (files.has(path)) {
+                await fireAndForget('rereadConflict', rereadConflict(work.current, path, readConflict));
                 showReread();
             }
         } finally {
@@ -340,9 +364,9 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
             const title =
                 action === 'abort' ? t('finish.aborted', { operation }) : left > 0 ? t('finish.more', { count: left }) : t('finish.done', { operation });
             useToasts.getState().show({ title, kind: 'success' });
+            work.current.files.clear();
+            work.current.drafts.clear();
             if (left > 0) {
-                files.current.clear();
-                drafts.current.clear();
                 setActivePath(null);
                 read();
             } else if (conflictsDialog.get()?.cwd === cwd) {
@@ -444,7 +468,7 @@ function Conflicts({ cwd, path: startPath }: { readonly cwd: string; readonly pa
                                 <span className="grow" />
                                 <span className="text-xs text-text-faint tabular-nums">{t('counter', { open: openHere, total: conflicts.length })}</span>
                             </div>
-                            <ConflictEditor file={file} held={() => drafts.current.get(file.path) ?? null} onChange={onDraft} onReady={onReady} />
+                            <ConflictEditor file={file} held={() => work.current.drafts.get(file.path) ?? null} onChange={onDraft} onReady={onReady} />
                             <div className="h-52 shrink-0 border-t border-border">
                                 <ConflictSides
                                     block={block}

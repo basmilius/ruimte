@@ -6,16 +6,16 @@ import { AgentsSettingsFrame } from './SettingsFrame.tsx';
 
 /* The words of `settings.agents.*` in the client. */
 const ROWS = [
-    { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only the views and nodes it created.', on: false },
+    { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only views and nodes it made.', on: false },
     {
         label: 'Agents may reach all open projects',
         description:
-            'Agents in one project can read your other open projects and start agents there. In their own project they can search and read every chat. They can also open a project from Recent, bring one to the front, and ask you to close one. They make a new project only once you confirm.',
+            'Agents can read your other open projects and start agents there, and search every chat in their own project. They can also open recent projects. Closing or creating one always needs your OK.',
         on: false
     },
     {
         label: 'Continue after a usage limit',
-        description: 'A chat stopped by a usage limit continues once it resets. A turn that failed on an overloaded model tries again later.',
+        description: 'Chats that hit a usage limit continue once it resets. A turn that failed on an overloaded model tries again later.',
         on: true
     }
 ] as const;
@@ -27,7 +27,7 @@ export function SettingsAgents() {
             <SettingsSection title="Short texts">
                 <SettingsRow
                     label="Text model"
-                    description="Writes new chat titles, commit messages and conflict proposals on this machine. Automatic leaves the choice to Ruimte. Editor AI has its own model."
+                    description="Writes chat titles, commit messages and conflict proposals on this machine. The editor has its own model."
                     control={
                         <Segmented
                             value="automatic"
@@ -41,7 +41,7 @@ export function SettingsAgents() {
                     }
                 />
             </SettingsSection>
-            <SettingsSection title="What agents may do" description="Saved per machine. Applies to every device connected to it.">
+            <SettingsSection title="What agents may do" description="Applies to this machine, on every device you use it from.">
                 {ROWS.map((row) => (
                     <SettingsRow
                         key={row.label}

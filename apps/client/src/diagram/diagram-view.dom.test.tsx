@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DiagramDocument, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { liveDiagram } from '@/state/diagram';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, menuItem } from '../../testing/dom-helpers';
 import { contributeExportRow, openExportMenu } from '../../testing/export-menu';
@@ -56,6 +57,68 @@ describe('a diagram view', () => {
         await announceDiagram();
         expect(page.host.textContent).not.toContain(EMPTY_HINT);
         expect(machine.requests('diagram.save')).toEqual([]);
+    });
+});
+
+describe('the pointer on a node of a diagram', () => {
+    let captured: number[];
+
+    const surface = (): HTMLElement => page.host.querySelector<HTMLElement>('.canvas-ground.touch-none')!;
+
+    const node = (): Element => page.host.querySelector('[data-diagram-node="only"]')!;
+
+    const position = (): readonly [number, number] | undefined => liveDiagram(FLOW.id)!.content.nodes[0]!.pos;
+
+    /* Chromium sends every event of a captured pointer, and the clicks built from it, to the capturing element. */
+    const send = async (type: string, x: number, options: PointerEventInit = {}, target = captured.length > 0 ? surface() : node()): Promise<void> => {
+        await act(async () => {
+            target.dispatchEvent(
+                new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, buttons: 1, pointerId: 1, clientX: x, clientY: 0, ...options })
+            );
+        });
+    };
+
+    const leave = async (x: number): Promise<void> => send('pointerout', x, { relatedTarget: document.body }, node());
+
+    beforeEach(async () => {
+        await announceDiagram();
+        captured = [];
+        surface().setPointerCapture = (pointerId) => void captured.push(pointerId);
+        await act(async () => liveDiagram(FLOW.id)!.setCamera({ x: 0, y: 0, zoom: 1 }));
+    });
+
+    test('a double-click opens its name to be typed over', async () => {
+        for (let press = 0; press < 2; press++) {
+            await send('pointerdown', 10);
+            await send('pointerup', 10, { buttons: 0 });
+        }
+        await act(async () => {
+            (captured.length > 0 ? surface() : node()).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+        });
+
+        expect(page.host.querySelector<HTMLInputElement>('input[aria-label]')?.value).toBe('From the agent');
+    });
+
+    test('a drag that leaves the view before it counts as one still moves the node, and ends with the release out there', async () => {
+        await send('pointerdown', 10);
+        await leave(11);
+        expect(captured).toEqual([1]);
+
+        await send('pointermove', 210);
+        const moved = position();
+        expect(moved).toBeDefined();
+
+        await send('pointerup', 210, { buttons: 0 });
+        await send('pointermove', 410, { buttons: 0 });
+        expect(position()).toEqual(moved!);
+    });
+
+    test('a release the view never heard ends the drag at the next move', async () => {
+        await send('pointerdown', 10);
+        await send('pointermove', 210, { buttons: 0 });
+        await send('pointermove', 410);
+
+        expect(position()).toBeUndefined();
     });
 });
 

@@ -1024,7 +1024,57 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bezig"
+            "value" : "Aan het werk"
+          }
+        }
+      }
+    },
+    "%lld agents failed" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 agent failed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld agents failed"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 agent mislukt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld agents mislukt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Open Ruimte to see what went wrong." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Ruimte om te zien wat er misging."
           }
         }
       }

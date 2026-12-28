@@ -584,7 +584,7 @@ struct DeviceViewPage: View {
             ContentUnavailableView(
                 String(localized: "Shown on the machine only"), lucideIcon: "monitor-smartphone",
                 description: Text(
-                    "\(name) sends its screen as video, which this app does not show yet. Simulators show here."))
+                    "This app cannot show the screen of \(name) yet. Simulators do work."))
         case .offline:
             ContentUnavailableView(
                 String(localized: "Reconnecting to the machine"), lucideIcon: "wifi-off",

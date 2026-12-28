@@ -79,14 +79,14 @@ describe('a secret card for files', () => {
     test('offers how long the file stays, a day unless the person picks another', () => {
         const card = rendered(secretPrompt('m1', 'chat-1', files));
 
-        expect(card).toContain('Kept out of chat, in a private file this agent&#x27;s commands can read<');
+        expect(card).toContain('This agent&#x27;s commands can read it<');
         expect(card).toContain('Keep for 1 day');
     });
 
     test('says a day and offers nothing on a machine from before lifetimes', () => {
         const card = rendered(secretPrompt('m1', 'chat-1', { ...files, lifetimes: undefined }));
 
-        expect(card).toContain('can read for 24 hours');
+        expect(card).toContain('can read it for 24 hours');
         expect(card).not.toContain('Keep for');
     });
 });

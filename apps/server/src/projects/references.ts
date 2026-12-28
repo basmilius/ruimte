@@ -1,4 +1,5 @@
 import {
+    artifactOfReference,
     canvasContextSources,
     designOfChat,
     isCanvasView,
@@ -8,6 +9,8 @@ import {
     nodeChats,
     resolveStoredPath,
     viewChats,
+    type Artifact,
+    type ArtifactVersion,
     type ChatItem,
     type ContextSource,
     type ProjectCanvasView,
@@ -45,6 +48,14 @@ export interface Reference {
     database?: ProjectDatabaseTarget;
     /* Set for a design, whose `kind` is the chats it is read as: a further chat starts in it, on the CLI of its newest chat where that is known. */
     design?: { cli: string | null };
+    /* The version of an artifact in Output it names; `missing` when that version, or the whole artifact, is not in this project's Output. */
+    artifact?: {
+        artifactId: string;
+        versionId: string;
+        number?: number;
+        missing?: 'version' | 'artifact';
+        latest?: Pick<ArtifactVersion, 'versionId' | 'number'>;
+    };
     /* The other project it stands in; its commands then take `project`, which checks the reach at every call. */
     project?: string;
 }
@@ -152,6 +163,41 @@ export function resolveReference(views: readonly ProjectView[], id: string, fold
     };
 }
 
+/*
+ * The version of an artifact a `#` names; null for the id of anything else. An artifact of another project
+ * reads as one that is gone, the way `artifact_read` answers.
+ */
+export function artifactReference(
+    id: string,
+    projectId: string | null,
+    find: (artifactId: string) => { artifact: Pick<Artifact, 'projectId' | 'title'>; versions: readonly Pick<ArtifactVersion, 'versionId' | 'number'>[] } | null
+): Reference | null {
+    const named = artifactOfReference(id);
+
+    if (named === null) {
+        return null;
+    }
+
+    const found = find(named.artifactId);
+    const base = { id, kind: 'artifact' as const, canvas: null, sources: [] };
+
+    if (projectId === null || found === null || found.artifact.projectId !== projectId) {
+        return { ...base, name: '', artifact: { ...named, missing: 'artifact' } };
+    }
+
+    const version = found.versions.find((candidate) => candidate.versionId === named.versionId);
+    const latest = found.versions[0];
+
+    return {
+        ...base,
+        name: found.artifact.title,
+        artifact:
+            version === undefined
+                ? { ...named, missing: 'version', ...(latest === undefined ? {} : { latest: { versionId: latest.versionId, number: latest.number } }) }
+                : { ...named, number: version.number }
+    };
+}
+
 /* What a `#` from another project may point at here: the views a sidebar lists, each with the nodes on it that have something to read. */
 export function referablesOfViews(
     views: readonly ProjectView[],
@@ -230,7 +276,27 @@ function crossingLine(reference: Reference, what: string, project: string): stri
     return `- ${JSON.stringify(reference.name)} (${what} in project ${project}): ${read}${write}`;
 }
 
+function artifactLine(name: string, { artifactId, versionId, number, missing, latest }: NonNullable<Reference['artifact']>): string {
+    const read = (version: string): string => command('artifact_read', `artifact_id ${artifactId} version ${version}`);
+
+    if (missing === 'artifact') {
+        return `- An item in Output (artifact ${artifactId}) that is no longer in this project, so nothing of it can be read. Tell the person.`;
+    }
+
+    if (missing === 'version') {
+        const instead = latest === undefined ? '' : ` The latest is version ${latest.number}: ${read(latest.versionId)}`;
+
+        return `- ${JSON.stringify(name)} (Output, artifact ${artifactId}): version ${versionId} was removed. Tell the person.${instead}`;
+    }
+
+    return `- ${JSON.stringify(name)} (Output, artifact ${artifactId}, version ${number}): ${read(versionId)}`;
+}
+
 function referenceLine(reference: Reference): string {
+    if (reference.artifact !== undefined) {
+        return artifactLine(reference.name, reference.artifact);
+    }
+
     const kind = reference.design === undefined ? reference.kind : 'design';
     const what = reference.canvas === null ? kind : `${kind} on ${JSON.stringify(reference.canvas.name)}`;
     if (reference.project !== undefined) {
@@ -251,17 +317,26 @@ export function referenceNote(references: readonly Reference[]): string | null {
     if (references.length === 0) {
         return null;
     }
+    // A link to something that is gone opens nothing.
+    const linked = references.find((reference) => reference.artifact?.missing === undefined);
+    const what = references.some((reference) => reference.artifact !== undefined) ? 'views, nodes or Output' : 'views and nodes';
+
     return [
-        `The person referenced views and nodes${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. Read each with the tool call beside it before you answer.`,
+        `The person referenced ${what}${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. Read each with the tool call beside it before you answer.`,
         ...references.map(referenceLine),
-        `When you refer back to one of them, write a link to its id, such as \`[${linkText(references[0]!.name)}](#${references[0]!.id})\`: the person sees its current name and can open it from your answer.`
+        ...(linked === undefined
+            ? []
+            : [
+                  `When you refer back to one of them, write a link to its id, such as \`[${linkText(linked.name)}](#${linked.id})\`: the person sees its current name and can open it from your answer.`
+              ])
     ].join('\n');
 }
 
 /*
  * What a message carries on to its thread and the note in front of it, from the ids a client sent. `chats`
  * stays what its chips draw, so only a chat resolves there; the rest goes in `references`. `names` is what
- * each is called now, which is how the text spells it.
+ * each is called now, which is how the text spells it. An artifact that is gone has no name to draw, so only
+ * the note tells of it.
  */
 export function attachedReferences(
     attached: { readonly chats?: readonly string[]; readonly references?: readonly string[] },
@@ -269,12 +344,13 @@ export function attachedReferences(
 ): { chats: string[]; references: string[]; names: Record<string, string>; note: string | null } {
     const chats = resolveReferences(attached.chats, lookup).filter((reference) => reference.kind === 'chat');
     const taken = new Set(chats.map((reference) => reference.id));
-    const references = resolveReferences(attached.references, lookup).filter((reference) => !taken.has(reference.id));
+    const told = resolveReferences(attached.references, lookup).filter((reference) => !taken.has(reference.id));
+    const references = told.filter((reference) => reference.artifact?.missing !== 'artifact');
     return {
         chats: chats.map((reference) => reference.id),
         references: references.map((reference) => reference.id),
         names: Object.fromEntries([...chats, ...references].map((reference) => [reference.id, reference.name])),
-        note: referenceNote([...chats, ...references])
+        note: referenceNote([...chats, ...told])
     };
 }
 

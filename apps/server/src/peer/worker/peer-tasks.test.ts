@@ -211,7 +211,7 @@ describe('starting a task for another machine', () => {
         await peerTasks.start(MACHINE, 'client-1', start({ nodeId: 'n4' }));
         expect(await peerTasks.result(MACHINE, 'client-1', { nodeId: 'n4' })).toMatchObject({
             status: 'failed',
-            result: { text: expect.stringContaining('could not be started on this machine') }
+            result: { text: expect.stringContaining('Could not start the task on this machine') }
         });
         expect(enqueued.filter((item) => item.work.kind === 'start-agent')).toHaveLength(3);
         await peerTasks.start(MACHINE, 'client-1', start({ nodeId: 'n5' }));

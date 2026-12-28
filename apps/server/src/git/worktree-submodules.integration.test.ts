@@ -287,7 +287,7 @@ test('a merge into a checkout without the submodule keeps the worktree that hold
         () => undefined
     );
 
-    expect(result).toMatchObject({ removed: false, kept: expect.stringContaining('1 commit that main lacks') });
+    expect(result).toMatchObject({ removed: false, kept: expect.stringContaining('1 commit that bare lacks') });
     expect(await fileExists(join(lib, 'lib.txt'))).toBe(true);
 
     await worktrees.remove(app, worktree.path, { force: true });

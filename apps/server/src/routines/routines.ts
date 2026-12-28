@@ -63,6 +63,17 @@ export interface CommandResult {
     output: Uint8Array;
 }
 
+export interface RoutineLaunches {
+    /* Whether a start waits on nobody; a group counts once every launch it starts is approved. */
+    approved(projectId: string, launchId: string): Promise<boolean>;
+
+    /*
+     * Starts a launch as an agent would. `ended` resolves once everything it started has ended, with the text of the
+     * terminals; for a service that is once it stops, so its routine stays busy until then.
+     */
+    run(projectId: string, launchId: string): Promise<{ outcome: 'started'; ended: Promise<CommandResult> } | { outcome: 'held' | 'busy' }>;
+}
+
 interface RoutineDeps {
     store: Pick<RoutineStore, 'read' | 'fresh' | 'toRun' | 'put' | 'setLocal' | 'remove'>;
     runs: RoutineRunStore;
@@ -88,11 +99,7 @@ interface RoutineDeps {
     /* The accounts the project prefers and turns off, as its private file has them. */
     accountsOf(projectId: string): ProjectAccounts | undefined;
     commands: { run(cwd: string, command: string, capBytes: number): Promise<CommandResult> };
-    launches: {
-        approved(projectId: string, launchId: string): Promise<boolean>;
-        /* Starts a task as an agent would and resolves once it ended, with the text of its terminal. */
-        run(projectId: string, launchId: string): Promise<{ outcome: 'started'; ended: Promise<CommandResult> } | { outcome: 'held' | 'busy' }>;
-    };
+    launches: RoutineLaunches;
     output: {
         latest(projectId: string, key: string): { artifactId: string; versionId: string; number: number } | null;
         /* The versions of a project's artifact under this key, by the run that made them. */
@@ -152,7 +159,7 @@ const LIVE: ReadonlySet<RoutineRunState> = new Set(['starting', 'running', 'need
 const RESTARTED = 'The machine restarted during the run';
 
 /* The state of an agent run as its chat says it now; idle before the run's turn ended is still the start. */
-function chatState(info: ChatInfo, run: Pick<RoutineRun, 'state' | 'turnsBefore'>): { state: RoutineRunState; limitUntil?: number; error?: string } {
+function chatState(info: ChatInfo, run: Pick<RoutineRun, 'at' | 'state' | 'turnsBefore'>): { state: RoutineRunState; limitUntil?: number; error?: string } {
     const activity = chatActivity(info);
     if (activity === 'waiting') {
         return { state: 'needs-you' };
@@ -165,7 +172,9 @@ function chatState(info: ChatInfo, run: Pick<RoutineRun, 'state' | 'turnsBefore'
             ? { state: 'failed', error: info.limit.kind === 'usage' ? 'Stopped on a usage limit' : 'The provider was overloaded' }
             : { state: 'limit', limitUntil: info.resumeAt };
     }
-    if (info.status === 'error' || info.status === 'exited') {
+    // A run that continues its chat may still find the failure of the run before it, until its own turn opens.
+    const failed = info.failure !== undefined && info.failure.at >= run.at;
+    if (failed || info.status === 'error' || info.status === 'exited') {
         return { state: 'failed', error: 'The agent stopped with an error' };
     }
     if (info.usage.turns <= (run.turnsBefore ?? 0)) {
@@ -366,7 +375,7 @@ export class Routines {
         const document = await this.deps.store.fresh(projectId);
         const stored = this.find(document, routineId);
         if (digestOf(stored.routine) !== digest) {
-            throw new RoutineError('digest-stale', 'This routine changed since it was shown; look at it again before you approve it');
+            throw new RoutineError('digest-stale', 'This routine changed while you looked at it. Check it again before you approve');
         }
         await this.deps.approvals.approve(document.folder, approvalKey(routineId), digest);
         if (stored.local.declined !== undefined) {
@@ -411,6 +420,14 @@ export class Routines {
         }
         const now = this.deps.now();
         const run = await this.begin(project, document.folder, stored, { runId: freshId('run'), kind: 'manual', due: now });
+
+        // What the run starts may refuse although the routine itself could run.
+        if (run.state === 'skipped') {
+            this.deps.onChanged(projectId);
+
+            return { outcome: run.skipped === 'overlap' ? 'busy' : 'held' };
+        }
+
         return { outcome: 'started', runId: run.runId };
     }
 

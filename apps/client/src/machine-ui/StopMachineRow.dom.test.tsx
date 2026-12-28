@@ -133,7 +133,7 @@ describe('stopping the machine this app runs', () => {
         await open();
         await until(() => box() !== null);
         expect(box()?.hasAttribute('disabled') || box()?.getAttribute('aria-disabled') === 'true').toBe(true);
-        expect(everything()).toContain('This machine is not answering, so it stays on your account.');
+        expect(everything()).toContain('This machine does not answer, so it stays on your account.');
     });
 
     test('a machine from the command line is left running, and the checkbox is not offered without an account', async () => {
@@ -159,7 +159,7 @@ describe('stopping the machine this app runs', () => {
         await open(() => Promise.reject(new Error("Error invoking remote method 'machine:choose': Error: EACCES")));
         await until(() => buttonWithText('Stop and restart') !== null);
         await clickOn(buttonWithText('Stop and restart'));
-        await until(() => everything().includes('Ruimte could not restart without a machine. Try again.'));
+        await until(() => everything().includes('Could not restart Ruimte. Try again.'));
         expect(everything()).not.toContain('Error invoking');
     });
 });

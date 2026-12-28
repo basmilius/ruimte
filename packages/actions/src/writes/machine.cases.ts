@@ -224,8 +224,11 @@ export const cases: WriteCases = {
     },
     'computer.control': {
         actors: ['person'],
-        input: { endpointId: 'endpoint-1', action: 'pause' },
-        refused: { 'an action the bar has not': { endpointId: 'endpoint-1', action: 'take-over' } }
+        input: { endpointId: 'endpoint-1', action: 'pause', nodeId: 'chat-1' },
+        refused: {
+            'an action the bar has not': { endpointId: 'endpoint-1', action: 'take-over' },
+            'an empty node': { endpointId: 'endpoint-1', action: 'pause', nodeId: '' }
+        }
     },
     'device.control': {
         actors: ['person'],

@@ -122,7 +122,7 @@ describe('brokerSignaling', () => {
         socket.deliver(answerFrom(newKey(), { connectionId: 'attempt-0001', signal: { kind: 'answer', sdp: 'v=0' } }));
         await settle();
         expect(log.signals).toEqual([]);
-        expect(log.failures).toEqual(['A connection request claims to come from the machine but cannot be verified']);
+        expect(log.failures).toEqual(['Something claims to be this machine but cannot prove it, so Ruimte did not connect']);
     });
 
     test('a machine that is not on the broker is said in so many words', async () => {
@@ -134,12 +134,12 @@ describe('brokerSignaling', () => {
         const relay = socket.sent[3] as Extract<BrokerPeerFrame, { type: 'relay' }>;
         socket.deliver({ type: 'error', code: 'not-connected', message: 'Nobody with that key is connected', id: relay.id });
         await settle();
-        expect(log.failures).toEqual(['The machine is not connected through your account. Turn its connection service on.']);
+        expect(log.failures).toEqual(['The machine is not connected through your account. Turn on its connection service.']);
         expect(log.absent).toBe(true);
     });
 
     test.each([
-        { refusal: { type: 'rate-limited', scope: 'key', retryAfterMs: 1_000 }, reason: 'The connection service is limiting this device' },
+        { refusal: { type: 'rate-limited', scope: 'key', retryAfterMs: 1_000 }, reason: 'Too many attempts from this device' },
         { refusal: { type: 'error', code: 'not-connected', message: 'Nobody with that key is connected' }, reason: 'The machine is not connected' }
     ])('a candidate refused as $refusal.type leaves the attempt alive, an offer refused the same way ends it', async ({ refusal, reason }) => {
         const { machine, attempt, announce, answerFrom } = setup();
@@ -181,7 +181,7 @@ describe('brokerSignaling', () => {
         await settle();
         socket.deliver({ type: 'rate-limited', scope: 'ip', retryAfterMs: 50 });
         await settle();
-        expect(attempts.map(({ log }) => log.failures)).toEqual([[], [], ['The connection service is limiting this device. Trying again in 1 seconds.'], []]);
+        expect(attempts.map(({ log }) => log.failures)).toEqual([[], [], ['Too many attempts from this device. Trying again in 1 seconds.'], []]);
         expect(socket.closed).toBe(false);
 
         socket.deliver(answerFrom(machine, { connectionId: 'attempt-0001', signal: { kind: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null } }));

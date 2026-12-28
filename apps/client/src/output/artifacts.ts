@@ -149,6 +149,11 @@ export function useArtifactList(endpointId: string, payload: ArtifactListPayload
     return row ?? LOADING;
 }
 
+/* The same list for code outside a render; empty when no surface on screen holds it. */
+export function listedArtifacts(endpointId: string, payload: ArtifactListPayload): readonly ArtifactSummary[] {
+    return useArtifacts.getState().lists[endpointKey(endpointId, queryKeyOf(payload))]?.artifacts ?? [];
+}
+
 const LOADING: ArtifactListRow = { status: 'loading', artifacts: [] };
 
 export function useArtifactRevision(endpointId: string, artifactId: string): number {

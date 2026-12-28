@@ -25,7 +25,7 @@ import type { RoutineFormRequest } from '@/routines/form-state';
 import { promptDraftOf, routinePicked } from '@/routines/prompt-picks';
 import { useRoutineSkills } from '@/routines/prompt-skills';
 import { useRoutineLists } from '@/routines/routine-list';
-import { routineIdsTaken, saveFailureWords, saveRoutine } from '@/routines/routine-save';
+import { isRevConflict, listedRev, routineIdsTaken, saveFailureWords, saveRoutine } from '@/routines/routine-save';
 import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
 import type { RunChange } from '@/routines/run-choice';
 import { cronProblemWords, dayClockWords, everyWords } from '@/routines/words';
@@ -109,7 +109,8 @@ export function RoutineForm({
     const [every, setEvery] = useState(schedule.kind === 'interval' ? schedule.every : 60);
     const [until, setUntil] = useState(schedule.kind === 'interval' ? schedule.to : '17:00');
     const [shared, setShared] = useState(request.editing?.shared ?? false);
-    const [failure, setFailure] = useState<string | null>(null);
+    const [openedRev] = useState(() => listedRev(endpointId, request.projectId));
+    const [failure, setFailure] = useState<{ words: string; changedElsewhere: boolean } | null>(null);
     const [busy, setBusy] = useState(false);
 
     const machineTimeZone = useRoutineLists((s) => {
@@ -224,25 +225,33 @@ export function RoutineForm({
         return { ...kept, ...base, kind, launchId: launchId! };
     };
 
-    const submit = async (event: FormEvent): Promise<void> => {
-        event.preventDefault();
+    const save = async (baseRev: number): Promise<void> => {
         if (!ready || busy) {
             return;
         }
+
         setBusy(true);
         setFailure(null);
+
         try {
             const routine = build();
-            await saveRoutine(endpointId, { projectId, routine, shared, account: kind === 'agent' ? account : undefined });
+            await saveRoutine(endpointId, baseRev, { projectId, routine, shared, account: kind === 'agent' ? account : undefined });
             onDone(projectId, routine.id);
         } catch (e) {
-            setFailure(saveFailureWords(e));
+            const changedElsewhere = editing !== undefined && isRevConflict(e);
+            setFailure({ words: changedElsewhere ? t('form.changedElsewhere') : saveFailureWords(e), changedElsewhere });
             setBusy(false);
         }
     };
 
+    const submit = (event: FormEvent): void => {
+        event.preventDefault();
+        // A new routine replaces nothing, so what changed since the form opened does not matter to it.
+        void save(editing === undefined ? listedRev(endpointId, projectId) : openedRev);
+    };
+
     return (
-        <form className="flex flex-col gap-3" onSubmit={(event) => void submit(event)} aria-label={editing ? t('form.editTitle') : t('form.newTitle')}>
+        <form className="flex flex-col gap-3" onSubmit={submit} aria-label={editing ? t('form.editTitle') : t('form.newTitle')}>
             <Field label={t('form.title')}>
                 <Input value={title} placeholder={shownTitle === '' ? t('form.titlePlaceholder') : shownTitle} onChange={(e) => setTitle(e.target.value)} />
             </Field>
@@ -447,7 +456,16 @@ export function RoutineForm({
                 <Icon icon={Package} size={14} className="mt-0.5 shrink-0" />
                 <span>{t(kind === 'agent' ? 'form.outputAgent' : 'form.outputPrinted')}</span>
             </p>
-            {failure !== null && <FormError className="break-words">{failure}</FormError>}
+            {failure !== null && (
+                <FormError className="flex items-center gap-2">
+                    <span className="min-w-0 grow break-words">{failure.words}</span>
+                    {failure.changedElsewhere && (
+                        <Button variant="ghost" size="xs" className="shrink-0" onClick={() => void save(listedRev(endpointId, projectId))}>
+                            {t('form.saveAnyway')}
+                        </Button>
+                    )}
+                </FormError>
+            )}
             <div className="flex items-center justify-end gap-2">
                 <Button onClick={onCancel}>{t('common:action.cancel')}</Button>
                 <Button type="submit" variant="primary" disabled={!ready || busy}>

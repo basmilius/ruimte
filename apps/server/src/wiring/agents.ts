@@ -36,7 +36,9 @@ import { projectAccountChooser } from '../projects/project-accounts.ts';
 import { standsOffCanvas } from '../projects/project-index.ts';
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { referenced } from '../projects/references.ts';
+import { scratchFolderOf } from '../projects/scratch-folder.ts';
 import { UntrustedFolders } from '../projects/untrusted.ts';
+import { defaultClaudeMemoryFolder } from '../providers/claude-memory.ts';
 import { personShell } from '../pty/pty.ts';
 import { routineReport } from '../routines/routine-report.ts';
 import { CHAT_TOKEN_VARIABLE } from '../ruimte-mcp.ts';
@@ -199,6 +201,12 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         folders: () => later.projects().store.peers.worktreeFolders(),
         cwdOf: (nodeId) => chats.get(nodeId)?.info.cwd ?? sessions.get(nodeId)?.cwd ?? null
     });
+    // Loose chats have nothing in common to remember, and work of another machine stays out of the person's own memory.
+    const memoryFolder = (nodeId: string): string | undefined => {
+        const folder = identity.shareClaudeMemory ? folderOf(nodeId) : null;
+
+        return folder === null || folder === scratchFolderOf(config.home) || untrusted.node(nodeId) ? undefined : defaultClaudeMemoryFolder(folder, seams.env);
+    };
     const oneShot = new OneShotPlace(config.home, untrusted);
     const textModels = new ShortTextModels({
         choice: () => identity.textModel,
@@ -236,6 +244,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         standalone: (sessionId) => standsOffCanvas(index().locate(sessionId)),
         computerUse: () => computer.usable,
         reachOpenProjects: () => identity.reachOpenProjects,
+        memoryFolder,
         commands: bounds.commands,
         modeCeiling: bounds.modeCeiling,
         personMode: (sessionId) => {
@@ -386,6 +395,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             reachOpenProjects: () => identity.reachOpenProjects,
             visualReplies: () => identity.visualReplies,
             promptSuggestions: () => identity.promptSuggestions,
+            memoryFolder,
             grantedFolders: (chatId, cwd) => {
                 const place = index().locate(chatId);
                 const git = later.git();
@@ -416,7 +426,10 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
                 return place !== null && later.projects().store.holdsFolder(clientId, place.folder);
             },
             contextSources: (chatId) => context.list(chatId),
-            reference: (chatId, id) => index().referenceBeside(chatId, id) ?? (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
+            reference: (chatId, id) =>
+                later.artifacts().reference(chatId, id) ??
+                index().referenceBeside(chatId, id) ??
+                (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
             standalone: (chatId) => standsOffCanvas(index().locate(chatId)),
             inlineChat: (chatId) => index().isHiddenChat(chatId),
             design: (chatId) => index().designOf(chatId),

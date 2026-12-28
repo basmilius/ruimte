@@ -33,7 +33,7 @@
         },
         "refused": {
             "title": "De server weigerde de verbinding",
-            "hint": "Er luistert niets op dat adres. Controleer of de server draait."
+            "hint": "Daar antwoordt niets. Controleer of de server draait."
         },
         "certificate": {
             "title": "De verbinding is niet veilig",
@@ -45,7 +45,7 @@
         },
         "blocked": {
             "title": "De pagina is geblokkeerd",
-            "hint": "Een beleidsregel, een extensie of de pagina zelf hield het verzoek tegen."
+            "hint": "Een beleidsregel, een extensie of de pagina zelf blokkeerde dit."
         },
         "address": {
             "title": "Ruimte kan dat adres niet openen",

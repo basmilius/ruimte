@@ -55,7 +55,7 @@ describe('a CLI this machine does not have', () => {
             await until(() => button('Install Grok') !== null);
             await clickOn(button('Install Grok'));
             await until(() => everything().includes(INSTALL_COMMAND));
-            expect(everything()).toContain('Check again first. If that does not help, restart Ruimte.');
+            expect(everything()).toContain('Check again. If that does not help, restart Ruimte.');
 
             const popup = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog.textContent?.includes(INSTALL_COMMAND))!;
             const asked = machine.requests('provider.detect').length;

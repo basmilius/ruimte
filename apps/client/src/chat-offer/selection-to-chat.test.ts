@@ -7,7 +7,7 @@ import { focusedCanvas } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { scoreDocument } from '../../testing/score-document';
-import { lineRangeLabel, offerSelection, selectionBlock, startLinkedChat, type SelectionOffer } from './selection-to-chat';
+import { lineRangeLabel, offerSelection, selectionBlock, sendOffer, startLinkedChat, type SelectionOffer } from './selection-to-chat';
 
 const offer: SelectionOffer = { block: 'src/score.ts:24-31\n```ts\nlet a = 1;\n```', label: 'score.ts:24-31', source: { nodeId: 'score' } };
 
@@ -48,6 +48,18 @@ describe('adding a selection to a chat', () => {
         expect(readDraft('first').text).toBe(`Why is this slow?\n\n${offer.block}\n\n`);
         expect(readDraft('second').text).toBe('');
         expect(useChatChooser.getState().request).toBeNull();
+    });
+
+    test('an artifact goes in as its name with its id, beside what the draft already pointed at', () => {
+        useDocument.getState().load(scoreDocument(['first'], []), { activeViewId: 'main', views: {} });
+        writeDraft('first', { ...EMPTY_DRAFT, text: 'Like #Sketch', references: ['sketch'], referenceNames: { sketch: 'Sketch' } });
+        const id = 'artifact:art-1:ver-2';
+        sendOffer('first', { block: '#Weekly', label: 'Weekly', source: { folder: '/work' }, reference: { id, name: 'Weekly' } });
+        expect(readDraft('first')).toMatchObject({
+            text: 'Like #Sketch\n\n#Weekly ',
+            references: ['sketch', id],
+            referenceNames: { sketch: 'Sketch', [id]: 'Weekly' }
+        });
     });
 
     test('asks which chat when two are linked, or none, and sends nothing meanwhile', () => {

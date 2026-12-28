@@ -214,8 +214,10 @@ export function createDiagramStore(frame: (callback: () => void) => void = (call
             applyDocument(document) {
                 const content = contentOf(document);
                 // What is on disk now is another starting point, so the steps back from the old one are gone.
-                set({ loading: true, content, layout: layoutFor(content), rev: document.rev, dirty: false, conflict: null, past: [], future: [] });
-                set({ loading: false });
+                get().fitArrival(() => {
+                    set({ loading: true, content, layout: layoutFor(content), rev: document.rev, dirty: false, conflict: null, past: [], future: [] });
+                    set({ loading: false });
+                });
             }
         };
     });

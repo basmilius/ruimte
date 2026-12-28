@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import type { ChatItem, ComputerFrame, ComputerUseStatus, ProjectCanvasView, RequestType } from '@ruimte/contracts';
+import { act } from 'react';
+import { useComputer } from '@/computer/computer';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { chatInfoOf } from '../../testing/chat-info';
+import { openChatPage } from '../../testing/chat-page';
+import { clickOn, layOutChat, until, type Mounted } from '../../testing/dom';
+import { buttonNamed, buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { FakeMachine } from '../../testing/fake-machine';
+import { claudeProvider } from '../../testing/fake-provider';
+import { machineBridge } from '../../testing/machine-bridge';
+import { chatView } from '../../testing/project-fixtures';
+
+const MAIL = { name: 'Mail', bundleId: 'com.apple.mail' };
+const MAIL_STATE = 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)\ntree\t[9] TextField "Subject" (10,40 200x20)';
+const REMINDERS_STATE = 'app\tReminders\tcom.apple.reminders\t900';
+
+const CANVAS: ProjectCanvasView = {
+    kind: 'canvas',
+    id: 'main',
+    name: 'Board',
+    nodes: [{ id: 'chat-invoices', kind: 'chat', title: 'Invoice follow-ups', x: 0, y: 0, w: 400, h: 300 }],
+    texts: [],
+    edges: [],
+    layouts: []
+};
+
+const PICTURE = {
+    image: 'AAAA',
+    stamp: 'a1',
+    width: 1280,
+    height: 800,
+    scale: 2,
+    title: 'Inbox',
+    cursor: { x: 0.5, y: 0.5, state: 'click' },
+    still: false
+} satisfies ComputerFrame['picture'];
+
+let views = 0;
+let chatId = '';
+let machine: FakeMachine;
+let page: Mounted;
+let close: () => Promise<void>;
+let restores: (() => void)[] = [];
+let calls = 0;
+
+function call(tool: string, input: Record<string, unknown>, output: string | null, state: 'running' | 'done' | 'error' = 'done'): ChatItem {
+    calls += 1;
+    return {
+        id: `call-${calls}`,
+        kind: 'tool',
+        createdAt: calls,
+        turnId: null,
+        toolUseId: `call-${calls}`,
+        name: `mcp__ruimte__${tool}`,
+        input,
+        output,
+        state,
+        parentToolUseId: null
+    } as ChatItem;
+}
+
+const LOOK = () => call('computer_state', { app: 'Mail' }, MAIL_STATE);
+const CLICK = () => call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail\ntarget\tButton\tNew Message\t-\tInbox');
+
+async function openChat(items: ChatItem[], options: { frame?: ComputerFrame; features?: RequestType[]; thisMachine?: boolean } = {}): Promise<void> {
+    views += 1;
+    chatId = `chat-card${views}`;
+    machine = new FakeMachine();
+    machine.answer('provider.list', () => ({ providers: [claudeProvider({ chat: true, terminal: true, hooks: true })] }));
+    machine.answer('chat.attach', (payload) => ({ info: chatInfoOf(payload.chatId), items, seq: 1 }) as never);
+    machine.answer('computer.frame', () => options.frame ?? { locked: false, picture: PICTURE });
+    machine.answer('computer.icon', () => ({ image: null }));
+    if (options.features) {
+        machine.answersOnly(options.features);
+    }
+    ({ page, close } = await openChatPage(machine, [chatView(chatId), CANVAS], { thisMachine: options.thisMachine ?? false }));
+}
+
+async function atWork(patch: Partial<ComputerUseStatus> = {}, mode: 'running' | 'paused' | 'takenOver' = 'running'): Promise<void> {
+    const status: ComputerUseStatus = {
+        enabled: true,
+        present: true,
+        running: true,
+        accessibility: true,
+        screenRecording: true,
+        sessions: [{ nodeId: chatId, mode, app: MAIL }],
+        ...patch
+    };
+    await act(async () => useComputer.getState().setStatus(currentEndpointId(), status));
+}
+
+function text(): string {
+    return page.host.textContent ?? '';
+}
+
+function setWidth(width: number): void {
+    const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
+    restores.push(() => {
+        if (previous) {
+            Object.defineProperty(HTMLElement.prototype, 'clientWidth', previous);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+        }
+    });
+}
+
+beforeEach(() => {
+    const bitmaps = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+    Object.defineProperty(globalThis, 'createImageBitmap', { configurable: true, value: async () => ({ width: 1, height: 1, close: () => undefined }) });
+    restores = [
+        layOutChat(),
+        () => {
+            if (bitmaps) {
+                Object.defineProperty(globalThis, 'createImageBitmap', bitmaps);
+            } else {
+                Reflect.deleteProperty(globalThis, 'createImageBitmap');
+            }
+        }
+    ];
+    setWidth(800);
+});
+
+afterEach(async () => {
+    await act(async () => useComputer.getState().forget(currentEndpointId()));
+    await close();
+    for (const restore of restores.reverse()) {
+        restore();
+    }
+});
+
+describe('the card of what an agent does in the apps of a Mac', () => {
+    test('shows its window, what it did and what it does now, and asks for the next picture by the last', async () => {
+        await openChat([LOOK(), CLICK(), call('computer_act', { action: 'type', app: 'Mail', element: 9, text: 'Final headcount' }, null, 'running')]);
+        await atWork();
+        await until(() => machine.requests('computer.frame').length > 1);
+        expect(text()).toContain('Clicked New Message');
+        expect(text()).toContain('Typing in Subject');
+        expect(text()).not.toContain('Final headcount');
+        expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).not.toBeNull();
+        expect(machine.requests('computer.frame').slice(0, 2)).toEqual([
+            { nodeId: chatId, width: 1280 },
+            { nodeId: chatId, width: 1280, since: 'a1' }
+        ]);
+        expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
+    });
+
+    test('thinks between two calls, and marks the app it moved to', async () => {
+        await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE)]);
+        await atWork();
+        expect(text()).toContain('Thinking');
+        expect(text()).toContain('Switched to Reminders');
+    });
+
+    test('is one line once the agent is done, which opens into everything it did, without asking for a picture', async () => {
+        await openChat([LOOK(), CLICK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE)]);
+        expect(text()).toContain('Used Mail and Reminders');
+        expect(text()).toContain('3 actions');
+        expect(text()).not.toContain('Clicked New Message');
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Used Mail'))!);
+        expect(text()).toContain('Clicked New Message');
+        expect(machine.requests('computer.frame')).toEqual([]);
+    });
+
+    test('says why a call failed, also as one line', async () => {
+        await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
+        expect(text()).toContain("Couldn't click New Message. The app did not take it");
+        await atWork();
+        expect(text()).toContain("Couldn't click New Message");
+    });
+
+    test('pauses, goes on and stops, and offers to take over at the Mac itself', async () => {
+        installDesktop({ machine: machineBridge('local') });
+        restores.push(removeDesktop);
+        await openChat([LOOK()], { thisMachine: true });
+        await atWork();
+        machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);
+        await clickOn(buttonWithText('Pause', page.host)!);
+        await clickOn(buttonWithText('Take over', page.host)!);
+        await atWork({}, 'paused');
+        expect(text()).toContain('Paused');
+        await clickOn(buttonWithText('Resume', page.host)!);
+        await atWork({}, 'takenOver');
+        expect(text()).toContain('You have control. The agent continues 5 seconds after you leave the app.');
+        expect(buttonWithText('Take over', page.host)).toBeNull();
+        await clickOn(buttonWithText('Stop', page.host)!);
+        await until(() => machine.requests('computer.control').length === 4);
+        expect(machine.requests('computer.control').map(({ action, nodeId }) => [action, nodeId])).toEqual(
+            ['pause', 'takeOver', 'resume', 'stop'].map((action) => [action, chatId])
+        );
+    });
+
+    test('says the window is on the screen for agents, and brings it here', async () => {
+        installDesktop({ machine: machineBridge('local') });
+        restores.push(removeDesktop);
+        await openChat([LOOK()], { thisMachine: true, frame: { locked: false, picture: { ...PICTURE, agentScreen: true } } });
+        await atWork();
+        await until(() => text().includes('Agent screen'));
+        expect(buttonWithText('Take over', page.host)).toBeNull();
+        machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);
+        await clickOn(buttonWithText('Bring here', page.host)!);
+        await until(() => machine.requests('computer.control').length === 1);
+        expect(machine.requests('computer.control')[0]).toEqual({ action: 'takeOver', nodeId: chatId });
+    });
+
+    test('offers the screen for agents for a window that stopped drawing, only while it is on', async () => {
+        await openChat([LOOK()], { frame: { locked: false, picture: { ...PICTURE, still: true } } });
+        await atWork({ agentScreen: { enabled: false, problem: null } });
+        await until(() => text().includes('The picture stands still'));
+        expect(buttonWithText('Move to agent screen', page.host)).toBeNull();
+        await atWork({ agentScreen: { enabled: true, problem: null } });
+        machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);
+        await clickOn(buttonWithText('Move to agent screen', page.host)!);
+        await until(() => machine.requests('computer.control').length === 1);
+        expect(machine.requests('computer.control')[0]).toEqual({ action: 'toAgentScreen', nodeId: chatId });
+    });
+
+    test('shrinks to its header while it needs a permission', async () => {
+        await openChat([LOOK()]);
+        const approval = {
+            requestId: 'ask-1',
+            nodeId: chatId,
+            surface: 'chat' as const,
+            nodeTitle: null,
+            projectId: null,
+            projectName: null,
+            app: { name: 'Reminders', bundleId: 'com.apple.reminders' },
+            command: 'state',
+            createdAt: 1,
+            expiresAt: 2
+        };
+        await act(async () => useComputer.getState().setApprovals(currentEndpointId(), [approval]));
+        await atWork();
+        const card = page.host.querySelector('[role="group"][aria-label="Computer Use"]')!;
+        expect(card.textContent).toContain('Reminders');
+        expect(card.textContent).toContain('Needs your permission');
+        expect(card.querySelector('[role="img"]')).toBeNull();
+        expect(card.textContent).not.toContain('Read the window');
+    });
+
+    test('names the chat that has the app it waits for', async () => {
+        await openChat([call('computer_act', { action: 'click', app: 'Mail', element: 4 }, null, 'running')]);
+        await atWork({
+            sessions: [],
+            waiting: [chatId],
+            waitingFor: [{ nodeId: chatId, bundleId: MAIL.bundleId, holder: { nodeId: 'chat-invoices', title: 'Invoice follow-ups' } }]
+        });
+        expect(text()).toContain('Waiting, another agent is using Mail');
+        expect(buttonNamed('Invoice follow-ups', page.host.querySelector('[role="group"][aria-label="Computer Use"]')!)).not.toBeNull();
+        expect(machine.requests('computer.frame')).toEqual([]);
+    });
+
+    test('says the Mac is locked, and nothing about going on by itself', async () => {
+        await openChat([LOOK(), call('computer_state', { app: 'Mail' }, 'refused desktop-unavailable: The Mac is locked', 'error')], {
+            frame: { locked: true, picture: null }
+        });
+        await until(() => text().includes('The Mac is locked, so the agent cannot use its apps.'));
+    });
+
+    test('keeps the actions and the buttons on a machine that sends no picture, and asks to update it', async () => {
+        await openChat([LOOK(), CLICK()], { features: ['computer.status', 'computer.control'] });
+        await atWork();
+        expect(text()).toContain('to see the window here.');
+        expect(text()).toContain('Clicked New Message');
+        expect(buttonWithText('Pause', page.host)).not.toBeNull();
+        expect(buttonWithText('Take over', page.host)).toBeNull();
+        expect(machine.requests('computer.frame')).toEqual([]);
+        expect(machine.requests('computer.icon')).toEqual([]);
+    });
+
+    test('shows a sharper picture for a close-up and only the last actions on a narrow node', async () => {
+        setWidth(360);
+        await openChat([LOOK(), CLICK(), CLICK(), CLICK(), CLICK()]);
+        await atWork();
+        await until(() => machine.requests('computer.frame').length > 0);
+        expect(machine.requests('computer.frame')[0]!.width).toBe(1600);
+        expect(text()).toContain('2 earlier actions');
+        await clickOn(buttonWithText('2 earlier actions', page.host)!);
+        expect(text()).toContain('Read the window');
+    });
+});

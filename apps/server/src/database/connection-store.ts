@@ -238,7 +238,7 @@ export class DatabaseConnectionStore {
                 await writePaired(pendingPathIn(state.folder), files, this.io);
             } catch (e) {
                 if (e instanceof PairedWriteRaced) {
-                    throw new DatabaseConnectionError('rev-conflict', 'The connections changed on disk while they were saved; nothing was written');
+                    throw new DatabaseConnectionError('rev-conflict', 'The connections changed while you saved. Nothing was saved');
                 }
                 throw e;
             }
@@ -381,7 +381,7 @@ async function readState(folder: string, setAside: false | 'unless-conflicted'):
     const [shared, own] = await readSides(folder, DATABASE_SIDES, { setAside });
     // Taken for empty, it would tell an agent that the project has no connections.
     if (shared.kind === 'unreadable' || own.kind === 'unreadable') {
-        throw new DatabaseConnectionError('connections-invalid', 'The connections of this project could not be read: a connections file does not parse');
+        throw new DatabaseConnectionError('connections-invalid', 'Could not read the connections of this project. A connections file is damaged');
     }
     takeShared(state, shared);
     takePrivate(state, own);
@@ -441,7 +441,7 @@ function problemIn(folder: string, connections: readonly DatabaseConnection[]): 
         if (connection.shared && isAbsolutePath(storedPathOf(folder, resolve(connection.config.path)))) {
             return new DatabaseConnectionError(
                 'path-outside-project',
-                `The file of "${connection.name}" is outside the project folder, so the connection cannot be shared; keep it on this machine`
+                `The file of "${connection.name}" is outside the project folder, so you cannot share this connection`
             );
         }
     }

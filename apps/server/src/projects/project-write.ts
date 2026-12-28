@@ -157,7 +157,7 @@ export async function writeProjectFiles(
                 continue;
             }
             if (await bytesAt(to)) {
-                throw new Error(`The file of ${viewId} already exists on both sides of the project; keep both files and resolve them before sharing`);
+                throw new Error(`The project already has a file of ${viewId} in the folder it moves to. Keep one of the two, then try again`);
             }
             moves.push({ ...move, bytes: source.toString('base64') });
         }
@@ -177,7 +177,7 @@ export async function writeProjectFiles(
         }
         // A pull or a checkout between reading the files and writing the intent.
         await io.remove(pendingWritePathOf(path));
-        throw new ProjectWriteRaced('The project files changed on disk while they were saved; nothing was written');
+        throw new ProjectWriteRaced('The project changed while you saved. Nothing was saved');
     }
     await apply(path, pending, io);
 }

@@ -121,7 +121,7 @@ export class PortStreams {
         }
 
         if (this.options.deniedPorts().includes(port)) {
-            throw new PortStreamError('port-denied', `Port ${port} belongs to Ruimte itself and never opens on another device`);
+            throw new PortStreamError('port-denied', `Ruimte uses port ${port} itself, so it does not open on another device`);
         }
 
         const entry = this.entryOf(client);

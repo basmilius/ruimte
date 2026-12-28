@@ -38,6 +38,19 @@ export const ARTIFACT_LIMITS = {
 export const ArtifactIdSchema = z.string().min(1).max(64);
 export const ArtifactVersionIdSchema = z.string().min(1).max(64);
 
+const ARTIFACT_REFERENCE = /^artifact:([^:]+):([^:]+)$/;
+
+/* What a `#` to one version of an artifact goes by among the references of a message, where every other id is a view's, a node's or a chat's. */
+export function artifactReferenceId(artifactId: string, versionId: string): string {
+    return `artifact:${artifactId}:${versionId}`;
+}
+
+export function artifactOfReference(id: string): { artifactId: string; versionId: string } | null {
+    const [, artifactId, versionId] = ARTIFACT_REFERENCE.exec(id) ?? [];
+
+    return artifactId === undefined || versionId === undefined ? null : { artifactId, versionId };
+}
+
 // Hex; a hash only says which bytes these are, so the wire does not hold it to a shape.
 const Sha256Schema = z.string().min(1).max(128);
 

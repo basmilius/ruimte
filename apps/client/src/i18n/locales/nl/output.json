@@ -20,7 +20,7 @@
         "failed": "Kon Output niet laden.",
         "tooOld": "Werk deze machine bij om Output te gebruiken.",
         "emptyTitle": "Nog niets bewaard",
-        "empty": "Toont wat agents publiceren en de pagina's en afbeeldingen die je uit een chat bewaart.",
+        "empty": "Wat agents publiceren, en wat jij uit een chat bewaart.",
         "noMatch": "Niets past bij deze filters.",
         "shown_one": "{{count}} getoond, {{size}}",
         "shown_other": "{{count}} getoond, {{size}}",
@@ -103,7 +103,7 @@
         "unreachable": "{{machine}} is niet bereikbaar.",
         "unlinked": "Dit project is niet meer gekoppeld aan {{machine}}.",
         "gone": "Deze versie staat niet meer op {{machine}}.",
-        "mismatch": "De kopie van {{machine}} was beschadigd. Er is niets gekopieerd.",
+        "mismatch": "De kopie van {{machine}} was beschadigd, dus er is niets gekopieerd.",
         "diskFull": "De schijf is vol.",
         "tooLarge": "Deze versie is te groot.",
         "other": "Probeer het opnieuw."

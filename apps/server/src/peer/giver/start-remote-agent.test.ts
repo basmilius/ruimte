@@ -106,7 +106,7 @@ describe('agent --machine', () => {
         await daemon.worker.settled();
         expect(daemon.tasks.get(line!.split('\t')[5]!)).toMatchObject({
             status: 'failed',
-            result: { text: 'The task could not be started on the other machine: Claude Code is not installed on this machine' }
+            result: { text: 'Could not start the task on the other machine: Claude Code is not installed on this machine' }
         });
     });
 

@@ -184,11 +184,11 @@
     "drop": {
         "controlCharacter": {
             "title": "Ruimte kan die bestandsnaam niet typen",
-            "description": "De naam bevat een verborgen teken dat een opdracht kan uitvoeren, dus Ruimte heeft niets getypt."
+            "description": "De naam bevat een verborgen teken dat een commando kan uitvoeren. Er is niets getypt."
         },
         "unquotable": {
             "title": "Ruimte kan die bestandsnaam niet typen in deze shell",
-            "description": "Deze shell zou een teken in de naam als deel van een opdracht lezen, dus Ruimte heeft niets getypt."
+            "description": "Deze shell kan een deel van de naam als commando uitvoeren. Er is niets getypt."
         },
         "noBridge": {
             "title": "Bestanden uit {{app}} kun je alleen in de desktop-app neerzetten",
@@ -259,7 +259,7 @@
             "openHint": "In gekoppelde browser openen",
             "remote": "Opent in Ruimte op de machine van de sessie.",
             "unknown": "Sessiepoorten onbekend",
-            "unavailable": "Poorten tonen vraagt om macOS en een actuele Ruimte op de machine.",
+            "unavailable": "Vraagt om macOS en de nieuwste Ruimte op de machine.",
             "openFailed": "Kon de poort niet openen",
             "retry": "Kon de poort niet controleren. Probeer het zo opnieuw."
         }
@@ -271,7 +271,7 @@
         "conversationFailed": "Kon dit gesprek niet tonen"
     },
     "browser": {
-        "routeUnavailable": "Dit adres staat op de machine van het project, en die kan deze browser niet bereiken.",
+        "routeUnavailable": "Dit adres staat op de machine van het project. Deze browser kan er niet bij.",
         "ownerUnavailable": "Kon de machine van het project niet bereiken",
         "back": "Terug",
         "forward": "Vooruit",
@@ -290,7 +290,7 @@
         "signIn": {
             "title": "Inloggen bij {{address}}",
             "again": "De gebruikersnaam of het wachtwoord klopt niet.",
-            "insecure": "De verbinding is niet versleuteld. Anderen op het netwerk kunnen je wachtwoord lezen.",
+            "insecure": "Niet versleuteld. Anderen op het netwerk kunnen je wachtwoord lezen.",
             "username": "Gebruikersnaam",
             "password": "Wachtwoord",
             "submit": "Inloggen"
@@ -303,7 +303,7 @@
         "openExternalMachine": "Een site op {{machine}} opent alleen in Ruimte",
         "localServersOff": {
             "title": "{{machine}} laat je apparaten zijn sites niet openen",
-            "hint": "Ga in Ruimte op {{machine}} naar Instellingen, Account, kies de machine en zet Je apparaten sites hier laten openen aan."
+            "hint": "Ga op {{machine}} naar Instellingen, Account, kies de machine en zet Je apparaten sites hier laten openen aan."
         }
     },
     "gaps": {
@@ -312,7 +312,7 @@
     },
     "defaultSize": {
         "saved": "{{kind}}-nodes beginnen nu op {{size}}",
-        "savedDescription": "Op {{machine}}, ook voor nodes van agents. Wijzig het in Instellingen, onder Weergaven.",
+        "savedDescription": "Voor nieuwe nodes op {{machine}}. Wijzig het in Instellingen, Weergaven.",
         "failed": "Kon de standaardgrootte van {{kind}}-nodes niet wijzigen",
         "resetFailed": "Kon de grootte van {{kind}}-nodes niet terugzetten"
     },
@@ -320,12 +320,12 @@
         "offline": "{{machine}} antwoordt niet. Misschien slaapt hij.",
         "retrying": "Opnieuw verbinding maken met {{machine}}…",
         "unlinked": "Dit project is niet meer gekoppeld op {{machine}}.",
-        "unstarted": "Nog niet gestart. Begint zodra {{machine}} antwoordt.",
+        "unstarted": "Start zodra {{machine}} antwoordt.",
         "taskNotStarted": "Taak: {{title}} · niet gestart",
         "linkAgain": "Opnieuw koppelen",
-        "tooOld": "Op {{machine}} draait een oudere Ruimte. Werk hem bij om deze node te gebruiken.",
+        "tooOld": "Werk Ruimte op {{machine}} bij om deze node te gebruiken.",
         "pill": "Deze node draait op {{machine}}",
-        "pillLapsed": "Deze node draait op {{machine}}. Agents daar kunnen pas taken geven als je hem opnieuw koppelt.",
+        "pillLapsed": "Draait op {{machine}}. Koppel hem opnieuw, zodat agents daar taken kunnen geven.",
         "linkAgainFailed": "Kon {{machine}} niet opnieuw koppelen",
         "waiting": "Wacht op {{machine}}",
         "waitTooltip_one": "De taak wacht tot {{machine}} antwoordt.",
@@ -412,18 +412,18 @@
         "confirmTitle_other": "{{count}} items verplaatsen naar \"{{view}}\"?",
         "confirm": "Verplaatsen",
         "lines": {
-            "context_one": "{{count}} lijn naar een agent vervalt: de agent leest de node aan de andere kant niet meer.",
-            "context_other": "{{count}} lijnen naar een agent vervallen: de agent leest de nodes aan de andere kant niet meer.",
-            "target_one": "{{count}} lijn tussen een agent en een browser of apparaat vervalt: de agent bedient de pagina of het apparaat niet meer.",
-            "target_other": "{{count}} lijnen tussen een agent en een browser of apparaat vervallen: de agents bedienen de pagina's of apparaten niet meer.",
-            "origin_one": "{{count}} lijn naar een agent die met een taak is gestart vervalt. Alleen de lijn verdwijnt: de taak loopt door en het resultaat komt nog aan.",
-            "origin_other": "{{count}} lijnen naar agents die met een taak zijn gestart vervallen. Alleen de lijnen verdwijnen: de taken lopen door en hun resultaten komen nog aan.",
+            "context_one": "{{count}} lijn naar een agent vervalt. De agent leest de node aan de andere kant niet meer.",
+            "context_other": "{{count}} lijnen naar een agent vervallen. De agent leest de nodes aan de andere kant niet meer.",
+            "target_one": "{{count}} lijn tussen een agent en een browser of apparaat vervalt. De agent kan er niet meer bij.",
+            "target_other": "{{count}} lijnen tussen agents en browsers of apparaten vervallen. De agents kunnen er niet meer bij.",
+            "origin_one": "{{count}} lijn naar een agent met een taak vervalt. De taak loopt door en het resultaat komt nog aan.",
+            "origin_other": "{{count}} lijnen naar agents met een taak vervallen. De taken lopen door en de resultaten komen nog aan.",
             "other_one": "{{count}} andere lijn vervalt.",
             "other_other": "{{count}} andere lijnen vervallen."
         },
-        "toPrivate": "Het canvas is privé: je teamleden zien wat verplaatst niet meer.",
-        "toShared": "Het canvas is gedeeld: wat verplaatst komt in het deel van .ruimte dat je team commit.",
-        "designFolder": "De map van het design \"{{design}}\" verhuist van {{from}} naar {{to}}.",
+        "toPrivate": "Het canvas is privé. Teamgenoten zien niet meer wat je erheen verplaatst.",
+        "toShared": "Het canvas is gedeeld. Teamgenoten krijgen wat je erheen verplaatst zodra je het commit.",
+        "designFolder": "De bestanden van het design \"{{design}}\" verhuizen van {{from}} naar {{to}}.",
         "moved_one": "{{count}} item verplaatst naar \"{{view}}\"",
         "moved_other": "{{count}} items verplaatst naar \"{{view}}\"",
         "openCanvas": "Canvas openen",

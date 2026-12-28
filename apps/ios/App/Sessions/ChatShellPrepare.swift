@@ -164,9 +164,9 @@ struct ChatPreparePreview: Identifiable, Equatable {
         case .terminalPrepareUnconfirmed:
             String(
                 localized:
-                    "Not confirmed. The command may already be in the terminal, so check its input first.")
+                    "The command may already be in the terminal. Check it first.")
         case .terminalEditorRefused:
-            String(localized: "The terminal did not accept the command. Open the preview again.")
+            String(localized: "The terminal did not take the command. Open the preview again.")
         default: message
         }
     }
@@ -270,7 +270,7 @@ private struct ChatPrepareSheet: View {
         NavigationStack {
             MobileForm {
                 Section {
-                    Text("Review the command. Ruimte pastes it without Enter, so you run it yourself.")
+                    Text("Ruimte pastes the command but does not run it. You press Enter.")
                         .foregroundStyle(MobileStyle.muted)
                     LabeledContent("Machine", value: preview.machine)
                     LabeledContent("Working folder") {

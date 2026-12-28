@@ -1,38 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { ProjectNode, ProjectView } from '@ruimte/contracts';
-import { canvasOf } from '../../../testing/project-fixtures';
-import { closeWarning, closingCount, sessionNodesOf } from './project-sessions';
-
-function node(id: string, kind: ProjectNode['kind']): ProjectNode {
-    return { id, kind, x: 0, y: 0, w: 100, h: 100, title: id };
-}
-
-describe('sessionNodesOf', () => {
-    test('takes the terminals and the chats of every view, and nothing that only draws', () => {
-        const views: ProjectView[] = [
-            canvasOf('main', [node('t1', 'terminal'), node('n1', 'note'), node('c1', 'chat')]),
-            canvasOf('second', [node('g1', 'group'), node('t2', 'terminal'), node('d1', 'drawing'), node('b1', 'browser')])
-        ];
-        expect(sessionNodesOf(views)).toEqual([
-            { id: 't1', kind: 'terminal' },
-            { id: 'c1', kind: 'chat' },
-            { id: 't2', kind: 'terminal' }
-        ]);
-    });
-
-    test('a view that is one session counts as the node it is, under the id of the view', () => {
-        const views: ProjectView[] = [
-            { kind: 'terminal', id: 'view-1', name: 'Shell', node: {} },
-            { kind: 'chat', id: 'view-2', name: 'Claude', node: {} },
-            { kind: 'browser', id: 'view-3', name: 'Docs', url: 'https://example.com' },
-            { kind: 'drawing', id: 'view-4', name: 'Sketch' }
-        ];
-        expect(sessionNodesOf(views)).toEqual([
-            { id: 'view-1', kind: 'terminal' },
-            { id: 'view-2', kind: 'chat' }
-        ]);
-    });
-});
+import { closeWarning, closingCount } from './project-sessions';
 
 describe('closingCount', () => {
     test('the document on screen counts its own sessions, over the copy the machine has of it', () => {
@@ -50,8 +17,8 @@ describe('closingCount', () => {
 
 describe('closeWarning', () => {
     test('says how many sessions end, that none run, or that another client keeps them', () => {
-        expect(closeWarning(3, 0)).toStartWith('Closing ends its 3 running sessions.');
+        expect(closeWarning(3, 0)).toStartWith('Closing stops the 3 sessions that are still running');
         expect(closeWarning(0, 0)).toStartWith('Nothing is running.');
-        expect(closeWarning(3, 2)).toStartWith('This project is still open on 2 other devices');
+        expect(closeWarning(3, 2)).toStartWith('Still open on 2 other devices');
     });
 });

@@ -8,7 +8,7 @@ const RunAfterSettleSchema = z.object({
 });
 
 export const runAfterSettleKind = defineOutboxKind(RunAfterSettleSchema, {
-    parked: { text: (entry, title, reason) => `The machine could not run the launch task that follows the turn of ${title} (${entry.target}): ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not run the task that follows a turn of ${title}: ${reason}` }
 });
 
 const RunBeforeStartSchema = z.object({
@@ -20,5 +20,5 @@ const RunBeforeStartSchema = z.object({
 /* In a lane of its own: the chat may be stopped, moved or deleted while its worktree is prepared, and that work never waits for this. */
 export const runBeforeStartKind = defineOutboxKind(RunBeforeStartSchema, {
     lanes: (entry) => [`before-start:${entry.target}`],
-    parked: { text: (entry, title, reason) => `The machine could not run the launch task that prepares the worktree of ${title} (${entry.target}): ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not run the task that prepares the worktree of ${title}: ${reason}` }
 });

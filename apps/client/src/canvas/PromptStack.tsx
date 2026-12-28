@@ -10,7 +10,7 @@ import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { focusNodeAction, PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
 import { idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
-import { CANVAS_FLOOR_ATTRIBUTE } from '@/canvas/overlay-attributes';
+import { ABOVE_DOCK_CLASS, CANVAS_FLOOR_ATTRIBUTE } from '@/canvas/overlay-attributes';
 import { useCanvasPrompts } from '@/canvas/use-canvas-prompts';
 import { showLaunchOutput } from '@/launches/actions';
 import { agentName } from '@/processes/format';
@@ -75,7 +75,7 @@ function StackPlace({ viewId, dockShown, children }: { viewId: string; dockShown
             {...{ [PROMPT_STACK_ATTRIBUTE]: viewId }}
             className={clsx(
                 'pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-[bottom] duration-200',
-                dockShown ? 'bottom-16' : 'bottom-4'
+                dockShown ? ABOVE_DOCK_CLASS : 'bottom-4'
             )}
         >
             {children}

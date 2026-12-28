@@ -356,7 +356,7 @@ describe('schema snapshots', () => {
         jest.advanceTimersByTime(120_000);
         const stopped = {
             status: 'rejected' as const,
-            reason: expect.objectContaining({ message: 'Reading the schema of Shop took longer than 120 s and was stopped' })
+            reason: expect.objectContaining({ message: 'Reading the schema of Shop took longer than 120 seconds and stopped' })
         };
         expect(await takes).toEqual([stopped, stopped]);
         const opened = (): number => fake.calls.filter((call) => call.method === 'open').length;

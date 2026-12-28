@@ -123,7 +123,7 @@ describe('the port of a new chat in a worktree', () => {
         await type('Port', '3000');
 
         expect(start()?.disabled).toBe(true);
-        await until(() => text().includes('The launch Web uses this port. 4311 is free.'));
+        await until(() => text().includes('Web already uses this port. 4311 is free.'));
         expect(start()?.disabled).toBe(true);
 
         await type('Port', '4311');
@@ -187,7 +187,7 @@ describe('the port in the project settings', () => {
     test('a person names the variable, and turns the ports off', async () => {
         await openSettings();
         await type('Variable for the port', '1PORT');
-        expect(text()).toContain('Use letters, digits and underscores, and start with no digit.');
+        expect(text()).toContain('Use letters, digits and underscores. Do not start with a digit.');
 
         await type('Variable for the port', 'WEB_PORT');
         await act(async () => field('Variable for the port')!.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));

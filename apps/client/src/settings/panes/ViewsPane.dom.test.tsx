@@ -6,15 +6,20 @@ import { useSettings } from '@/state/settings';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { buttonWithText, everything, installDesktop, removeDesktop, tabNamed } from '../../../testing/dom-helpers';
 import { fakeCapture, fakeCaptureShell } from '../../../testing/fake-capture';
+import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 
 let page: Mounted;
+let disconnect: () => void;
 
 beforeEach(async () => {
+    // The Canvas tab holds the link to the machine picked in it.
+    disconnect = connectFakeMachine(new FakeMachine());
     await act(async () => useSettings.getState().update({ canvasRenderDistance: 'standard', sidebarNodeSort: 'canvas', sidebarNodeSortThen: 'recent' }));
 });
 
 afterEach(async () => {
     await page.unmount();
+    disconnect();
     await act(async () => useSettings.getState().update({ canvasRenderDistance: 'standard', sidebarNodeSort: 'canvas', sidebarNodeSortThen: 'recent' }));
 });
 

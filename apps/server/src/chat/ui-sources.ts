@@ -114,7 +114,7 @@ export function ruimteUiSources(host: UiSourceHosts): ChatUiHost {
         const access = UiSourceAccessSchema.parse(input);
         const current = place(info);
         if (current.projectId !== access.projectId || (await realpath(current.folder)) !== access.folder) {
-            throw new ChatUiRefusal('access-unavailable', 'This chat moved to another project since the agent wrote this.');
+            throw new ChatUiRefusal('access-unavailable', 'This chat has moved to another project.');
         }
         return access;
     };

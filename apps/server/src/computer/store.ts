@@ -9,7 +9,9 @@ import { helperDirectory } from './helper.ts';
 
 const SettingsSchema = z.object({
     enabled: z.boolean().catch(false),
-    language: z.string().optional().catch(undefined)
+    language: z.string().optional().catch(undefined),
+    // Whether the apps an agent opens go to a screen of their own.
+    agentScreen: z.boolean().optional().catch(undefined)
 });
 type Settings = z.infer<typeof SettingsSchema>;
 
@@ -73,8 +75,17 @@ export class ComputerUseStore {
         return this.settings.language;
     }
 
+    get agentScreen(): boolean {
+        return this.settings.agentScreen === true;
+    }
+
+    async setAgentScreen(agentScreen: boolean): Promise<void> {
+        this.settings = { ...this.settings, agentScreen };
+        await this.write(this.settingsPath, this.settings);
+    }
+
     async setEnabled(enabled: boolean, language: string | undefined): Promise<void> {
-        this.settings = { enabled, language: language ?? this.settings.language };
+        this.settings = { ...this.settings, enabled, language: language ?? this.settings.language };
         await this.write(this.settingsPath, this.settings);
     }
 

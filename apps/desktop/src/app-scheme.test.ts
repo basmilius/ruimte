@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DESKTOP_APP_ORIGIN, VISUAL_HOST_PAGE } from '@ruimte/contracts';
+import { DESKTOP_APP_ORIGIN } from '@ruimte/contracts';
 import { RENDER_HOST_CSP, RENDER_HOST_PATH, VISUAL_HOST_CSP, VISUAL_HOST_PATH } from '@ruimte/csp';
+import { VISUAL_HOST } from '@ruimte/csp/visual-host';
 import { answerAppRequest, answerRenderRequest, createDesktopAppScheme, STORAGE_MOVE_PATH } from './app-scheme';
 import { renderJobUrl } from './web-guards';
 
@@ -58,7 +59,7 @@ describe('the shared app scheme in Ruimte', () => {
     test('answers the host page of a visual under its own policy, never the client', async () => {
         const host = await request(`${DESKTOP_APP_ORIGIN}${VISUAL_HOST_PATH}`);
         expect(host.status).toBe(200);
-        expect(await host.text()).toBe(VISUAL_HOST_PAGE);
+        expect(await host.text()).toBe(VISUAL_HOST.body);
         expect(host.headers.get('content-type')).toBe('text/html; charset=utf-8');
         expect(host.headers.get('content-security-policy')).toBe(VISUAL_HOST_CSP);
         expect(host.headers.get('x-content-type-options')).toBe('nosniff');

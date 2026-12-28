@@ -1,10 +1,10 @@
 {
     "list": "{{rest}} en {{last}}",
-    "description": "Ruimte instellen op deze machine: hoe het werkt, de agent-CLI's en computer use.",
+    "description": "Hoe Ruimte werkt, je agents en computer use.",
     "welcome": {
         "title": "Welkom bij Ruimte",
-        "bodyThree": "Space for AI Engineering. Drie korte taken helpen je op weg, in elke volgorde of later.",
-        "bodyTwo": "Space for AI Engineering. Twee korte taken helpen je op weg, in elke volgorde of later.",
+        "bodyThree": "Space for AI Engineering. Begin met drie korte taken, in elke volgorde, nu of later.",
+        "bodyTwo": "Space for AI Engineering. Begin met twee korte taken, in elke volgorde, nu of later.",
         "start": "Aan de slag",
         "notNow": "Niet nu"
     },
@@ -13,7 +13,7 @@
         "count": "{{done}} van {{total}} klaar",
         "progress": "Taken klaar",
         "tasks": "Taken",
-        "closeNote": "Sluit dit wanneer je wilt en open het opnieuw via Instellingen › Over.",
+        "closeNote": "Sluit dit wanneer je wilt. Je vindt het onder Instellingen › Over.",
         "next": "Volgende: {{task}}",
         "finish": "Afronden"
     },
@@ -40,20 +40,20 @@
     "intro": {
         "views": {
             "title": "Een project is een zijbalk met weergaven",
-            "body": "De meeste weergaven zijn een canvas waarop terminals, chats, browsers en bestanden naast elkaar staan. Een chat of een terminal kan ook een eigen weergave zijn."
+            "body": "De meeste weergaven zijn een canvas met terminals, chats, browsers en bestanden naast elkaar. Een chat of terminal kan ook een eigen weergave zijn."
         },
         "agents": {
             "title": "Agents zijn de CLI's op je machine",
-            "body": "Claude Code, Codex en de andere doen het werk. Elke CLI houdt zijn eigen login bij, en sessies lopen door als je het venster sluit."
+            "body": "Claude Code, Codex en andere doen het werk, elk met een eigen login. Ze gaan door als je het venster sluit."
         },
         "machines": {
             "title": "Meerdere accounts, meerdere machines",
-            "body": "Voeg per CLI meer dan één account toe en kies er per chat een. Voeg een andere machine toe aan je account en de projecten erop openen als lokale."
+            "body": "Gebruik meer dan één account per agent en kies er per chat een. Projecten op je andere machines openen als lokale."
         },
         "gotIt": "Begrepen"
     },
     "providers": {
-        "info": "Ruimte start de agent-CLI's op deze machine. Elke CLI houdt zijn eigen login. Inloggen opent een terminal. Je hebt één provider nodig om te beginnen.",
+        "info": "Je hebt één agent nodig om te beginnen. Elke agent heeft een eigen login, die in een terminal opent.",
         "checkAgain": "Opnieuw controleren",
         "looking": "Zoeken naar agent-CLI's…",
         "none": "Geen agent-CLI's gevonden op deze machine.",
@@ -63,11 +63,11 @@
         "install": "Installeren",
         "installNamed": "{{name}} installeren",
         "installTitle": "Een agent-CLI installeren",
-        "notFound": "Niet gevonden na het installeren? Controleer eerst opnieuw. Helpt dat niet, start Ruimte dan opnieuw.",
+        "notFound": "Geïnstalleerd maar niet gevonden? Controleer opnieuw. Helpt dat niet, start Ruimte dan opnieuw.",
         "doneWhen": "Klaar zodra er één provider is ingelogd"
     },
     "computer": {
-        "info": "Agents kunnen de apps op een computer zien en bedienen. Ze komen pas bij een app nadat jij die toestaat. De schakelaar geldt per machine.",
+        "info": "Agents kunnen de apps op deze machine zien en bedienen, nadat je elke app toestaat.",
         "skip": "Nu overslaan"
     },
     "done": {
@@ -81,26 +81,26 @@
             "loggedIn_other": "{{clis}} zijn ingelogd.",
             "computer": "Computer use staat aan.",
             "logInLater": "Log later in op {{clis}} onder Instellingen › Providers.",
-            "noProvider": "Log in bij een agent-CLI onder Instellingen › Providers voor je eerste chat.",
+            "noProvider": "Log in op een agent onder Instellingen › Providers voor je eerste chat.",
             "computerLater": "Zet computer use later aan onder Instellingen › Agents › Computer use."
         }
     },
     "about": {
         "label": "Ruimte instellen",
-        "description": "Taken van de eerste start: hoe Ruimte werkt, agent-CLI's en computer use."
+        "description": "Hoe Ruimte werkt, je agents en computer use."
     },
     "firstRun": {
-        "body": "Ruimte kan je projecten en agents op deze computer draaien, of alleen de machines op je account openen.",
+        "body": "Draai projecten en agents op deze computer, of open alleen de machines op je account.",
         "choices": "Hoe Ruimte op deze computer draait",
         "local": {
             "title": "Agents op deze computer draaien",
-            "description": "Projecten, terminals en agents draaien hier. Je opent ze ook vanaf je andere computers en je telefoon."
+            "description": "Je opent ze ook vanaf je andere computers en je telefoon."
         },
         "none": {
             "title": "Alleen verbinden met mijn machines",
-            "description": "Log in en open de machines op je account. Op deze computer draaien geen agents."
+            "description": "Log in om ze te openen. Op deze computer draaien geen agents."
         },
-        "note": "Ruimte start één keer opnieuw. Wijzig dit later onder Instellingen › Account.",
+        "note": "Ruimte start één keer opnieuw. Je kunt dit later wijzigen onder Instellingen › Account.",
         "continue": "Doorgaan",
         "restarting": "Opnieuw starten…",
         "failed": "Ruimte kon deze keuze niet opslaan. {{reason}}",

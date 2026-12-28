@@ -34,6 +34,38 @@ export function integrationFiles(root: string, suite: IntegrationSuite = 'defaul
     );
 }
 
+export interface IntegrationShard {
+    index: number;
+    total: number;
+}
+
+export function parseShard(value: string): IntegrationShard {
+    const match = /^(\d+)\/(\d+)$/.exec(value);
+    if (match === null) {
+        throw new Error(`Invalid shard (expected index/total): ${value}`);
+    }
+    const index = Number(match[1]);
+    const total = Number(match[2]);
+    if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) {
+        throw new Error(`Invalid shard bounds: ${value}`);
+    }
+    return { index, total };
+}
+
+/**
+ * Splits `files` across `shard.total` shards so each shard keeps a balanced share of parallel files
+ * and machine-measuring files alike, covering every file once.
+ */
+export function shardFiles(files: readonly string[], shard: IntegrationShard): string[] {
+    if (shard.total === 1) {
+        return [...files];
+    }
+    const alone = files.filter((file) => MEASURES_THE_MACHINE.test(file));
+    const together = files.filter((file) => !MEASURES_THE_MACHINE.test(file));
+    const take = (list: readonly string[]): string[] => list.filter((_, i) => (i % shard.total) + 1 === shard.index);
+    return [...take(together), ...take(alone)].sort();
+}
+
 /**
  * The runs that together cover `files`, one after another: most files side by side, then the ones that measure the
  * machine. Device tests share one simulator or phone, so they keep to one process.
@@ -105,20 +137,30 @@ async function runTests(args: readonly string[], env: Record<string, string | un
     }
 }
 
+export function resolveRuns(discovered: readonly string[], shard: ReturnType<typeof parseShard> | null, files: readonly string[]): string[][] {
+    if (shard !== null && files.length > 0) {
+        throw new Error('--shard cannot be combined with file filters.');
+    }
+    const selected = shard === null ? discovered : shardFiles(discovered, shard);
+    // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
+    return files.length > 0 ? [[...files]] : testRuns(selected);
+}
+
 async function main(): Promise<void> {
     const fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'ruimte-integration-')));
     try {
         const { values, positionals: files } = parseArgs({
             args: process.argv.slice(2),
-            options: { suite: { type: 'string' } },
+            options: { suite: { type: 'string' }, shard: { type: 'string' } },
             allowPositionals: true
         });
         const suite = values.suite ?? 'default';
         if (!(SUITES as readonly string[]).includes(suite)) {
             throw new Error(`Unknown integration suite: ${suite}`);
         }
-        // What a person names is a filter that only Bun resolves, so it may hold a file that has to run alone.
-        const runs = files.length > 0 ? [files] : testRuns(integrationFiles(process.cwd(), suite as IntegrationSuite));
+        const shard = values.shard === undefined ? null : parseShard(values.shard);
+        const discovered = integrationFiles(process.cwd(), suite as IntegrationSuite);
+        const runs = resolveRuns(discovered, shard, files);
         if (runs.length === 0) {
             throw new Error('No integration tests found in apps, extensions, packages or scripts.');
         }

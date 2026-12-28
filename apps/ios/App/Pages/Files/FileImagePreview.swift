@@ -109,8 +109,11 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
 
     func show(_ image: UIImage) {
         guard image !== shown else { return }
+        let sameSize = shown?.size == image.size
         shown = image
         imageView.image = image
+        // The next picture of a live view, under the zoom the person has.
+        if sameSize { return }
         zoomScale = 1
         imageView.frame = CGRect(origin: .zero, size: image.size)
         contentSize = image.size

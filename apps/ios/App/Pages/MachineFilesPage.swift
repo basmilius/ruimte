@@ -263,7 +263,7 @@ struct MachineFilesPage: View {
                 text: search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"))
         }
         if listing?.truncated == true {
-            PageNote(text: String(localized: "This folder has more entries than the machine can list at once."))
+            PageNote(text: String(localized: "This folder has too many items to show them all."))
         }
     }
 
@@ -764,7 +764,7 @@ struct FileContentPage: View {
 
     private func unsupportedReason(_ value: FsReadResult) -> String {
         if !FileKinds.machineServes(mime: value.mime) {
-            return String(localized: "The machine only sends images, video, sound and PDFs to this app.")
+            return String(localized: "This app shows only images, video, sound and PDFs.")
         }
         if !FileKinds.fitsInMemory(size: value.size) {
             return String(localized: "This app opens files up to \(mobileByteCount(WireConstants.bytesReadMaxBytes)).")

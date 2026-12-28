@@ -51,7 +51,7 @@ test('a person picks the task that prepares a new worktree', async () => {
     await openMenu();
 
     await clickOn(menuItem(BEFORE));
-    await until(() => everything().includes('the chat waits until it ends'));
+    await until(() => everything().includes('before the first chat starts'));
     await clickOn(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1] ?? null);
     await until(() => machine.requests('launch.beforeStart').length === 1);
 

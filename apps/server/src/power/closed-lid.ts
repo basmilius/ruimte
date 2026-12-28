@@ -134,7 +134,7 @@ export function adminCancelled(stderr: string): boolean {
 
 export const DEFAULT_ADMIN_PROMPT = {
     install: 'Ruimte wants to let this Mac stay awake with its lid closed. It installs a rule that lets it turn sleep off and on again, and nothing else.',
-    remove: 'Ruimte wants to remove the rule that lets it keep this Mac awake with its lid closed.'
+    remove: 'Ruimte wants to give up its permission to keep this Mac awake with its lid closed.'
 } as const;
 
 /*

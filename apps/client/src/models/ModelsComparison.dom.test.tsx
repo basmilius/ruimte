@@ -136,7 +136,7 @@ describe('benchmark comparison', () => {
         expect(released.querySelectorAll('td')[1]?.textContent).toBe('n/a');
         await clickOn(document.querySelector('button[aria-label="Clear comparison"]'));
         await clickOn(tabNamed('Evaluation cost'));
-        expect(page!.host.textContent).toContain('Cost of the full Artificial Analysis Intelligence Index evaluation.');
+        expect(page!.host.textContent).toContain('What the full Artificial Analysis Intelligence Index costs to run.');
     });
 
     test('still renders an older cached response without latency or prices', async () => {

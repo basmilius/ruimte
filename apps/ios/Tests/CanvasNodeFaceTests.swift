@@ -119,4 +119,16 @@ import XCTest
         XCTAssertEqual(CanvasNodeFaces.mark("a", sources: sources), .done)
         XCTAssertNil(CanvasNodeFaces.mark("b", sources: sources))
     }
+
+    func testAStoppedNodeSaysWhyUntilItWorksAgain() {
+        let sources = CanvasFaceSources(
+            statuses: ["again": .running], unseen: ["failed", "paused"],
+            stops: [
+                "failed": .failed(at: 1), "again": .failed(at: 1),
+                "paused": .paused(overload: false, resetsAt: nil, resumeAt: nil),
+            ])
+        XCTAssertEqual(CanvasNodeFaces.mark("failed", sources: sources), .failed)
+        XCTAssertEqual(CanvasNodeFaces.mark("paused", sources: sources), .paused)
+        XCTAssertEqual(CanvasNodeFaces.mark("again", sources: sources), .working)
+    }
 }

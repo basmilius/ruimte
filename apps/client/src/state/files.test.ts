@@ -177,6 +177,37 @@ describe('the store and the tab hosts', () => {
         expect(tabsOfCells()).toEqual([['/p/b.ts', '/p/c.ts']]);
     });
 
+    describe('a table with edits nobody submitted, alone in its cell', () => {
+        const TABLE = 'database:t1';
+        const HERE = { column: 0, cell: 0 };
+
+        beforeEach(() => {
+            useFiles
+                .getState()
+                .show({ tabs: [{ key: TABLE, kind: 'table', pinned: false, connectionId: 'c', schema: 's', table: 'orders' }], active: TABLE }, 5);
+            useFiles.getState().setUnsubmitted(TABLE, true);
+        });
+
+        test.each([
+            ['a view that is picked', () => useDocument.getState().setActiveView('b'), 'b'],
+            ['a view an agent opens', () => useDocument.getState().showView('b'), 'b'],
+            ['a view dropped on its middle', () => useDocument.getState().dropViewAt('b', HERE, 'center'), 'b'],
+            ['a file dropped on its middle', () => useFiles.getState().dropFile('/p/a.ts', 5, HERE, 'center'), '/p/a.ts']
+        ])('keeps its cell when %s comes in beside it', (_what, open, opened) => {
+            open();
+            expect(tabsOfCells()).toEqual([[TABLE, opened]]);
+            expect(useDocument.getState().activeViewId).toBe(opened);
+            expect(useFiles.getState().unsubmitted[TABLE]).toBe(true);
+        });
+    });
+
+    test('a view edited since it was shown stays when the way back would take it out', () => {
+        const shown = useDocument.getState().showView('b')!;
+        useFiles.getState().setUnsubmitted('b', true);
+        useDocument.getState().undoShowView(shown);
+        expect(tabsOfCells()).toEqual([['b']]);
+    });
+
     test('with other cells around it takes the place of the focused one only', () => {
         useDocument.getState().splitFocused('right', 'b');
         useFiles.getState().open('/p/a.ts', 5);

@@ -74,7 +74,7 @@ test('a page behind a password asks for it and hands over what the person filled
     await ask({ id: 3, origin: 'http://staging.example.com', again: false });
     expect(parking.textContent).toContain('Sign in to');
     expect(parking.textContent).toContain('staging.example.com');
-    expect(parking.textContent).toContain('The connection is not encrypted.');
+    expect(parking.textContent).toContain('Not encrypted.');
     expect(field('Password').type).toBe('password');
 
     await typeInto(field('User name'), 'bas');
@@ -90,7 +90,7 @@ test('a page behind a password asks for it and hands over what the person filled
 test('a refused password asks again with empty fields, and Cancel goes without', async () => {
     await ask({ id: 3, origin: 'https://staging.example.com', again: false });
     expect(parking.textContent).not.toContain('incorrect');
-    expect(parking.textContent).not.toContain('not encrypted');
+    expect(parking.textContent).not.toContain('Not encrypted');
     await typeInto(field('Password'), 'typo');
 
     await ask({ id: 4, origin: 'https://staging.example.com', again: true });

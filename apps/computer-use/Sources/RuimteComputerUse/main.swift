@@ -9,13 +9,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         development: Home.isDevelopment(bundleIdentifier: Bundle.main.bundleIdentifier),
         userHome: NSHomeDirectory()
     )
-    private var agent: Agent?
+    private var helper: Helper?
     private var server: SocketServer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let agent = Agent(home: home)
+        let helper = Helper(home: home)
         let server = SocketServer(path: home.socketPath) { data in
-            await agent.handle(data)
+            await helper.handle(data)
         }
         do {
             try server.start()
@@ -24,12 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
-        self.agent = agent
+        self.helper = helper
         self.server = server
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        agent?.prepareForTermination()
+        helper?.prepareForTermination()
         if server != nil {
             unlink(home.socketPath)
         }

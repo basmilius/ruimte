@@ -7,11 +7,12 @@ public enum SessionMode: String, Sendable {
     case takenOver
 }
 
-/// An item in the menu of the menu bar item, chosen there or from Ruimte: the same three wherever the person is.
+/// What a person does to a session: an item of the menu bar item, or a button in Ruimte, which also has `takeOver`.
 public enum SessionAction: String, Sendable {
     case pause
     case resume
     case stop
+    case takeOver = "take-over"
 
     /// Whether pressing it now changes anything; a pause while paused is not a resume, and nothing acts without a session.
     public func applies(to control: SessionControl) -> Bool {
@@ -25,6 +26,8 @@ public enum SessionAction: String, Sendable {
             return control.mode != .running
         case .stop:
             return true
+        case .takeOver:
+            return control.mode != .takenOver
         }
     }
 }

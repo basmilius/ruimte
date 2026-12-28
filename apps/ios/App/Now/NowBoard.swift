@@ -53,6 +53,10 @@ struct NowAttention: Equatable {
     var agents: [String: ChatAgentIdentity] = [:]
     /// When a session last stopped running, in epoch milliseconds.
     var finishedAt: [String: Double] = [:]
+    /// Chats whose last turn failed or stopped on a limit.
+    var stops: [String: NodeStop] = [:]
+    /// Since when a node works without a word, in epoch milliseconds.
+    var silentSince: [String: Double] = [:]
 }
 
 /// One machine as Now reads it: the open projects `project.sidebar` lists, and what its sessions are doing.
@@ -95,6 +99,12 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var activity = ChatActivity()
     /// When it last stopped running, in epoch milliseconds.
     var finishedAt: Double?
+    /// What its last turn stopped on.
+    var stop: NodeStop?
+    /// Since when it works without a word, in epoch milliseconds.
+    var silentSince: Double?
+    /// The run of a routine this stands for, whose chat no project lists.
+    var run: RoutineRunPlace?
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
     /// The image a view wears over `iconName`; nil for a node and a view without one.
@@ -114,9 +124,30 @@ struct ProjectViewEntry: Identifiable, Hashable {
 
     var works: Bool { status == .running || delegating }
 
+    /// Only commands, monitors or wakeups it left going between turns, which no agent works on.
+    var onlyBackground: Bool {
+        !works && (status == nil || status == .idle) && !activity.background.isEmpty
+    }
+
     /// What works can be put aside before it asks, and a snooze that stands can always be ended. The machine snoozes a
-    /// node, which a launch card has none of.
-    var canSnooze: Bool { !target.isLaunch && (snoozedUntil != nil || works || waits(besides: [])) }
+    /// node, which a launch card has none of, and of a routine only the run that waits.
+    var canSnooze: Bool {
+        guard !target.isLaunch, run == nil || status == .needsYou else { return false }
+        return snoozedUntil != nil || works || waits(besides: [])
+    }
+
+    /// The one group it stands in, or nil at rest, by the desktop's `queueGroupOf` and `attentionGroupsOf`.
+    func group(besides waiting: Set<String>) -> NowGroup? {
+        if waits(besides: waiting) { return snoozedUntil == nil ? .needsYou : .snoozed }
+        let worked = works || onlyBackground
+        // A terminal, and a chat of an older machine, says no more than its status, so its error counts until somebody
+        // looked.
+        if stop?.hasFailed == true || (stop == nil && !worked && unseen && status == .error) { return .failed }
+        if worked && silentSince != nil { return .silent }
+        if stop != nil { return .paused }
+        if worked { return .working }
+        return unseen ? .finished : nil
+    }
 
     /// The chat a request on its card is answered in.
     var requestChatID: String { asking ?? target.itemID }
@@ -124,10 +155,15 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// Since when its oldest request or card waits, in epoch milliseconds; nil without one that says.
     var waitingSince: Double? { asks.map(\.createdAt).filter { $0 > 0 }.min() }
 
+    /// Where it stands: its project, or that it is a run of one of its routines.
+    var place: String {
+        run == nil ? projectName : "\(String(localized: "Routine")) · \(projectName)"
+    }
+
     /// The second line of a working row: where it stands, then what runs beside its turn where the machine says.
     /// The machine names no step of a turn itself, so a turn with nothing beside it reads as its place alone.
     var workingLine: String {
-        var parts = [projectName]
+        var parts = [place]
         if activity.background.count == 1, let name = activity.background.first?.name, !name.isEmpty {
             parts.append(name)
         } else if !activity.background.isEmpty {
@@ -149,10 +185,33 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var workingSince: Double? { activity.background.map(\.startedAt).filter { $0 > 0 }.min() }
 }
 
-/// The sections of Now, in the order the design fixes: what waits on a person, what works, what ended, and what waits
-/// but was put aside.
+/// The groups of Now, the most urgent first, with every agent in one of them.
+enum NowGroup {
+    case needsYou, failed, silent, paused, working, finished, snoozed
+
+    var title: String {
+        switch self {
+        case .needsYou: String(localized: "Needs you")
+        case .failed: String(localized: "Failed")
+        case .silent: String(localized: "Silent", comment: "The agents that work without a word for a while")
+        case .paused: String(localized: "Paused")
+        case .working: String(localized: "Working")
+        case .finished: String(localized: "Finished")
+        case .snoozed: String(localized: "Snoozed")
+        }
+    }
+}
+
+/// The groups of Now, in the desktop's order: what waits on a person, failed, went silent, stands still on a limit,
+/// works and ended, and what waits but was put aside.
 struct NowBoard: Equatable {
     var needsYou: [ProjectViewEntry] = []
+    /// Its last turn ended on an error, seen or not.
+    var failed: [ProjectViewEntry] = []
+    /// Works, but nothing was heard of it for a while.
+    var silent: [ProjectViewEntry] = []
+    /// Stands still on a limit, seen or not.
+    var paused: [ProjectViewEntry] = []
     var working: [ProjectViewEntry] = []
     /// What ended unseen, which a project in the list of projects shows under it.
     var finished: [ProjectViewEntry] = []
@@ -162,8 +221,11 @@ struct NowBoard: Equatable {
     var snoozed: [ProjectViewEntry] = []
 
     var isEmpty: Bool {
-        needsYou.isEmpty && working.isEmpty && finished.isEmpty && recentlyFinished.isEmpty && snoozed.isEmpty
+        [needsYou, failed, silent, paused, working, finished, recentlyFinished, snoozed].allSatisfy(\.isEmpty)
     }
+
+    /// Every agent at work, the silent ones first.
+    var atWork: [ProjectViewEntry] { silent + working }
 
     static let recentLimit = 10
 
@@ -171,25 +233,36 @@ struct NowBoard: Equatable {
         var board = NowBoard()
         let all = entries(machines)
         let waiting = Self.waiting(all)
-        for entry in all {
-            if entry.waits(besides: waiting) {
-                if entry.snoozedUntil == nil {
-                    board.needsYou.append(entry)
-                } else {
-                    board.snoozed.append(entry)
-                }
-            } else if entry.works {
-                board.working.append(entry)
-            } else {
-                if entry.unseen { board.finished.append(entry) }
-                if entry.finishedAt != nil { board.recentlyFinished.append(entry) }
-            }
-        }
+        for entry in all { board.add(entry, besides: waiting) }
         board.needsYou += launches(machines)
         board.recentlyFinished = Array(
             board.recentlyFinished.sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }.prefix(recentLimit))
         board.snoozed.sort { ($0.snoozedUntil ?? .distantPast) < ($1.snoozedUntil ?? .distantPast) }
         return board
+    }
+
+    /// The board with the runs of routines among its groups, without those whose chat already stands on it.
+    func adding(_ runs: [ProjectViewEntry]) -> NowBoard {
+        var board = self
+        let groups = [needsYou, failed, silent, paused, working, finished, snoozed]
+        let shown = Set(groups.joined().map(\.id))
+        for run in runs where !shown.contains(run.id) { board.add(run, besides: []) }
+        return board
+    }
+
+    private mutating func add(_ entry: ProjectViewEntry, besides waiting: Set<String>) {
+        let group = entry.group(besides: waiting)
+        switch group {
+        case .needsYou: needsYou.append(entry)
+        case .failed: failed.append(entry)
+        case .silent: silent.append(entry)
+        case .paused: paused.append(entry)
+        case .working: working.append(entry)
+        case .snoozed: snoozed.append(entry)
+        case .finished, nil:
+            if group == .finished { finished.append(entry) }
+            if entry.finishedAt != nil { recentlyFinished.append(entry) }
+        }
     }
 
     /// The launches that wait for approval under no chat, each an entry of its own.
@@ -274,6 +347,8 @@ struct NowBoard: Equatable {
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),
                             finishedAt: machine.attention.finishedAt[itemID],
+                            stop: machine.attention.stops[itemID],
+                            silentSince: machine.attention.silentSince[itemID],
                             agent: machine.attention.agents[itemID],
                             artwork: ViewArtworkPlace(machineID: machine.machineID, projectID: projectID)
                                 .reference(viewID: itemID, image: row.image)))

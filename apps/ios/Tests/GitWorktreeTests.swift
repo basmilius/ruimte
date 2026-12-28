@@ -65,7 +65,7 @@ final class GitWorktreeTests: XCTestCase {
         let holding = GitWorktreeText.removal(worktree(ahead: 2))
         XCTAssertTrue(holding.force)
         XCTAssertEqual(holding.confirmLabel, "Remove anyway")
-        XCTAssertTrue(holding.detail.hasPrefix("It holds 2 commits that main lacks."))
+        XCTAssertTrue(holding.detail.hasPrefix("You lose the branch and 2 commits that main lacks."))
         XCTAssertTrue(GitWorktreeText.removal(worktree(locked: true)).force)
     }
 

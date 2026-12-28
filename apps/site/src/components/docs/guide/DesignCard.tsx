@@ -83,7 +83,7 @@ function TaskCard({ step }: { readonly step: number }) {
                 </div>
             </div>
             <div className="flex min-h-12 items-center gap-2 px-3 py-2.5">
-                {step < 2 && <span className="text-[12px] text-text-faint">The design shows here once its first page is written.</span>}
+                {step < 2 && <span className="text-[12px] text-text-faint">The design appears here once its first page is ready.</span>}
                 {step === 2 && (
                     <span className="flex items-center gap-1.5 text-[13px] text-text">
                         <LoaderCircle size={14} strokeWidth={1.75} className="animate-spin text-accent" />

@@ -63,8 +63,8 @@ interface RemoveOptions {
     keepBranch?: boolean;
     /* Stops the agents working in the worktree first instead of refusing while one is in a turn. */
     stopAgent?: boolean;
-    /* The branch a squash just put this worktree's content on; its commits then no longer count as work. */
-    squashedInto?: string;
+    /* The branch this worktree was just merged into. Work counts against it, and commits whose content a squash put there are none. */
+    mergedInto?: string;
 }
 
 export interface WorktreeState {
@@ -132,6 +132,11 @@ export function freeBranch(base: string, taken: ReadonlySet<string>): string {
             return candidate;
         }
     }
+}
+
+/* The branch a worktree has out and the one it was made on, once each. */
+function branchesOf(entry: Listed | null, record: WorktreeRecord | undefined): string[] {
+    return [...new Set([entry?.branch, record?.branch].filter((name): name is string => typeof name === 'string'))];
 }
 
 export function hasWork(work: WorktreeWork): boolean {
@@ -699,9 +704,10 @@ export class Worktrees {
 
     /*
      * What the daemon knows about one worktree right now: the entry git lists (null when only the
-     * register still has its branch), its register record, and the work it holds against its target.
+     * register still has its branch), its register record, and the work it holds against its target,
+     * or against the branch `against` names.
      */
-    async describe(main: string, path: string): Promise<WorktreeState> {
+    async describe(main: string, path: string, against?: string): Promise<WorktreeState> {
         const { entries } = await this.read(main);
         const records = await this.registerOf(main).read();
         const wanted = resolve(path);
@@ -715,7 +721,7 @@ export class Worktrees {
             throw new GitError('worktree-not-found', `${path} is not a worktree of ${main}`);
         }
         const missing = entry === null || entry.prunable || !(await fileExists(entry.path));
-        const { work, target } = await this.inspect(main, entries, entry, record, missing);
+        const { work, target } = await this.inspect(main, entries, entry, record, missing, against);
         return { entry, key, record, missing, work, target, label: entry?.branch ?? record?.branch ?? basename(wanted) };
     }
 
@@ -726,7 +732,7 @@ export class Worktrees {
 
     /* `remove` for a caller that already holds the repository through `exclusive`. */
     async removeHeld(main: string, path: string, options: RemoveOptions = {}): Promise<RemoveResult> {
-        const { entry, key, record, missing, work: counted, target, label } = await this.describe(main, path);
+        const { entry, key, record, missing, work: counted, target, label } = await this.describe(main, path, options.mergedInto);
 
         // Before the counts and whatever `force` says: they never cover what a folder git forgot still holds.
         if (entry === null && key !== null && (await fileExists(key))) {
@@ -735,7 +741,11 @@ export class Worktrees {
 
         // A squash leaves the branch's commits off the target while their content is on it; that is not work to lose.
         const squashed =
-            options.squashedInto !== undefined && entry !== null && entry.branch !== null && (await this.contentIn(main, entry.branch, options.squashedInto));
+            options.mergedInto !== undefined &&
+            counted.ahead > 0 &&
+            entry !== null &&
+            entry.branch !== null &&
+            (await this.contentsIn(main, branchesOf(entry, record), options.mergedInto));
         const others = squashed ? (await this.checkouts(main)).map((checkout) => checkout.path).filter((other) => other !== entry.path) : [];
         const work = squashed ? { ...counted, ahead: await countOwnSubmoduleCommits(entry.path, others) } : counted;
         if (!options.force && hasWork(work)) {
@@ -776,6 +786,17 @@ export class Worktrees {
         const merged = await runGit(['merge-tree', '--write-tree', `refs/heads/${target}`, `refs/heads/${branch}`], main);
         const tree = (await git(['rev-parse', `refs/heads/${target}^{tree}`], main))?.trim();
         return merged.code === 0 && tree !== undefined && merged.stdout.split('\n')[0]?.trim() === tree;
+    }
+
+    /* `contentIn` for every one of these branches that still exists. */
+    private async contentsIn(main: string, branches: readonly string[], target: string): Promise<boolean> {
+        for (const branch of branches) {
+            if ((await this.branchExists(main, branch)) && !(await this.contentIn(main, branch, target))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /* The main checkout of the repository a path is in, and every other worktree git lists. */
@@ -849,11 +870,13 @@ export class Worktrees {
         entries: readonly Listed[],
         entry: Listed | null,
         record: WorktreeRecord | undefined,
-        missing: boolean
+        missing: boolean,
+        against?: string
     ): Promise<{ work: WorktreeWork; target: string | null }> {
-        const target = await this.targetOf(main, record);
+        const target = against ?? (await this.targetOf(main, record));
+        const targetRef = against === undefined ? target : `refs/heads/${against}`;
         // HEAD and every branch the worktree is or was on: a rebase that stopped leaves HEAD on the target while the branch still holds the commits.
-        const branches = [...new Set([entry?.branch, record?.branch].filter((name): name is string => typeof name === 'string'))];
+        const branches = branchesOf(entry, record);
         // Git writes zeros for the HEAD of a branch without a commit.
         const tips: string[] = entry?.head && !/^0+$/.test(entry.head) ? [entry.head] : [];
         for (const name of branches) {
@@ -867,9 +890,9 @@ export class Worktrees {
         let behind = 0;
         if (tips.length > 0) {
             // `--branches` takes an exclude by its short name and ignores one that starts with `refs/heads/`.
-            const not = target === null ? [...branches.map((name) => `--exclude=${name}`), '--branches'] : [target];
+            const not = targetRef === null ? [...branches.map((name) => `--exclude=${name}`), '--branches'] : [targetRef];
             ahead = await count([...tips, '--not', ...not]);
-            behind = target === null ? 0 : await count([target, '--not', ...tips]);
+            behind = targetRef === null ? 0 : await count([targetRef, '--not', ...tips]);
         }
         const moved = behind > 0 ? { behind } : {};
         if (missing || entry === null) {

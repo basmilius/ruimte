@@ -339,7 +339,7 @@ export class RoutineStore {
 /* A write over a file that a merge left broken would lose what came in. Never a `rev-conflict`, which tells a person to try again at once. */
 function refuseUnreadable(unreadable: boolean): void {
     if (unreadable) {
-        throw new RoutineError('routines-invalid', 'The routines.json of this project cannot be read, as after a merge conflict. Repair it, then try again.');
+        throw new RoutineError('routines-invalid', 'Could not read routines.json, perhaps after a merge conflict. Fix the file, then try again.');
     }
 }
 

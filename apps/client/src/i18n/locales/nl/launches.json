@@ -29,7 +29,7 @@
     },
     "approve": {
         "title": "Een commando uit het projectbestand uitvoeren?",
-        "description": "Deze launch draait pas op deze machine als je hem goedkeurt.",
+        "description": "Hij draait pas op deze machine als je hem goedkeurt.",
         "confirm": "Starten"
     },
     "busy": {
@@ -64,14 +64,14 @@
         "stopping": "{{name}} stopt",
         "loadsAgain": "De pagina laadt zodra er antwoord komt.",
         "held": "{{name}} heeft goedkeuring nodig",
-        "heldHint": "Deze launch hoort bij deze pagina en draait op deze machine pas als je hem goedkeurt."
+        "heldHint": "Start de server van deze pagina. Hij draait pas als je hem goedkeurt."
     },
     "startFailed": "Kon {{name}} niet starten",
     "stopFailed": "Kon {{name}} niet stoppen",
     "panel": {
         "reading": "Launches lezen…",
         "emptyTitle": "Nog geen launches",
-        "empty": "Een launch start met één klik een commando dat je vaak gebruikt, zoals een dev server. De output blijft hier staan.",
+        "empty": "Start met één klik een commando dat je vaak gebruikt, zoals een dev server. De output blijft hier staan.",
         "notRun": "{{name}} heeft nog niet gedraaid sinds de machine startte.",
         "stopped": "gestopt",
         "attachFailed": "Kon de output niet tonen."
@@ -95,7 +95,7 @@
         "title": "Launches",
         "drift": "Gewijzigd in {{path}} sinds import",
         "takeOver": "Overnemen uit bestand",
-        "description": "Opslaan keurt het commando goed op deze machine.",
+        "description": "Opslaan keurt het commando ook goed op deze machine.",
         "new": "Nieuwe launch",
         "untitled": "Naamloos",
         "find": "Zoeken in project…",
@@ -107,7 +107,7 @@
             "group": "Groep"
         },
         "kindHint": {
-            "service": "Blijft draaien, zoals een webserver. Met een adres telt hij als draaiend zodra de poort antwoordt.",
+            "service": "Blijft draaien, zoals een webserver. Met een adres telt hij als draaiend zodra dat antwoordt.",
             "task": "Draait tot hij klaar is, zoals tests of een build.",
             "group": "Start de aangevinkte launches samen."
         },
@@ -127,10 +127,10 @@
         "autostart": "Starten als het project opent",
         "autostartHint": "Na goedkeuring op deze machine.",
         "share": "Delen met team",
-        "shareHint": "Gedeelde launches worden met het project gecommit. Houd secrets uit de omgeving hierboven.",
+        "shareHint": "Je team krijgt gedeelde launches met de volgende commit. Houd secrets uit de omgeving hierboven.",
         "shared": "Gedeeld met team",
         "private": "Alleen op deze machine",
-        "overlay": "Deze machine gebruikt een eigen map of eigen variabelen voor deze launch. Die blijven zoals ze zijn.",
+        "overlay": "Deze machine heeft een eigen map of eigen variabelen voor deze launch. Die blijven zoals ze zijn.",
         "empty": "Nog geen launches.",
         "delete": "Verwijderen",
         "cancel": "Annuleren",
@@ -146,13 +146,13 @@
     },
     "import": {
         "title": "Launches importeren",
-        "description": "Geïmporteerde launches vragen bij hun eerste run om goedkeuring.",
-        "descriptionInEditor": "Imports komen in de lijst tot je opslaat. Ze vragen bij hun eerste run om goedkeuring.",
+        "description": "Een geïmporteerde launch keur je goed als hij voor het eerst draait.",
+        "descriptionInEditor": "Sla op om ze te houden. Je keurt elke launch goed als hij voor het eerst draait.",
         "searching": "Zoekt naar run-configuraties en scripts…",
         "nothing": "Niets om te importeren.",
         "failed": "Kon het project niet doorzoeken.",
         "unsupported": "Niet ondersteund: {{reason}}",
-        "private": "Blijft op deze machine. Het pad ligt buiten het project.",
+        "private": "Blijft op deze machine, want het pad ligt buiten het project.",
         "pick": "{{name}} importeren",
         "share": "Delen met team",
         "cancel": "Annuleren",
@@ -171,14 +171,14 @@
     "beforeStart": {
         "title": "Voordat een worktree-chat start",
         "none": "Niets uitvoeren",
-        "description": "Draait in een nieuwe worktree voordat de eerste chat daarin start, en de chat wacht tot de task klaar is. Een task kiezen keurt het commando en de omgeving goed voor de worktrees van dit project.",
+        "description": "Draait één keer in een nieuwe worktree, voordat de eerste chat start. Een task kiezen keurt het commando en de omgeving goed voor de worktrees van dit project.",
         "approve": "{{name}} opnieuw goedkeuren voor worktrees",
         "failed": "Kon niet kiezen wat er draait voordat een worktree-chat start"
     },
     "afterSettle": {
         "title": "Als een worktree-chat klaar is",
         "none": "Niets uitvoeren",
-        "description": "Draait in de worktree van die chat, telkens als een turn eindigt en er niets meer loopt. Een task kiezen keurt het commando en de omgeving goed voor de worktrees van dit project.",
+        "description": "Draait in de worktree van de chat, elke keer dat die klaar is. Een task kiezen keurt het commando en de omgeving goed voor de worktrees van dit project.",
         "approve": "{{name}} opnieuw goedkeuren voor worktrees",
         "inWorktree": "in {{name}}",
         "failed": "Kon niet kiezen wat er draait als een worktree-chat klaar is"

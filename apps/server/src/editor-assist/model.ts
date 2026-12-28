@@ -61,7 +61,7 @@ export class EditorAssistModel {
         }
 
         if (this.running.size >= MAX_PENDING) {
-            throw new CodedError('busy', 'The editor model is busy with other requests.');
+            throw new CodedError('busy', 'Too many suggestions at once. Try again in a moment.');
         }
 
         const controller = new AbortController();
@@ -147,7 +147,7 @@ export class EditorAssistModel {
 
     private aborted(timedOut: boolean): EditorAssistGenerateResult {
         if (timedOut) {
-            throw new CodedError('failed', `The editor model did not answer within ${ANSWER_TIMEOUT_MS / 1000} seconds.`);
+            throw new CodedError('failed', `No suggestion within ${ANSWER_TIMEOUT_MS / 1000} seconds. Try again.`);
         }
 
         return { state: 'aborted', text: '' };

@@ -169,6 +169,42 @@ describe('work in a project a person closed', () => {
         expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
     });
 
+    test.each(['before', 'after'] as const)(
+        'closing keeps the resume a chat is owed, which runs once when the project opens again %s the reset',
+        async (opened) => {
+            await store.openProject({ projectId });
+            await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
+            await sayAndSettle(daemon, 'chat-lead', `limit:${RESET_AT / 1000}`);
+            // The store of this test was made before the daemon, so its close ends no session by itself.
+            await daemon.bundles.projects.endSession('chat', 'chat-lead', true);
+            await store.closeProject(projectId, 'client-1');
+
+            if (opened === 'after') {
+                clock.advance(RESET_AT - clock.now());
+                await daemon.worker.settled();
+            }
+
+            expect(daemon.chats.get('chat-lead')?.info).toMatchObject({ running: false, resumeAt: RESET_AT });
+            expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
+
+            await store.openProject({ projectId });
+
+            if (opened === 'before') {
+                await daemon.worker.settled();
+                expect(daemon.chats.get('chat-lead')?.info.resumeAt).toBe(RESET_AT);
+                expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
+                clock.advance(RESET_AT - clock.now());
+            }
+
+            await daemon.until(() => turnsOf(daemon, 'chat-lead').at(-1)?.state === 'done');
+            await daemon.worker.settled();
+
+            expect(turnsOf(daemon, 'chat-lead')).toHaveLength(2);
+            expect(daemon.chats.get('chat-lead')?.info.resumeAt).toBeUndefined();
+            expect(owed('resume-limit')).toBe(0);
+        }
+    );
+
     test('a chat on a shared canvas waits while both copies are closed, and opening the second alone releases it', async () => {
         const copy = await secondCheckout();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: copy.folder });

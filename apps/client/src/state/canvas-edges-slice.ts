@@ -1,5 +1,6 @@
 import { isAgentKind } from '@ruimte/contracts';
 import type { CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import { center, mirroredSides, nextId, remember, type CanvasGet, type CanvasSet, type Edge, type EdgeSides } from '@/state/canvas-model';
 import { canLink } from '@/state/edge-lines';
 
@@ -53,7 +54,7 @@ export function createCanvasEdgesSlice(
             }));
         },
         setEdgeLabel(id, label) {
-            set((s) => ({ edges: s.edges.map((edge) => (edge.id === id ? { ...edge, label: label.trim() || undefined } : edge)) }));
+            set((s) => withoutStep(s, { edges: s.edges.map((edge) => (edge.id === id ? { ...edge, label: label.trim() || undefined } : edge)) }));
         },
         setLinkDraft(draft) {
             set({ linkDraft: draft });

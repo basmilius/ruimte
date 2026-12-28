@@ -30,8 +30,8 @@ import UIKit
         try await shoot(
             NavigationStack {
                 InboxPage(
-                    runtime: runtime, now: now, scheduled: ScheduledModel(), open: { _ in }, openProject: { _ in },
-                    addMachine: {}
+                    runtime: runtime, now: now, scheduled: ScheduledModel(), open: { _ in }, openRoutine: { _ in },
+                    openProject: { _ in }, addMachine: {}
                 )
                 .navigationTitle("Inbox")
             }, name: "S3-inbox-offline")

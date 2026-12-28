@@ -6,7 +6,7 @@ import type { AgentStatus, ComputerUseStatus } from '@ruimte/contracts';
 import type { Timers } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { ComputerUse, type ComputerUseOptions } from './computer-use.ts';
-import type { HelperRequest, HelperSession, RunningApp, SequenceStepResult, StateResult } from './helper-protocol.ts';
+import type { HelperRequest, HelperSession, HelperSessions, RunningApp, SequenceStepResult, StateResult, ViewResult } from './helper-protocol.ts';
 import { ComputerHelper, HelperUnreachable, type HelperTransport } from './helper.ts';
 import { ComputerUseStore } from './store.ts';
 import type { ProcessRow } from './terminal-apps.ts';
@@ -63,7 +63,12 @@ const HELD_REFUSALS = {
 
 const STOPPED_REFUSAL = { ok: false, error: 'stopped by the person (⌥⎋ or the stop button). Run `cu state <app>` to continue.', code: 'stopped' };
 
-/* The helper app as a socket that answers from a script, its session kept the way the helper keeps it; it records every request it got. */
+const NO_SESSION: HelperSession = { active: false, mode: 'running', stopped: false };
+
+/* The agent whose session a test means when it names none. */
+const FIRST_AGENT = 'chat-1';
+
+/* The helper app as a socket that answers from a script, a session per agent kept the way the helper keeps them; it records every request it got. */
 export class FakeHelper implements HelperTransport {
     running = true;
     readonly requests: HelperRequest[] = [];
@@ -73,13 +78,19 @@ export class FakeHelper implements HelperTransport {
     sequence = false;
     instance?: string;
     desktop?: { token: string; unavailable: boolean };
+    // Whether the Mac can have a screen for agents; absent for a helper from before it.
+    agentScreen?: { available: boolean; problem?: string };
     sequenceStep: ((request: HelperRequest) => Promise<SequenceStepResult>) | null = null;
     // The grants macOS already showed its dialog for, which it shows once per app.
     readonly askedBefore = new Set<string>();
     error: string | null = null;
     // The code the helper puts beside `error`, such as needs-front for a call only the front can do.
     errorCode: string | null = null;
-    session: HelperSession = { active: false, mode: 'running', stopped: false };
+    readonly sessions = new Map<string, HelperSession>();
+    // How often the person stopped every agent at once.
+    stops = 0;
+    // A helper of a Ruimte from before sessions per agent, until it is quit.
+    outdated = false;
     // Runs as an app command arrives, before the helper looks at its session: the person's hand in between.
     onAct: (() => void) | null = null;
     // An app that does not run until `open` names its bundle id, which then answers with it.
@@ -92,6 +103,8 @@ export class FakeHelper implements HelperTransport {
     readValue = 'hi';
     // Whether a `wait` saw its condition hold before its timeout.
     waitMet = true;
+    // What `view` answers.
+    view: ViewResult = { state: 'none' };
     private lingering: number | null = null;
 
     async send(request: HelperRequest): Promise<unknown> {
@@ -108,6 +121,7 @@ export class FakeHelper implements HelperTransport {
         }
         this.requests.push(request);
         if (request.command === 'quit') {
+            this.outdated = false;
             if (this.lingerAfterQuit === 0) {
                 this.running = false;
             } else {
@@ -116,13 +130,20 @@ export class FakeHelper implements HelperTransport {
             // A fresh launch reads the grants anew; this one keeps what it had.
             return { ok: true, result: { stopped: true } };
         }
-        if (request.command === 'pause' || request.command === 'resume' || request.command === 'stop') {
-            this.press(request.command);
-            return { ok: true, result: { session: this.session } };
+        if (request.command === 'pause' || request.command === 'resume' || request.command === 'stop' || request.command === 'take-over') {
+            const { command, agent } = request;
+            if (command === 'stop' && agent === undefined) {
+                this.stops++;
+            }
+            for (const id of agent === undefined ? [...this.sessions.keys()] : [agent]) {
+                this.press(command, id);
+            }
+            return { ok: true, result: this.report };
         }
         if (request.command === 'clear-stop') {
-            this.session = { ...this.session, stopped: false };
-            return { ok: true, result: { session: this.session } };
+            const { agent = FIRST_AGENT } = request;
+            this.sessions.set(agent, { ...this.sessionOf(agent), stopped: false });
+            return { ok: true, result: this.report };
         }
         if (request.command === 'doctor') {
             const grant = request.grant;
@@ -138,9 +159,9 @@ export class FakeHelper implements HelperTransport {
                     screenRecording: { granted: this.screenRecording },
                     ready: this.accessibility && this.screenRecording,
                     ...(this.sequence ? { sequence: true } : {}),
-                    ...(this.instance ? { instance: this.instance } : {}),
                     ...(this.desktop ? { desktop: this.desktop } : {}),
-                    session: this.session,
+                    ...(this.agentScreen ? { agentScreen: this.agentScreen } : {}),
+                    ...(this.outdated ? { session: NO_SESSION } : this.report),
                     ...(asks ? { asked: [grant] } : {})
                 }
             };
@@ -151,17 +172,22 @@ export class FakeHelper implements HelperTransport {
         if (request.command === 'presence') {
             return this.presence(request);
         }
-        this.onAct?.();
-        if (request.command === 'state') {
-            this.session = { ...this.session, stopped: false };
+        if (request.command === 'to-agent-screen' || request.command === 'close-agent-screen') {
+            return { ok: true, result: this.report };
         }
-        if (this.session.stopped) {
+        if (request.command === 'view') {
+            return { ok: true, result: this.view };
+        }
+        this.onAct?.();
+        const { agent = FIRST_AGENT } = request;
+        const session = this.sessionOf(agent);
+        if (session.stopped && request.command !== 'state') {
             return STOPPED_REFUSAL;
         }
-        if (this.session.active && this.session.mode !== 'running') {
-            return HELD_REFUSALS[this.session.mode];
+        if (session.active && session.mode !== 'running') {
+            return HELD_REFUSALS[session.mode];
         }
-        this.session = { ...this.session, active: true };
+        this.sessions.set(agent, { ...session, active: true, stopped: false });
         if (this.error !== null) {
             return { ok: false, error: this.error, ...(this.errorCode === null ? {} : { code: this.errorCode }) };
         }
@@ -225,44 +251,75 @@ export class FakeHelper implements HelperTransport {
             .map((request) => (request.step === undefined ? `${request.state}` : `${request.state}: ${request.step}`));
     }
 
-    /* The person's own hand: pausing, taking over or stopping from the bar, the menu or a key. */
-    hold(mode: 'paused' | 'takenOver' | 'running'): void {
-        this.session = { ...this.session, active: true, mode };
+    get session(): HelperSession {
+        return this.sessionOf(FIRST_AGENT);
     }
 
-    stop(): void {
-        this.session = { active: false, mode: 'running', stopped: true };
+    sessionOf(agent: string): HelperSession {
+        return this.sessions.get(agent) ?? NO_SESSION;
+    }
+
+    private get report(): HelperSessions {
+        return {
+            sessions: [...this.sessions].map(([agent, session]) => ({ agent, ...session })),
+            stops: this.stops,
+            ...(this.instance ? { instance: this.instance } : {})
+        };
+    }
+
+    /* The person's own hand: pausing, taking over or stopping one agent from the menu or by a click. */
+    hold(mode: 'paused' | 'takenOver' | 'running', agent = FIRST_AGENT): void {
+        this.sessions.set(agent, { ...this.sessionOf(agent), active: true, mode });
+    }
+
+    stop(agent = FIRST_AGENT): void {
+        this.sessions.set(agent, { active: false, mode: 'running', stopped: true });
+    }
+
+    /* The key that stops every agent. */
+    stopAll(): void {
+        this.stops++;
+        for (const [agent, session] of this.sessions) {
+            if (session.active) {
+                this.stop(agent);
+            }
+        }
     }
 
     /* What the items of the menu bar item do: nothing without a session, and a pause while paused is no resume. */
-    private press(action: 'pause' | 'resume' | 'stop'): void {
-        if (!this.session.active) {
+    private press(action: 'pause' | 'resume' | 'stop' | 'take-over', agent: string): void {
+        const { active, mode } = this.sessionOf(agent);
+        if (!active) {
             return;
         }
         if (action === 'stop') {
-            this.stop();
-        } else if (action === 'pause' && this.session.mode === 'running') {
-            this.hold('paused');
-        } else if (action === 'resume' && this.session.mode !== 'running') {
-            this.hold('running');
+            this.stop(agent);
+        } else if (action === 'pause' && mode === 'running') {
+            this.hold('paused', agent);
+        } else if (action === 'take-over') {
+            this.hold('takenOver', agent);
+        } else if (action === 'resume' && mode !== 'running') {
+            this.hold('running', agent);
         }
     }
 
     private presence(request: HelperRequest): unknown {
+        const { agent = FIRST_AGENT } = request;
+        const session = this.sessionOf(agent);
         const settles = request.state === 'done' || request.state === 'end' || request.ends === true;
-        if (this.session.stopped && !settles) {
+        if (session.stopped && !settles) {
             return STOPPED_REFUSAL;
         }
-        if (!this.session.active && settles) {
+        if (!session.active && settles) {
             return { ok: true, result: { session: false, shown: null } };
         }
         if (request.state === 'end') {
-            this.session = { active: false, mode: 'running', stopped: false };
+            this.sessions.set(agent, NO_SESSION);
             return { ok: true, result: { session: false, shown: null } };
         }
-        const { mode } = this.session;
+        const { mode } = session;
         // The real helper ends the session once `done`, or a state that ends, has faded.
-        this.session = settles ? { active: false, mode: 'running', stopped: false } : { ...this.session, active: true };
+        this.sessions.set(agent, settles ? NO_SESSION : { ...session, active: true });
         return { ok: true, result: { session: true, shown: mode === 'running' ? request.state : mode === 'paused' ? 'paused' : 'takeover', mode } };
     }
 }
@@ -323,7 +380,13 @@ export async function computerSetup(
             sleep: async () => undefined
         }),
         runOf: (id) => runs.get(id) ?? null,
-        describe: async (id) => ({ surface: id.startsWith('term') ? 'terminal' : 'chat', nodeTitle: `Node ${id}`, projectId: 'p1', projectName: 'Ruimte' }),
+        describe: async (id) => ({
+            surface: id.startsWith('term') ? 'terminal' : 'chat',
+            nodeTitle: `Node ${id}`,
+            projectId: 'p1',
+            projectName: 'Ruimte',
+            color: '#155dfc'
+        }),
         processes: async () => PROCESSES,
         findApp: async (name) => (name === 'Notes' ? { name: 'Notes', bundleId: 'com.example.notes' } : null),
         now: () => timers.now,

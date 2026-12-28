@@ -4,7 +4,7 @@ import RuimteTransport
 
 /// The cards in which an agent asks a person what only a person decides: a chat in Chats that would become a
 /// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, a launch that waits
-/// for approval, and a secret.
+/// for approval, an app an agent wants to operate, and a secret.
 /// The machine tells every connection the whole list of each whenever it changes, so one read per connection is
 /// enough once it succeeds.
 @MainActor @Observable
@@ -14,6 +14,8 @@ final class ProposalStore {
     private(set) var merges: [MergeProposal] = []
     /// Of every project of the machine, those that belong to a project and to no chat included.
     private(set) var launches: [LaunchApproval] = []
+    /// The apps agents want to operate, of chats and terminals alike.
+    private(set) var apps: [ComputerApproval] = []
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
     /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards or
@@ -31,6 +33,7 @@ final class ProposalStore {
             .apply(.gitMergeProposals, as: MergeProposals.self) { [weak self] in self?.setMerges($0) },
             .apply(.launchApprovals, as: LaunchApprovals.self) { [weak self] in self?.setLaunches($0) },
             .apply(.secretRequests, as: SecretRequests.self) { [weak self] in self?.setSecrets($0) },
+            .apply(.computerApprovals, as: ComputerApprovals.self) { [weak self] in self?.setApps($0) },
         ],
         read: { [weak self] in await self?.read() })
 
@@ -44,6 +47,7 @@ final class ProposalStore {
         tunnels = []
         merges = []
         launches = []
+        apps = []
         secrets = []
         unread = []
         updateProposals()
@@ -81,7 +85,8 @@ final class ProposalStore {
     private func updateProposals() {
         proposalAnswers.update(
             projects.map(ChatProposal.project) + tunnels.compactMap(ChatProposal.init(tunnel:))
-                + merges.compactMap(ChatProposal.init(merge:)) + launches.map(ChatProposal.launch))
+                + merges.compactMap(ChatProposal.init(merge:)) + launches.map(ChatProposal.launch)
+                + apps.map(ChatProposal.computer))
     }
 
     func setProjects(_ list: [ProjectProposal]) {
@@ -116,6 +121,15 @@ final class ProposalStore {
         updateProposals()
     }
 
+    /// A card this app cannot read stays out alone, as a tunnel card does.
+    func setApps(_ list: ComputerApprovals) {
+        unread.remove(.computerApprovals)
+        let next = (list.approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: ComputerApproval.self) }
+        guard next != apps else { return }
+        apps = next
+        updateProposals()
+    }
+
     /// The launch cards of a project that stand under no chat, which its Launches page shows.
     func launchCards(ofProject projectID: String) -> [LaunchApproval] {
         launchCards.filter { $0.projectId == projectID }
@@ -146,6 +160,9 @@ final class ProposalStore {
         }
         if wanted(.launchApprovals), let result = await read(.launchApprovals, as: LaunchApprovals.self) {
             setLaunches(result)
+        }
+        if wanted(.computerApprovals), let result = await read(.computerApprovals, as: ComputerApprovals.self) {
+            setApps(result)
         }
         if wanted(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
             setSecrets(result)

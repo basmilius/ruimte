@@ -87,6 +87,21 @@ describe('the order of all open projects', () => {
         expect(localStorage.getItem(SIDEBAR_ORDER_STORAGE_KEY)).toBe(kept);
     });
 
+    test('a project opened for the first time shows above a folded heading at the bottom', async () => {
+        const [first, second] = headings();
+        const stored = useSidebarProjects.getState().order;
+        await act(async () => {
+            useSidebarProjects.setState({ separators: [{ id: 'old', label: 'Old', folded: true }], order: [stored[0]!, 'separator:old', stored[1]!] });
+        });
+        await until(() => heading(second!) === null);
+
+        await act(async () => machine.emit('project.summary', { summary: projectSummary('project-corona', 'Corona', '/work/corona') } as never));
+        await until(() => heading('Corona') !== null);
+
+        expect(order()).toEqual([first, 'Corona', 'Old']);
+        expect(useSidebarProjects.getState().order.filter((key) => !key.includes('project-corona'))).toEqual([stored[0]!, 'separator:old', stored[1]!]);
+    });
+
     test('a separator comes from the footer, takes a label, moves, hides what it heads and goes again', async () => {
         const [first, second] = headings();
         const footerButton = [...page.host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent?.trim() === 'Separator');

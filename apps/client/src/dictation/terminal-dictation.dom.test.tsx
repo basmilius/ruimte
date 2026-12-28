@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { shortcut } from '@adecore/ui';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { rebind, removeOverride } from '@/surface/shortcut-overrides';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { setDictationEngine, useDictation } from './controller';
-import type { DictationHandlers } from './engine';
+import { DictationError, type DictationHandlers } from './engine';
 
 const SHELL: ProjectView = { kind: 'terminal', id: 'shell', name: 'Shell', node: {} };
 
@@ -95,6 +95,29 @@ describe('dictating into a terminal', () => {
         await act(async () => machine.blink());
 
         expect(microphone('Start dictation')!.disabled).toBe(true);
+    });
+
+    test('Escape discards a recording and stops there, and after a failure clears it and still reaches the terminal', async () => {
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        const field = page.host.querySelector('textarea')!;
+        const heard: string[] = [];
+        // On the way to the terminal, which lets nothing it takes out again.
+        page.host.addEventListener('keydown', (event) => heard.push(event.key), { capture: true });
+
+        await clickOn(microphone('Start dictation'));
+        await act(async () => recognizer.onReady?.());
+        await pressKey(field, 'Escape');
+        expect(calls).toEqual(['start', 'cancel']);
+        expect(heard).toEqual([]);
+
+        await clickOn(microphone('Start dictation'));
+        await act(async () => recognizer.onError(new DictationError('recognition')));
+        expect(useDictation.getState().phase).toBe('error');
+        await pressKey(field, 'Escape');
+        expect(useDictation.getState()).toMatchObject({ phase: 'idle', targetId: null });
+        expect(heard).toEqual(['Escape']);
+
+        warn.mockRestore();
     });
 });
 

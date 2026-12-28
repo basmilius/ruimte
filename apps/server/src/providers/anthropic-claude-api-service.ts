@@ -109,7 +109,7 @@ export function anthropicHttpError(status: number): Error {
         case 404:
             return new Error('Anthropic does not know this model. Refresh the models in Settings.');
         case 429:
-            return new Error('Anthropic rate limit reached. Wait before trying again.');
+            return new Error('Anthropic rate limit reached. Try again later.');
         case 529:
             return new Error('Anthropic is overloaded. Try again in a moment.');
     }
@@ -138,7 +138,7 @@ export class AnthropicClaudeApiService extends KeyedApiService<ClaudeApiSettings
                 notLoaded: 'The Claude API is not loaded on this machine.',
                 enterKey: 'Enter an Anthropic API key.',
                 noModels: 'Anthropic returned no models for this key.',
-                unreadableKey: 'The Claude API key could not be read and counts as missing'
+                unreadableKey: 'Could not read the Claude API key. Enter it again'
             }
         });
         this.claude = claude;

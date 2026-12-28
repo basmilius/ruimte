@@ -269,7 +269,7 @@ struct FilesAndGitSettingsPage: View {
             PageNote(
                 text: String(
                     localized:
-                        "On an iPhone held upright, Split shows as Stacked. Turned sideways and on an iPad it splits."
+                        "On an upright iPhone, Split shows as Stacked."
                 ))
             PageGroup(String(localized: "Diff")) {
                 Toggle(String(localized: "Show whitespace changes"), isOn: $whitespace)

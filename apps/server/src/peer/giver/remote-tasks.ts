@@ -129,7 +129,7 @@ export class RemoteTasks {
                 deps.refresh(machineId);
                 return 'wait';
             }
-            await this.fail(taskId, `The task could not be started on the other machine: ${refused.message}`);
+            await this.fail(taskId, `Could not start the task on the other machine: ${refused.message}`);
         } finally {
             if (entry.payload.source !== undefined) {
                 await bestEffort('bundles.discard', deps.git().bundles.discard(bundleIdFor(taskId)));

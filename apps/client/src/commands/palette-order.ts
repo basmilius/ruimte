@@ -20,6 +20,7 @@ export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
     'chat-new-worktree',
     'chat-send-new',
     'chat-restart',
+    'chat-agent-tree',
     'chat-effort-up',
     'chat-effort-down',
     'chat-message-previous',

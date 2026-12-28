@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { field } from '@adecore/agents/context';
 import type { DatabaseError, RowsResult, SchemaInfo, StatementResult, TableInfo, TableStructure } from '@adecore/database/protocol';
@@ -11,6 +11,8 @@ import { counterpartOf, type WorktreePlace } from '../git/worktree-place.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { DatabaseAccessStore } from './agent-access.ts';
 import type { DatabasePasswords } from './agent-passwords.ts';
+import { connectionTarget } from './connection-target.ts';
+import { agentOwner } from './database-changes.ts';
 import { inOwnedSession, type DatabaseCalls, type SessionCall } from './owned-session.ts';
 
 /* How long one tool may keep its session; past it the call is canceled and its session closed. */
@@ -97,12 +99,6 @@ interface AgentDatabasesOptions {
 
 function refuse(code: string, message: string, lines: string[] = []): never {
     throw new DatabaseAgentError(code, message, lines);
-}
-
-/* What leads a connection somewhere and logs it in, so a password handed over for one never goes to another. */
-export function connectionTarget(config: DatabaseConnection['config']): string {
-    const { password: _password, readOnly: _readOnly, database: _database, create: _create, ...rest } = config;
-    return JSON.stringify(Object.entries(rest).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function describeTarget(config: DatabaseConnection['config']): string {
@@ -550,7 +546,7 @@ export class AgentDatabases {
         return inOwnedSession(
             {
                 service: this.options.service,
-                owner: `agent:${caller}:${randomUUID()}`,
+                owner: agentOwner(caller),
                 connection: config,
                 limitMs: AGENT_DATABASE_LIMIT_MS,
                 fail: (method, error, timedOut) => {

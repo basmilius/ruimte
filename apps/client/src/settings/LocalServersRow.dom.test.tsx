@@ -37,7 +37,7 @@ describe('Settings > Account > this machine > Let your devices open sites here',
         await openRow();
         await until(() => localServersSwitch() !== null);
 
-        expect(document.body.textContent).toContain('Your phone or another computer opens a site that runs on this machine, such as one you are building.');
+        expect(document.body.textContent).toContain('Open a site you are building on this machine from your phone or another computer.');
         expect(localServersSwitch()!.getAttribute('aria-checked')).toBe('true');
 
         await clickOn(localServersSwitch());

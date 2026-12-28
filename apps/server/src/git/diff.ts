@@ -255,9 +255,16 @@ export interface DiffOptions {
     omitNewText?: boolean;
 }
 
-async function isTracked(top: string, path: string): Promise<boolean> {
-    const listed = await git(['ls-files', '-z', '--', `:(literal)${path}`], top);
-    return listed !== null && listed !== '';
+/* How the index has a path: not at all, as one version, or as the sides of a conflict. */
+async function indexed(top: string, path: string): Promise<'absent' | 'tracked' | 'conflicted'> {
+    const listed = (await git(['ls-files', '--stage', '-z', '--', `:(literal)${path}`], top)) ?? '';
+
+    if (listed === '') {
+        return 'absent';
+    }
+
+    // `<mode> <object> <stage>\t<path>`, where only the sides of a conflict have a stage above 0.
+    return /^\d+ \w+ [1-3]\t/.test(listed) ? 'conflicted' : 'tracked';
 }
 
 /*
@@ -283,10 +290,16 @@ export async function stagedRenames(top: string): Promise<Map<string, string>> {
  * consult. `base` diffs the merge base against the working tree, so a file the panel lists shows
  * everything this branch did to it, committed or not.
  */
-async function diffArgs(top: string, path: string, options: DiffOptions, mergeBase: string | null, oldPath: string | null): Promise<string[]> {
+async function diffArgs(
+    top: string,
+    path: string,
+    options: DiffOptions,
+    mergeBase: string | null,
+    oldPath: string | null,
+    untracked: boolean
+): Promise<string[]> {
     const args = [...PATCH_ARGS, ...(options.ignoreWhitespace ? ['--ignore-all-space'] : [])];
-    // Only the working tree can hold a file git has never seen; in history every path is tracked.
-    if (options.scope === 'worktree' && !(await isTracked(top, path))) {
+    if (untracked) {
         return ['diff', ...args, '--no-index', '--', '/dev/null', path];
     }
     // A revision comes from a client, so a name like `--output=<file>` must never parse as an option.
@@ -448,8 +461,16 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
     await assertInsideCheckout(top, path);
+    const state = options.scope === 'worktree' ? await indexed(top, path) : 'tracked';
+
+    if (state === 'conflicted') {
+        // Git answers a conflict with a combined patch, which no client reads; against HEAD it is an ordinary one.
+        return await diffFile(top, path, { ...options, scope: 'base', staged: false }, 'HEAD');
+    }
+
     const oldPath = options.scope === 'worktree' && options.staged ? ((await stagedRenames(top)).get(path) ?? null) : null;
-    const args = await diffArgs(top, path, options, mergeBase, oldPath);
+    // A staged deletion is absent from the index as well, and is read from there all the same.
+    const args = await diffArgs(top, path, options, mergeBase, oldPath, state === 'absent' && !options.staged);
     const result = await cappedPatch(top, path, args);
 
     if (oldPath !== null) {

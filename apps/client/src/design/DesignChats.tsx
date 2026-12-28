@@ -11,6 +11,7 @@ import { isUnseen, useAttention } from '@/state/attention';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDesignChat } from '@/state/design-chat';
 import { useDesignOfChat } from '@/state/design-places';
+import { nodeStop } from '@/state/node-stop';
 import { nodeStatus, type StatusOf } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
 import { StatusDot } from '@/surface/StatusDot';
@@ -31,12 +32,15 @@ function useChatNews(chats: readonly ViewChat[]): ReadonlyMap<string, ChatNews> 
         const node: StatusOf = { id: chat.id, kind: 'chat' };
         const status = nodeStatus(node, {}, activity, endpointId);
         const work = nodeWork(node, {}, activity, endpointId, tasks);
+        const stop = nodeStop(node, activity, endpointId);
 
         if (status === 'needs-you' || status === 'error') {
             news.set(chat.id, status);
+        } else if (stop?.state === 'failed') {
+            news.set(chat.id, 'error');
         } else if (work === 'turn' || work === 'delegating') {
             news.set(chat.id, 'working');
-        } else if (isUnseen(unseen, endpointId, chat.id)) {
+        } else if (stop === null && isUnseen(unseen, endpointId, chat.id)) {
             news.set(chat.id, 'finished');
         }
     }

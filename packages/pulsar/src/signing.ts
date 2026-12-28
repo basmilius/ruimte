@@ -220,6 +220,9 @@ export function pushMessage(push: PushEnvelope): string {
             }
         }
     }
+    if (push.pushType === 'liveactivity' && push.activity.failedCount !== undefined) {
+        body.push('failed', push.activity.failedCount);
+    }
     // An address book from before this field drops it and then refuses the signature, so it never starts an activity for one.
     if (push.pushType === 'liveactivity' && push.updateOnly) {
         body.push('update-only');

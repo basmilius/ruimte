@@ -37,6 +37,7 @@ Development only, drawn in this process without the agent:
   render sheet|<state>                  PNGs of the overlay: every state, or one state
       [--theme light|dark|both] [--scale 1|2|3|all] [--at SECONDS]
       [--direction up|down|left|right] [--reduce-motion] [--out DIR]
+      [--name TEXT] [--color #rrggbb]   with the label of one of several agents
   preview                               a window with every state live, the travel between buttons,
                                         and the menu bar item with its menu
 
@@ -386,6 +387,13 @@ func render(_ arguments: Arguments) {
             options.time = doubleOption(arguments, "at")
             options.scrollDirection = choice(arguments, "direction", ScrollDirection.self) ?? .down
             options.reduceMotion = arguments.flags.contains("reduce-motion")
+            options.name = arguments.options["name"]
+            if let raw = arguments.options["color"] {
+                guard let color = ProjectColor(hex: raw) else {
+                    fail("--color is #rrggbb")
+                }
+                options.color = color
+            }
             let name = "phantom-\(what)"
             let image = if let state {
                 PhantomSnapshot.state(state, options: options)

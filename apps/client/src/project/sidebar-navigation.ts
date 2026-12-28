@@ -7,6 +7,7 @@ import { useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { showRoutineRun } from '@/state/routines-stage';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
@@ -39,6 +40,11 @@ export const openSidebarTarget = sidebarNavigator({
     open: openProject,
     current: currentProject,
     reveal(target) {
+        if (target.run) {
+            showRoutineRun(target.run);
+            return;
+        }
+
         const view = useDocument.getState().views.find((view) => view.id === target.viewId);
         // A later chat of a design is found where its design is.
         const found = view && (!target.nodeId || viewOfNode([view], nodesOfView, target.nodeId) !== null);

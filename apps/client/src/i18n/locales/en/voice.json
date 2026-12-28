@@ -18,7 +18,7 @@
     "empty": {
         "listening": "Listening…",
         "title": "Talk to your workspace",
-        "description": "Ask about what is on screen, focus another view, add a note or open a terminal."
+        "description": "Ask what is on screen, open another view, add a note or start a terminal."
     },
     "actions": {
         "undo": "Undo action",
@@ -46,9 +46,9 @@
     "waveformLines": "Your voice above the line and Voice Control below it",
     "dictation": {
         "title": "Speech to text",
-        "description": "Dictate into any text field. Recognition runs on this computer. Ruimte never uploads or saves audio.",
+        "description": "Dictate into any text field. Your audio stays on this computer.",
         "enable": "Enable Speech to text",
-        "hint": "Uses Apple Speech. macOS downloads a language's model the first time you dictate in it.",
+        "hint": "Uses Apple Speech. macOS downloads a language the first time you use it.",
         "desktopOnly": "Available in the desktop app.",
         "unavailable": "Speech to text works only in the desktop app on macOS.",
         "start": "Start dictation",
@@ -67,8 +67,8 @@
         "noEnter": "Pastes text without pressing Enter.",
         "errors": {
             "noBridge": "Speech to text needs the desktop app.",
-            "overrun": "Speech recognition could not keep up with the microphone. Try again.",
-            "recognition": "Speech recognition stopped with an error. Try again.",
+            "overrun": "Could not keep up with the microphone. Try again.",
+            "recognition": "Speech to text stopped working. Try again.",
             "unknown": "Dictation stopped. Try again.",
             "targetChanged": "The text field changed. Dictate again.",
             "unsupportedLanguage": "Speech to text does not support this language. Choose another in Voice settings."

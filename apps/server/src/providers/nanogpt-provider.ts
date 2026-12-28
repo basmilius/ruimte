@@ -1,7 +1,7 @@
 import { createChatCompletionsBackend, type BackendHost, type BackendLaunch, type ChatBackend } from '@adecore/agents/chat';
 import { createApiChatProvider, type ChatProvider } from '@adecore/agents/providers';
 import { withRuimteMcp } from '../ruimte-mcp.ts';
-import { NANOGPT_URL, nanoHttpError, type NanoGptService } from './nanogpt-service.ts';
+import { NANOGPT_URL, type NanoGptService } from './nanogpt-service.ts';
 import { ruimteApiTools } from './ruimte-api-tools.ts';
 
 /* A chat on NanoGPT's subscription API, its thread kept beside the key as `<session id>.json`, with Ruimte's tools beside the project's. */
@@ -15,7 +15,7 @@ export function nanoGptBackend(service: NanoGptService): (launch: BackendLaunch,
         catalog: service.catalog,
         supportsTools: (model) => service.supportsTools(model),
         toolRounds: () => service.runLimits(),
-        httpError: nanoHttpError,
+        httpError: (status) => service.chatError(status),
         onUsage: (usage) => service.logUsage(usage),
         hostTools: (launch, host) => ruimteApiTools(launch, host),
         words: {

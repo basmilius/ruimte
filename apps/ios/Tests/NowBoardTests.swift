@@ -53,6 +53,67 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    private func board(_ ids: [String], _ attention: NowAttention, snoozes: [String: Date] = [:]) -> NowBoard {
+        NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "App", opened: 1, views: ids.map { view($0, kind: "chat") })],
+                attention: attention, snoozes: snoozes)
+        ])
+    }
+
+    private func ids(_ entries: [ProjectViewEntry]) -> [String] { entries.map(\.target.itemID) }
+
+    func testEveryAgentStandsInTheOneGroupTheDesktopPutsItIn() {
+        let paused = NodeStop.paused(overload: false, resetsAt: nil, resumeAt: 9_000)
+        let board = board(
+            [
+                "asks", "failed", "failed-delegating", "old-error", "seen-error", "silent", "silent-idle", "paused",
+                "paused-delegating", "works", "shell", "done", "rest",
+            ],
+            NowAttention(
+                statuses: [
+                    "asks": .needsYou, "failed": .idle, "failed-delegating": .idle, "old-error": .error,
+                    "seen-error": .error, "silent": .running, "silent-idle": .idle, "paused": .idle,
+                    "paused-delegating": .idle, "works": .running, "shell": .idle, "done": .idle, "rest": .idle,
+                ],
+                unseen: ["failed", "old-error", "paused", "done", "shell"],
+                delegating: ["failed-delegating", "paused-delegating"],
+                activity: ["shell": ChatActivity(background: [.init(description: "bun dev", startedAt: 1)])],
+                finishedAt: ["failed": 5_000, "done": 6_000, "rest": 4_000, "paused": 3_000, "seen-error": 2_000],
+                stops: [
+                    "asks": .failed(at: 1), "failed": .failed(at: 5_000), "failed-delegating": .failed(at: 1),
+                    "paused": paused, "paused-delegating": paused,
+                ],
+                silentSince: ["silent": 7_000, "silent-idle": 7_000]))
+        XCTAssertEqual(ids(board.needsYou), ["asks"])
+        XCTAssertEqual(ids(board.failed), ["failed", "failed-delegating", "old-error"])
+        XCTAssertEqual(ids(board.silent), ["silent"])
+        XCTAssertEqual(ids(board.paused), ["paused", "paused-delegating"])
+        XCTAssertEqual(ids(board.working), ["works", "shell"])
+        XCTAssertEqual(ids(board.finished), ["done"])
+        // What failed or stands still is no finished turn, so it leaves the list of those.
+        XCTAssertEqual(ids(board.recentlyFinished), ["done", "rest", "seen-error"])
+    }
+
+    func testARowSaysSinceWhenItFailedOrWentSilentAndAPausedOneNothing() {
+        let board = board(
+            ["failed", "silent", "paused"],
+            NowAttention(
+                statuses: ["failed": .idle, "silent": .running, "paused": .idle], finishedAt: ["paused": 60_000],
+                stops: [
+                    "failed": .failed(at: 120_000), "paused": .paused(overload: true, resetsAt: nil, resumeAt: 1),
+                ], silentSince: ["silent": 180_000]))
+        XCTAssertEqual(ProjectOverview.tone(board.failed[0]), .failed)
+        XCTAssertEqual(ProjectOverview.moment(board.failed[0]), Date(timeIntervalSince1970: 120))
+        XCTAssertEqual(ProjectOverview.tone(board.silent[0]), .silent)
+        XCTAssertEqual(ProjectOverview.moment(board.silent[0]), Date(timeIntervalSince1970: 180))
+        XCTAssertEqual(ProjectOverview.tone(board.paused[0]), .paused)
+        XCTAssertNil(ProjectOverview.moment(board.paused[0]))
+        let project = UnifiedProjectRow.ID(machineID: "mac", projectID: "app")
+        XCTAssertEqual(ids(ProjectOverview.moving(project, board: board)), ["silent", "failed", "paused"])
+    }
+
     func testTheBadgeLeavesOutAFinishedAgentNoProjectLists() throws {
         let machine = NowMachineInput(
             machineID: "mac", machineName: "MacBook Pro",

@@ -134,6 +134,8 @@ export interface SessionManagerOptions {
     computerUse?: () => boolean;
     /* Whether agents may reach the machine's other open projects, read when a terminal agent starts. */
     reachOpenProjects?: () => boolean;
+    /* The folder a Claude terminal keeps its memory in; undefined leaves it to the CLI. Read when it starts. */
+    memoryFolder?: (sessionId: string) => string | undefined;
     // Lets a test move the clock the resume guard reads.
     now?: () => number;
     // Where Claude Code's own name for a session is read from the transcript its hooks point at.
@@ -219,6 +221,7 @@ export class SessionManager {
     private readonly standalone: (sessionId: string) => boolean;
     private readonly computerUse: () => boolean;
     private readonly reachOpenProjects: () => boolean;
+    private readonly memoryFolder: (sessionId: string) => string | undefined;
     private readonly commands: CommandGate;
     private readonly modeCeiling: (sessionId: string) => RuntimeMode | null;
     private readonly personMode: (sessionId: string) => RuntimeMode | null;
@@ -251,6 +254,7 @@ export class SessionManager {
         this.standalone = options.standalone ?? (() => false);
         this.computerUse = options.computerUse ?? (() => false);
         this.reachOpenProjects = options.reachOpenProjects ?? (() => false);
+        this.memoryFolder = options.memoryFolder ?? (() => undefined);
         this.now = options.now ?? Date.now;
         this.claudeTitles = options.claudeTitles ?? null;
         this.codexTitles = options.codexTitles ?? null;
@@ -852,12 +856,13 @@ export class SessionManager {
         await this.providers.get(launch.kind).terminal?.prepare?.();
         const note = this.noteFor(sessionId);
         const mcp = this.mcpEndpoint();
+        const memoryFolder = this.memoryFolder(sessionId);
         if (launch.resume) {
-            return resumeOrFreshCommand(this.providers, launch, launch.resume, note, mcp);
+            return resumeOrFreshCommand(this.providers, launch, launch.resume, note, mcp, memoryFolder);
         }
         // Taken only here: a prompt that is not put on a line is a prompt nobody would ever see.
         const prompt = (await this.firstPrompt(sessionId)) ?? undefined;
-        const line = terminalCommand(this.providers, launch, prompt, note, mcp);
+        const line = terminalCommand(this.providers, launch, prompt, note, mcp, memoryFolder);
 
         return this.platform === 'win32' && prompt?.startsWith('/') ? `${keepingFromPathConversion(prompt)} ${line}` : line;
     }
@@ -871,13 +876,14 @@ export class SessionManager {
         const launch: AgentLaunch = session.launch?.kind === agent.kind ? session.launch : { kind: agent.kind };
         const note = this.noteFor(session.id);
         const mcp = this.mcpEndpoint();
+        const memoryFolder = this.memoryFolder(session.id);
         if (agent.transcriptPath === null) {
-            return resumeOrFreshCommand(this.providers, launch, agent.agentSessionId, note, mcp);
+            return resumeOrFreshCommand(this.providers, launch, agent.agentSessionId, note, mcp, memoryFolder);
         }
         if (existsSync(agent.transcriptPath)) {
-            return resumeCommand(this.providers, launch, agent.agentSessionId, mcp);
+            return resumeCommand(this.providers, launch, agent.agentSessionId, mcp, memoryFolder);
         }
-        return freshCommand(this.providers, launch, note, mcp);
+        return freshCommand(this.providers, launch, note, mcp, memoryFolder);
     }
 
     /* Ruimte's MCP server for an agent this manager launches, which needs the hook token the session carries as its bearer. */

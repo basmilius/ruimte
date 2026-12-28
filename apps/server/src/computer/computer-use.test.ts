@@ -6,8 +6,9 @@ import { codeOf } from '../fs/test-boundary.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { APPROVAL_WAIT_MS, CARD_MS } from './approvals.ts';
-import { chatInfo, computerSetup, SHELL_APP, terminalStatus, TEXT_EDIT, until, type ComputerSetup } from './computer-test-helpers.ts';
+import { chatInfo, computerSetup, FakeHelper, SHELL_APP, terminalStatus, TEXT_EDIT, until, type ComputerSetup } from './computer-test-helpers.ts';
 import { agentWords, findInstalledApp, resolveApp, SESSION_POLL_MS } from './computer-use.ts';
+import { APP_IDLE_MS } from './lanes.ts';
 import { ComputerUseStore } from './store.ts';
 
 const appsFolder = tempHomes('ruimte-apps-');
@@ -541,7 +542,7 @@ describe('the presence at the cursor', () => {
         expect(helper.presences).toEqual(['permission: Waiting for permission for TextEdit', 'think', 'waiting', 'think', 'done']);
     });
 
-    test('ends the session when a chat is interrupted or a terminal goes, and ignores whoever does not hold it', async () => {
+    test('ends the session when a chat is interrupted or a terminal goes, and ignores an agent that operated nothing', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
         await letIn(setup);
@@ -588,14 +589,14 @@ describe('the presence at the cursor', () => {
             await new Promise<void>((resolve) => setImmediate(resolve));
         }
         expect(helper.presences).toEqual([]);
-        expect(computer.holder).toBe('chat-1');
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('chat-1');
         release();
 
         expect(await codeOf(call)).toBe('not-in-session');
 
         await until(() => helper.presences.length === 1);
         expect(helper.presences).toEqual(['end']);
-        expect(computer.holder).toBeNull();
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBeNull();
     });
 
     test('ends a session the person paused as well, once the turn is interrupted', async () => {
@@ -772,106 +773,157 @@ function refusalOf(work: Promise<unknown>): Promise<{ code: string; message: str
     );
 }
 
-/* Lets the call run until it stands in line for the Mac. */
+/* Has the agent act in TextEdit, which is its app from then on. */
+async function takeTextEdit(setup: ComputerSetup, nodeId = 'chat-1'): Promise<void> {
+    await letIn(setup);
+    await setup.computer.operate(nodeId, 'click', 'TextEdit', { element: 1 });
+    setup.helper.requests.length = 0;
+}
+
+/* Lets the call run until it stands in line for an app. */
 async function inLine(setup: ComputerSetup, count: number): Promise<void> {
     await until(() => (setup.status().waiting ?? []).length === count);
 }
 
-describe('one agent at a time', () => {
-    test('refuses another agent busy at once, naming the node that holds the Mac', async () => {
+describe('one agent at a time in an app', () => {
+    test('refuses another agent busy at once, naming the app and the node that acts there', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
-        await letIn(setup);
+        await takeTextEdit(setup);
         const refusal = await refusalOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }));
         expect(refusal?.code).toBe('busy');
-        expect(refusal?.message).toContain('Node chat-1');
+        expect(refusal?.message).toContain('acts in TextEdit now, from "Node chat-1"');
         expect(refusal?.message).toContain('wait 40');
         expect(helper.acted).toEqual([]);
         await computer.operate('chat-1', 'click', 'TextEdit', { element: 1 });
         expect(helper.acted.map((request) => request.command)).toEqual(['click']);
     });
 
-    test("holds a call with wait until the holder's turn ends, and refuses busy once the wait is spent", async () => {
+    test('lets agents work in different apps side by side, each in a session of its own', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        await takeTextEdit(setup);
+        helper.apps = [...helper.apps, NOTES];
+        const call = computer.operate('term-1', 'click', 'Notes', { element: 1 });
+        await until(() => computer.pendingApprovals().length === 1);
+        await computer.answer(computer.pendingApprovals()[0]!.requestId, 'always');
+        await call;
+        await computer.operate('chat-1', 'click', 'TextEdit', { element: 1 });
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('chat-1');
+        expect(computer.holder(NOTES.bundleId)).toBe('term-1');
+        expect(helper.acted.map(({ agent, name, color, app }) => ({ agent, name, color, app }))).toEqual([
+            { agent: 'term-1', name: 'Node term-1', color: '#155dfc', app: '502' },
+            { agent: 'chat-1', name: 'Node chat-1', color: '#155dfc', app: '501' }
+        ]);
+        expect(setup.status()).toMatchObject({
+            session: { mode: 'running', nodeId: 'chat-1' },
+            sessions: [
+                { nodeId: 'chat-1', mode: 'running', app: { name: 'TextEdit' } },
+                { nodeId: 'term-1', mode: 'running', app: { name: 'Notes' } }
+            ]
+        });
+    });
+
+    test('lets an agent read an app another acts in, and has it read again before it acts there itself', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        await letIn(setup);
+        await computer.operate('term-1', 'state', 'TextEdit', {});
+        await computer.operate('chat-1', 'click', 'TextEdit', { element: 1 });
+        await computer.operate('term-1', 'read', 'TextEdit', { element: 1 });
+        computer.turnEnded('chat-1', 'done');
+        expect(await codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }))).toBe('stale-state');
+        await computer.operate('term-1', 'state', 'TextEdit', {});
+        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
+        expect(helper.acted.map((request) => request.command)).toEqual(['state', 'click', 'read', 'state', 'click']);
+    });
+
+    test("holds a call with wait until the other agent's turn ends, and refuses busy once the wait is spent", async () => {
         const setup = await computerSetup();
         const { computer, helper, timers } = setup;
-        await letIn(setup);
-        const spent = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 10_000));
+        await takeTextEdit(setup);
+        const spent = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 5_000));
         await inLine(setup, 1);
-        timers.advance(10_000);
+        timers.advance(5_000);
         expect(await spent).toBe('busy');
         expect(setup.status().waiting).toBeUndefined();
 
         const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
         await inLine(setup, 1);
         expect(setup.status().waiting).toEqual(['term-1']);
-        timers.advance(30_000);
+        expect(setup.status().waitingFor).toMatchObject([{ nodeId: 'term-1', bundleId: TEXT_EDIT.bundleId, holder: { nodeId: 'chat-1' } }]);
         expect(helper.acted).toEqual([]);
         computer.turnEnded('chat-1', 'done');
         await call;
         expect(helper.acted.map((request) => request.command)).toEqual(['click']);
-        expect(computer.holder).toBe('term-1');
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
         expect(setup.status().waiting).toBeUndefined();
     });
 
-    test('shows the card of an agent in line, whose answer does not hand it the Mac', async () => {
+    test('hands an app to an agent in line once the other does nothing there', async () => {
+        const setup = await computerSetup();
+        const { computer, timers } = setup;
+        await takeTextEdit(setup);
+        const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
+        await inLine(setup, 1);
+        timers.advance(APP_IDLE_MS);
+        await call;
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
+        expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 1 }))).toBe('busy');
+    });
+
+    test('shows the card of an agent in line, whose answer does not hand it the app', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
-        await letIn(setup);
-        helper.apps = [...helper.apps, NOTES];
-        const call = computer.operate('term-1', 'state', 'Notes', {}, 60_000);
+        await allowOnce(computer, 'chat-1');
+        await computer.operate('chat-1', 'click', 'TextEdit', { element: 1 });
+        const before = helper.acted.length;
+        const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
         await inLine(setup, 1);
         await until(() => computer.pendingApprovals().length === 1);
-        expect(computer.pendingApprovals()[0]).toMatchObject({ nodeId: 'term-1', app: { name: 'Notes' } });
+        expect(computer.pendingApprovals()[0]).toMatchObject({ nodeId: 'term-1', app: { name: 'TextEdit' } });
         await computer.answer(computer.pendingApprovals()[0]!.requestId, 'once');
         await new Promise<void>((resolve) => setImmediate(resolve));
-        expect(computer.holder).toBe('chat-1');
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('chat-1');
         expect(setup.status().waiting).toEqual(['term-1']);
-        // The cursor still speaks for the holder: no permission for the agent in line.
-        expect(helper.presences).toEqual([]);
-        expect(helper.acted).toEqual([]);
+        // An agent in line has no cursor of its own yet.
+        expect(helper.requests.some((request) => request.command === 'presence' && request.agent === 'term-1')).toBe(false);
+        expect(helper.acted).toHaveLength(before);
         computer.turnEnded('chat-1', 'done');
         await call;
-        expect(helper.acted.at(-1)).toMatchObject({ command: 'state', app: '502' });
+        expect(helper.acted.at(-1)).toMatchObject({ command: 'click', agent: 'term-1' });
         expect(computer.pendingApprovals()).toEqual([]);
     });
 
-    test('keeps apps open to every agent', async () => {
-        const setup = await computerSetup();
-        const { computer } = setup;
-        await letIn(setup);
-        expect((await computer.apps('term-1')).apps.map(({ access }) => access)).toEqual(['always', 'terminal']);
-        expect(computer.holder).toBe('chat-1');
-    });
-
-    test("is let go when the holder's node closes, and a node in line that closes leaves it", async () => {
+    test("is let go when the agent's node closes, and a node in line that closes leaves it", async () => {
         const setup = await computerSetup();
         const { computer, runs } = setup;
         runs.set('chat-2', 'chat:c');
-        await letIn(setup);
+        await takeTextEdit(setup);
         const call = computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000);
         await inLine(setup, 1);
         computer.nodeClosed('chat-1');
         await call;
-        expect(computer.holder).toBe('term-1');
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
         const waiter = codeOf(computer.operate('chat-2', 'click', 'TextEdit', { element: 1 }, 60_000));
         await inLine(setup, 1);
         computer.nodeClosed('chat-2');
         expect(await waiter).toBe('not-in-session');
-        expect(computer.holder).toBe('term-1');
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
     });
 
     test('is let go when computer use is turned off, and a call in line hears so', async () => {
         const setup = await computerSetup();
         const { computer } = setup;
-        await letIn(setup);
+        await takeTextEdit(setup);
         const waiter = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000));
         await inLine(setup, 1);
         await computer.setEnabled(false, undefined);
         expect(await waiter).toBe('computer-use-off');
-        expect(computer.holder).toBeNull();
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBeNull();
     });
 
-    test('never lets a call reach the helper once its turn ended while it waited and another took the Mac', async () => {
+    test('never lets a call reach the helper once its turn ended while it waited', async () => {
         const setup = await computerSetup();
         const { computer, helper } = setup;
         await letIn(setup);
@@ -879,46 +931,114 @@ describe('one agent at a time', () => {
         const call = codeOf(computer.operate('chat-1', 'state', 'Notes', {}, 60_000));
         await until(() => computer.pendingApprovals().length === 1);
         computer.turnEnded('chat-1', 'aborted');
-        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
         await computer.answer(computer.pendingApprovals()[0]!.requestId, 'once');
-        expect(await call).toBe('busy');
-        expect(helper.acted.map((request) => request.command)).toEqual(['click']);
+        expect(await call).toBe('not-in-session');
+        expect(helper.acted).toEqual([]);
     });
 });
 
-describe('a stop by the person, for every agent', () => {
-    test('reaches every agent that called since computer use was turned on, once each, and bans none', async () => {
+describe('a stop by the person, with several agents at work', () => {
+    test('of all reaches every agent that called since computer use was turned on, once each, and bans none', async () => {
         const setup = await computerSetup();
         const { computer, runs } = setup;
         runs.set('chat-2', 'chat:c');
-        await letIn(setup);
+        await takeTextEdit(setup);
         expect(await codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }))).toBe('busy');
         await computer.apps('chat-2');
         await computer.control('stop');
         for (const nodeId of ['chat-1', 'term-1', 'chat-2']) {
             expect(await codeOf(computer.apps(nodeId))).toBe('stopped');
         }
-        // A stop is no ban: the first to take the Mac again holds it.
+        // A stop is no ban: the first to act there again has the app.
         expect((await computer.apps('term-1')).apps).toHaveLength(2);
-        await computer.operate('term-1', 'state', 'TextEdit', {});
-        expect(computer.holder).toBe('term-1');
-        expect(await codeOf(computer.operate('chat-1', 'state', 'TextEdit', {}))).toBe('busy');
+        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
         // An agent that never called before the stop hears nothing of it.
         runs.set('chat-3', 'chat:d');
         expect((await computer.apps('chat-3')).apps).toHaveLength(2);
     });
 
+    test('of all by the key is told once to an agent whose call it cut off', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        await takeTextEdit(setup);
+        await computer.operate('term-1', 'state', 'TextEdit', {});
+        helper.onAct = () => {
+            helper.onAct = null;
+            helper.stopAll();
+        };
+        expect(await codeOf(computer.operate('chat-1', 'click', 'TextEdit', { element: 1 }))).toBe('stopped');
+        await until(() => setup.status().sessions?.length === 0);
+        expect((await computer.apps('chat-1')).apps).toHaveLength(2);
+        expect(await codeOf(computer.apps('term-1'))).toBe('stopped');
+    });
+
+    test('of one leaves the others at work with what they were allowed this time', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        await allowOnce(computer, 'chat-1');
+        await allowOnce(computer, 'term-1');
+        const status = await computer.control('stop', 'chat-1');
+        expect(status.sessions).toEqual([{ nodeId: 'term-1', mode: 'running', app: { name: 'TextEdit', bundleId: TEXT_EDIT.bundleId } }]);
+        expect(helper.requests.findLast((request) => request.command === 'stop')).toMatchObject({ agent: 'chat-1' });
+        expect(computer.grants().thisTime.map(({ nodeId }) => nodeId)).toEqual(['term-1']);
+        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
+        expect(await codeOf(computer.apps('chat-1'))).toBe('stopped');
+    });
+
     test('refuses a call in line at once', async () => {
         const setup = await computerSetup();
         const { computer } = setup;
-        await letIn(setup);
+        await takeTextEdit(setup);
         const waiter = codeOf(computer.operate('term-1', 'click', 'TextEdit', { element: 1 }, 60_000));
         await inLine(setup, 1);
         await computer.control('stop');
         expect(await waiter).toBe('stopped');
         expect(setup.status().waiting).toBeUndefined();
+        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
+        expect(computer.holder(TEXT_EDIT.bundleId)).toBe('term-1');
+    });
+});
+
+describe('holding one of several agents', () => {
+    test('leaves the others at work', async () => {
+        const setup = await computerSetup();
+        const { computer, helper, timers } = setup;
+        await letIn(setup);
         await computer.operate('term-1', 'state', 'TextEdit', {});
-        expect(computer.holder).toBe('term-1');
+        await computer.control('pause', 'chat-1');
+        expect(setup.status().sessions?.map(({ nodeId, mode }) => `${nodeId} ${mode}`)).toEqual(['chat-1 paused', 'term-1 running']);
+        await computer.operate('term-1', 'click', 'TextEdit', { element: 1 });
+        const held = codeOf(computer.operate('chat-1', 'state', 'TextEdit', {}));
+        for (let waited = 0; waited < APPROVAL_WAIT_MS; waited += HOLD_MS) {
+            await until(() => timers.waitingFor(HOLD_MS) > 0);
+            timers.advance(HOLD_MS);
+        }
+        expect(await held).toBe('paused');
+        await computer.control('pause');
+        expect(helper.sessionOf('term-1').mode).toBe('paused');
+        await computer.control('resume');
+        expect(setup.status().sessions?.every(({ mode }) => mode === 'running')).toBe(true);
+    });
+
+    test('does nothing for a node whose agent operates no app', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        await letIn(setup);
+        const asked = helper.requests.length;
+        await computer.control('stop', 'chat-9');
+        expect(helper.requests).toHaveLength(asked);
+    });
+});
+
+describe('a helper from before an update', () => {
+    test('makes way for the one that is installed, since it knows one session for the whole Mac', async () => {
+        const helper = new FakeHelper();
+        helper.outdated = true;
+        const { launches, status } = await computerSetup({ helper });
+        expect(helper.requests.map((request) => request.command)).toContain('quit');
+        expect(launches).toHaveLength(1);
+        expect(status()).toMatchObject({ running: true, sessions: [] });
     });
 });
 
@@ -956,7 +1076,7 @@ describe('watching a session that runs', () => {
         timers.advance(SESSION_POLL_MS);
         await until(() => setup.status().session?.mode === 'running');
         // The helper's own end after two quiet minutes.
-        helper.session = { active: false, mode: 'running', stopped: false };
+        helper.sessions.clear();
         timers.advance(SESSION_POLL_MS);
         await until(() => setup.status().session === null);
         expect(timers.waitingFor(SESSION_POLL_MS)).toBe(0);
@@ -1034,6 +1154,7 @@ describe("the person's buttons in Ruimte", () => {
         // A second pause is no resume.
         expect((await computer.control('pause')).session).toEqual({ mode: 'paused', nodeId: 'chat-1' });
         expect((await computer.control('resume')).session).toEqual({ mode: 'running', nodeId: 'chat-1' });
+        expect((await computer.control('takeOver', 'chat-1')).session).toEqual({ mode: 'takenOver', nodeId: 'chat-1' });
     });
 
     test('start no helper and change nothing when none runs', async () => {
@@ -1042,5 +1163,120 @@ describe("the person's buttons in Ruimte", () => {
         const before = launches.length;
         expect((await computer.control('stop')).session).toBeNull();
         expect(launches.length).toBe(before);
+    });
+});
+
+describe('the picture of the window an agent works in', () => {
+    const LIVE = { state: 'live' as const, stamp: 'a1', width: 1020, height: 640, scale: 1, still: false };
+    const views = (helper: FakeHelper) => helper.requests.filter((request) => request.command === 'view');
+
+    test('goes to whoever asks while the agent is at work, and says when nothing changed', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        expect(await computer.frame({ nodeId: 'chat-1', width: 1020 })).toEqual({ locked: false, picture: null });
+        await letIn(setup);
+        helper.view = { ...LIVE, image: 'anBlZw==', title: 'Untitled', cursor: { x: 0.5, y: 0.25, state: 'click' } };
+        expect(await computer.frame({ nodeId: 'chat-1', width: 1020 })).toEqual({
+            locked: false,
+            picture: {
+                stamp: 'a1',
+                width: 1020,
+                height: 640,
+                scale: 1,
+                still: false,
+                image: 'anBlZw==',
+                title: 'Untitled',
+                cursor: { x: 0.5, y: 0.25, state: 'click' }
+            }
+        });
+        helper.view = LIVE;
+        expect((await computer.frame({ nodeId: 'chat-1', width: 1020, since: 'a1' })).picture).toMatchObject({ image: null, cursor: null });
+        expect(views(helper).map(({ agent, width, since }) => ({ agent, width, since }))).toEqual([
+            { agent: 'chat-1', width: 1020, since: undefined },
+            { agent: 'chat-1', width: 1020, since: 'a1' }
+        ]);
+    });
+
+    test('is taken once for two windows that ask at the same moment', async () => {
+        const setup = await computerSetup();
+        await letIn(setup);
+        setup.helper.view = { ...LIVE, image: 'anBlZw==' };
+        const ask = { nodeId: 'chat-1', width: 1020 };
+        const [first, second] = await Promise.all([setup.computer.frame(ask), setup.computer.frame(ask)]);
+        expect(second).toEqual(first);
+        expect(views(setup.helper)).toHaveLength(1);
+    });
+
+    test('says the Mac is locked, after the lock ended the session', async () => {
+        const setup = await computerSetup();
+        await letIn(setup);
+        const { computer, helper } = setup;
+        helper.desktop = { token: 'locked', unavailable: true };
+        helper.sessions.clear();
+        helper.view = { state: 'locked' };
+        await computer.refreshStatus();
+        expect(await computer.frame({ nodeId: 'chat-1', width: 1020 })).toEqual({ locked: true, picture: null });
+    });
+
+    test('captures nothing once computer use is off', async () => {
+        const setup = await computerSetup();
+        await letIn(setup);
+        await setup.computer.setEnabled(false, undefined);
+        expect(await setup.computer.frame({ nodeId: 'chat-1', width: 1020 })).toEqual({ locked: false, picture: null });
+        expect(await setup.computer.icon('com.example.textedit')).toBeNull();
+        expect(views(setup.helper)).toEqual([]);
+    });
+});
+
+describe('the screen for agents', () => {
+    const sent = (helper: FakeHelper, command: string) => helper.requests.filter((request) => request.command === command);
+
+    test('takes the apps an agent opens only once a person turned it on, and gives their windows back when it goes off', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        helper.agentScreen = { available: true };
+        expect((await computer.refreshStatus()).agentScreen).toEqual({ enabled: false, problem: null });
+        await letIn(setup);
+        await computer.operate('chat-1', 'open', 'TextEdit', {});
+        expect(helper.acted.at(-1)?.agentScreen).toBeUndefined();
+
+        expect((await computer.setAgentScreen(true)).agentScreen).toEqual({ enabled: true, problem: null });
+        await computer.operate('chat-1', 'open', 'TextEdit', {});
+        expect(helper.acted.at(-1)).toMatchObject({ command: 'open', agentScreen: true });
+        expect(sent(helper, 'close-agent-screen')).toEqual([]);
+
+        expect((await computer.setAgentScreen(false)).agentScreen?.enabled).toBe(false);
+        expect(sent(helper, 'close-agent-screen')).toHaveLength(1);
+    });
+
+    test('takes the window of one agent, and none while it is off', async () => {
+        const setup = await computerSetup();
+        const { computer, helper } = setup;
+        helper.agentScreen = { available: true };
+        await letIn(setup);
+        await computer.control('toAgentScreen', 'chat-1');
+        expect(sent(helper, 'to-agent-screen')).toEqual([]);
+
+        await computer.setAgentScreen(true);
+        await computer.control('toAgentScreen');
+        expect(sent(helper, 'to-agent-screen')).toEqual([]);
+        await computer.control('toAgentScreen', 'chat-1');
+        expect(sent(helper, 'to-agent-screen').map(({ agent }) => agent)).toEqual(['chat-1']);
+    });
+
+    test('stays on when computer use goes off and on, and says why a Mac has none', async () => {
+        const { computer, helper } = await computerSetup();
+        helper.agentScreen = { available: false, problem: 'shared-spaces' };
+        await computer.setAgentScreen(true);
+        await computer.setEnabled(false, undefined);
+        helper.running = true;
+        expect((await computer.setEnabled(true, undefined)).agentScreen).toEqual({ enabled: true, problem: 'shared-spaces' });
+    });
+
+    test('is no part of the status of a helper from before it, which is asked nothing about it', async () => {
+        const { computer, helper } = await computerSetup();
+        await computer.setAgentScreen(true);
+        expect((await computer.setAgentScreen(false)).agentScreen).toBeUndefined();
+        expect(sent(helper, 'close-agent-screen')).toEqual([]);
     });
 });

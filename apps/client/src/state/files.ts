@@ -3,6 +3,7 @@ import { isPathBelow, type FileLocation, type GitCompareMode, type GitDiffScope,
 import { create } from 'zustand';
 import { canDropAsTab, canSplit, cellAt, cellViewIds, locateView, viewIdsIn, type CellAt, type SplitZone } from '@/layout/split';
 import { useDocument } from '@/state/document';
+import { provideHeldInCell } from '@/state/document-model';
 import { textDrafts } from '@/state/text-drafts';
 import { useUi } from '@/state/ui';
 import { closeAfterSaving } from '@/state/unsaved-close';
@@ -391,7 +392,9 @@ interface FilesStore extends TabPool {
     /* Forgets the resolved commits, so the next reading resolves the refs again. */
     refreshComparison(key: string): void;
     setScope(key: string, scope: GitDiffScope): void;
-    setStaged(key: string, staged: boolean): void;
+    /* The diffs of files that moved in or out of the index go to that side of it, since nothing of the move is left on the
+       other. A file has one diff tab, whichever side it shows. */
+    setStaged(paths: readonly string[], staged: boolean): void;
     setConsole(key: string, binding: ConsoleBinding | null): void;
     setTableKind(key: string, tableKind: TableKind): void;
     revealInFiles(path: string): void;
@@ -438,12 +441,6 @@ export const useFiles = create<FilesStore>((set, get) => {
         for (const closing of tabsOverLimit(hostTabs(key), limit, key, get().keepsOpen)) {
             closeNow(closing);
         }
-    };
-    /* A view an open may not take the place of: a pinned tab, or one whose edits would go with it. */
-    const keeps = (viewId: string): boolean => {
-        const tab = get().tabs.find((entry) => entry.key === viewId);
-
-        return get().unsubmitted[viewId] === true || (tab !== undefined && (tab.pinned || get().keepsOpen(tab)));
     };
     const focusRequestAfter = (key: string, options: OpenOptions | undefined): FocusRequest | null =>
         options?.focus === false ? get().focusRequest : { key, nonce: (get().focusRequest?.nonce ?? 0) + 1 };
@@ -509,14 +506,14 @@ export const useFiles = create<FilesStore>((set, get) => {
             const opened = openTab(get(), path, view);
             const key = opened.active!;
             take(opened, line, options);
-            useDocument.getState().showLoose(key, { keeps });
+            useDocument.getState().showLoose(key);
             makeRoom(key, limit);
         },
         show(next, limit, options) {
             const key = next.active;
             set({ tabs: next.tabs, focusRequest: key === null ? get().focusRequest : focusRequestAfter(key, options) });
             if (key !== null) {
-                useDocument.getState().showLoose(key, { keeps });
+                useDocument.getState().showLoose(key);
                 makeRoom(key, limit);
             }
         },
@@ -639,9 +636,13 @@ export const useFiles = create<FilesStore>((set, get) => {
         setScope(key, scope) {
             patchFileView(key, { scope });
         },
-        /* Staging a file from its own diff moves the tab to the side of the index it now sits on. */
-        setStaged(key, staged) {
-            patchFileView(key, { staged });
+        setStaged(paths, staged) {
+            const moved = new Set(paths);
+            for (const tab of get().tabs) {
+                if (isFileTab(tab) && tab.view?.scope === 'worktree' && moved.has(tab.path)) {
+                    patchFileView(tab.key, { staged });
+                }
+            }
         },
         setConsole(key, binding) {
             set(bindConsole(get(), key, binding));
@@ -692,6 +693,12 @@ function pruneLoose(): void {
     });
     gone.forEach((tab) => settle(tab.key, true));
 }
+
+provideHeldInCell((viewId) => {
+    const { tabs, unsubmitted, keepsOpen } = useFiles.getState();
+    const tab = tabs.find((entry) => entry.key === viewId);
+    return unsubmitted[viewId] === true || (tab !== undefined && (tab.pinned || keepsOpen(tab)));
+});
 
 // A project that loads is no close: its pool comes with it (`load`), which drops the stale one.
 useDocument.subscribe((state, previous) => {

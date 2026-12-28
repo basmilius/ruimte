@@ -10,6 +10,7 @@ import {
     FolderInput,
     FolderPlus,
     GitFork,
+    ListTree,
     MessageSquarePlus,
     MessageSquareText,
     RotateCw,
@@ -37,6 +38,7 @@ export const CHAT_COMMANDS = {
         menu: { menu: 'kind', group: 'chat', order: 10 }
     },
     'chat-restart': { key: 'restartAgentSession', icon: RotateCw, palette: true, menu: { menu: 'kind', group: 'chat', order: 20 } },
+    'chat-agent-tree': { key: 'agentTree', icon: ListTree, palette: true, menu: { menu: 'kind', group: 'chat', order: 25 } },
     'chat-effort-up': {
         key: 'raiseEffort',
         icon: ChevronsUp,

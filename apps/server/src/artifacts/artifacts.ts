@@ -575,7 +575,7 @@ export class Artifacts {
         const head = new Uint8Array(await Bun.file(real).slice(0, SNIFF_HEAD_BYTES).arrayBuffer());
         const mime = sniffMime(head, info.size);
         if (mime === null || !mime.startsWith('image/')) {
-            throw new ArtifactError('not-an-image', 'That file is no image by its bytes');
+            throw new ArtifactError('not-an-image', 'That file is not an image');
         }
         return real;
     }

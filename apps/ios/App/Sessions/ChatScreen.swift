@@ -142,6 +142,7 @@ struct ChatScreen: View {
                 .accessibilityIdentifier("chat.menu")
             }
         }
+        .modifier(ChatStateToolbar(model: model, alerts: machineSession?.alerts))
         // Kept off the toolbar item: presentations inside it went with the item's host whenever the menu opened.
         .popover(isPresented: $showingIndex, attachmentAnchor: .point(.topTrailing), arrowEdge: .top) {
             ChatMessageIndex(
@@ -325,7 +326,7 @@ struct ChatScreen: View {
                 }
             }
         } message: {
-            Text("This removes the conversation history and stops any active turn on every device.")
+            Text("Deletes the conversation on every device and stops the current turn.")
         }
         .onAppear { AppUsage.screen(.screenChat) }
     }
@@ -369,18 +370,25 @@ struct ChatScreen: View {
             chat?.providers.first { $0.kind == provider }?.models ?? []
         }
         model.presentation.agentSources?.workspace = workspace
+        model.presentation.computer = machineSession?.computer
         model.presentation.chatModels = { [weak chat] in chat?.models ?? [] }
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
         if let workspace {
             let chatID = model.chatID
             let session = machineSession
+            let output =
+                model.presentation.projectOutput ?? ProjectOutput(client: model.client, projectID: workspace.projectID)
+            model.presentation.projectOutput = output
+            output.start(gated: true)
             model.referenceSource = ChatReferenceSource(
-                items: { [weak workspace, weak chat] in
+                items: { [weak workspace, weak chat, weak session, weak output] in
                     guard let workspace else { return [] }
                     return ChatReferables.withReached(
                         ChatReferables.project(
-                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place),
+                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place)
+                            + (session?.icons.outputReferences == true
+                                ? ChatReferables.output(output?.items ?? []) : []),
                         ownID: workspace.projectID, ownName: workspace.summary?.name ?? "",
                         reached: chat?.reachedProjects ?? [])
                 },
@@ -834,6 +842,45 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
             // The composer's own morph runs this long, so the width settles with the height.
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { stopShown = next }
         }
+    }
+}
+
+/// Puts the mark in the bar, before the chat's menu.
+private struct ChatStateToolbar: ViewModifier {
+    let model: ChatModel
+    let alerts: ProcessAlertStore?
+
+    func body(content: Content) -> some View {
+        let mark = model.info.flatMap { ChatStateMark($0, silent: alerts?.silentSince[model.chatID] != nil) }
+        content.toolbar {
+            if let mark {
+                ToolbarItem(id: "chat.state", placement: .topBarTrailing) { mark }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
+    }
+}
+
+/// How the chat stands, with the mark its rows wear in the lists.
+struct ChatStateMark: View {
+    let tone: MobileTone
+    let stop: NodeStop?
+
+    /// Nil for a chat at rest, which wears no mark.
+    init?(_ info: ChatInfo, silent: Bool) {
+        stop = NodeStop(info)
+        switch AgentStatus(rawValue: info.status) {
+        case .needsYou: tone = .waiting
+        case .running: tone = silent ? .silent : .working
+        case .error where stop == nil: tone = .failed
+        default:
+            guard let stop else { return nil }
+            tone = stop.hasFailed ? .failed : .paused
+        }
+    }
+
+    var body: some View {
+        MobileStateMark(tone: tone, label: stop?.label(now: .now))
     }
 }
 

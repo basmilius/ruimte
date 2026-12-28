@@ -215,7 +215,7 @@ enum ProcessesText {
             String(localized: "Force quit \(target.name)?"),
             String(
                 localized:
-                    "Ends process \(target.pid) at once, without saving or cleaning up. Files it was writing may be incomplete."
+                    "Stops process \(target.pid) at once. Files it was writing may be incomplete."
             )
         )
     }

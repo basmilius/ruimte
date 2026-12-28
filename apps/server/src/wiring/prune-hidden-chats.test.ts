@@ -43,6 +43,7 @@ async function harness() {
     const places = new Set(['lead']);
     const tasks: Task[] = [];
     const dropped: string[] = [];
+    const kept: string[] = [];
     const changed: string[] = [];
     hiddenAgents.onChange = (projectId) => changed.push(projectId);
     let now = NOW;
@@ -64,6 +65,9 @@ async function harness() {
                 return true;
             }
         },
+        keepSessions: async (id) => {
+            kept.push(`${id}, ${dropped.length} gone`);
+        },
         now: () => now
     };
     return {
@@ -73,6 +77,7 @@ async function harness() {
         places,
         tasks,
         dropped,
+        kept,
         changed,
         hide,
         setNow: (at: number) => {
@@ -87,6 +92,8 @@ describe('pruneHiddenChats', () => {
         const daemon = await harness();
         expect(await daemon.prune()).toEqual(['child']);
         expect(daemon.dropped).toEqual(['child']);
+        // Its sessions are written down while the chat still says them.
+        expect(daemon.kept).toEqual(['child, 0 gone']);
         expect(daemon.hiddenAgents.get('child')).toBeUndefined();
         // Forgetting the agent tells its project, which prunes lineage, outbox and tasks as a deleted node does.
         expect(daemon.changed).toEqual(['project']);

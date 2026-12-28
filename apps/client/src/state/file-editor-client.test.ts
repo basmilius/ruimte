@@ -9,13 +9,14 @@ import type { FileEditorClient, FileEditorClientOptions } from '@/state/file-edi
 import type { WorkspaceStores } from '@/state/workspace-stores';
 import { TransportError, type Transport } from '@/transport-api/transport';
 import { EventLink } from '../../testing/event-link';
+import { memoryStorage } from '../../testing/memory-storage';
 import { projectSummary } from '../../testing/project-fixtures';
 import { tick } from '../../testing/tick';
 import { createWorkspaceStores } from '../../testing/workspace-stores';
 
 type Call = { type: RequestType; payload: unknown };
 
-type Client = Pick<FileEditorClient<never, never, never>, 'copy' | 'dispose' | 'flush' | 'resolveConflict' | 'resume'>;
+type Client = Pick<FileEditorClient<never, never, never>, 'copy' | 'dispose' | 'flush' | 'flushOrKeep' | 'resolveConflict' | 'resume'>;
 
 /* What every file editor's state has, whatever it edits. */
 interface EditorState {
@@ -192,6 +193,7 @@ interface Harness<S> {
     readonly stores: WorkspaceStores;
     readonly transport: FakeTransport;
     readonly client: Client;
+    readonly storage: ReturnType<typeof memoryStorage>;
     readonly flushes: number;
     /* The file the client has open, or the blank one when it closed the last one. */
     current(): S;
@@ -209,6 +211,7 @@ function harnessFor<S extends EditorState>(kind: Kind<S>): Harness<S> {
     const registry = kind.registry(stores);
     let transport: FakeTransport;
     let client: Client;
+    let storage: ReturnType<typeof memoryStorage>;
     let flushes = 0;
     let projectGate: { entered: ReturnType<typeof Promise.withResolvers<void>>; done: ReturnType<typeof Promise.withResolvers<void>> } | null = null;
 
@@ -223,8 +226,10 @@ function harnessFor<S extends EditorState>(kind: Kind<S>): Harness<S> {
         transport = new FakeTransport(kind.name, kind.document(5, 'a'));
         flushes = 0;
         projectGate = null;
+        storage = memoryStorage();
         client = kind.client(transport, stores, {
             saveDelayMs: 1,
+            storage,
             window: null,
             document: null,
             flushProject: () => {
@@ -248,6 +253,9 @@ function harnessFor<S extends EditorState>(kind: Kind<S>): Harness<S> {
         },
         get client() {
             return client;
+        },
+        get storage() {
+            return storage;
         },
         get flushes() {
             return flushes;
@@ -702,6 +710,74 @@ function suite<S extends EditorState>(kind: EditableKind<S>): void {
             expect(harness.transport.of('save')).toHaveLength(0);
         });
 
+        describe('the project opened again by a new client', () => {
+            let next: Client | null = null;
+
+            afterEach(() => {
+                next?.dispose();
+                next = null;
+            });
+
+            const leave = (): void => {
+                harness.stores.project.getState().setSwitching(true);
+                harness.client.dispose();
+            };
+
+            const comeBack = async (transport: FakeTransport): Promise<void> => {
+                next = kind.client(transport, harness.stores, { saveDelayMs: 1, window: null, document: null });
+                harness.stores.project.getState().setSwitching(false);
+                await tick(20);
+            };
+
+            for (const answered of ['before', 'after'] as const) {
+                test(`shows the file as another writer left it, when the last save was answered ${answered} the client let go`, async () => {
+                    await open();
+                    const release = harness.transport.hold('save', 'view-1');
+                    kind.add(harness.current(), 'b');
+                    const flushed = harness.client.flush();
+
+                    if (answered === 'before') {
+                        release();
+                        await flushed;
+                    }
+
+                    leave();
+                    release();
+                    await flushed;
+                    await comeBack(new FakeTransport(kind.name, kind.document(9, 'c')));
+
+                    expect(harness.editorOf('view-1')).toMatchObject({ conflict: null, dirty: false, rev: 9 });
+                    expect(kind.ids(harness.editorOf('view-1'))).toEqual(['c']);
+                });
+            }
+
+            test('keeps an edit the last flush could not write, with the file in the banner', async () => {
+                await open();
+                harness.transport.failOnSave = true;
+                kind.add(harness.current(), 'b');
+                await harness.client.flush();
+                leave();
+                const transport = new FakeTransport(kind.name, kind.document(9, 'c'));
+                await comeBack(transport);
+
+                expect(kind.ids(harness.editorOf('view-1'))).toEqual(['a', 'b']);
+                expect(harness.editorOf('view-1').conflict).toMatchObject({ rev: 9 });
+                expect(transport.of('save')).toEqual([]);
+            });
+
+            test('keeps what was drawn while no client followed the editor, with the file in the banner', async () => {
+                await open();
+                kind.add(harness.current(), 'b');
+                await harness.client.flush();
+                leave();
+                kind.add(harness.current(), 'x');
+                await comeBack(new FakeTransport(kind.name, kind.document(9, 'c')));
+
+                expect(kind.ids(harness.editorOf('view-1'))).toEqual(['a', 'b', 'x']);
+                expect(harness.editorOf('view-1').conflict).toMatchObject({ rev: 9 });
+            });
+        });
+
         test('a document that arrives after the client let go lands nowhere', async () => {
             const release = harness.transport.hold('open', 'view-1');
             documents().getState().setActiveView('view-1');
@@ -797,6 +873,102 @@ function suite<S extends EditorState>(kind: EditableKind<S>): void {
 
 /* The lifecycle is FileEditorClient's alone; a diagram differs only in its channel and in having no rebase, which the suite after this covers. */
 suite(DRAWING);
+
+function closedOffline<S extends EditorState>(kind: Kind<S>, edit: (state: S) => void, isEdited: (state: S) => boolean): void {
+    describe(`a ${kind.name} edited offline in a project that then closes`, () => {
+        const harness = harnessFor(kind);
+        let next: Client | null = null;
+
+        afterEach(() => {
+            next?.dispose();
+            next = null;
+        });
+
+        const editOffline = async (): Promise<void> => {
+            harness.stores.document.getState().setActiveView('view-1');
+            await tick();
+            harness.transport.setStatus('closed');
+            edit(harness.current());
+        };
+
+        const close = async (): Promise<void> => {
+            await harness.client.flushOrKeep();
+            harness.stores.document.getState().load(null, null);
+            harness.stores.project.getState().setCurrent(null, 0, null);
+            harness.client.dispose();
+            await tick(20);
+        };
+
+        const openAgain = async (rev: number): Promise<FakeTransport> => {
+            const transport = new FakeTransport(kind.name, kind.document(rev, 'a'));
+            next = kind.client(transport, harness.stores, { saveDelayMs: 1, storage: harness.storage, window: null, document: null });
+            harness.stores.project.getState().setCurrent(summary, 1, 'daemon-a');
+            harness.stores.document.getState().load(project(kind.name), { activeViewId: 'view-1', views: {} });
+            await tick(20);
+
+            return transport;
+        };
+
+        test('has the edit again when it opens, and writes it to the file', async () => {
+            await editOffline();
+            await close();
+            const transport = await openAgain(5);
+
+            expect(isEdited(harness.current())).toBe(true);
+            expect(harness.current()).toMatchObject({ conflict: null, dirty: false, rev: 6 });
+            expect(transport.of('save').map((call) => call.payload)).toMatchObject([{ baseRev: 5 }]);
+            expect(harness.storage.values.size).toBe(0);
+        });
+
+        test('stays open when there is no room to keep the edit', async () => {
+            await editOffline();
+            harness.storage.setItem = () => {
+                throw new Error('Quota exceeded');
+            };
+
+            await expect(harness.client.flushOrKeep()).rejects.toThrow();
+        });
+    });
+}
+
+closedOffline(
+    DRAWING,
+    (state) => DRAWING.add(state, 'b'),
+    (state) => DRAWING.ids(state).includes('b')
+);
+
+closedOffline(
+    DIAGRAM,
+    (state) => state.moveNode('a', [300, 120], true),
+    (state) => state.content.nodes[0]?.pos?.[0] === 300
+);
+
+describe('a file that moved on while a project closed offline', () => {
+    const harness = harnessFor(DRAWING);
+
+    test('goes to the banner when both sides changed the same element, and nothing is written over it', async () => {
+        harness.stores.document.getState().setActiveView('view-1');
+        await tick();
+        harness.transport.setStatus('closed');
+        harness.current().updateElement('a', { x: 50 });
+        await harness.client.flushOrKeep();
+        harness.stores.document.getState().load(null, null);
+        await tick(20);
+
+        harness.transport.document = { version: 1, rev: 8, elements: [{ ...rect('a'), x: 90 }] };
+        harness.transport.setStatus('open');
+        harness.stores.document.getState().load(project('drawing'), { activeViewId: 'view-1', views: {} });
+        await tick(20);
+
+        expect(harness.current().elements).toMatchObject([{ id: 'a', x: 50 }]);
+        expect(harness.current().conflict).toMatchObject({ rev: 8 });
+        expect(harness.transport.of('save')).toEqual([]);
+
+        // Their file is the answer, so the kept edit is not offered a second time.
+        await harness.client.resolveConflict('theirs');
+        expect(harness.storage.values.size).toBe(0);
+    });
+});
 
 describe('a diagram node dragged against an agent', () => {
     const harness = harnessFor(DIAGRAM);

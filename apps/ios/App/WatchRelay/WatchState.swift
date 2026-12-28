@@ -16,11 +16,11 @@ enum WatchState {
             board.needsYou.filter { read.contains($0.target.machineID) }.flatMap(requests)
             + (last?.requests ?? []).filter { kept.contains($0.machineID) }
         let working =
-            board.working.filter { read.contains($0.target.machineID) }.map { agent($0, since: $0.workingSince) }
+            board.atWork.filter { read.contains($0.target.machineID) }.map { agent($0, since: $0.workingSince) }
             + (last?.working ?? []).filter { kept.contains($0.machineID) }
         let finished =
-            board.recentlyFinished.filter { read.contains($0.target.machineID) }
-            .map { agent($0, since: $0.finishedAt, failed: $0.status == .error) }
+            (board.failed + board.paused + board.recentlyFinished).filter { read.contains($0.target.machineID) }
+            .map(ended)
             + (last?.finished ?? []).filter { kept.contains($0.machineID) }
         return WatchSnapshot(
             updatedAt: date, machines: machines,
@@ -109,6 +109,18 @@ enum WatchState {
         }
         let bytes = (try? JSONEncoder().encode(parts)) ?? Data()
         return SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func ended(_ entry: ProjectViewEntry) -> WatchAgent {
+        switch entry.stop {
+        case .failed(let at): return agent(entry, since: at, failed: true)
+        case .paused(_, _, let resumeAt):
+            var paused = agent(entry, since: entry.finishedAt)
+            paused.paused = true
+            paused.resumesAt = resumeAt.map(date)
+            return paused
+        case nil: return agent(entry, since: entry.finishedAt, failed: entry.status == .error)
+        }
     }
 
     private static func agent(_ entry: ProjectViewEntry, since: Double?, failed: Bool = false) -> WatchAgent {

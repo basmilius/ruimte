@@ -290,7 +290,7 @@ struct WorkspacePage: View {
             Button("Save my version", role: .destructive) { Task { await workspace.keepLocal() } }
         } message: {
             Text(
-                "Your edits are kept until you choose. Saving your version replaces conflicting changes on the machine."
+                "Your changes stay until you choose. If you save your version, you lose the conflicting changes on the machine."
             )
         }
     }
@@ -821,7 +821,7 @@ struct ProjectItemPage: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its shell ends on the machine, with everything running in it. The view stays, to start it again.")
+            Text("The shell and everything running in it stop. The view stays, so you can start it again.")
         }
         .alert("Could not end this terminal", isPresented: $endingProblem.isPresent(), presenting: endingProblem) { _ in
             Button("OK", role: .cancel) {}

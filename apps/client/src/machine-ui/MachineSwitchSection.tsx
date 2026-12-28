@@ -3,11 +3,11 @@ import { SettingsRow } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { useMachineSetting } from '@/machine-ui/machine-setting';
 import type { MachineSwitch } from '@/machine-ui/machine-switches';
+import { useMachineWait } from '@/machines/machine-wait';
 import { usePickedMachine } from '@/machines/picked-machine';
 import { SettingsSection } from '@/machines/SettingsSection';
 import type { Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
-import { useEndpointConnection } from '@/transport/status';
 
 // The i18n group under `agents` each switch reads its words from.
 const WORDS: Record<MachineSwitch, string> = {
@@ -21,8 +21,7 @@ const WORDS: Record<MachineSwitch, string> = {
 function MachineSwitchRow({ endpoint, setting }: { endpoint: Endpoint; setting: MachineSwitch }) {
     const { t } = useTranslation('settings');
     const info = useServers((s) => s.byEndpoint[endpoint.id]);
-    const connection = useEndpointConnection(endpoint.id);
-    const connected = connection.status === 'open';
+    const wait = useMachineWait(endpoint.id);
     const { busy, save } = useMachineSetting(endpoint);
     const words = `agents.${WORDS[setting]}`;
 
@@ -30,20 +29,14 @@ function MachineSwitchRow({ endpoint, setting }: { endpoint: Endpoint; setting: 
         <SettingsRow
             searchId={words}
             label={t(`${words}.label`)}
-            description={
-                connected
-                    ? t(`${words}.description`)
-                    : connection.noLink === true
-                      ? t(`${words}.notConnected`, { machine: endpoint.label })
-                      : t('machine.notAnswering')
-            }
+            description={wait ?? t(`${words}.description`)}
             control={
                 <Switch
                     checked={info?.[setting] === true}
                     onCheckedChange={(checked) => void save({ [setting]: checked })}
                     // The section names the machine, a screen reader reading the switch alone does not.
                     label={t(`${words}.rowLabel`, { machine: endpoint.label })}
-                    disabled={busy || !connected}
+                    disabled={busy || wait !== null}
                 />
             }
         />

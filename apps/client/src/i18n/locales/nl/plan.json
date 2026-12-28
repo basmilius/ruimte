@@ -59,7 +59,7 @@
     },
     "empty": {
         "all": "Nog geen stappen",
-        "allHint": "Een plan bevat de stappen van het werk, voor jou en je agents. Vraag een chat om het te plannen.",
+        "allHint": "Een plan toont de stappen van het werk. Vraag een chat er een te maken.",
         "open": "Niets open.",
         "issues": "Geen problemen."
     },

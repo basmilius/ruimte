@@ -360,7 +360,7 @@ describe('a new node on another machine', () => {
         await clickOn(dialog()?.querySelector('[aria-label="Start from"]') ?? null);
         await until(() => document.querySelector('[role="option"]') !== null);
         const labels = [...document.querySelectorAll('[role="option"]')].map((option) => option.textContent);
-        expect(labels).toContain('HEAD here (main)');
+        expect(labels).toContain('Last commit here (main)');
         expect(labels).not.toContain('A branch on origin');
         expect(labels.some((label) => label?.startsWith('Your files here'))).toBe(false);
     });
@@ -388,7 +388,7 @@ describe('a new node on another machine', () => {
         await clickOn(dialog()?.querySelector('[aria-label="Start from"]') ?? null);
         await until(() => document.querySelector('[role="option"]') !== null);
         await clickOn([...document.querySelectorAll('[role="option"]')].find((option) => option.textContent === 'A branch on origin') ?? null);
-        await until(() => dialog()?.textContent?.includes('Pushes main to origin from here') === true);
+        await until(() => dialog()?.textContent?.includes('Pushes main to origin and fetches it') === true);
         await clickOn(dialogButton('Create'));
 
         await until(() => order.includes('peer.placeNodes'));

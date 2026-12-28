@@ -60,7 +60,8 @@ export function createComputer(
                 surface: later.agents().sessions.get(id) ? 'terminal' : 'chat',
                 nodeTitle: projects.index.titleFor(id),
                 projectId: place?.projectId ?? null,
-                projectName: project?.name ?? null
+                projectName: project?.name ?? null,
+                color: project?.color ?? null
             };
         }
     });

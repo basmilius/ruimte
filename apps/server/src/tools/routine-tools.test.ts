@@ -369,6 +369,16 @@ describe('the routine tools', () => {
         expect(calls).toEqual(['pause weekly-report', 'resume weekly-report', 'run weekly-report', 'run cleanup', 'run weekly-report']);
     });
 
+    test('a run of an approved routine whose launch is held or cannot start names the launch, not the routine', async () => {
+        entries = [entry({ id: 'dev', kind: 'launch', title: 'Dev', launchId: 'dev', schedule: cleanup.schedule, outputKey: 'dev' })];
+
+        runOutcome = { outcome: 'held' };
+        expect((await call('routine_run', { routine: 'dev' }))[0]).toStartWith('refused\troutine-held\tThe launch dev that Dev starts');
+
+        runOutcome = { outcome: 'busy' };
+        expect((await call('routine_run', { routine: 'dev' }))[0]).toContain('port');
+    });
+
     test('a toggle approves nothing', async () => {
         expect((await call('routine_toggle', { action: 'approve', routine: 'cleanup' }))[0]).toBe(
             'refused\tbad-arguments\troutine_toggle needs action, one of pause, resume'

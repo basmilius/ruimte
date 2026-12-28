@@ -21,7 +21,7 @@ export const DESIGN_RUNTIME = String.raw`(function () {
     var canvas = false, world = null, layer = null;
     var camera = { x: PAD, y: PAD, zoom: 1 };
     var spaceHere = false, spaceThere = false, dragging = false, swallowClick = false;
-    var tool = 'view', hovered = null, selected = null, pins = [], tweaks = null;
+    var tool = 'view', hovered = null, selected = null, editing = null, pins = [], tweaks = null;
 
     function post(method, params) {
         if (!staged) { return; }
@@ -148,7 +148,7 @@ export const DESIGN_RUNTIME = String.raw`(function () {
 
     addEventListener('pointerdown', function () { post(M.press, {}); }, true);
 
-    // A key in the frame never reaches the window, so Escape goes to the stage; text being edited in place lets go of it first.
+    // A key without a modifier never reaches the window, so Escape goes to the stage; text being edited in place lets go of it first.
     addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) { return; }
         var target = event.target;
@@ -296,8 +296,10 @@ export const DESIGN_RUNTIME = String.raw`(function () {
             var before = element.innerText;
             element.contentEditable = 'true';
             element.focus();
+            editing = element;
             element.addEventListener('blur', function done() {
                 element.removeEventListener('blur', done);
+                editing = null;
                 element.contentEditable = 'false';
                 if (element.innerText !== before) {
                     post(M.text, { element: describe(element), before: before.slice(0, 2000), after: element.innerText.slice(0, 2000) });
@@ -362,6 +364,8 @@ export const DESIGN_RUNTIME = String.raw`(function () {
             grabCursor();
         } else if (data.method === M.tool && typeof params.tool === 'string') {
             tool = params.tool;
+            // The stage takes a text change only for a moment after Edit, so a text still open is sent now.
+            if (editing && tool !== 'edit') { editing.blur(); }
             hovered = null;
             selected = null;
             document.documentElement.style.cursor = tool === 'comment' ? 'crosshair' : tool === 'edit' ? 'default' : '';

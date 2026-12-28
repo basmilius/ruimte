@@ -43,7 +43,7 @@ final class ChatSecretTests: XCTestCase {
         XCTAssertEqual(card.entries.map(\.name), ["user", "password"])
         XCTAssertEqual(card.entries.map(\.masked), [false, nil], "only a field marked unmasked shows as typed")
         XCTAssertEqual(
-            card.privacyLine, "Kept out of chat, in private files this agent's commands can read for 24 hours")
+            card.privacyLine, "Never shown in the chat. This agent's commands can read them for 24 hours")
         XCTAssertNil(card.replacesLine, "a file card replaces no launch variable")
     }
 
@@ -83,7 +83,7 @@ final class ChatSecretTests: XCTestCase {
         ).decoded(as: SecretRequest.self)
 
         XCTAssertEqual(card.offeredLifetimes, ["day", "week", "forever"], "a lifetime of a later machine is no option")
-        XCTAssertEqual(card.privacyLine, "Kept out of chat, in a private file this agent's commands can read")
+        XCTAssertEqual(card.privacyLine, "Never shown in the chat. This agent's commands can read it")
         XCTAssertEqual(SecretRequest.lifetimeLabel("forever"), "Keep forever")
         XCTAssertEqual(
             card.savePayload([SecretRequest.singleFieldName: "sk_test_1"], lifetime: "forever"),
@@ -99,7 +99,7 @@ final class ChatSecretTests: XCTestCase {
 
         XCTAssertEqual(card.offeredLifetimes, [])
         XCTAssertEqual(
-            card.privacyLine, "Kept out of chat, in a private file this agent's commands can read for 24 hours")
+            card.privacyLine, "Never shown in the chat. This agent's commands can read it for 24 hours")
         XCTAssertEqual(
             card.savePayload([SecretRequest.singleFieldName: "sk_test_1"], lifetime: "week"),
             .object(["requestId": .string("s1"), "value": .string("sk_test_1")]))

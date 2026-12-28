@@ -256,8 +256,7 @@ describe('folding, hiding and deleting', () => {
             order: ['frame'],
             texts: {},
             lines: {},
-            edges: [],
-            layouts: []
+            edges: []
         });
         const agent = node('agent', 40, 80);
         const patched = patchSnapshot(

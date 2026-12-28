@@ -26,6 +26,8 @@ export const CLAUDE = claudeProvider({
     slashCommands: true
 });
 
+const CODEX = { ...CLAUDE, kind: 'codex', name: 'Codex' } as typeof CLAUDE;
+
 export interface ForkPage {
     here: FakeMachine;
     there: FakeMachine;
@@ -64,7 +66,7 @@ export async function openForkPage(lead: ProjectNode): Promise<ForkPage> {
         return { text: 'HANDOFF TEXT', turns: 1, all: true };
     });
 
-    here.answer('provider.list', () => ({ providers: [CLAUDE] }));
+    here.answer('provider.list', () => ({ providers: [CLAUDE, CODEX] }));
     here.answer('git.identity', () => ({ identities: [gitIdentity('/work/atlas', ['root-a'])] }));
     here.answer('project.save', ({ baseRev }) => {
         order.push('project.save');

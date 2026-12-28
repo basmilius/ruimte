@@ -6,7 +6,7 @@ import XCTest
 
 final class OlderMachineTests: XCTestCase {
     private static let olderMachine =
-        "This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update."
+        "Update Ruimte on this machine. If you just did, restart it."
 
     @MainActor private func openSession(
         _ answer: String

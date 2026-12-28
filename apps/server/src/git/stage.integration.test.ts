@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import { discardPaths, stagePaths, unstagePaths } from './stage.ts';
 import { forgetBase, readStatusAt } from './status.ts';
-import { gitIn, initRepo, repoPerTest } from './test-repo.ts';
+import { conflictOver, gitIn, initRepo, repoPerTest } from './test-repo.ts';
 
 const currentRoot = repoPerTest('ruimte-stage', (dir) => initRepo(join(dir, 'repo'), { 'tracked.txt': 'one\n' }));
 let repo: string;
@@ -99,6 +99,57 @@ describe('discarding', () => {
         expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('something else\n');
         expect(await fileExists(join(repo, 'moved.txt'))).toBe(false);
         expect(await statesOf()).toEqual(['tracked.txt unstaged']);
+    });
+
+    test('a staged deletion brings the file back, together with the rest of the selection', async () => {
+        await git(['rm', '--quiet', 'tracked.txt']);
+        await write('fresh.txt', 'new\n');
+
+        const result = await discardPaths(repo, ['tracked.txt', 'fresh.txt']);
+        expect(result.stash).not.toBeNull();
+        expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('one\n');
+        expect(await statesOf()).toEqual([]);
+
+        await git(['stash', 'pop']);
+        expect(await fileExists(join(repo, 'tracked.txt'))).toBe(false);
+        expect(await readFile(join(repo, 'fresh.txt'), 'utf-8')).toBe('new\n');
+    });
+
+    test('a new file at the path of a staged deletion goes into the stash when the file comes back', async () => {
+        await git(['rm', '--quiet', 'tracked.txt']);
+        await write('tracked.txt', 'something else\n');
+
+        expect((await discardPaths(repo, ['tracked.txt'])).stash).not.toBeNull();
+        expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('one\n');
+        expect(await statesOf()).toEqual([]);
+
+        await git(['stash', 'pop']);
+        expect(await readFile(join(repo, 'tracked.txt'), 'utf-8')).toBe('something else\n');
+    });
+
+    test('a discard beside a conflict is refused with what to do, and changes nothing', async () => {
+        await write('second.txt', 'one\n');
+        await git(['add', 'second.txt']);
+        await git(['commit', '--quiet', '--message', 'second']);
+        await conflictOver(repo, 'tracked.txt', 'ours\n', 'theirs\n');
+        await git(['rm', '--quiet', 'second.txt']);
+        const before = await statesOf();
+
+        await expect(discardPaths(repo, ['second.txt'])).rejects.toMatchObject({
+            code: 'merge-conflict',
+            message: expect.stringContaining('resolve the conflicts')
+        });
+        expect(await statesOf()).toEqual(before);
+    });
+
+    test('a discard before the first commit is refused with what to do, and keeps the file', async () => {
+        const unborn = join(currentRoot(), 'unborn');
+        await mkdir(unborn);
+        await gitIn(unborn, ['init', '--quiet', '--initial-branch=main']);
+        await writeFile(join(unborn, 'fresh.txt'), 'new\n');
+
+        await expect(discardPaths(unborn, ['fresh.txt'])).rejects.toMatchObject({ message: expect.stringContaining('commit something first') });
+        expect(await readFile(join(unborn, 'fresh.txt'), 'utf-8')).toBe('new\n');
     });
 
     test('a path with nothing to discard leaves no stash behind', async () => {

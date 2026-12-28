@@ -368,6 +368,30 @@ import XCTest
         XCTAssertEqual(state.finished.first?.since, Self.noon)
     }
 
+    func testAFailedTurnAndAPausedChatDoNotReadAsFinishedOnTheWatch() {
+        let project = ProjectRowWire.sidebarEntry(
+            ProjectRowWire.summary("app", name: "App", opened: 1),
+            views: ["failed", "paused", "done"].map { ProjectRowWire.sidebarView($0, kind: "chat") }
+        ).sidebarEntry
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "Mac Studio", projects: [project],
+                attention: NowAttention(
+                    statuses: ["failed": .idle, "paused": .idle, "done": .idle],
+                    finishedAt: ["failed": 3_000, "paused": 2_000, "done": 1_000],
+                    stops: [
+                        "failed": .failed(at: 3_000),
+                        "paused": .paused(overload: false, resetsAt: nil, resumeAt: 9_000),
+                    ]))
+        ])
+        let mac = WatchMachine(id: "mac", name: "Mac Studio", online: true, readAt: Self.noon)
+        let state = WatchState.snapshot(board: board, machines: [mac], read: ["mac"], last: nil, at: Self.noon)
+        XCTAssertEqual(state.finished.map(\.nodeID), ["failed", "paused", "done"])
+        XCTAssertEqual(state.finished.map(\.failed), [true, nil, nil])
+        XCTAssertEqual(state.finished.map(\.paused), [nil, true, nil])
+        XCTAssertEqual(state.finished[1].resumesAt, Date(timeIntervalSince1970: 9))
+    }
+
     func testACardIsAPageThatSaysItsKindAndCarriesNothingToAnswer() throws {
         let mac = WatchMachine(id: "mac", name: "Mac Studio", online: true, readAt: Self.noon)
         let cards = try ["s1", "s2"].map { id in

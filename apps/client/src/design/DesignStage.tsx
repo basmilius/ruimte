@@ -39,6 +39,8 @@ import { NodeNotice } from '@/surface/nodes/NodeNotice';
 import { DesignScene } from '@/ui/EmptyScenes';
 
 const MINUTE_MS = 60_000;
+/* How long the stage waits for what the page sends back over a message to it. */
+const PAGE_ANSWER_MS = 800;
 const NO_COMMENTS: readonly DesignComment[] = [];
 
 const TOOL_ICONS = { view: MousePointer2, comment: MessageSquarePlus, edit: SquareMousePointer, draw: PenLine } as const;
@@ -125,6 +127,8 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     const now = useNow(MINUTE_MS);
     const frameBox = useRef<HTMLDivElement>(null);
     const located = useRef<((elements: DesignElement[]) => void) | null>(null);
+    /* Edit was just left, so the text it still had open is on its way. */
+    const leftEdit = useRef(false);
     const assets = useRef<{ opened: string; read: (path: string) => Promise<Blob | null> } | null>(null);
     const known = useRef<{ folder: string; pages: Set<string> } | null>(null);
 
@@ -278,6 +282,12 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
 
                 return;
             case DESIGN_METHODS.text:
+                // Any script in the page may send this, so only what can come from Edit goes to the chat.
+                if (tool !== 'edit' && !leftEdit.current) {
+                    return;
+                }
+
+                leftEdit.current = false;
                 void tell(textEditPrompt(active, message.params.element, message.params.before, message.params.after));
                 return;
             case DESIGN_METHODS.located:
@@ -339,6 +349,11 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     }, [spaceDown]);
 
     const pickTool = (next: DesignTool): void => {
+        if (tool === 'edit' && next !== 'edit') {
+            leftEdit.current = true;
+            window.setTimeout(() => (leftEdit.current = false), PAGE_ANSWER_MS);
+        }
+
         setTool(next);
         setPicked(null);
         send(DESIGN_METHODS.tool, { tool: next });
@@ -433,7 +448,7 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
                     located.current = null;
                     resolve([]);
                 }
-            }, 800);
+            }, PAGE_ANSWER_MS);
         });
 
     const sendDrawing = async (image: ChatAttachmentUpload, rect: Rect, note: string): Promise<boolean> =>

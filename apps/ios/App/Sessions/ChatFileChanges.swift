@@ -252,7 +252,7 @@ struct ChatChangedFilesRow: View {
                         header(files, moved: reported ? nil : moved, totals: !reported)
                         if !reported, let moved {
                             Text(
-                                "The branch moved this turn, from \(moved.from) to \(moved.to). The changes that came in with it count too."
+                                "The branch moved from \(moved.from) to \(moved.to) this turn. Changes that came in with it count too."
                             )
                             .font(.caption).foregroundStyle(MobileStyle.muted)
                             .padding(.leading, 34).padding(.trailing, 12).padding(.bottom, 10)

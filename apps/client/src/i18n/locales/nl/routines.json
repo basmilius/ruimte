@@ -18,7 +18,7 @@
         "loading": "Routines laden…",
         "failed": "Kon de routines niet van de machine laden.",
         "emptyTitle": "Nog geen routines",
-        "empty": "Een routine start op een vast moment een agent, een commando of een launch. Sleep hierboven over de dagen, of klik op Nieuwe routine."
+        "empty": "Start een agent, een commando of een launch op een vast moment. Sleep hierboven over de dagen, of klik op Nieuwe routine."
     },
     "filter": {
         "label": "Welke projecten",
@@ -118,7 +118,7 @@
         "approve": "Goedkeuren",
         "failed": "Kon je antwoord niet naar de machine sturen.",
         "fromOutsidePrivate": "Buiten Ruimte veranderd",
-        "timePassed": "De tijd is voorbij, dus goedkeuren start hem niet. Gebruik na het goedkeuren Nu uitvoeren."
+        "timePassed": "De tijd is voorbij. Keur hem goed en gebruik daarna Nu uitvoeren."
     },
     "repeat": {
         "once": "Eenmalig, {{date}} om {{time}}",
@@ -178,11 +178,13 @@
         "remove": "Verwijderen",
         "runHeld": "Keur deze routine goed voordat hij kan draaien.",
         "runBusy": "De vorige run is nog niet klaar.",
+        "launchHeld": "Keur eerst de launch van deze routine goed.",
+        "launchBusy": "De vorige run loopt nog, of een andere launch gebruikt de poort.",
         "failed": "De machine kon dit niet doen."
     },
     "remove": {
         "title": "\"{{title}}\" verwijderen?",
-        "description": "Hij draait niet meer. Zijn eerdere runs, hun chats en zijn Output blijven staan.",
+        "description": "Hij draait niet meer. Eerdere runs, hun chats en zijn Output blijven.",
         "confirm": "Verwijderen",
         "failed": "Kon de routine niet verwijderen."
     },
@@ -195,12 +197,12 @@
         "titlePlaceholder": "Ochtendsamenvatting",
         "prompt": "Prompt",
         "promptPlaceholder": "Wat moet de agent elke keer doen?",
-        "promptHint": "Typ / voor een commando, $ voor een skill, @ voor een bestand en # voor een weergave.",
+        "promptHint": "/ voor een commando, $ voor een skill, @ voor een bestand, # voor een weergave.",
         "noAgent": "Er is geen agent geïnstalleerd op deze machine.",
         "perRun": "Per run",
         "command": "Commando",
         "folder": "Map",
-        "folderHint": "Ten opzichte van de projectmap. Laat leeg voor de map zelf.",
+        "folderHint": "Een map in het project. Leeg betekent de projectmap.",
         "launch": "Launch",
         "launchPlaceholder": "Kies een launch",
         "noLaunches": "Dit project heeft geen launches.",
@@ -215,11 +217,11 @@
         "toTime": "Laatste keer",
         "cron": "Cron",
         "cronExpression": "Cron-expressie",
-        "cronHint": "Minuut, uur, dag van de maand, maand en dag van de week, op de klok van de machine. 0 9 * * 1-5 draait doordeweeks om 09:00.",
+        "cronHint": "Minuut, uur, dag van de maand, maand en dag van de week, in de tijd van de machine. 0 9 * * 1-5 is doordeweeks om 09:00.",
         "cronNext": "Volgende: {{times}}",
-        "cronShape": "Geef vijf velden: minuut, uur, dag van de maand, maand en dag van de week.",
+        "cronShape": "Vul vijf velden in: minuut, uur, dag van de maand, maand en dag van de week.",
         "cronField": "Het veld {{field}} neemt geen \"{{part}}\".",
-        "cronOften": "Dit draait vaker dan elke 15 minuten. Houd de tijden minstens 15 minuten uit elkaar.",
+        "cronOften": "Houd minstens 15 minuten tussen de runs.",
         "cronNever": "Deze datum komt nooit, zoals 31 februari.",
         "cronFields": {
             "minute": "minuut (0-59)",
@@ -233,11 +235,13 @@
         "time": "Tijd",
         "machineClock": "op de klok van de machine",
         "shared": "Delen met team",
-        "sharedHint": "Gedeelde routines komen in het projectbestand dat je team commit.",
+        "sharedHint": "Je team krijgt gedeelde routines met de volgende commit.",
         "create": "Routine maken",
         "save": "Opslaan",
         "failed": "Kon de routine niet opslaan.",
         "changedMeanwhile": "De routines zijn intussen veranderd. Probeer het opnieuw.",
+        "changedElsewhere": "Deze lijst is elders gewijzigd. Opslaan overschrijft wijzigingen aan deze routine.",
+        "saveAnyway": "Toch opslaan",
         "outputAgent": "Resultaten gaan naar Output, niet in het project.",
         "outputPrinted": "Wat hij print, gaat naar Output."
     },
@@ -267,7 +271,7 @@
         "noRunsYet": "Hij heeft nog niet gedraaid.",
         "noRuns": "Er is niets gepland voor deze routine.",
         "firstRun": "Eerste run {{time}}.",
-        "timePassed": "De tijd is voorbij, dus hij draait niet vanzelf. Klik op Nu uitvoeren om hem te draaien.",
+        "timePassed": "De tijd is voorbij. Klik op Nu uitvoeren om hem te draaien.",
         "version": "v{{number}}",
         "versionOf": "{{title}} v{{number}}",
         "runAt": "Run van {{time}}",
@@ -281,7 +285,7 @@
     "node": {
         "noRoutines": "Werk deze machine bij om routines te gebruiken.",
         "notHere": "Deze routine staat niet op deze machine",
-        "notHereDetail": "Misschien bewaart een teamgenoot hem alleen op de eigen machine, of hij is verwijderd.",
+        "notHereDetail": "Iemand heeft hem verwijderd, of een teamgenoot bewaart hem alleen op de eigen machine.",
         "pause": "Loopt volgens schema, zet uit om te pauzeren",
         "resume": "Gepauzeerd, zet aan om te hervatten",
         "openInRoutines": "Openen in Routines",
@@ -307,6 +311,6 @@
         "collapse": "Inklappen",
         "output": "Output",
         "noVersion": "Deze run heeft geen versie bewaard.",
-        "noVersionShowing": "Deze run heeft geen versie bewaard. Je ziet die van {{date}}."
+        "noVersionShowing": "Deze run bewaarde niets. Je ziet de versie van {{date}}."
     }
 }

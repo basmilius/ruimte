@@ -152,8 +152,11 @@ struct SessionControlTests {
         control.pause(at: 1)
         #expect(!SessionAction.pause.applies(to: control))
         #expect(SessionAction.resume.applies(to: control))
+        #expect(SessionAction.takeOver.applies(to: control))
         control.resume(at: 2)
+        #expect(SessionAction.takeOver.applies(to: control))
         control.takeOver(at: 3)
+        #expect(!SessionAction.takeOver.applies(to: control))
         #expect(SessionAction.resume.applies(to: control))
         #expect(SessionAction.stop.applies(to: control))
     }
@@ -244,5 +247,47 @@ struct LocalSecretTests {
         try "\n".write(to: file, atomically: true, encoding: .utf8)
         #expect(LocalSecret.read(at: file.path) == nil)
         #expect(LocalSecret.read(at: directory.appendingPathComponent("missing").path) == nil)
+    }
+}
+
+struct AgentScreenPlanTests {
+    private let laptop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    private let wide = CGRect(x: 1512, y: -200, width: 3008, height: 1692)
+    private let screen = CGRect(x: 4520, y: 1517, width: 1920, height: 1055)
+
+    @Test func hangsFromTheCornerOfTheRightmostScreen() {
+        #expect(AgentScreenPlan.origin(beside: [laptop, wide]) == CGPoint(x: 4520, y: 1492))
+        #expect(AgentScreenPlan.origin(beside: [CGRect(x: 0, y: -900, width: 1512, height: 900), laptop]) == CGPoint(x: 1512, y: 982))
+        #expect(AgentScreenPlan.origin(beside: []) == nil)
+    }
+
+    @Test func aSecondWindowGoesWhereItCoversTheLeast() {
+        let first = AgentScreenPlan.place(CGSize(width: 900, height: 600), among: [], on: screen)
+        #expect(first == CGRect(x: 4520, y: 1517, width: 900, height: 600))
+        let second = AgentScreenPlan.place(CGSize(width: 900, height: 600), among: [first], on: screen)
+        #expect(second.maxX == screen.maxX)
+        #expect(second.intersection(first).isEmpty)
+    }
+
+    @Test func aWindowLargerThanTheScreenShrinksToIt() {
+        #expect(AgentScreenPlan.place(CGSize(width: 3000, height: 1600), among: [], on: screen) == screen)
+    }
+
+    @Test func aWindowGoesHomeOrToTheFirstScreenWhenItsOwnIsGone() {
+        let frame = CGRect(x: 2000, y: 100, width: 1000, height: 700)
+        #expect(AgentScreenPlan.home(for: frame, on: [laptop, wide]) == frame)
+        #expect(AgentScreenPlan.home(for: frame, on: [laptop]) == CGRect(x: 256, y: 141, width: 1000, height: 700))
+    }
+
+    @Test func whatMovedSurvivesOnDiskUntilNothingIsAway() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json").path
+        let moved = MovedWindow(pid: 12, number: 34, launchedAt: Date(timeIntervalSince1970: 1000), frame: wide)
+        try MovedWindow.save([moved], to: path)
+        #expect(MovedWindow.load(from: path) == [moved])
+        try MovedWindow.save([], to: path)
+        #expect(!FileManager.default.fileExists(atPath: path))
+        #expect(MovedWindow.load(from: path).isEmpty)
+        #expect(moved.isFrom(launchedAt: Date(timeIntervalSince1970: 1000.2)))
+        #expect(!moved.isFrom(launchedAt: Date(timeIntervalSince1970: 1200)))
     }
 }
