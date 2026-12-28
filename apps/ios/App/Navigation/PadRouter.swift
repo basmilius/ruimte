@@ -308,7 +308,12 @@ struct PadSubagentPane: Hashable {
 
 /// A sub-agent of a chat, opened as a view of its own.
 struct PadSubagent: Hashable {
+    /// The chat it was opened from, which Show chat goes back to.
     let chatID: String
+    /// The agent that started it, where that is not the chat itself.
+    var openerID: String?
     let toolUseID: String
     let title: String
+
+    var crumb: SubagentCrumb { SubagentCrumb(toolUseID: toolUseID, description: title, chatID: openerID) }
 }

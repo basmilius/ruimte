@@ -69,9 +69,8 @@ struct UiChartView: View {
         }
     }
 
-    /// The value a chart draws a line at. Stacked bars start at zero, so a line below it has no place among them.
     private func target(_ chart: UiChartData, unit: String?) -> (value: Double, label: String)? {
-        guard let value = node.number("target"), chart.kind != "stacked" || value >= 0 else { return nil }
+        guard let value = chart.target else { return nil }
         let label = node.string("targetLabel") ?? ""
         return (value, label.isEmpty ? UiFormat.withUnit(UiFormat.number(value), unit) : label)
     }

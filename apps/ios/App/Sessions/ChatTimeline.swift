@@ -1535,7 +1535,7 @@ private struct ChatSecretHistoryLine: View {
 }
 
 /// The report a sub-agent handed back: the result of its conversation, so a card that stands open.
-private struct ChatReportCard: View {
+struct ChatReportCard: View {
     let text: String
     @State private var open = true
 

@@ -215,6 +215,9 @@ final class PadRouterTests: XCTestCase {
         router.show(subagent: PadSubagent(chatID: "chat", toolUseID: "tool", title: "Find loops"))
         XCTAssertNil(router.inspector, "Open as view takes the sub-agent out of the inspector")
         XCTAssertEqual(router.subagent?.toolUseID, "tool")
+        XCTAssertEqual(
+            PadSubagent(chatID: "chat", openerID: "helper", toolUseID: "tool", title: "Find loops").crumb.chatID,
+            "helper")
     }
 
     @MainActor func testANotificationFindsItsNodeAndAMachineOverviewOpensNow() {

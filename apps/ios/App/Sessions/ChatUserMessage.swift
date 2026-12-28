@@ -363,7 +363,7 @@ private struct ChatSaidCard<Icon: View, Side: View, Foot: View>: View {
         } words: {
             Text(verbatim: name).chatLineName()
             if !open {
-                Text(verbatim: ChatLineWords.flat(ChatThought.stripMarkdown(String(text.prefix(600))))).lineLimit(1)
+                Text(verbatim: ChatLineWords.flat(ChatThought.stripMarkdown(String(text.prefix(600))))).chatLineAside()
             }
         } side: {
             side

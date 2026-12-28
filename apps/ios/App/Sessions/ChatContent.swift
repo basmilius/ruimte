@@ -492,13 +492,14 @@ enum ChatInlineMarks {
         }
         let repos = pills.map(\.range)
         let codeFont = ChatInlineFonts.code(around: font)
-        let codeRuns = value.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }.map(\.1)
-        for range in codeRuns {
+        // By link as well, or two linked names side by side would read as one without a link.
+        let codeRuns = value.runs[\.inlinePresentationIntent, \.link].filter { $0.0?.contains(.code) == true }
+        for (_, link, range) in codeRuns {
             let span = offsets(range, in: value)
             guard !repos.contains(where: { $0.overlaps(span) }) else { continue }
             value[range].swiftUI.font = codeFont
             let token = String(value[range].characters)
-            if value[range].link != nil {
+            if link != nil {
                 // It already leads where the writer pointed it.
             } else if commits.contains(token) {
                 value[range].link = ChatCommitLinks.url(token)

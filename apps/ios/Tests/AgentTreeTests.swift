@@ -128,6 +128,21 @@ import XCTest
         XCTAssertEqual(waiting.first?.asksQuestion, false)
     }
 
+    func testCallsThatNameEachOtherEndInsteadOfGoingRound() {
+        let call = { (id: String, tool: String, parent: String?) in
+            self.summary(
+                tool, child: nil,
+                ["id": .string(id)].merging(
+                    parent.map { ["parentToolUseId": .string($0)] } ?? [:]
+                ) { $1 })
+        }
+        let rows = [call("one", "a", nil), call("two", "b", "a"), call("three", "a", "b")]
+        let tree = AgentTree(
+            chatID: "lead", items: [row("child")],
+            sources: sources([task("lead", "child", 10)], subagents: ["child": rows]))
+        XCTAssertEqual(tree.agents.first.map { shape($0.agents) }, "a(b)")
+    }
+
     func testAWaitNothingIsKnownOfReadsAsAPermission() {
         let tree = AgentTree(
             chatID: "lead", items: [row("child")],

@@ -39,6 +39,7 @@ struct ChatAgentSheet: View {
                         finishedLine(finished, open: showsFinished, byItself: rest.isEmpty)
                         if showsFinished { ForEach(lines(finished)) { line($0) } }
                     }
+                    if scope == .all, model.history.cursor != nil { earlierLine }
                 }
                 .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
@@ -61,16 +62,19 @@ struct ChatAgentSheet: View {
 
     /// A row of the list: an agent, how deep it stands and whether the ones under it show.
     private struct Line: Identifiable {
+        /// By way of the agents above it, since two chats can hold a call of the same id.
+        let id: String
         let agent: TreeAgent
         let depth: Int
         let open: Bool
-        var id: String { agent.id }
     }
 
-    private func lines(_ agents: [TreeAgent], depth: Int = 0) -> [Line] {
+    private func lines(_ agents: [TreeAgent], under path: String = "", depth: Int = 0) -> [Line] {
         agents.flatMap { agent in
-            let open = !agent.agents.isEmpty && (folds[agent.id] ?? (agent.trouble != nil))
-            return [Line(agent: agent, depth: depth, open: open)] + (open ? lines(agent.agents, depth: depth + 1) : [])
+            let id = "\(path)/\(agent.id.isEmpty ? agent.call?.id ?? "" : agent.id)"
+            let open = !agent.agents.isEmpty && (folds[id] ?? (agent.trouble != nil))
+            return [Line(id: id, agent: agent, depth: depth, open: open)]
+                + (open ? lines(agent.agents, under: id, depth: depth + 1) : [])
         }
     }
 
@@ -87,10 +91,30 @@ struct ChatAgentSheet: View {
                             chatID: agent.openedBy == model.chatID ? nil : agent.openedBy))
                 }
             },
-            fold: { fold(agent.id, open: !line.open, byItself: agent.trouble != nil) }
+            fold: { fold(line.id, open: !line.open, byItself: agent.trouble != nil) }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { stopButton(agent) }
         .contextMenu { stopButton(agent) }
+    }
+
+    /// The machine says of the messages not loaded yet only which agents still work.
+    private var earlierLine: some View {
+        Button {
+            Task { _ = await model.loadOlderNow() }
+        } label: {
+            HStack(spacing: MobileSpacing.medium) {
+                Group {
+                    if model.loadingHistory { Spinner(size: 16) } else { Image(lucide: "history", size: 16) }
+                }
+                .frame(width: ChatAgentTreeRow.mark)
+                Text("Look in earlier messages").font(.subheadline)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(MobileStyle.muted)
+            .padding(.horizontal, PageMetrics.margin).frame(minHeight: PageMetrics.compactRow)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(model.loadingHistory)
     }
 
     /// What a person folds back to where it stands by itself follows the agents again.

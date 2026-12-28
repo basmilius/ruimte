@@ -10,7 +10,8 @@ struct SubagentCrumb: Hashable, Identifiable {
     let description: String
     /// The chat that made the call, for one below another agent; nil for the chat the page belongs to.
     var chatID: String?
-    var id: String { toolUseID }
+    /// Two chats can hold a call of the same id.
+    var id: String { "\(chatID ?? "")/\(toolUseID)" }
 
     init(_ agent: ChatSubagentItem) {
         toolUseID = agent.toolUseId
@@ -223,6 +224,14 @@ enum ChatSubagents {
         return turnRunning ? nil : .mark
     }
 
+    /// The same for a row of `chatID` whose task may be known. A fork copies the rows of the tasks its original gave, and
+    /// a stop from there would end the agent of the original.
+    static func stop(_ item: ChatSubagentItem, task: AgentTask?, in chatID: String, turnRunning: Bool) -> SubagentStop?
+    {
+        if let task, task.parentId != chatID || task.status != .open { return nil }
+        return stop(AgentCall(item), turnRunning: turnRunning)
+    }
+
     /// The time on the right of an entry: how long it has run so far, or when it ended, with the date once that was
     /// not today.
     static func entryTime(_ agent: ChatSubagentItem, task: AgentTask?, now: Date, locale: FormatLocale = .current)
@@ -365,8 +374,10 @@ final class SubagentConversation {
             }
         ],
         connection: { [weak self] connected in
-            guard let self, connected else { return }
-            enqueue { await self.readNewest(watch: true) }
+            guard let self else { return }
+            watched = false
+            guard connected else { return }
+            enqueue { await self.readNewest() }
         })
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var refreshWaiting = false
@@ -374,6 +385,8 @@ final class SubagentConversation {
     /// A page that failed is not asked for again on its own; a scroll would ask on every frame.
     @ObservationIgnored private var failedCursor: String?
     @ObservationIgnored private var holding = false
+    /// Whether the machine follows the conversation for this link; a read that failed set nothing up.
+    @ObservationIgnored private var watched = false
 
     init(client: any MachineRequesting, chatID: String, toolUseID: String, limit: Int = SubagentConversation.pageSize) {
         self.client = client
@@ -412,7 +425,7 @@ final class SubagentConversation {
         refreshWaiting = true
         enqueue {
             self.refreshWaiting = false
-            await self.readNewest(watch: false)
+            await self.readNewest()
         }
     }
 
@@ -438,7 +451,7 @@ final class SubagentConversation {
                 // The record was written again under this page; what it holds now is the only truth.
                 self.items = []
                 self.cursor = nil
-                await self.readNewest(watch: false)
+                await self.readNewest()
             } catch is CancellationError {
             } catch {
                 self.failedCursor = cursor
@@ -447,10 +460,11 @@ final class SubagentConversation {
         }
     }
 
-    private func readNewest(watch: Bool) async {
+    private func readNewest() async {
         do {
-            let page = try await ask(cursor: nil, limit: limit, watch: watch ? true : nil)
+            let page = try await ask(cursor: nil, limit: limit, watch: watched ? nil : true)
             guard !Task.isCancelled, holding else { return }
+            watched = true
             let incoming = page.items
             let previous = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             let merged = ChatSubagents.mergeNewest(

@@ -50,7 +50,7 @@ struct UiChangeView: View {
             .accessibilityLabel(Self.said(path: path, state: state, added: added, removed: removed))
             .accessibilityHint(openable ? String(localized: "Opens in the project") : link.reason ?? "")
             .accessibilityAddTraits(openable ? .isLink : [])
-            if !node.label.isEmpty {
+            if node.hasContent {
                 UiNodesView(nodes: node.children, parent: node.type, context: context)
                     .font(.caption).foregroundStyle(MobileStyle.muted)
                     .padding(.horizontal, UiCardMetrics.padding).padding(.bottom, 6)

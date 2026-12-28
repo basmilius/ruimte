@@ -283,6 +283,7 @@ final class ChatPresentation {
     /// Where the thread's paths resolve. A sub-agent's thread has no info of its own and borrows its chat's folder.
     private(set) var cwd = ""
     private(set) var connected = false
+    @ObservationIgnored private var live = false
     private(set) var startedAt: Double?
     private(set) var isAnimating = false
     /// Since when the turn waits on an answer of the person; nil while it works.
@@ -416,6 +417,13 @@ final class ChatPresentation {
     }
 
     func setCwd(_ cwd: String) { self.cwd = cwd }
+
+    /// For a conversation read back without a chat's state, whether its agent still works.
+    func setLive(_ live: Bool) {
+        guard live != self.live else { return }
+        self.live = live
+        rebuild()
+    }
 
     func setConnected(_ connected: Bool) {
         self.connected = connected
@@ -592,7 +600,8 @@ final class ChatPresentation {
         let settled = turns.last { $0.state != .running }?.id
         if settled != lastSettledTurnID { lastSettledTurnID = settled }
         var rows = ChatTimelineRows(
-            activeTurnID: activeID, expandedTurns: expandedTurns, expandedGroups: expandedGroups, openCalls: openCalls,
+            activeTurnID: activeID, live: live, expandedTurns: expandedTurns, expandedGroups: expandedGroups,
+            openCalls: openCalls,
             hidesToolCalls: hidesToolCalls, forkedTurns: Set(forks.filter { !$0.value.isEmpty }.keys)
         ).rows(all)
         let heldFrom = earlierPageWaits ? order.first.flatMap { records[$0]?.item.createdAt } : nil

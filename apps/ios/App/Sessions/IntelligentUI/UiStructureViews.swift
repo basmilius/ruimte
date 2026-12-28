@@ -59,11 +59,14 @@ struct UiSectionsView: View {
     let context: UiRenderContext
 
     var body: some View {
-        let touched = context.local.flag("sections:\(node.id)") == true
+        // The sections that stood here when a person first folded one, which stay as they are; a later one arrives folded.
+        let arrived = context.local.pick("sections:\(node.id)")?.components(separatedBy: "\n")
         UiRows(nodes: node.children.filter { !$0.isText }) { section in
             if section.type == "Section" && section.error == nil {
-                UiSectionView(node: section, touched: touched, context: context) {
-                    context.local.setFlag("sections:\(node.id)", true)
+                UiSectionView(node: section, folded: arrived?.contains(section.id) == false, context: context) {
+                    guard arrived == nil else { return }
+                    context.local.setPick(
+                        "sections:\(node.id)", node.children(of: "Section").map(\.id).joined(separator: "\n"))
                 }
             } else {
                 UiNodeView(node: section, parent: node.type, context: context).uiPartPadding()
@@ -75,13 +78,14 @@ struct UiSectionsView: View {
 /// A fold with its badge as a tag at the end of its line, in the section's tone.
 struct UiSectionView: View {
     let node: UiNode
-    let touched: Bool
+    /// How it stands until a person or its own `open` says otherwise.
+    let folded: Bool
     let context: UiRenderContext
     var touch: () -> Void = {}
 
     var body: some View {
         let key = "section:\(node.id)"
-        let open = context.local.flag(key) ?? node.bool("open") ?? !touched
+        let open = context.local.flag(key) ?? node.bool("open") ?? !folded
         let badge = node.string("badge") ?? ""
         UiFoldRow(
             title: node.string("title") ?? "", open: open, said: badge.isEmpty ? "" : UiToneStyle.word(node.tone)

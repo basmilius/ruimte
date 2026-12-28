@@ -372,10 +372,12 @@ extension AdecorePortTests {
                 let before = piece.text("before")
                 let after = piece.text("after")
                 XCTAssertEqual(change.path, edit.text("path"), "\(name) \(input)")
-                XCTAssertEqual(
-                    change.deleted, before.isEmpty ? 0 : before.components(separatedBy: "\n").count, "\(name) \(input)")
-                XCTAssertEqual(
-                    change.added, after.isEmpty ? 0 : after.components(separatedBy: "\n").count, "\(name) \(input)")
+                // The end of the last line starts no line of its own.
+                let lines = { (text: String) in
+                    text.isEmpty ? 0 : text.components(separatedBy: "\n").count - (text.hasSuffix("\n") ? 1 : 0)
+                }
+                XCTAssertEqual(change.deleted, lines(before), "\(name) \(input)")
+                XCTAssertEqual(change.added, lines(after), "\(name) \(input)")
             }
         }
     }

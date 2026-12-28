@@ -135,8 +135,14 @@ struct UiFoldRow<Side: View, Content: View>: View {
     @ViewBuilder let side: Side
     @ViewBuilder let content: Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // Beside the end of the line, letters this large would leave no room for the title.
+        let words =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { toggle() }
@@ -144,10 +150,12 @@ struct UiFoldRow<Side: View, Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(lucide: "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
                         .rotationEffect(.degrees(open ? 90 : 0)).uiOnFirstLine()
-                    Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    side.foregroundStyle(MobileStyle.muted)
+                    words {
+                        Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        side.foregroundStyle(MobileStyle.muted)
+                    }
                 }
                 .font(.footnote)
                 .padding(.horizontal, UiCardMetrics.padding).padding(.vertical, 8)
@@ -192,7 +200,8 @@ struct UiCells<Content: View>: View {
     @ViewBuilder let content: Content
 
     init(minimum: CGFloat, @ViewBuilder content: () -> Content) {
-        columns = { Int($0 / minimum) }
+        // A layout is also measured without a bound to its width.
+        columns = { Int(min($0 / minimum, 1000)) }
         self.content = content()
     }
 

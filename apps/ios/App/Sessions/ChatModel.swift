@@ -61,6 +61,9 @@ final class ChatModel {
     var subagentRows: [ChatSubagentItem] {
         rows.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
     }
+    /// The row of one agent, loaded or not.
+    func subagentRow(toolUseID: String) -> ChatSubagentItem? { subagentRows.last { $0.toolUseId == toolUseID } }
+
     @ObservationIgnored private let workflowActivity = ChatWorkflowDerivation()
     /// The workflows the composer's chip speaks for, derived again only when a Workflow call or the thread's length
     /// moves.

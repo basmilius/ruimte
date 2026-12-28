@@ -511,6 +511,8 @@ struct UiChartData: Equatable {
     let series: [Series]
     /// What it is drawn as: stacked data with a negative value stands side by side as bars.
     let kind: String
+    /// The value a line is drawn at. Stacked bars start at zero, so a line below it has no place among them.
+    let target: Double?
     /// The range the axis covers, from zero or below it, never empty.
     let min: Double
     let max: Double
@@ -538,14 +540,15 @@ struct UiChartData: Equatable {
             ? drawn.labels.indices.map { index in drawn.series.reduce(0) { $0 + ($1.values[index] ?? 0) } }
             : drawn.series.flatMap { $0.values.compactMap { $0 } }
         // The range reaches the target, so its line is always in the plot.
-        let target = chart.number("target") ?? 0
-        let low = Swift.min(0, target, extents.min() ?? 0)
-        let high = Swift.max(0, target, extents.max() ?? 0)
+        let target = chart.number("target").flatMap { kind == "stacked" && $0 < 0 ? nil : $0 }
+        let low = Swift.min(0, target ?? 0, extents.min() ?? 0)
+        let high = Swift.max(0, target ?? 0, extents.max() ?? 0)
         guard let domain = Self.range(low, high) else { return nil }
         self.domain = domain
         labels = drawn.labels
         series = drawn.series
         self.kind = kind
+        self.target = target
         min = low
         max = high == low ? low + 1 : high
         truncated = data.count > rows.count

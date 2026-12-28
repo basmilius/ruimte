@@ -153,12 +153,12 @@ struct PadInspectorPane: View {
                 openAsView: {
                     router.show(
                         subagent: PadSubagent(
-                            chatID: pane.crumb.chatID ?? pane.model.chatID, toolUseID: pane.crumb.toolUseID,
+                            chatID: pane.model.chatID, openerID: pane.crumb.chatID, toolUseID: pane.crumb.toolUseID,
                             title: pane.crumb.description))
                 },
                 close: { router.inspector = nil }
             )
-            .id(pane.crumb.toolUseID)
+            .id(pane)
         } else if let navigation = router.project {
             let workspace = navigation.workspace
             NavigationStack {
@@ -227,7 +227,7 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
     }
 
     private var shownKey: String {
-        router.file.map { "\($0):\(router.fileLine ?? 0)" } ?? router.subagent?.toolUseID
+        router.file.map { "\($0):\(router.fileLine ?? 0)" } ?? router.subagent.map { "\($0.chatID)/\($0.crumb.id)" }
             ?? navigation.selectedViewID ?? ""
     }
 
@@ -270,9 +270,10 @@ private struct PadSubagentPage: View {
     var body: some View {
         Group {
             if let model {
-                SubagentConversationPage(
-                    model: model, crumb: SubagentCrumb(toolUseID: subagent.toolUseID, description: subagent.title),
-                    session: workspace.session)
+                SubagentOpener(model: model, crumb: subagent.crumb, session: workspace.session) { opener in
+                    SubagentConversationPage(
+                        model: opener, crumb: subagent.crumb, session: workspace.session, root: model.presentation)
+                }
             } else {
                 MobileLoadingRow(String(localized: "Opening"))
                     .navigationTitle(subagent.title)

@@ -97,7 +97,7 @@ struct UiFindingView: View {
         } side: {
             if let state = node.string("state").flatMap(Self.state) { UiPill(text: state.word, pill: state.tone) }
         } content: {
-            if !node.label.isEmpty {
+            if node.hasContent {
                 UiNodesView(nodes: node.children, parent: node.type, context: context)
                     .foregroundStyle(MobileStyle.muted)
             }

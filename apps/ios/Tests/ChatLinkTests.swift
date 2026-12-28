@@ -70,22 +70,42 @@ import XCTest
         }
     }
 
+    func testLinksSideBySideKeepTheirOwnAddress() {
+        let source = MarkdownInline.parse(
+            "[`30e7316e3`](https://example.com/1)[`aaaa1111`](https://example.com/2)`README.md`")
+        XCTAssertEqual(ChatCommitLinks.hashes(in: source), [])
+        let marked = ChatInlineMarks.marked(source, font: .body, mentions: [], skills: [], cwd: "/work")
+        let links = marked.runs[\.link].compactMap { $0.0?.absoluteString }
+        XCTAssertEqual(links.prefix(2), ["https://example.com/1", "https://example.com/2"])
+        XCTAssertEqual(links.count, 3)
+    }
+
+    func testAHashIsAskedAgainOnceTheProjectIsKnown() async {
+        let machine = CommitMachine()
+        let links = ChatCommitLinks()
+        for folder in [nil, "/work", "/work"] {
+            links.look(for: ["aaaa1111"], cwd: "/work", folder: folder, client: machine)
+            await links.reading?.value
+        }
+        XCTAssertEqual(machine.asked, [["aaaa1111"], ["aaaa1111"]])
+    }
+
     func testHashesOfOnePassGoInOneRequestAndAreAskedAgainAfterAMinute() async {
         var time = Date(timeIntervalSince1970: 1_000)
         let machine = CommitMachine()
         let links = ChatCommitLinks(now: { time })
         links.look(for: ["30e7316e3"], cwd: "/work", folder: "/work", client: machine)
         links.look(for: ["aaaa1111", "30e7316e3"], cwd: "/work", folder: "/work", client: machine)
-        await settle()
+        await links.reading?.value
         XCTAssertEqual(machine.asked, [["30e7316e3", "aaaa1111"]])
         XCTAssertEqual(links.found["30e7316e3"]?.subject, "Keep the order")
 
         links.look(for: ["aaaa1111", "30e7316e3"], cwd: "/work", folder: "/work", client: machine)
-        await settle()
+        await links.reading?.value
         XCTAssertEqual(machine.asked.count, 1)
         time += 60
         links.look(for: ["aaaa1111", "30e7316e3"], cwd: "/work", folder: "/work", client: machine)
-        await settle()
+        await links.reading?.value
         XCTAssertEqual(machine.asked.last, ["aaaa1111"])
     }
 
@@ -94,7 +114,7 @@ import XCTest
         machine.knows = false
         let links = ChatCommitLinks()
         links.look(for: ["30e7316e3"], cwd: "/work", folder: nil, client: machine)
-        await settle()
+        await links.reading?.value
         XCTAssertEqual(machine.asked, [])
     }
 
@@ -102,7 +122,7 @@ import XCTest
         let machine = CommitMachine()
         let links = ChatCommitLinks()
         links.look(for: ["30e7316e3"], cwd: "/work", folder: nil, client: machine)
-        await settle()
+        await links.reading?.value
 
         machine.place = "/moved"
         var commit = await links.open("30e7316e3", cwd: "/work", folder: nil, client: machine)
@@ -120,10 +140,6 @@ import XCTest
         XCTAssertNil(commit)
         XCTAssertTrue(links.gone)
         XCTAssertNil(links.found["30e7316e3"])
-    }
-
-    private func settle() async {
-        for _ in 0..<20 { await Task.yield() }
     }
 }
 

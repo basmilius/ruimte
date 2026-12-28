@@ -229,17 +229,19 @@ struct TreeAgent: Identifiable {
         let calls = Set(rows.map(\.toolUseID))
         // An agent that was given more work has a row for each task, and stands once in the place of its first.
         let latest = Dictionary(rows.compactMap { row in child(of: row).map { ($0, row) } }) { $1 }
-        return own(chatID, rows: rows, calls: calls, latest: latest, under: nil)
+        return own(chatID, rows: rows, calls: calls, latest: latest, under: [])
     }
 
+    /// `above` are the calls it stands under. A CLI may use a call id again, so two rows can name each other.
     private mutating func own(
-        _ chatID: String, rows: [AgentCall], calls: Set<String>, latest: [String: AgentCall], under parent: String?
+        _ chatID: String, rows: [AgentCall], calls: Set<String>, latest: [String: AgentCall], under above: [String]
     ) -> [TreeAgent] {
+        let parent = above.last
         var agents: [TreeAgent] = []
         for row in rows
-        where Self.parent(of: row, among: calls) == parent && row.toolUseID != parent {
+        where Self.parent(of: row, among: calls) == parent && !above.contains(row.toolUseID) {
             guard let childID = child(of: row) else {
-                let below = own(chatID, rows: rows, calls: calls, latest: latest, under: row.toolUseID)
+                let below = own(chatID, rows: rows, calls: calls, latest: latest, under: above + [row.toolUseID])
                 agents.append(native(row, openedBy: chatID, agents: below))
                 continue
             }
@@ -281,7 +283,7 @@ struct TreeAgent: Identifiable {
         // A machine dates a task and never a sub-agent of the CLI's own, so between the two there is no order to keep.
         let natives = summaries.filter { $0.childID == nil && $0.taskID == nil }
         return agents
-            + own(chatID, rows: natives, calls: Set(natives.map(\.toolUseID)), latest: [:], under: nil)
+            + own(chatID, rows: natives, calls: Set(natives.map(\.toolUseID)), latest: [:], under: [])
     }
 
     private mutating func node(_ id: String, call: AgentCall?, task: AgentTask?, openedBy: String) -> TreeAgent {

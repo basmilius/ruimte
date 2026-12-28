@@ -35146,6 +35146,16 @@
           }
         }
       }
+    },
+    "Look in earlier messages" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoek in eerdere berichten"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

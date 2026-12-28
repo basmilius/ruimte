@@ -395,6 +395,8 @@ private struct ChatCallOutcome: View {
 private struct ChatCallWords: View {
     let item: ChatToolItem
     let live: Bool
+    /// Whether something stands before it on the line, so it may be left out where it does not fit.
+    var trailing = false
 
     var body: some View {
         if let run = RuimteCommandLook.run(of: item) {
@@ -420,7 +422,7 @@ private struct ChatCallWords: View {
                 Text(line).foregroundStyle(tone)
                     .font(said ? .footnote : .system(.caption, design: .monospaced)).lineLimit(1)
                     .truncationMode(ChatToolPresentation.summaryIsPath(item) ? .middle : .tail)
-                    .chatLineAside()
+                    .chatLineAside(droppable: trailing || mcp != nil || !ChatToolPresentation.known(item.name))
                     .accessibilityLabel(
                         ChatToolPresentation.known(item.name) && mcp == nil ? "\(item.name), \(line)" : line)
             }
@@ -460,7 +462,9 @@ struct ChatToolGroupRow: View {
                     Text(thought.title).lineLimit(entry.expanded ? nil : 1).multilineTextAlignment(.leading)
                         .fontWeight(entry.expanded ? .medium : .regular)
                         .foregroundStyle(entry.expanded ? MobileStyle.text : MobileStyle.muted)
-                    Text(summary).foregroundStyle(MobileStyle.faint).lineLimit(1).fixedSize().layoutPriority(1)
+                        // Kept for the start of the thought beside a long count.
+                        .frame(minWidth: 60, alignment: .leading)
+                    Text(summary).foregroundStyle(MobileStyle.faint).chatLineAside().layoutPriority(1)
                 } else {
                     Text(summary).lineLimit(1).layoutPriority(1)
                     // Opened, the running call has a line of its own.
@@ -488,7 +492,7 @@ struct ChatToolGroupRow: View {
         if running.count > 1 {
             Text("\(running.count) running").chatLineAside()
         } else if let tool = running.first {
-            ChatCallWords(item: tool, live: false)
+            ChatCallWords(item: tool, live: false, trailing: true)
         }
     }
 }

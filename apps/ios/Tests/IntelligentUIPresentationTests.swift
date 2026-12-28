@@ -404,6 +404,21 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(chart.spokenLabels, ["Mon 1", "Tue", "Mon 3", "4"])
     }
 
+    func testATargetStackedBarsCannotShowLeavesTheirRangeAlone() throws {
+        let chart = { (kind: String) in
+            UiChartData(
+                try self.node(
+                    #"{"id":"c","type":"Chart","props":{"kind":"\#(kind)","target":-100,"data":[{"label":"Core","a":2,"b":6}]}}"#
+                ))
+        }
+        let stacked = try XCTUnwrap(chart("stacked"))
+        XCTAssertNil(stacked.target)
+        XCTAssertEqual(stacked.min, 0)
+        let bars = try XCTUnwrap(chart("bar"))
+        XCTAssertEqual(bars.target, -100)
+        XCTAssertEqual(bars.min, -100)
+    }
+
     func testAChoiceOffersItselfOnlyWhenTheHostWouldSendIt() throws {
         func choice(_ children: String, complete: Bool = true, error: String? = nil) throws -> UiNode {
             let failed = error.map { #","error":"\#($0)""# } ?? ""

@@ -47,6 +47,8 @@ struct ChatTurnCounts: Equatable {
 /// which `AdecorePortTests` holds these to.
 @MainActor struct ChatTimelineRows {
     var activeTurnID: String?
+    /// Whether the agent works while nothing says in which turn.
+    var live = false
     var expandedTurns: Set<String> = []
     /// The groups a person opened or closed, by the id that toggles them.
     var expandedGroups: Set<String> = []
@@ -66,7 +68,7 @@ struct ChatTurnCounts: Equatable {
         for (turnID, items) in Self.chunks(all) {
             guard let turnID else {
                 let conversation = Self.conversation(items)
-                let todos = Self.todosRow(conversation, running: activeTurnID != nil)
+                let todos = Self.todosRow(conversation, running: activeTurnID != nil || live)
                 rows += Self.openingWords(shown(rowsFor(conversation, todos: todos, children: children)))
                 continue
             }
@@ -174,7 +176,7 @@ struct ChatTurnCounts: Equatable {
         children: [String: [ChatItemState]]
     ) -> [ChatTimelineEntry] {
         let conversation = Self.conversation(items)
-        let todos = Self.todosRow(conversation, running: active || (turn == nil && activeTurnID != nil))
+        let todos = Self.todosRow(conversation, running: active || (turn == nil && (activeTurnID != nil || live)))
         let start = active ? Self.workStart(conversation) : 0
         let work = Array(conversation[start...])
         var rows = Self.openingWords(

@@ -232,6 +232,9 @@ struct UiNodesView: View {
     private var groups: [Group] {
         var output: [Group] = []
         var run: [UiNode] = []
+        // Without words to run into, the lead stands on a line of its own.
+        let first = nodes.first { !$0.isBlankText }
+        if lead != nil, first.map({ !UiCatalog.isInline($0) }) ?? true { output.append(.run([])) }
         func close() {
             if run.contains(where: { !$0.isBlankText }) { output.append(.run(run)) }
             run = []
@@ -337,7 +340,7 @@ struct UiNodeView: View {
         case "Tabs": UiTabsView(node: node, context: context)
         case "Tab": UiNodesView(nodes: node.children, parent: "Tab", context: context)
         case "Sections": UiSectionsView(node: node, context: context)
-        case "Section": UiSectionView(node: node, touched: false, context: context)
+        case "Section": UiSectionView(node: node, folded: false, context: context)
         case "Columns": UiColumnsView(node: node, context: context)
         case "Pane": UiPaneView(node: node, context: context)
         case "Alternatives": UiAlternativesView(node: node, context: context)

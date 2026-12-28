@@ -49,6 +49,9 @@ struct UiNode: Identifiable, Equatable {
     /// The same text on one line, for a name a control or VoiceOver needs as a string.
     var label: String { Self.oneLine(nodeText) }
 
+    /// Whether anything stands in it: words, or a component such as a link that has none.
+    var hasContent: Bool { children.contains { !$0.isBlankText } }
+
     /// The text written beside the children of a control, such as the label of a Select next to its Options.
     var ownLabel: String { Self.oneLine(children.filter(\.isText).map(\.text).joined()) }
 

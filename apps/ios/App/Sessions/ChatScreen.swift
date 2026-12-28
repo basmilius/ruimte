@@ -274,7 +274,10 @@ struct ChatScreen: View {
                 get: { inspector == nil ? model.presentation.conversationRequest : nil },
                 set: { model.presentation.conversationRequest = $0 })
         ) { crumb in
-            SubagentConversationPage(model: model, crumb: crumb, session: machineSession)
+            SubagentOpener(model: model, crumb: crumb, session: machineSession) { opener in
+                SubagentConversationPage(
+                    model: opener, crumb: crumb, session: machineSession, root: model.presentation)
+            }
         }
         .navigationDestination(item: Bindable(model.presentation).designRequest) { design in
             if let workspace {

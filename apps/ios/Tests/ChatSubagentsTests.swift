@@ -129,6 +129,12 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertNil(ChatSubagents.stop(AgentCall(agent("d", status: "done")), turnRunning: false))
         let native = agent("c", extra: ["native": .object(["agentId": .string("x")])])
         XCTAssertEqual(ChatSubagents.stop(AgentCall(native), turnRunning: true), .native)
+
+        let given = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "open")
+        XCTAssertEqual(ChatSubagents.stop(task, task: given, in: "lead", turnRunning: true), .task)
+        XCTAssertNil(ChatSubagents.stop(task, task: given, in: "fork", turnRunning: true))
+        let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)
+        XCTAssertNil(ChatSubagents.stop(task, task: settled, in: "lead", turnRunning: true))
     }
 
     @MainActor func testTheTimeIsHowLongItRunsOrWhenItEnded() {
@@ -329,6 +335,39 @@ final class ChatSubagentsTests: XCTestCase {
     }
 
     /// Only a row without a tool use opens in place, so that is the one whose own steps follow the setting.
+    /// The machine finds an agent only in a chat it has loaded, which the one that started this may not be.
+    @MainActor func testAnAgentBelowAnotherIsReadOnceTheOneThatStartedItIsLoaded() async throws {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        var asked: [String] = []
+        let machine = ScriptedMachine([
+            .chatAttach: { payload in
+                asked.append("attach \(payload["chatId"]?.stringValue ?? "")")
+                throw MachineClientError.disconnected
+            },
+            .chatSubagent: { payload in
+                asked.append("read \(payload["chatId"]?.stringValue ?? "")")
+                throw MachineClientError.disconnected
+            },
+        ])
+        let root = ChatModel(client: machine, chatID: "lead", machineID: "machine")
+        let crumb = SubagentCrumb(toolUseID: "use", description: "Find loops", chatID: "helper")
+        let host = UIHostingController(
+            rootView: NavigationStack {
+                SubagentOpener(model: root, crumb: crumb, session: session) { opener in
+                    SubagentConversationPage(
+                        model: opener, crumb: crumb, session: session, root: root.presentation)
+                }
+            })
+        let window = UIWindow.showing(host)
+        defer { window.close() }
+        await displayFrames(20)
+        XCTAssertEqual(asked.first, "attach helper")
+        XCTAssertTrue(asked.contains("read helper"), "\(asked)")
+        XCTAssertFalse(asked.contains { $0.hasSuffix("lead") }, "\(asked)")
+    }
+
     @MainActor func testAnOpenRowLeavesOutItsToolLinesWhileTheyAreHiddenAndKeepsItsTextAndImages() async throws {
         // Without UIKit's accessibility bridge the hosted row exposes no labels, whichever test ran before.
         try NativePresentationProbe.enableAccessibility()

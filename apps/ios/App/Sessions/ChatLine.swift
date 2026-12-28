@@ -181,8 +181,8 @@ extension View {
     }
 
     /// What a line adds behind its name, left out where only a sliver of it would fit.
-    func chatLineAside() -> some View {
-        ChatLineAside { lineLimit(1) }.clipped()
+    func chatLineAside(droppable: Bool = true) -> some View {
+        ChatLineAside(narrowest: droppable ? 44 : 0) { lineLimit(1) }.clipped()
     }
 
     /// What a line opens to, under its words.
@@ -210,13 +210,13 @@ extension View {
 
 private struct ChatLineAside: Layout {
     /// Room for a few letters and the dots after them.
-    static let narrowest: CGFloat = 44
+    let narrowest: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let words = subviews.first else { return .zero }
         let whole = words.sizeThatFits(.unspecified)
         guard let width = proposal.width, width < whole.width else { return whole }
-        guard width >= Self.narrowest else { return CGSize(width: 0, height: whole.height) }
+        guard width >= narrowest else { return CGSize(width: 0, height: whole.height) }
         return words.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 
