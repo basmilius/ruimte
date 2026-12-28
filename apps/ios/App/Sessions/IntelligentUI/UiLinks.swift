@@ -216,6 +216,8 @@ struct UiInlineRun: View {
                 value += link(node)
             }
         }
+        // The line break before the next part of a card would draw as an empty line.
+        while value.characters.last?.isNewline == true { value.characters.removeLast() }
         return value
     }
 

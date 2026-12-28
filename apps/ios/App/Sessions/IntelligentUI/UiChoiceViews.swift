@@ -13,7 +13,7 @@ struct UiChoicesView: View {
         let choices = node.children.filter { !$0.isText }
         let ordered = choices.filter { $0.bool("primary") == true } + choices.filter { $0.bool("primary") != true }
         UiRows(nodes: ordered) { choice in UiNodeView(node: choice, parent: node.type, context: context) }
-            .background(UiTileStyle.tile)
+            .background { Rectangle().fill(UiTileStyle.tile) }
             .accessibilityLabel(String(localized: "Choices"))
     }
 }
