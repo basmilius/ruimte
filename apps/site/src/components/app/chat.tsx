@@ -1,17 +1,22 @@
 'use client';
 
+import { Spinner } from '@adecore/ui';
 import {
     AlarmClock,
     ArrowUp,
+    Bot,
     ChevronDown,
     ChevronRight,
     Circle,
     CircleCheck,
+    CirclePause,
     Eye,
+    FileText,
     Hand,
     MessageCircleQuestionMark,
     Pencil,
     Plus,
+    Square,
     SquarePen,
     Terminal,
     type LucideIcon
@@ -19,13 +24,17 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
 import { EASE } from '../film/playback.ts';
-import { ClaudeMark, StatusDot } from './canvas.tsx';
+import { type Cli, CliMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, Typed } from './primitives.tsx';
+import { RuimteMark } from './RuimteMark.tsx';
 
 const TOOL_ICON = { read: Eye, edit: SquarePen, bash: Terminal } as const satisfies Record<string, LucideIcon>;
+type Tool = keyof typeof TOOL_ICON | 'ruimte';
+
+const TURN_WORDS = { working: 'Working', waiting: 'Waiting for you', done: 'Worked' } as const;
 
 const FLOATING_CARD =
-    'flex flex-col overflow-hidden rounded-2xl border border-border bg-[color-mix(in_srgb,var(--surface-raised)_92%,transparent)] shadow-float backdrop-blur-[14px]';
+    '@container flex flex-col overflow-hidden rounded-2xl border border-border bg-[color-mix(in_srgb,var(--surface-raised)_92%,transparent)] shadow-float backdrop-blur-[14px]';
 
 /** `rows/MessageRows.tsx`: the person's message, right-aligned on the active surface. */
 export function UserBubble({ children }: { readonly children: ReactNode }) {
@@ -48,39 +57,206 @@ export function AssistantText({ text, shown, className = '' }: { readonly text: 
     );
 }
 
-/** A collapsed tool call (`WorkRows.tsx` `ToggleLine`); `live` is the call still running. */
-export function ToolRow({
-    tool,
-    label,
-    detail,
-    live = false
+/* One thing that happened in a turn (`rows/Line.tsx`): what kind, the words on one baseline, and how it went at the right. */
+function Line({
+    icon,
+    side,
+    open = false,
+    children
 }: {
-    readonly tool: keyof typeof TOOL_ICON;
-    readonly label: string;
-    readonly detail: string;
-    readonly live?: boolean;
+    readonly icon: ReactNode;
+    readonly side?: ReactNode;
+    readonly open?: boolean;
+    readonly children: ReactNode;
 }) {
-    const Icon = TOOL_ICON[tool];
     return (
-        <div className="-mx-1 flex h-7 items-center gap-2 rounded-md px-1 text-[13px] leading-[19px] text-text-muted">
-            <span className="grid h-5 w-4 place-items-center">
-                <Icon size={12} strokeWidth={1.75} className={live ? 'text-accent' : ''} />
+        <div className="flex items-start gap-2 py-1 text-[13px] leading-[19px] text-text-muted">
+            <span className="grid h-5 w-4 shrink-0 place-items-center">{icon}</span>
+            <span className="flex min-w-0 grow items-baseline gap-2">{children}</span>
+            {side !== undefined && <span className="flex h-5 shrink-0 items-center gap-2 tabular-nums">{side}</span>}
+            <span className="grid h-5 shrink-0 place-items-center text-text-faint">
+                <ChevronRight size={12} strokeWidth={1.75} className={open ? 'rotate-90' : ''} />
             </span>
-            <span className={live ? 'shine' : ''}>{label}</span>
-            <span className="truncate font-mono text-text-faint">{detail}</span>
-            <span className="grow" />
-            <ChevronRight size={12} strokeWidth={1.75} className="text-text-faint" />
         </div>
     );
 }
 
-export function WorkingRow({ seconds }: { readonly seconds: number }) {
-    const time = `00:${String(seconds).padStart(2, '0')}`;
+interface ChangedLines {
+    readonly added: number;
+    readonly removed: number;
+}
+
+/** How many lines came and went, as `ChangedFilesRow.tsx` counts them. */
+function LineCounts({ added, removed }: ChangedLines) {
     return (
-        <div className="flex items-center gap-2 text-[13px] leading-[19px]">
-            <span className="size-2 rounded-full bg-status-running" />
-            <span className="shine">Working for</span>
-            <span className="text-text-faint tabular-nums">{time}</span>
+        <span className="flex shrink-0 gap-1.5 tabular-nums">
+            <span className="text-ansi-green">+{added}</span>
+            <span className="text-ansi-red">-{removed}</span>
+        </span>
+    );
+}
+
+/**
+ * A tool call on one line (`rows/WorkRows.tsx`), which its icon names. `live` is the call still running and `waiting`
+ * the one that needs an approval. A tool of Ruimte's own says which one it is with `part`, such as Device.
+ */
+export function ToolRow({
+    tool,
+    part,
+    detail,
+    changed,
+    live = false,
+    waiting = false
+}: {
+    readonly tool: Tool;
+    readonly part?: string;
+    readonly detail: string;
+    readonly changed?: ChangedLines;
+    readonly live?: boolean;
+    readonly waiting?: boolean;
+}) {
+    const active = live || waiting;
+    const icon = waiting ? <Hand size={12} strokeWidth={1.75} className="text-status-needs-you" /> : <ToolIcon tool={tool} live={live} />;
+    const side = waiting ? <span className="text-status-needs-you">waiting for you</span> : !live && changed && <LineCounts {...changed} />;
+
+    return (
+        <Line icon={icon} side={side}>
+            {part !== undefined && (
+                <>
+                    <span className="shrink-0 font-medium text-text">Ruimte</span>
+                    <span className={`shrink-0 ${active ? 'text-text' : ''}`}>{part}</span>
+                </>
+            )}
+            <span className={`min-w-0 truncate font-mono ${active ? 'text-text' : ''}`}>{detail}</span>
+        </Line>
+    );
+}
+
+/**
+ * Calls in a row as one line that counts them (`WorkGroupRow`), under the icon of the first. `running` is the one still
+ * at work, and `children` are the calls once a person opened the line.
+ */
+export function ToolGroup({
+    tool,
+    summary,
+    running,
+    children
+}: {
+    readonly tool: Tool;
+    readonly summary: string;
+    readonly running?: string;
+    readonly children?: ReactNode;
+}) {
+    const open = children !== undefined;
+
+    return (
+        <div>
+            <Line icon={<ToolIcon tool={tool} live={running !== undefined} />} open={open}>
+                <span className={running === undefined ? 'min-w-0 truncate' : 'shrink-0'}>{summary}</span>
+                {running !== undefined && <span className="min-w-0 truncate font-mono text-text-muted/80">{running}</span>}
+            </Line>
+            {open && <div className="ml-[7px] border-l border-border pl-4">{children}</div>}
+        </div>
+    );
+}
+
+function ToolIcon({ tool, live }: { readonly tool: Tool; readonly live: boolean }) {
+    if (live) {
+        return <Spinner size={12} className="text-status-running" />;
+    }
+
+    if (tool === 'ruimte') {
+        return <RuimteMark size={12} />;
+    }
+
+    const Icon = TOOL_ICON[tool];
+
+    return <Icon size={12} strokeWidth={1.75} />;
+}
+
+/** The line of a task given to another agent (`rows/TaskRow.tsx`): its mark, what it is about, its model and how long it takes. */
+export function TaskRow({
+    cli,
+    title,
+    model,
+    time,
+    running
+}: {
+    readonly cli: Cli;
+    readonly title: string;
+    readonly model: string;
+    readonly time: string;
+    readonly running: boolean;
+}) {
+    return (
+        <Line icon={running ? <Spinner size={12} className="text-status-running" /> : <CliMark cli={cli} size={12} />} side={time}>
+            <span className="truncate font-medium text-text">{title}</span>
+            <span className="shrink-0 text-text-muted/80">{model}</span>
+        </Line>
+    );
+}
+
+/** The files a settled turn changed (`rows/ChangedFilesRow.tsx`), closed. */
+export function ChangedFiles({ paths, ...changed }: ChangedLines & { readonly paths: readonly string[] }) {
+    const names = paths.map((path) => path.split('/').at(-1)).join(', ');
+
+    return (
+        <div className="flex items-start gap-2 rounded-lg border border-border px-3 py-2 text-[13px] leading-[19px] text-text-muted">
+            <span className="grid h-5 w-4 shrink-0 place-items-center">
+                <FileText size={12} strokeWidth={1.75} />
+            </span>
+            <span className="flex min-w-0 grow items-baseline gap-2">
+                <span className="shrink-0 font-medium text-text">
+                    {paths.length} {paths.length === 1 ? 'file' : 'files'} changed
+                </span>
+                <span className="min-w-0 truncate font-mono text-text-faint">{names}</span>
+            </span>
+            <LineCounts {...changed} />
+            <span className="grid h-5 shrink-0 place-items-center text-text-faint">
+                <ChevronRight size={12} strokeWidth={1.75} />
+            </span>
+        </div>
+    );
+}
+
+/** What opened a turn nobody asked for, such as the tasks a sleeping chat waited on. */
+export function WentOn({ children }: { readonly children: ReactNode }) {
+    return (
+        <div className="flex items-center gap-2 text-[13px] leading-[19px] text-text-muted">
+            <span className="grid h-5 w-4 shrink-0 place-items-center">
+                <Bot size={12} strokeWidth={1.75} />
+            </span>
+            {children}
+        </div>
+    );
+}
+
+/**
+ * The header over the work of a turn (`rows/TurnHeader.tsx`), which waits on the person while `waiting`. A `done` turn
+ * has its work folded behind it unless a person opened it; `counts` says what it did.
+ */
+export function TurnHeader({
+    seconds,
+    state,
+    counts,
+    open = false
+}: {
+    readonly seconds: number;
+    readonly state: 'working' | 'waiting' | 'done';
+    readonly open?: boolean;
+    readonly counts?: string;
+}) {
+    const time = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+
+    return (
+        <div className="flex items-center gap-2 border-b border-border pb-2 text-[13px] leading-[19px] whitespace-nowrap text-text tabular-nums">
+            <span className="grid h-5 w-4 shrink-0 place-items-center">
+                {state === 'working' && <Spinner size={12} className="text-status-running" />}
+                {state === 'waiting' && <CirclePause size={14} strokeWidth={1.75} className="text-status-needs-you" />}
+                {state === 'done' && <ChevronRight size={12} strokeWidth={1.75} className={`text-text-muted ${open ? 'rotate-90' : ''}`} />}
+            </span>
+            {TURN_WORDS[state]}, {time}
+            {counts !== undefined && <span className="min-w-0 truncate text-text-muted/80">{counts}</span>}
         </div>
     );
 }
@@ -89,19 +265,32 @@ export function WorkingRow({ seconds }: { readonly seconds: number }) {
 export function Composer({
     draft,
     typing = false,
+    working = false,
+    cli = 'claude',
+    model = 'Opus 5.6',
     prompt,
     menu
 }: {
     readonly draft?: string;
     readonly typing?: boolean;
+
+    /** Whether a turn runs, which puts Stop where Send is. */
+    readonly working?: boolean;
+    readonly cli?: Cli;
+    readonly model?: string;
+
     /** The list `composer/ComposerMenu.tsx` opens inside the card, above the draft, such as the slash commands. */
     readonly menu?: ReactNode;
-    /** A question or approval of the chat, which `PromptComposer.tsx` shows inside the composer card, above the draft. */
+
+    /** A question or approval of the chat, which takes the place of the draft and its controls in the card. */
     readonly prompt?: ReactNode;
 }) {
+    if (prompt) {
+        return <div className={FLOATING_CARD}>{prompt}</div>;
+    }
+
     return (
         <div className={FLOATING_CARD}>
-            {prompt && <div className="border-b border-dashed border-border">{prompt}</div>}
             {menu}
             <div className="min-h-[45px] pt-[18px] pr-[14px] pb-[6px] pl-5 text-[14px] leading-[21px]">
                 {draft ? (
@@ -113,16 +302,17 @@ export function Composer({
                 )}
             </div>
             <div className="flex items-center gap-2 pt-3 pr-3.5 pb-3.5 pl-5">
-                <span className="grid size-8 place-items-center rounded-full border border-border text-text-muted">
+                <span className="grid size-8 shrink-0 place-items-center rounded-full border border-border text-text-muted">
                     <Plus size={16} strokeWidth={1.75} />
                 </span>
-                <span className="flex h-8 items-center gap-2 rounded-full pr-3 pl-2.5 text-[13px] leading-[19px] text-text-muted">
-                    <ClaudeMark />
+                <span className="flex h-8 items-center gap-2 rounded-full pr-3 pl-2.5 text-[13px] leading-[19px] whitespace-nowrap text-text-muted">
+                    <CliMark cli={cli} />
                     <span className="flex items-center gap-1.5">
-                        <span className="font-medium text-text">Opus 5.5</span> High
+                        <span className="font-medium text-text">{model}</span> High
                     </span>
-                    <span className="text-text-faint">·</span>
-                    <span className="flex items-center gap-2">
+                    {/* Out in a narrow card, which has no room for it beside the send button. */}
+                    <span className="hidden text-text-faint @min-[430px]:inline">·</span>
+                    <span className="hidden items-center gap-2 @min-[430px]:flex">
                         <ContextRing fraction={0.41} /> 1M
                     </span>
                     <span className="text-text-faint">·</span>
@@ -132,10 +322,8 @@ export function Composer({
                     <ChevronDown size={12} strokeWidth={1.75} />
                 </span>
                 <span className="grow" />
-                <span className="flex h-9 items-center gap-0.5 rounded-full bg-surface-hover">
-                    <span className="grid size-9 place-items-center rounded-full bg-accent text-white">
-                        <ArrowUp size={16} strokeWidth={1.75} />
-                    </span>
+                <span className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${working ? 'bg-status-error' : 'bg-accent'}`}>
+                    {working ? <Square size={16} strokeWidth={1.75} /> : <ArrowUp size={16} strokeWidth={1.75} />}
                 </span>
             </div>
         </div>
@@ -168,7 +356,7 @@ function Kbd({ children }: { readonly children: ReactNode }) {
     return <span className="rounded-[5px] bg-surface-active px-1.5 font-mono text-[13px] leading-5 text-text-muted">{children}</span>;
 }
 
-/** `PromptCard.tsx` for an approval: the command in its box, then Deny and the inverse Allow. */
+/** `PromptCard.tsx` for an approval of Claude: the command in its box, then the answers. */
 export function ApprovalCard({ command, cwd, pressed = false }: { readonly command: string; readonly cwd: string; readonly pressed?: boolean }) {
     return (
         <div className="flex flex-col gap-2 p-3">
@@ -177,10 +365,11 @@ export function ApprovalCard({ command, cwd, pressed = false }: { readonly comma
                 <h3 className="text-[14px] leading-[21px] font-semibold text-text">Run command</h3>
             </div>
             <div className="rounded-xl bg-surface-sunken p-3">
-                <div className="font-mono text-[13px] leading-[19px] text-text-muted">{cwd}</div>
+                <div className="mb-2 font-mono text-[13px] leading-[19px] text-text-muted">{cwd}</div>
                 <div className="font-mono text-[13px] leading-5 text-text">{command}</div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+                <Button>Add a reason</Button>
                 <span className="ml-auto" />
                 <Button>Always allow</Button>
                 <Button>Deny</Button>

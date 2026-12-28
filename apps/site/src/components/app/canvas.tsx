@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { siClaude } from 'simple-icons';
 import { EASE } from '../film/playback.ts';
 import { markerPath, type Rect, routeBetween } from './edge-route.ts';
+import { PROVIDER_MARKS } from './provider-marks.ts';
 
 type NodeKind = 'terminal' | 'chat' | 'browser' | 'file' | 'drawing' | 'note' | 'device' | 'group';
 export type AgentStatus = 'running' | 'needs-you' | 'idle';
@@ -50,6 +51,19 @@ function StatusPill({ status }: { readonly status: AgentStatus }) {
     );
 }
 
+export type Cli = 'claude' | 'codex' | 'grok';
+
+const CLI_MARKS: Record<Cli, string> = { claude: siClaude.path, codex: PROVIDER_MARKS.codex, grok: PROVIDER_MARKS.grok };
+
+/** The mark of the CLI a chat or terminal runs. */
+export function CliMark({ cli, size = 14 }: { readonly cli: Cli; readonly size?: number }) {
+    return (
+        <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" className="shrink-0" aria-hidden>
+            <path d={CLI_MARKS[cli]} />
+        </svg>
+    );
+}
+
 /** The Claude mark a chat node shows in place of its kind icon (`agents/AgentIcon.tsx`). */
 export function ClaudeMark({ size = 14, className = '' }: { readonly size?: number; readonly className?: string }) {
     return (
@@ -70,6 +84,7 @@ export function CanvasNode({
     title,
     status,
     agent = false,
+    mark,
     selected = false,
     shown = true,
     delay = 0,
@@ -84,6 +99,8 @@ export function CanvasNode({
     readonly title: ReactNode;
     readonly status?: AgentStatus;
     readonly agent?: boolean;
+    /** The mark of the CLI an agent runs, where that is not Claude. */
+    readonly mark?: ReactNode;
     readonly selected?: boolean;
     readonly shown?: boolean;
     readonly delay?: number;
@@ -112,7 +129,7 @@ export function CanvasNode({
             <div
                 className={`flex h-[39px] shrink-0 items-center gap-2 pr-1 text-text-muted ${group ? 'pl-2.5' : kind === 'note' ? 'border-b border-[color-mix(in_srgb,var(--text)_12%,transparent)] pl-2.5' : 'border-b border-border bg-surface-raised pl-2.5'}`}
             >
-                {agent ? <ClaudeMark /> : <Icon size={14} strokeWidth={1.75} />}
+                {mark ?? (agent ? <ClaudeMark /> : <Icon size={14} strokeWidth={1.75} />)}
                 <span className="min-w-0 grow truncate text-[13px] leading-[19px] font-medium text-text">{title}</span>
                 {status && <StatusPill status={status} />}
                 {actions}
@@ -167,6 +184,7 @@ export function CanvasEdge({
     return (
         <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
             <motion.path
+                key={dashed ? 'dashed' : 'solid'}
                 d={route.d}
                 fill="none"
                 stroke={color}
@@ -175,7 +193,8 @@ export function CanvasEdge({
                 strokeLinejoin="round"
                 strokeDasharray={dashed ? '6 6' : undefined}
                 initial={false}
-                animate={{ pathLength: shown ? 1 : 0, opacity: shown ? 1 : 0 }}
+                // `pathLength` works through the dashes, so a dashed line fades in instead of growing.
+                animate={dashed ? { opacity: shown ? 1 : 0 } : { pathLength: shown ? 1 : 0, opacity: shown ? 1 : 0 }}
                 transition={{ duration: shown ? 0.6 : 0.2, ease: EASE, delay: shown ? delay : 0 }}
             />
             <motion.path

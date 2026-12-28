@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckCheck, Hash, MoreHorizontal, StickyNote, X } from 'lucide-react';
-import { AssistantText, Composer, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
+import { AssistantText, ChangedFiles, Composer, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { PanelBar } from '../../app/chrome.tsx';
 import { PlanProgress, PlanSectionHeading, PlanStep } from '../../app/plan.tsx';
 import { IconButton } from '../../app/primitives.tsx';
@@ -78,12 +78,13 @@ function PlanScene() {
             <div className="absolute inset-0 flex flex-col bg-surface">
                 <div className="mx-auto flex min-h-0 w-full max-w-[400px] grow flex-col gap-3 overflow-hidden pt-6">
                     <UserBubble>Build saved carts. Make a plan first.</UserBubble>
-                    <ToolRow tool="edit" label="Edit" detail="src/cart.ts" live={done < 4} />
+                    <TurnHeader seconds={done * 11 + 4} state={done < 4 ? 'working' : 'done'} counts={`${done + 1} ${done === 0 ? 'step' : 'steps'}`} />
+                    {done < 4 && <ToolRow tool="edit" detail="src/cart.ts" live />}
                     <AssistantText shown={done === 4} text="All four steps are done, including the save on sign-out from your note." />
-                    {done < 4 && <WorkingRow seconds={done * 11 + 4} />}
+                    {done === 4 && <ChangedFiles paths={['src/cart.ts']} added={42} removed={6} />}
                 </div>
                 <div className="mx-auto w-full max-w-[440px] px-4 pb-5">
-                    <Composer />
+                    <Composer working={done < 4} />
                 </div>
             </div>
         </GuideWindow>

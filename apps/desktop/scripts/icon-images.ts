@@ -30,6 +30,7 @@ const COPIES: Readonly<Record<string, string>> = {
     'apps/ios/App/Assets.xcassets/RuimteLogo.imageset/app-icon.png': 'Default-256@2x',
     'apps/ios/App/Assets.xcassets/RuimteLogo.imageset/app-icon-dark.png': 'Dark-256@2x',
     'apps/bench/public/apple-icon.png': 'Default-60@3x',
+    'apps/site/src/app/apple-icon.png': 'Default-60@3x',
     'apps/station/public/apple-touch-icon.png': 'Default-60@3x',
     'apps/station/public/icon-192.png': 'Default-64@3x',
     'apps/station/public/icon-512.png': 'Default-256@2x',

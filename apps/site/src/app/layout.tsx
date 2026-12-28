@@ -12,10 +12,10 @@ export const metadata: Metadata = {
     metadataBase: new URL('https://ruimte.app'),
     title: 'Ruimte: Space for AI Engineering',
     description:
-        'Terminals, coding agents and browsers on one canvas. Ruimte shows which agent is waiting on you, keeps sessions running when you close the window, and opens your projects on any machine.',
+        'One workspace for your agents, terminals, browsers and code. Ruimte shows which agent is waiting on you, keeps sessions running when you close the window, and opens your projects on any machine.',
     openGraph: {
         title: 'Ruimte',
-        description: 'Space for AI Engineering. Terminals, coding agents and browsers on one canvas.',
+        description: 'Space for AI Engineering. One workspace for your agents, terminals, browsers and code.',
         url: 'https://ruimte.app',
         siteName: 'Ruimte',
         type: 'website'

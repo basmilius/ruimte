@@ -6,13 +6,13 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { type MouseEvent, useEffect, useState } from 'react';
 import { siGithub } from 'simple-icons';
-import { AppIcon } from '@/components/AppIcon.tsx';
 import { MobileMenu } from '@/components/MobileMenu.tsx';
+import { Wordmark } from '@/components/Wordmark.tsx';
 import { SECTIONS } from '@/lib/docs/navigation';
 import { REPOSITORY_URL, STATION_URL } from '@/lib/release.ts';
 
 /* The display of an item is set where it is used, since some only show from a breakpoint on. */
-const ITEM = 'h-9 items-center rounded-md px-2.5 whitespace-nowrap transition-colors sm:px-3';
+const ITEM = 'h-9 items-center rounded-control px-2.5 whitespace-nowrap transition-colors sm:px-3';
 const ITEM_IDLE = 'text-text-muted hover:bg-surface-hover hover:text-text';
 const ITEM_CURRENT = 'bg-surface-active text-text';
 
@@ -21,7 +21,7 @@ function isWithin(pathname: string, href: string): boolean {
 }
 
 /**
- * The bar over every page. On the homepage it is glass over the hero until the page scrolls, with the
+ * The bar over every page. On the homepage it lies clear over the galaxy until the page scrolls, with the
  * site's menu; in the documentation it holds its ground, and its menu leads back home and to the sections.
  */
 export function SiteHeader() {
@@ -32,17 +32,15 @@ export function SiteHeader() {
     return (
         <header
             className={clsx(
-                'inset-x-0 top-0 z-30 border-b backdrop-blur-xl transition-colors duration-300',
+                'inset-x-0 top-0 z-30 border-b transition-colors duration-300',
                 inDocs ? 'sticky' : 'fixed',
-                inDocs || scrolled ? 'border-border bg-bg/75' : 'border-transparent bg-transparent'
+                inDocs || scrolled ? 'border-border bg-ground/75 backdrop-blur-xl' : 'border-transparent bg-transparent [--text-muted:var(--text)]'
             )}
         >
             <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-3 px-5 sm:px-8">
                 <span className="flex shrink-0 items-center gap-2.5">
-                    <Link href="/" onClick={(event) => toTopOfHome(event, pathname)} className="flex items-center gap-2.5">
-                        <AppIcon size={30} />
-                        {/* On a phone the docs need the room for their sections, and the icon still says Ruimte. */}
-                        <span className={clsx('font-brand text-lg font-semibold tracking-[-0.01em] text-text', inDocs && 'max-sm:sr-only')}>Ruimte</span>
+                    <Link href="/" onClick={(event) => toTopOfHome(event, pathname)} className="text-text">
+                        <Wordmark className="h-auto w-[104px]" />
                     </Link>
                     {inDocs && (
                         <Link href="/docs">
