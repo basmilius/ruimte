@@ -117,7 +117,7 @@ function registerRequests(
             const answer = await shared['chat.editQueued'](payload, clientId);
 
             if (answer.message != null) {
-                home.editedFrom(clientId, answer.message);
+                home.editedFrom(clientId, payload.chatId, answer.message);
             }
 
             return answer;
@@ -126,7 +126,7 @@ function registerRequests(
             const answer = await shared['chat.unqueue'](payload, clientId);
 
             if (answer.message != null) {
-                home.withdrawn(answer.message);
+                home.withdrawn(payload.chatId, answer.message);
             }
 
             return answer;

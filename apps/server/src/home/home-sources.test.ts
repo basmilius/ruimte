@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatUiHost } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatUiQueryReading, HostChange, UsageLimitsSnapshot, UsageSummaryResult } from '@ruimte/contracts';
+import type { ChatUiQueryReading, HomeCard, HostChange, UsageLimitsSnapshot, UsageSummaryResult } from '@ruimte/contracts';
 import { FakeHostProvider } from '../hosts/host-test-helpers.ts';
 import { HostError, type HostCheckout } from '../hosts/provider.ts';
 import { homeCardOf } from './home-cards.ts';
@@ -10,6 +10,8 @@ import { homeSources, type HomeSource, type HomeSourceHosts } from './home-sourc
 
 const PARSER = { projectId: 'p-parser', name: 'Parser', folder: '/work/parser' };
 const SHOP = { projectId: 'p-shop', name: 'Shop', folder: '/work/shop' };
+
+const WINDOW = { clientId: 'window-1', deviceId: 'mac-1' };
 
 // The sources of a chat are tested beside it (`chat/ui-sources.integration.test.ts`); here only their place in the list counts.
 const NO_CHAT_SOURCES = { sources: { 'git.status': {}, 'git.log': {}, 'launch.status': {} } } as unknown as ChatUiHost;
@@ -20,7 +22,6 @@ function unasked(): never {
 
 function hostsWith(answers: Partial<HomeSourceHosts>): HomeSourceHosts {
     return {
-        openProjects: async () => [PARSER, SHOP],
         index: { locate: unasked, shows: unasked, titleFor: unasked },
         chats: unasked,
         terminals: unasked,
@@ -45,15 +46,15 @@ function unanswered(): FakeHostProvider {
     return provider;
 }
 
-function readingsOf(sources: Readonly<Record<string, HomeSource>>, clock = new ManualClock()): HomeReadings {
-    return new HomeReadings({ sources, openProjects: async () => [PARSER, SHOP], link: unasked, clock });
+function readingsOf(sources: Readonly<Record<string, HomeSource>>, clock = new ManualClock(), openProjects = async () => [PARSER, SHOP]): HomeReadings {
+    return new HomeReadings({ sources, openProjects, link: unasked, clock });
 }
 
 /* Reads one query of a card of its own, as a client that draws the card does. */
 async function read(readings: HomeReadings, source: string, args = '{}'): Promise<ChatUiQueryReading> {
     const ui = `$rows = @Query("${source}", ${args})\n<Tag>{@Count($rows)}</Tag>`;
 
-    return await readings.query('mac-1', homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
+    return await readings.query(WINDOW, homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
 }
 
 function checkout(locator: string, path: string): HostCheckout {
@@ -227,7 +228,52 @@ test('one Home that reads everything at once has no more than six reads under wa
     expect((await Promise.all(all)).map(({ state }) => state)).toEqual(Array.from({ length: 8 }, () => 'fresh'));
 });
 
-test('a person picks from the rows of their own device, whatever another one read of the same card meanwhile', async () => {
+test('a reading that waited its turn tells only of the projects it is kept under', async () => {
+    const gates: Array<() => void> = [];
+    let open = [PARSER];
+    const hosts = hostsWith({
+        usage: async () =>
+            ({
+                projects: [PARSER, SHOP].map(({ projectId }) => ({
+                    projectId,
+                    totals: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 },
+                    costUsd: 0,
+                    sessions: 1
+                }))
+            }) as unknown as UsageSummaryResult
+    });
+    const sources = homeSources(hosts, NO_CHAT_SOURCES);
+    const slow: HomeSource = {
+        ...sources['usage.tokens'],
+        read: async () => {
+            await new Promise<void>((resolve) => gates.push(resolve));
+
+            return [];
+        }
+    };
+    const readings = readingsOf(
+        { 'usage.tokens': sources['usage.tokens'], agents: { ...slow, args: sources.agents.args } },
+        new ManualClock(),
+        async () => open
+    );
+    const ahead = (['all', 'waiting', 'working', 'failed', 'idle'] as const).map((state) => read(readings, 'agents', `{state: "${state}"}`));
+    ahead.push(read(readings, 'agents', `{project: "${PARSER.projectId}"}`));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gates).toHaveLength(6);
+
+    const waiting = read(readings, 'usage.tokens');
+    await new Promise((resolve) => setImmediate(resolve));
+    open = [PARSER, SHOP];
+    gates.forEach((go) => go());
+    await Promise.all(ahead);
+
+    expect((await waiting).value).toMatchObject([{ project: 'Parser' }]);
+    expect((await read(readings, 'usage.tokens')).value).toHaveLength(2);
+    open = [PARSER];
+    expect((await read(readings, 'usage.tokens')).value).toMatchObject([{ project: 'Parser' }]);
+});
+
+test('a person picks from the rows of their own window, whatever another one of the same device read of the card meanwhile', async () => {
     const { ci, 'usage.tokens': tokens } = homeSources(hostsWith({}), NO_CHAT_SOURCES);
     const row = { project: 'Parser', tokens: 1, costUsd: 0, sessions: 1 };
     const readings = readingsOf({
@@ -244,11 +290,21 @@ test('a person picks from the rows of their own device, whatever another one rea
             '$rows = @Query("usage.tokens", {days: $days})',
             '$ci = @Query("ci", {project: $project})',
             '<Slider value={$days} min={1} max={7} step={1}>Days</Slider>',
-            '<Select value={$project}>Project<Option value="none">None</Option><Each items={$rows} as="row"><Option value={row.projectId}>{row.project}</Option></Each></Select>'
+            '<Select value={$project}>Project<Option value="none">None</Option><Each items={$rows} as="row"><Option value={row.projectId}>{row.project}</Option></Each></Select>',
+            '<Choices><Choice>Start</Choice></Choices>'
         ].join('\n')
     });
-    await readings.query('mac-1', card, '$rows', { $days: 1 });
-    await readings.query('phone-1', card, '$rows', { $days: 2 });
+    const other = { ...WINDOW, clientId: 'window-2' };
+    const drawn = await readings.query(WINDOW, card, '$rows', { $days: 1 });
+    await readings.query(other, card, '$rows', { $days: 2 });
 
-    expect(await readings.query('mac-1', card, '$ci', { $days: 1, $project: PARSER.projectId })).toMatchObject({ state: 'fresh' });
+    expect(await readings.query(WINDOW, card, '$ci', { $days: 1, $project: PARSER.projectId })).toMatchObject({ state: 'fresh' });
+    // A connection made anew has read nothing yet, and says itself what it drew.
+    const picked = { $days: 1, $project: PARSER.projectId };
+    const again = { ...WINDOW, clientId: 'window-3' };
+    expect(await readings.choice(again, card, choiceOf(card), true, picked, { $rows: drawn.readId! })).toMatchObject({ label: 'Start' });
 });
+
+function choiceOf(card: HomeCard): string {
+    return card.block.nodes.flatMap((node) => node.children).find((node) => node.type === 'Choice')!.id;
+}

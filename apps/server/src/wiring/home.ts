@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { projectReach } from '../agent-calls/reach.ts';
 import type { UiSourceHosts } from '../chat/ui-sources.ts';
 import { homePromptNote } from '../context/context-note.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
@@ -50,7 +49,6 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
     const { clock } = seams;
     const { chats: core, sessions } = agents;
     const project = projects.store;
-    const reach = projectReach(project, () => identity.reachOpenProjects);
     const store = new HomeStore(join(folder, 'home.json'), () => clock.now());
     const prompts = new PromptDevices();
     const chats = new HomeChats({
@@ -63,7 +61,6 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
     const ui = projectUi(uiHosts, (projectId) => project.index.folderOf(projectId));
     const sources = homeSources(
         {
-            openProjects: () => reach.open(),
             index: project.index,
             chats: () => core.list(),
             terminals: () => sessions.list(),
@@ -81,12 +78,12 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
     );
     const readings = new HomeReadings({
         sources,
-        openProjects: () => reach.open(),
+        openProjects: () => project.openProjects(),
         clock,
         link: homeLinks(
             ui,
             (id) => uiHosts.node(id),
-            () => reach.open()
+            () => project.openProjects()
         )
     });
     const home = new Home({
@@ -106,7 +103,7 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         // One the person removed since has no page to write.
         promptDevice: () => store.device(prompts.current ?? '')?.id ?? null,
         routineTitle: (chatId) => project.hiddenAgents.get(chatId)?.node.title ?? null,
-        openProjects: () => reach.open(),
+        openProjects: () => project.openProjects(),
         reachable: () => identity.reachOpenProjects,
         now: () => clock.now()
     });

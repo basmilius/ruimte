@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
@@ -50,8 +50,9 @@ describe('the pages', () => {
         await machine.tool(chatId, 'home_card', { devices: ['phone-1'], remove: 'train' });
 
         expect(titles(phone.heard.at(-1))).toEqual(['Two changes wait for you']);
-        // A device hears its own page only.
-        expect([mac.heard.length, phone.heard.length]).toEqual([macBefore + 1, phoneBefore + 2]);
+        // Every write reaches each device once, with its own page and the time the others were written.
+        expect([mac.heard.length, phone.heard.length]).toEqual([macBefore + 2, phoneBefore + 2]);
+        expect(titles(mac.heard.at(-1))).toEqual(['All builds pass', 'Two changes wait for you']);
     });
 
     test('keep the time of a heading while a card changes, and lose the heading only when it is written empty', async () => {
@@ -71,6 +72,23 @@ describe('the pages', () => {
         expect(mac.heard.at(-1)!.document.heading).toBeNull();
         // An empty page is one there is nothing to take over from.
         expect(mac.heard.at(-1)!.devices).toMatchObject([{ id: MAC.id, updatedAt: null }]);
+    });
+
+    test('tell a device when the page of another was written again', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'All builds pass') });
+        await machine.clock.advance(60_000);
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'One build fails') });
+
+        expect(phone.heard.at(-1)).toMatchObject({
+            deviceId: PHONE.id,
+            devices: [
+                { id: MAC.id, updatedAt: machine.clock.now() },
+                { id: PHONE.id, updatedAt: null }
+            ]
+        });
     });
 
     test('go their own way after one is taken over, which a page written meanwhile refuses', async () => {
@@ -126,11 +144,17 @@ describe('the pages', () => {
         expect(titles(await machine.client().watch(MAC))).toEqual(['All builds pass']);
 
         const file = join(machine.home, 'home.json');
-        await machine.restart(() => writeFile(file, '{ broken'));
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+        await machine.restart(() => writeFile(file, 'Groceries'));
+        const log = warned.mock.calls.flat().join(' ');
+        warned.mockRestore();
         expect(titles(await machine.client().watch(MAC))).toEqual([]);
+        // A page is a person's own words, which stay out of the log.
+        expect(log).toContain('home-unreadable-');
+        expect(log).not.toContain('Groceries');
 
         const aside = (await readdir(machine.home)).find((name) => name.startsWith('home-unreadable-'));
-        expect(await readFile(join(machine.home, aside!), 'utf8')).toBe('{ broken');
+        expect(await readFile(join(machine.home, aside!), 'utf8')).toBe('Groceries');
     });
 
     test('are not written over a file that does not read while it could not be kept aside', async () => {
@@ -298,6 +322,32 @@ describe('the Home chat', () => {
 
         expect(titles(await phone.watch(PHONE))).toEqual(['For the phone']);
         expect(titles(await mac.watch(MAC))).toEqual([]);
+    });
+
+    test('keeps the device of a waiting message when another chat has one under the same request id', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        await machine.daemon.chats.create({ chatId: 'lexer', provider: 'claude', cwd: machine.root });
+
+        /* Leaves a message in the queue of a chat, and answers its id there. */
+        const wait = async (client: HomeClient, chatId: string): Promise<string> => {
+            resultOf(await client.ask('chat.send', { chatId, text: 'slow' }));
+            await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.agentSessionId !== null);
+            resultOf(await client.ask('chat.send', { chatId, text: 'What is new?', delivery: 'queue', requestId: 'one' }));
+
+            return machine.daemon.chats.get(chatId)!.info.queue![0]!.id;
+        };
+
+        const messageId = await wait(phone, chat.chatId);
+        const elsewhere = await wait(mac, 'lexer');
+        resultOf(await mac.ask('chat.editQueued', { chatId: 'lexer', messageId: elsewhere, text: 'Never mind' }));
+        resultOf(await mac.ask('chat.unqueue', { chatId: 'lexer', messageId: elsewhere }));
+
+        resultOf(await mac.ask('chat.sendNow', { chatId: chat.chatId, messageId }));
+        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('What is new?'));
+
+        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
     });
 
     test('has no device to write to in a turn that woke the agent, so it names one', async () => {

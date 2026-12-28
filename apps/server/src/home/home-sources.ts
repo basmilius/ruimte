@@ -26,8 +26,6 @@ const HOST_KEEP_MS = 30_000;
 
 /* What the sources read, each narrow so a test stands in for it. */
 export interface HomeSourceHosts {
-    /* The open projects of this machine without Chats, asked at every read. */
-    openProjects(): Promise<ReachableProject[]>;
     index: Pick<ProjectIndex, 'locate' | 'shows' | 'titleFor'>;
     chats(): ChatInfo[];
     terminals(): SessionInfo[];
@@ -47,8 +45,11 @@ export interface HomeSource {
     result: z.ZodType;
     /* How long a reading answers whoever asks after it, for a source that costs more than the rest. */
     keepMs?: number;
-    /* `project` is the one the card names, checked just before; null for a card about none. */
-    read(args: Record<string, unknown>, project: ReachableProject | null, signal: AbortSignal): Promise<unknown>;
+    /*
+     * `project` is the one the card names; null for a card about none. `open` is every project open as the reading was
+     * asked for. A source looks into those alone and never asks again, since the reading is kept under them.
+     */
+    read(args: Record<string, unknown>, project: ReachableProject | null, open: readonly ReachableProject[], signal: AbortSignal): Promise<unknown>;
 }
 
 type AgentState = z.infer<typeof HOME_ROWS.agents>['state'];
@@ -107,21 +108,8 @@ function momentText(timeZone: string, now: number, at: number): string {
  */
 function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName, 'git.status' | 'git.log' | 'launch.status'>, HomeSource> {
     /* The projects a query is about: the one it names, or all of them. */
-    const projectsFor = async (args: Record<string, unknown>): Promise<ReachableProject[]> => {
-        const open = await hosts.openProjects();
-
-        if (args.project === null) {
-            return open;
-        }
-
-        const named = open.filter((project) => project.projectId === args.project);
-
-        if (named.length === 0) {
-            throw new ChatUiRefusal('project-not-open', 'This project is not open on this machine.');
-        }
-
-        return named;
-    };
+    const projectsFor = (args: Record<string, unknown>, open: readonly ReachableProject[]): readonly ReachableProject[] =>
+        args.project === null ? open : open.filter((project) => project.projectId === args.project);
 
     const words = (at: number | null | undefined): string | null => (at == null ? null : momentText(hosts.timeZone(), hosts.now(), at));
     const stamp = (at: number | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
@@ -130,8 +118,8 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
         agents: {
             args: HOME_SOURCE_ARGS.agents,
             result: z.array(HOME_ROWS.agents),
-            read: async (args) => {
-                const projects = new Map((await projectsFor(args)).map((project) => [project.projectId, project]));
+            read: async (args, _project, open) => {
+                const projects = new Map(projectsFor(args, open).map((project) => [project.projectId, project]));
                 const found = [
                     ...hosts
                         .chats()
@@ -169,8 +157,8 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
         routines: {
             args: HOME_SOURCE_ARGS.routines,
             result: z.array(HOME_ROWS.routines),
-            read: async (args) => {
-                const projects = new Set((await projectsFor(args)).map((project) => project.projectId));
+            read: async (args, _project, open) => {
+                const projects = new Set(projectsFor(args, open).map((project) => project.projectId));
                 const entries = (await hosts.routines()).filter((entry) => projects.has(entry.projectId));
 
                 return entries
@@ -196,8 +184,8 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
             args: HOME_SOURCE_ARGS.pulls,
             result: z.array(HOME_ROWS.pulls),
             keepMs: HOST_KEEP_MS,
-            read: async (args) => {
-                const projects = await projectsFor(args);
+            read: async (args, _project, open) => {
+                const projects = projectsFor(args, open);
                 const found = (
                     await Promise.all(projects.map(async (project) => (await hosts.hosts.checkouts(project.folder)).map((checkout) => ({ checkout, project }))))
                 ).flat();
@@ -253,10 +241,10 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
             args: HOME_SOURCE_ARGS.ci,
             result: z.array(HOME_ROWS.ci),
             keepMs: HOST_KEEP_MS,
-            read: async (args) => {
+            read: async (args, _project, open) => {
                 const places = new Map<string, ReachableProject>();
 
-                for (const project of await projectsFor(args)) {
+                for (const project of projectsFor(args, open)) {
                     const [checkouts, worktrees] = await Promise.all([hosts.hosts.checkouts(project.folder), hosts.worktreePaths(project.folder)]);
 
                     // A folder without a repository on a code host has no worktree with one either.
@@ -324,8 +312,8 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
         'usage.tokens': {
             args: HOME_SOURCE_ARGS['usage.tokens'],
             result: z.array(HOME_ROWS['usage.tokens']),
-            read: async (args) => {
-                const projects = new Map((await projectsFor(args)).map((project) => [project.projectId, project.name]));
+            read: async (args, _project, open) => {
+                const projects = new Map(projectsFor(args, open).map((project) => [project.projectId, project.name]));
                 const timeZone = hosts.timeZone();
                 const today = dayIn(timeZone, hosts.now());
 
@@ -412,7 +400,7 @@ function projectSource(ui: ChatUiHost, name: 'git.status' | 'git.log' | 'launch.
     return {
         args: source.args,
         result: source.result,
-        read: async (args, project, signal) => {
+        read: async (args, project, _open, signal) => {
             if (project === null) {
                 throw new ChatUiRefusal('project-required', 'This card names no project to read.');
             }

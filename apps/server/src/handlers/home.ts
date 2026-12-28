@@ -37,9 +37,9 @@ export function homeArea({ home }: HomeAreaDeps): Area {
             });
 
             dispatcher.register('home.start', (payload) => home.start(payload));
-            dispatcher.register('home.query', (payload) => home.query(payload));
-            dispatcher.register('home.link', (payload) => home.link(payload));
-            dispatcher.register('home.choose', (payload) => home.choose(payload));
+            dispatcher.register('home.query', (payload, client) => home.query(client.id, payload));
+            dispatcher.register('home.link', (payload, client) => home.link(client.id, payload));
+            dispatcher.register('home.choose', (payload, client) => home.choose(client.id, payload));
         }
     };
 }

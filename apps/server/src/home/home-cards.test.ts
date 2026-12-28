@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ChatSendResult, ChatUiLinkReading, ChatUiQueryReading, HomeCard, HomeChat } from '@ruimte/contracts';
+import { z } from 'zod';
+import { HOME_ROWS, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
 import { turnsOf } from '../testing/test-daemon.ts';
 import { homeCardOf } from './home-cards.ts';
 import type { HomeChats } from './home-chat.ts';
-import type { HomeReadings } from './home-readings.ts';
+import { HomeReadings } from './home-readings.ts';
 import { HomeStore } from './home-store.ts';
 import { card, HomeMachine, MAC, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 import { Home } from './home.ts';
@@ -165,6 +168,24 @@ describe('what a person does on a card', () => {
         expect(refusalOf(await choose(plan))).toBe('block-stale');
     });
 
+    test('says what is wrong with a choice that no reading would complete, also while agents may not reach other projects', async () => {
+        const plan = await put('plan', '$agents = @Query("agents", {})\n<Tag>{@Count($agents)}</Tag>\n<Choices><Choice>Start now</Choice></Choices>');
+
+        expect(refusalOf(await choose(plan, { choiceId: 'no-such-choice' }))).toBe('refused_choice');
+        // One that prints no reading needs no reach.
+        resultOf(await choose(plan));
+    });
+
+    test('leaves Chats under Recent when the card of a press without a request id was written again', async () => {
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+        await put('plan', '<Summary>Started</Summary>');
+        await machine.closeProject(chat.projectId);
+
+        expect(refusalOf(await choose(plan))).toBe('block-stale');
+
+        expect(await machine.daemon.bundles.projects.store.isClosed(chat.projectId)).toBe(true);
+    });
+
     test('answers a choice that is sent again with what the first one did, also once the card changed and after a restart', async () => {
         const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
         const first = resultOf(await choose(plan, { requestId: 'press-1' }));
@@ -198,7 +219,10 @@ describe('what a person does on a card', () => {
 
 describe('a choice whose readings take a while', () => {
     /* Presses a choice and runs `meanwhile` before its readings are in. */
-    async function pressed(meanwhile: (store: HomeStore, turnOff: () => void) => void): Promise<{ outcome: string; sent: string[] }> {
+    async function pressed(
+        meanwhile: (store: HomeStore, turnOff: () => void) => void,
+        whileStarting: (close: () => void) => void = () => undefined
+    ): Promise<{ outcome: string; sent: string[] }> {
         const store = new HomeStore(undefined, () => 0);
         store.meet(MAC);
         const stored = {
@@ -208,15 +232,33 @@ describe('a choice whose readings take a while', () => {
             ui: '$agents = @Query("agents", {})\n<Choices><Choice>{$agents[0].title}</Choice></Choices>'
         };
         store.write(new Map([[MAC.id, { heading: null, cards: [stored] }]]));
-        const reading = Promise.withResolvers<{ label: string; context: string }>();
+        const reading = Promise.withResolvers<unknown[]>();
         const sent: string[] = [];
+        const parser = { projectId: 'parser', name: 'Parser', folder: '/work/parser' };
+        let open = [parser];
         let reachable = true;
+
+        const readings = new HomeReadings({
+            sources: { agents: { args: HOME_SOURCE_ARGS.agents, result: z.array(HOME_ROWS.agents), read: () => reading.promise } },
+            openProjects: async () => open,
+            link: () => Promise.reject(new Error('Not asked for in this test')),
+            clock: new ManualClock()
+        });
 
         const home = new Home({
             store,
-            chats: { current: null, start: async () => ({ projectId: 'chats', chatId: 'home' }) } as unknown as HomeChats,
+            chats: {
+                current: null,
+                start: async () => {
+                    whileStarting(() => {
+                        open = [];
+                    });
+
+                    return { projectId: 'chats', chatId: 'home' };
+                }
+            } as unknown as HomeChats,
             prompts: new PromptDevices(),
-            readings: { choice: () => reading.promise } as unknown as HomeReadings,
+            readings,
             reachable: () => reachable,
             send: async (_chatId, text) => {
                 sent.push(text);
@@ -226,11 +268,13 @@ describe('a choice whose readings take a while', () => {
             sentUnder: () => null,
             now: () => 0
         });
-        const choosing = home.choose({ deviceId: MAC.id, cardId: 'plan', revision: homeCardOf(stored).revision, choiceId: 'any' });
+        const { block, revision } = homeCardOf(stored);
+        const choiceId = block.nodes[0]!.children[0]!.id;
+        const choosing = home.choose('window', { deviceId: MAC.id, cardId: 'plan', revision, choiceId });
         meanwhile(store, () => {
             reachable = false;
         });
-        reading.resolve({ label: 'Rewrite the lexer', context: 'Rewrite the lexer' });
+        reading.resolve([{ projectId: 'parser', project: 'Parser', id: 'lexer', title: 'Rewrite the lexer', kind: 'chat', cli: 'claude', state: 'working' }]);
         const outcome = await choosing.then(
             () => 'sent',
             (error: { code: string }) => error.code
@@ -238,6 +282,15 @@ describe('a choice whose readings take a while', () => {
 
         return { outcome, sent };
     }
+
+    test('is not sent once a project it read closed while the Home chat was made', async () => {
+        expect(
+            await pressed(
+                () => undefined,
+                (close) => close()
+            )
+        ).toEqual({ outcome: 'stale-read', sent: [] });
+    });
 
     test('is sent only while its card stands and agents may still reach the projects it read', async () => {
         expect(await pressed(() => undefined)).toEqual({ outcome: 'sent', sent: ['Rewrite the lexer'] });

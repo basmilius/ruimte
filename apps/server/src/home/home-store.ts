@@ -62,7 +62,7 @@ export class HomeStore {
     private state: HomeFile;
 
     constructor(path: string | undefined, now: () => number) {
-        this.file = new JsonFileStore(path, HomeFileSchema, 'Home starts empty');
+        this.file = new JsonFileStore(path, HomeFileSchema, 'Home starts empty', { secret: true });
         this.now = now;
 
         const read = this.file.read();

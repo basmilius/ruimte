@@ -56,8 +56,52 @@ function failureOf(error: unknown): { code: string; reason: string } {
     return { code: 'read-failed', reason: 'This could not be read.' };
 }
 
-function shownKey(deviceId: string, card: HomeCard, query: string): string {
-    return JSON.stringify([deviceId, card.revision, query]);
+/* Who draws a card. A device may have it in several windows, each with inputs of its own. */
+export interface HomeReader {
+    clientId: string;
+    deviceId: string;
+}
+
+/* A choice as it goes to the Home chat, and the projects whose readings it may print, which `requireOpen` checks before it is sent. */
+export interface HomeChoice {
+    label: string;
+    context: string;
+    about: readonly string[];
+}
+
+interface Seen {
+    values: Record<string, unknown>;
+    about: ReadonlySet<string>;
+}
+
+const NOTHING_SEEN: Seen = { values: {}, about: new Set() };
+
+/* A query with its arguments filled in, against one list of open projects. */
+interface Placed {
+    source: HomeSource;
+    args: Record<string, unknown>;
+    project: ReachableProject | null;
+    about: readonly string[];
+    key: string;
+}
+
+function shownKey(reader: string, card: HomeCard, query: string): string {
+    return JSON.stringify([reader, card.revision, query]);
+}
+
+function openProject(open: readonly ReachableProject[], projectId: string): ReachableProject {
+    const project = open.find((candidate) => candidate.projectId === projectId);
+
+    if (project === undefined) {
+        throw new ChatUiRefusal('project-not-open', 'The project of this card is not open on this machine.');
+    }
+
+    return project;
+}
+
+/* The project a card names, as long as it is open here. */
+function projectOf(card: HomeCard, open: readonly ReachableProject[]): ReachableProject | null {
+    return card.projectId === undefined ? null : openProject(open, card.projectId);
 }
 
 function dropOldest(kept: Map<string, unknown>): void {
@@ -74,7 +118,10 @@ export class HomeReadings {
     private readonly deps: HomeReadingsDeps;
     private readonly byId = new Map<string, KeptReading>();
     private readonly newest = new Map<string, ChatUiQueryReading>();
-    /* The newest reading of a query of one version of a card on one device, whose rows are the ones a person picks from. */
+    /*
+     * The newest reading of a query of one version of a card, whose rows are the ones a person picks from. Kept per
+     * connection, and per device for a connection that is new and has read nothing yet.
+     */
     private readonly ofQuery = new Map<string, ChatUiQueryReading>();
     private readonly pending = new Map<string, Promise<ChatUiQueryReading>>();
     private readonly waiting: Array<() => void> = [];
@@ -84,62 +131,48 @@ export class HomeReadings {
         this.deps = deps;
     }
 
-    async query(deviceId: string, card: HomeCard, query: string, values?: Values): Promise<ChatUiQueryReading> {
+    async query(reader: HomeReader, card: HomeCard, query: string, values?: Values): Promise<ChatUiQueryReading> {
         try {
-            const { source, args, project, key } = await this.placed(card, query, values, this.held(deviceId, card));
-            const reading = await this.read(key, source, args, project);
+            const open = await this.deps.openProjects();
+            const placed = this.placed(open, card, query, values, this.held(reader, card));
 
-            if (reading.state === 'fresh') {
-                this.ofQuery.set(shownKey(deviceId, card, query), reading);
-                dropOldest(this.ofQuery);
-            }
-
-            return reading;
+            return await this.readFor(reader, card, query, placed, open);
         } catch (error) {
             return { state: 'refused', readAt: this.deps.clock.now(), ...failureOf(error) };
         }
     }
 
-    async link(deviceId: string, card: HomeCard, nodeId: string, values?: Values, reads?: Reads): Promise<ChatUiLinkReading> {
+    async link(reader: HomeReader, card: HomeCard, nodeId: string, values?: Values, reads?: Reads): Promise<ChatUiLinkReading> {
         try {
-            const target = uiLinkTargets(card.block, values, await this.seen(deviceId, card, values, reads))[nodeId];
+            const open = await this.deps.openProjects();
+            const seen = await this.seen(open, reader, card, values, reads);
+            const target = uiLinkTargets(card.block, values, seen.values)[nodeId];
 
             if (target === undefined) {
                 throw new ChatUiRefusal('link-unsupported', 'This card has no such link.');
             }
 
-            return await this.deps.link(target.type === 'Node' ? null : await this.projectOf(card), target);
+            return await this.deps.link(target.type === 'Node' ? null : projectOf(card, open), target);
         } catch (error) {
             return { state: 'plain', ...failureOf(error) };
         }
     }
 
     /*
-     * The label and context of a choice, which go to the Home chat as a message. `live` says whether readings may fill
-     * them in: without it a choice that prints one is refused, since its agent may not read other projects.
+     * What a choice sends to the Home chat. `live` says whether readings may fill it in: without it a choice that prints
+     * one is refused, since its agent may not read other projects.
      */
-    async choice(
-        deviceId: string,
-        card: HomeCard,
-        choiceId: string,
-        live: boolean,
-        values?: Values,
-        reads?: Reads
-    ): Promise<{ label: string; context: string }> {
+    async choice(reader: HomeReader, card: HomeCard, choiceId: string, live: boolean, values?: Values, reads?: Reads): Promise<HomeChoice> {
         try {
-            const scope = live ? await this.scope() : null;
-            const seen = live ? await this.seen(deviceId, card, values, reads) : {};
-
-            // One query may read for seconds, and what an earlier one read of a project that closed meanwhile goes to no agent.
-            if (live && (await this.scope()) !== scope) {
-                throw new ChatUiRefusal('stale-read', STALE_READ);
-            }
-
+            const { values: seen, about } = live ? await this.seen(await this.deps.openProjects(), reader, card, values, reads) : NOTHING_SEEN;
             const { label, context } = resolveUiChoice(card.block, choiceId, values, seen);
 
-            return { label, context };
+            return { label, context, about: [...about] };
         } catch (error) {
             if (!live && Object.keys(card.block.queries).length > 0) {
+                // Only a choice that its readings would complete is refused for the switch; any other says what is wrong with it.
+                await this.choice(reader, card, choiceId, true, values, reads);
+
                 throw projectsNotReachable();
             }
 
@@ -149,18 +182,42 @@ export class HomeReadings {
         }
     }
 
-    /* The projects open now, which is what a query that names none reads. */
-    private async scope(): Promise<string> {
-        const open = await this.deps.openProjects();
+    /* Refuses what was read once one of the projects it is about has closed. */
+    async requireOpen(projectIds: readonly string[]): Promise<void> {
+        if (projectIds.length === 0) {
+            return;
+        }
 
-        return JSON.stringify(open.map(({ projectId }) => projectId).sort());
+        const open = new Set((await this.deps.openProjects()).map(({ projectId }) => projectId));
+
+        if (projectIds.some((projectId) => !open.has(projectId))) {
+            throw new CodedError('stale-read', STALE_READ);
+        }
     }
 
-    private held(deviceId: string, card: HomeCard): Record<string, unknown> {
+    private async readFor(
+        { clientId, deviceId }: HomeReader,
+        card: HomeCard,
+        query: string,
+        placed: Placed,
+        open: readonly ReachableProject[]
+    ): Promise<ChatUiQueryReading> {
+        const reading = await this.read(placed, open);
+
+        if (reading.state === 'fresh') {
+            this.ofQuery.set(shownKey(deviceId, card, query), reading);
+            this.ofQuery.set(shownKey(clientId, card, query), reading);
+            dropOldest(this.ofQuery);
+        }
+
+        return reading;
+    }
+
+    private held({ clientId, deviceId }: HomeReader, card: HomeCard): Record<string, unknown> {
         const values: Record<string, unknown> = Object.create(null);
 
         for (const name of Object.keys(card.block.queries)) {
-            const reading = this.ofQuery.get(shownKey(deviceId, card, name));
+            const reading = this.ofQuery.get(shownKey(clientId, card, name)) ?? this.ofQuery.get(shownKey(deviceId, card, name));
 
             if (reading !== undefined) {
                 values[name] = reading.value;
@@ -171,57 +228,55 @@ export class HomeReadings {
     }
 
     /* What every query of the card read: the reading a client says it drew, else the newest one. A query that fails is left out. */
-    private async seen(deviceId: string, card: HomeCard, values: Values, reads: Reads): Promise<Record<string, unknown>> {
+    private async seen(open: readonly ReachableProject[], reader: HomeReader, card: HomeCard, values: Values, reads: Reads = {}): Promise<Seen> {
         const seen: Record<string, unknown> = Object.create(null);
-        const held = this.held(deviceId, card);
+        const about = new Set<string>();
+        const queries = Object.keys(card.block.queries).slice(0, UI_HOST_LIMITS.queries);
+        const drawn = new Map(queries.flatMap((query) => (Object.hasOwn(reads, query) ? [[query, this.byId.get(reads[query]!)] as const] : [])));
+        const held = this.held(reader, card);
 
-        for (const query of Object.keys(card.block.queries).slice(0, UI_HOST_LIMITS.queries)) {
-            const readId = reads !== undefined && Object.hasOwn(reads, query) ? reads[query] : undefined;
+        // The inputs were picked from what the client drew, which is not the newest reading once another window read after it.
+        for (const [query, kept] of drawn) {
+            if (kept !== undefined) {
+                held[query] = kept.reading.value;
+            }
+        }
 
-            if (readId === undefined) {
-                const reading = await this.query(deviceId, card, query, values);
+        const take = (query: string, reading: ChatUiQueryReading, placed: Placed): void => {
+            if (reading.state === 'fresh') {
+                seen[query] = reading.value;
+                placed.about.forEach((projectId) => about.add(projectId));
+            }
+        };
 
-                if (reading.state === 'fresh') {
-                    seen[query] = reading.value;
+        for (const query of queries) {
+            if (!drawn.has(query)) {
+                try {
+                    const placed = this.placed(open, card, query, values, held);
+                    take(query, await this.readFor(reader, card, query, placed, open), placed);
+                } catch (error) {
+                    // Left out as a reading that failed is; this only logs what nobody expected.
+                    failureOf(error);
                 }
 
                 continue;
             }
 
-            const kept = this.byId.get(readId);
-            const { key } = await this.placed(card, query, values, held);
+            const kept = drawn.get(query);
+            const placed = this.placed(open, card, query, values, held);
 
-            if (kept?.key !== key) {
+            if (kept?.key !== placed.key) {
                 throw new ChatUiRefusal('stale-read', STALE_READ);
             }
 
-            seen[query] = kept.reading.value;
+            take(query, kept.reading, placed);
         }
 
-        return seen;
+        return { values: seen, about };
     }
 
-    /* The project a card names, as long as it is open here. */
-    private async projectOf(card: HomeCard): Promise<ReachableProject | null> {
-        return card.projectId === undefined ? null : await this.openProject(card.projectId);
-    }
-
-    private async openProject(projectId: string): Promise<ReachableProject> {
-        const project = (await this.deps.openProjects()).find((candidate) => candidate.projectId === projectId);
-
-        if (project === undefined) {
-            throw new ChatUiRefusal('project-not-open', 'The project of this card is not open on this machine.');
-        }
-
-        return project;
-    }
-
-    private async placed(
-        card: HomeCard,
-        query: string,
-        values: Values,
-        held: Readonly<Record<string, unknown>>
-    ): Promise<{ source: HomeSource; args: Record<string, unknown>; project: ReachableProject | null; key: string }> {
+    /* `about` is the projects a reading may tell of, and one over all of them counts only for that set of projects. */
+    private placed(open: readonly ReachableProject[], card: HomeCard, query: string, values: Values, held: Readonly<Record<string, unknown>>): Placed {
         const { queries } = card.block;
 
         if (!Object.hasOwn(queries, query) || Object.keys(queries).length > UI_HOST_LIMITS.queries) {
@@ -236,18 +291,20 @@ export class HomeReadings {
 
         const source = this.deps.sources[name]!;
         const args = source.args.parse(uiQueryArguments(card.block, query, values, {}, held)) as Record<string, unknown>;
-        const project = await this.projectOf(card);
-        // The source checks the projects as it reads, but a reading that is kept would outlive the project it is about.
-        const scope = args.project === null ? await this.scope() : null;
+        const project = projectOf(card, open);
+        const all = args.project === null ? open.map(({ projectId }) => projectId).sort() : [];
+        const named = typeof args.project === 'string' ? [openProject(open, args.project).projectId] : [];
 
-        if (typeof args.project === 'string') {
-            await this.openProject(args.project);
-        }
-
-        return { source, args, project, key: JSON.stringify([name, project?.projectId ?? null, args, scope]) };
+        return {
+            source,
+            args,
+            project,
+            about: [...all, ...named, ...(project === null ? [] : [project.projectId])],
+            key: JSON.stringify([name, project?.projectId ?? null, args, all])
+        };
     }
 
-    private async read(key: string, source: HomeSource, args: Record<string, unknown>, project: ReachableProject | null): Promise<ChatUiQueryReading> {
+    private async read({ key, source, args, project }: Placed, open: readonly ReachableProject[]): Promise<ChatUiQueryReading> {
         const kept = this.newest.get(key);
 
         // A failure is kept as long, so a source that is out of reach is not asked by every card in turn.
@@ -261,7 +318,7 @@ export class HomeReadings {
             return await underway;
         }
 
-        const reading = this.run(source, args, project).finally(() => this.pending.delete(key));
+        const reading = this.run(source, args, project, open).finally(() => this.pending.delete(key));
         this.pending.set(key, reading);
         const read = await reading;
         this.newest.set(key, read);
@@ -275,7 +332,12 @@ export class HomeReadings {
         return read;
     }
 
-    private async run(source: HomeSource, args: Record<string, unknown>, project: ReachableProject | null): Promise<ChatUiQueryReading> {
+    private async run(
+        source: HomeSource,
+        args: Record<string, unknown>,
+        project: ReachableProject | null,
+        open: readonly ReachableProject[]
+    ): Promise<ChatUiQueryReading> {
         const { clock } = this.deps;
         const controller = new AbortController();
         const timer = clock.setTimeout(() => controller.abort(), READ_TIMEOUT_MS);
@@ -286,7 +348,7 @@ export class HomeReadings {
 
         try {
             const value = copyUiValue(
-                source.result.parse(await Promise.race([this.inTurn(controller.signal, () => source.read(args, project, controller.signal)), timedOut])),
+                source.result.parse(await Promise.race([this.inTurn(controller.signal, () => source.read(args, project, open, controller.signal)), timedOut])),
                 new UiBudget()
             );
 
