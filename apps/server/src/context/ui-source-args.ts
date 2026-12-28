@@ -105,6 +105,15 @@ export const HOME_ROWS = {
 /* The sources that need a card with a project. */
 export const HOME_PROJECT_SOURCES = ['git.status', 'git.log', 'launch.status'] as const satisfies readonly HomeSourceName[];
 
+/* A row is drawn at a glance, and a reading stops at 64 KB. */
+export const HOME_MAX_ROWS = 100;
+
+/* The open pull requests one code host is asked for. */
+export const HOME_MAX_PULLS = 50;
+
+// Every folder costs two calls of git before the host is asked.
+export const HOME_MAX_CHECKOUTS = 60;
+
 type UiSourceName = keyof typeof UI_SOURCE_ARGS;
 
 /* A source's arguments as a block writes them: each default as it is, and a placeholder where the agent fills one in. */

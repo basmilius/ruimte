@@ -12,7 +12,7 @@ export type HomeCardInput = { id: string } | StoredCard;
 export interface HomePageInput {
     devices?: readonly string[];
     revision?: number;
-    /* Absent keeps the heading there is. */
+    /* Absent keeps the heading there is, and an empty one takes it off. */
     heading?: string;
     cards: readonly HomeCardInput[];
 }
@@ -43,6 +43,7 @@ interface HomeAgentDeps {
     routineTitle(chatId: string): string | null;
     openProjects(): Promise<ReachableProject[]>;
     reachable(): boolean;
+    now(): number;
 }
 
 function deviceLines(devices: readonly StoredDevice[]): string[] {
@@ -121,7 +122,7 @@ export class HomeAgent {
                 return kept;
             });
 
-            return { heading: heading === undefined ? device.page.heading : newHeading(heading), cards: next };
+            return { heading: heading === undefined ? device.page.heading : heading === '' ? null : newHeading(heading), cards: next };
         });
     }
 
@@ -161,7 +162,8 @@ export class HomeAgent {
 
     /*
      * Writes the pages of the devices a call means, in one write. Everything that waits comes first, so the pages
-     * `next` sees are the ones it writes over.
+     * `next` sees are the ones it writes over. Only the device the call was asked from is settled before that, since a
+     * message from another device may join the turn meanwhile.
      */
     private async change(
         caller: string,
@@ -173,9 +175,10 @@ export class HomeAgent {
         const { store, home } = this.deps;
         const role = this.admit(caller);
         const from = role === 'routine' ? this.deps.routineTitle(caller) : null;
-        const open = await this.deps.openProjects();
-        const warnings = this.checked(written, open);
         const here = this.promptDevice(caller);
+        const open = await this.deps.openProjects();
+        this.admit(caller);
+        const warnings = this.checked(written, open);
         const devices = this.named(wanted ?? (here === null ? undefined : [here]));
 
         for (const { page, name } of devices) {
@@ -184,10 +187,12 @@ export class HomeAgent {
             }
         }
 
+        const at = this.deps.now();
+
         const pages = new Map(
             devices.map((device) => [
                 device.id,
-                next(device, (title) => ({ title, ...(role === 'routine' ? { ...(from === null ? {} : { from }), routine: true } : {}) }))
+                next(device, (title) => ({ title, at, ...(role === 'routine' ? { ...(from === null ? {} : { from }), routine: true } : {}) }))
             ])
         );
 

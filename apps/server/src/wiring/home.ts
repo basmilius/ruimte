@@ -95,7 +95,8 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         prompts,
         readings,
         reachable: () => identity.reachOpenProjects,
-        send: (chatId, text) => core.send(chatId, text),
+        send: (chatId, text, requestId) => core.send(chatId, text, {}, [], requestId),
+        sentUnder: (chatId, requestId) => core.get(chatId)?.sentUnder(requestId) ?? null,
         now: () => clock.now()
     });
     const agent = new HomeAgent({
@@ -106,7 +107,8 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         promptDevice: () => store.device(prompts.current ?? '')?.id ?? null,
         routineTitle: (chatId) => project.hiddenAgents.get(chatId)?.node.title ?? null,
         openProjects: () => reach.open(),
-        reachable: () => identity.reachOpenProjects
+        reachable: () => identity.reachOpenProjects,
+        now: () => clock.now()
     });
 
     // A message goes into the thread as its turn opens, which is when the agent begins to work for that device.
@@ -118,9 +120,9 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         const change = event.payload.event;
 
         if (change.type === 'info') {
-            prompts.queued((change.info.queue ?? []).flatMap(({ turnId }) => (turnId === undefined ? [] : [turnId])));
+            prompts.queued(change.info.queue ?? []);
         } else if (change.type === 'item' && change.item.kind === 'user') {
-            prompts.went(change.item.id, change.item.turnId, change.item.text, change.item.uiChoice !== undefined);
+            prompts.went(change.item);
         } else if (change.type === 'item' && change.item.kind === 'turn' && change.item.origin === 'agent') {
             prompts.woke(change.item.id);
         }
@@ -135,7 +137,7 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         store,
         promptNote: (chatId, text) => {
             const from = chatId === store.chat?.chatId ? prompts.of(text) : null;
-            const device = from === null ? null : store.device(from.deviceId);
+            const device = from === null ? null : store.device(from.deviceId ?? '');
 
             return from === null || device === null ? null : homePromptNote(device, from.card);
         }

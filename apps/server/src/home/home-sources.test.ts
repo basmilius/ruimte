@@ -37,6 +37,14 @@ function hostsWith(answers: Partial<HomeSourceHosts>): HomeSourceHosts {
     };
 }
 
+/* A second host whose calls all fail. */
+function unanswered(): FakeHostProvider {
+    const provider = new FakeHostProvider();
+    provider.failure = new HostError('gh-unauthenticated', 'Sign in to the host first');
+
+    return provider;
+}
+
 function readingsOf(sources: Readonly<Record<string, HomeSource>>, clock = new ManualClock()): HomeReadings {
     return new HomeReadings({ sources, openProjects: async () => [PARSER, SHOP], link: unasked, clock });
 }
@@ -45,7 +53,7 @@ function readingsOf(sources: Readonly<Record<string, HomeSource>>, clock = new M
 async function read(readings: HomeReadings, source: string, args = '{}'): Promise<ChatUiQueryReading> {
     const ui = `$rows = @Query("${source}", ${args})\n<Tag>{@Count($rows)}</Tag>`;
 
-    return await readings.query(homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
+    return await readings.query('mac-1', homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
 }
 
 function checkout(locator: string, path: string): HostCheckout {
@@ -94,6 +102,24 @@ describe('the live sources of Home', () => {
         expect(provider.calls[0]).toContain('"mine":true');
     });
 
+    test('ask for a repository once and keep the changes of one host when another does not answer', async () => {
+        const [provider, broken] = [new FakeHostProvider(), unanswered()];
+        provider.changeList.push(change('acme/parser', 4, 'Speed up the lexer', '2026-05-11T08:00:00Z'));
+        const hosts: HomeSourceHosts['hosts'] = {
+            checkouts: async (folder) =>
+                folder === PARSER.folder
+                    ? [checkout('acme/parser', '/work/parser'), checkout('Acme/Parser', '/work/parser-copy')]
+                    : [{ ...checkout('acme/shop', '/work/shop'), provider: 'other' }],
+            providerOf: ({ provider: id }) => (id === 'other' ? broken : provider)
+        };
+
+        const reading = await read(readingsOf(homeSources(hostsWith({ hosts }), NO_CHAT_SOURCES)), 'pulls');
+
+        expect(reading).toMatchObject({ state: 'fresh', value: [{ project: 'Parser', number: 4 }] });
+        expect(provider.calls).toEqual([expect.stringContaining('changes acme/parser {')]);
+        expect(broken.calls).toHaveLength(1);
+    });
+
     test('say how the checks of a change stand once, however many worktrees have its branch', async () => {
         const failing = { ...change('acme/parser', 4, 'Speed up the lexer', ''), checks: { failure: 1, pending: 2, success: 3 } };
         const merged = { ...change('acme/shop', 9, 'Fix the cart', ''), state: 'merged', checks: { failure: 1, pending: 0, success: 0 } };
@@ -138,6 +164,27 @@ describe('the live sources of Home', () => {
         ]);
     });
 
+    test('count the days of a period by the calendar, also over the night the clock goes back', async () => {
+        const periods: string[] = [];
+        const hosts = hostsWith({
+            // Half past eleven at night on November 1 in New York, a day of 25 hours.
+            now: () => Date.UTC(2026, 10, 2, 4, 30),
+            timeZone: () => 'America/New_York',
+            usage: async ({ from, to }) => {
+                periods.push(`${from} ${to}`);
+
+                return { projects: [] } as unknown as UsageSummaryResult;
+            }
+        });
+        const readings = readingsOf(homeSources(hosts, NO_CHAT_SOURCES));
+
+        await read(readings, 'usage.tokens', '{days: 1}');
+        await read(readings, 'usage.tokens', '{days: 2}');
+        await read(readings, 'usage.tokens', '{days: 3}');
+
+        expect(periods).toEqual(['2026-11-01 2026-11-01', '2026-10-31 2026-11-01', '2026-10-30 2026-11-01']);
+    });
+
     test('fail with the reason of the host, and ask it again only after a while', async () => {
         const provider = new FakeHostProvider();
         provider.failure = new HostError('gh-unauthenticated', 'Sign in to the host first');
@@ -156,17 +203,17 @@ describe('the live sources of Home', () => {
 
 test('one Home that reads everything at once has no more than six reads under way, and each still answers', async () => {
     const gates: Array<() => void> = [];
-    const { ci } = homeSources(hostsWith({}), NO_CHAT_SOURCES);
+    const { 'usage.tokens': tokens } = homeSources(hostsWith({}), NO_CHAT_SOURCES);
     const slow: HomeSource = {
-        ...ci,
+        ...tokens,
         read: async () => {
             await new Promise<void>((resolve) => gates.push(resolve));
 
             return [];
         }
     };
-    const readings = readingsOf({ ci: slow });
-    const all = Array.from({ length: 8 }, (_, i) => read(readings, 'ci', `{project: "p-${i}"}`));
+    const readings = readingsOf({ 'usage.tokens': slow });
+    const all = Array.from({ length: 8 }, (_, i) => read(readings, 'usage.tokens', `{days: ${i + 1}}`));
 
     // Every read that may start has started once the timers of the test ran dry.
     await new Promise((resolve) => setImmediate(resolve));
@@ -178,4 +225,30 @@ test('one Home that reads everything at once has no more than six reads under wa
     }
 
     expect((await Promise.all(all)).map(({ state }) => state)).toEqual(Array.from({ length: 8 }, () => 'fresh'));
+});
+
+test('a person picks from the rows of their own device, whatever another one read of the same card meanwhile', async () => {
+    const { ci, 'usage.tokens': tokens } = homeSources(hostsWith({}), NO_CHAT_SOURCES);
+    const row = { project: 'Parser', tokens: 1, costUsd: 0, sessions: 1 };
+    const readings = readingsOf({
+        'usage.tokens': { ...tokens, read: async ({ days }) => [{ ...row, projectId: days === 1 ? PARSER.projectId : SHOP.projectId }] },
+        ci: { ...ci, read: async () => [] }
+    });
+    const card = homeCardOf({
+        id: 'card',
+        column: 'first',
+        title: 'Card',
+        ui: [
+            '$days = 1',
+            '$project = "none"',
+            '$rows = @Query("usage.tokens", {days: $days})',
+            '$ci = @Query("ci", {project: $project})',
+            '<Slider value={$days} min={1} max={7} step={1}>Days</Slider>',
+            '<Select value={$project}>Project<Option value="none">None</Option><Each items={$rows} as="row"><Option value={row.projectId}>{row.project}</Option></Each></Select>'
+        ].join('\n')
+    });
+    await readings.query('mac-1', card, '$rows', { $days: 1 });
+    await readings.query('phone-1', card, '$rows', { $days: 2 });
+
+    expect(await readings.query('mac-1', card, '$ci', { $days: 1, $project: PARSER.projectId })).toMatchObject({ state: 'fresh' });
 });

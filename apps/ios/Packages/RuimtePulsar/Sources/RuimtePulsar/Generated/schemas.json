@@ -56831,6 +56831,11 @@
           "type": "string",
           "maxLength": 128
         }
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
       }
     },
     "required": [
@@ -57262,6 +57267,10 @@
                   },
                   "routine": {
                     "type": "boolean"
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -57458,7 +57467,8 @@
                 "block",
                 "revision"
               ]
-            }
+            },
+            "x-lossy-items": true
           }
         },
         "required": [
@@ -57506,7 +57516,8 @@
             "kind",
             "updatedAt"
           ]
-        }
+        },
+        "x-lossy-items": true
       }
     },
     "required": [
@@ -57702,6 +57713,10 @@
                   },
                   "routine": {
                     "type": "boolean"
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -57898,7 +57913,8 @@
                 "block",
                 "revision"
               ]
-            }
+            },
+            "x-lossy-items": true
           }
         },
         "required": [
@@ -57946,7 +57962,8 @@
             "kind",
             "updatedAt"
           ]
-        }
+        },
+        "x-lossy-items": true
       }
     },
     "required": [
@@ -104757,6 +104774,10 @@
                   },
                   "routine": {
                     "type": "boolean"
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0
                   }
                 },
                 "required": [
@@ -104953,7 +104974,8 @@
                 "block",
                 "revision"
               ]
-            }
+            },
+            "x-lossy-items": true
           }
         },
         "required": [
@@ -105001,7 +105023,8 @@
             "kind",
             "updatedAt"
           ]
-        }
+        },
+        "x-lossy-items": true
       }
     },
     "required": [

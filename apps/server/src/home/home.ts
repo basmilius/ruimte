@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { ClientSinks } from '@adecore/agents/host';
 import type {
+    ChatSendPayload,
     ChatSendResult,
+    ChatUiChoicePayload,
     ChatUiLinkReading,
     ChatUiQueryReading,
     HomeCard,
@@ -17,9 +20,9 @@ import type {
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { documentOf, homeCardOf } from './home-cards.ts';
 import type { HomeChats } from './home-chat.ts';
-import type { HomeReadings } from './home-readings.ts';
+import { projectsNotReachable, type HomeReadings } from './home-readings.ts';
 import { isEmptyPage, type HomeStore, type PageContent, type StoredDevice } from './home-store.ts';
-import type { PromptDevices } from './prompt-devices.ts';
+import type { MessageIdentity, PromptDevices, PromptOrigin } from './prompt-devices.ts';
 
 interface HomeDeps {
     store: HomeStore;
@@ -28,9 +31,13 @@ interface HomeDeps {
     readings: Pick<HomeReadings, 'query' | 'link' | 'choice'>;
     /* Whether agents may reach the other open projects. */
     reachable(): boolean;
-    send(chatId: string, text: string): Promise<ChatSendResult>;
+    send(chatId: string, text: string, requestId: string): Promise<ChatSendResult>;
+    /* What the send under this request id was answered with, as far as the chat still has the message. */
+    sentUnder(chatId: string, requestId: string): ChatSendResult | null;
     now(): number;
 }
+
+const MAX_CHOICES = 256;
 
 const STALE_CARD = { code: 'block-stale', reason: 'This card was written again. Look at the new one.' };
 
@@ -41,6 +48,8 @@ export class Home {
     /* Which device each connection is, from its first `home.watch` until it closes, so a prompt still has one after the page did. */
     private readonly devices = new Map<string, string>();
     private readonly watching = new Set<string>();
+    /* The choices by request id, so one sent again after its reply got lost is answered with the first. */
+    private readonly choices = new Map<string, Promise<ChatSendResult>>();
     private toldChat: string | null;
 
     constructor(deps: HomeDeps) {
@@ -122,44 +131,75 @@ export class Home {
     async query({ deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
         const card = this.card(deviceId, cardId, revision);
 
-        return card === null ? { state: 'refused', readAt: this.deps.now(), ...STALE_CARD } : await this.deps.readings.query(card, query, values);
+        return card === null ? { state: 'refused', readAt: this.deps.now(), ...STALE_CARD } : await this.deps.readings.query(deviceId, card, query, values);
     }
 
     async link({ deviceId, cardId, revision, nodeId, values, reads }: HomeLinkPayload): Promise<ChatUiLinkReading> {
         const card = this.card(deviceId, cardId, revision);
 
-        return card === null ? { state: 'plain', ...STALE_CARD } : await this.deps.readings.link(card, nodeId, values, reads);
+        return card === null ? { state: 'plain', ...STALE_CARD } : await this.deps.readings.link(deviceId, card, nodeId, values, reads);
     }
 
-    /* Sends a choice on a card to the Home chat, which is made when a card came from a routine before anyone asked anything. */
-    async choose({ deviceId, cardId, revision, choiceId, values, reads }: HomeChoosePayload): Promise<ChatSendResult> {
-        const card = this.card(deviceId, cardId, revision);
+    /*
+     * Sends a choice on a card to the Home chat, which is made when a card came from a routine before anyone asked anything.
+     * One that was refused sent nothing, so the same press may try again.
+     */
+    choose(payload: HomeChoosePayload): Promise<ChatSendResult> {
+        const { requestId = randomUUID() } = payload;
+        const earlier = this.choices.get(requestId);
 
-        if (card === null) {
-            throw new CodedError(STALE_CARD.code, STALE_CARD.reason);
+        if (earlier !== undefined) {
+            return earlier;
         }
 
-        const { label, context } = await this.deps.readings.choice(card, choiceId, this.deps.reachable(), values, reads);
-        const { chatId } = await this.start({});
-        const text = context === label ? label : `${label}\n\n${context}`;
+        const sending = this.chooseOnce(payload, requestId);
+        this.choices.set(requestId, sending);
 
-        return await this.sent(deviceId, text, card.title, () => this.deps.send(chatId, text));
+        if (this.choices.size > MAX_CHOICES) {
+            this.choices.delete(this.choices.keys().next().value!);
+        }
+
+        sending.catch(() => this.choices.delete(requestId));
+
+        return sending;
     }
 
-    /* Sends a message of a client, remembering from which device when it goes to the Home chat. `text` is null for a choice in an answer. */
-    async sentFrom<T extends { turnId?: string }>(clientId: string, chatId: string, text: string | null, send: () => Promise<T>): Promise<T> {
-        const deviceId = this.devices.get(clientId);
+    /*
+     * Sends a message of a client, remembering where it came from when it goes to the Home chat. A client may leave the
+     * request id out, and the message is followed by it, so it gets one here.
+     */
+    async sendFrom(clientId: string, payload: ChatSendPayload, send: (payload: ChatSendPayload) => Promise<ChatSendResult>): Promise<ChatSendResult> {
+        if (this.deps.chats.current?.chatId !== payload.chatId) {
+            return await send(payload);
+        }
 
-        return deviceId === undefined || this.deps.chats.current?.chatId !== chatId ? await send() : await this.sent(deviceId, text, null, send);
+        const message = { ...payload, requestId: payload.requestId ?? randomUUID() };
+
+        return await this.followed({ requestId: message.requestId }, this.originOf(clientId), message.text, () => send(message));
     }
 
-    /* A queued message was written again. Its turn says which one, and that of another chat is none of ours. */
-    editedFrom(clientId: string, turnId: string, text: string): void {
-        this.deps.prompts.edited(turnId, this.devices.get(clientId) ?? null, text);
+    /* The same for a choice in an answer. */
+    async chooseFrom(clientId: string, payload: ChatUiChoicePayload, send: () => Promise<ChatSendResult>): Promise<ChatSendResult> {
+        return this.deps.chats.current?.chatId === payload.chatId
+            ? await this.followed({ uiChoice: payload }, this.originOf(clientId), null, send)
+            : await send();
     }
 
-    withdrawn(turnId: string): void {
-        this.deps.prompts.withdrawn(turnId);
+    /* A queued message was written again. One of another chat is none of ours. */
+    editedFrom(clientId: string, message: MessageIdentity): void {
+        this.deps.prompts.edited(message, this.devices.get(clientId) ?? null);
+    }
+
+    withdrawn(message: MessageIdentity): void {
+        this.deps.prompts.withdrawn(message);
+    }
+
+    /*
+     * Whether a client may read the UI blocks of this chat because it is the Home chat, whose project no window holds.
+     * Only a connection that said which device it is, and no other chat of Chats.
+     */
+    converses(clientId: string, chatId: string): boolean {
+        return this.devices.has(clientId) && this.deps.chats.current?.chatId === chatId;
     }
 
     /* Writes the pages of these devices, all or none, and tells the clients on them. */
@@ -188,16 +228,58 @@ export class Home {
         return card?.revision === revision ? card : null;
     }
 
-    private async sent<T extends { turnId?: string }>(deviceId: string, text: string | null, card: string | null, send: () => Promise<T>): Promise<T> {
-        const noted = this.deps.prompts.sending(deviceId, text, card);
+    private async chooseOnce({ deviceId, cardId, revision, choiceId, values, reads }: HomeChoosePayload, requestId: string): Promise<ChatSendResult> {
+        const { chats, readings, reachable, send, sentUnder } = this.deps;
+
+        // Before the card, which its agent may have written again since: after a restart only the chat knows a choice was sent.
+        if (chats.current !== null) {
+            const { chatId } = await this.start({});
+            const taken = sentUnder(chatId, requestId);
+
+            if (taken !== null) {
+                return taken;
+            }
+        }
+
+        const pressed = (): HomeCard => {
+            const card = this.card(deviceId, cardId, revision);
+
+            if (card === null) {
+                throw new CodedError(STALE_CARD.code, STALE_CARD.reason);
+            }
+
+            return card;
+        };
+
+        const live = reachable();
+        const { label, context } = await readings.choice(deviceId, pressed(), choiceId, live, values, reads);
+        const { chatId } = await this.start({});
+        // Reading and starting take a while, in which the card may be written again and the switch turned off.
+        const card = pressed();
+
+        if (live && !reachable() && Object.keys(card.block.queries).length > 0) {
+            throw projectsNotReachable();
+        }
+
+        const text = context === label ? label : `${label}\n\n${context}`;
+
+        return await this.followed({ requestId }, { deviceId, card: card.title }, text, () => send(chatId, text, requestId));
+    }
+
+    private originOf(clientId: string): PromptOrigin {
+        return { deviceId: this.devices.get(clientId) ?? null, card: null };
+    }
+
+    private async followed<T>(message: MessageIdentity, origin: PromptOrigin, text: string | null, send: () => Promise<T>): Promise<T> {
+        const ended = this.deps.prompts.sending(message, origin, text);
 
         try {
             const result = await send();
-            noted.sent(result.turnId);
+            ended(true);
 
             return result;
         } catch (e) {
-            noted.undo();
+            ended(false);
             throw e;
         }
     }

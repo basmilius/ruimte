@@ -1,8 +1,9 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentKind, HomeChat, ProjectChatView, ProjectNewChatPayload } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import { scratchProject } from '../chat/scratch-project.ts';
 import { openerOf } from '../opener.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
@@ -103,24 +104,37 @@ export class HomeChats {
         await mkdir(cwd);
         const account = payload.account === undefined ? {} : { account: payload.account };
         const view: ProjectChatView = { kind: 'chat', id: chatId, name: HOME_CHAT_NAME, node: { cwd, provider, ...account }, hidden: true };
-        await projects.mutate(projectId, (content) => ({ content: { ...content, views: [...content.views, view] }, result: undefined }));
         const before = store.chat;
         const chat = { projectId, chatId };
-        // Known as the Home chat before its CLI starts, which hears about Home as it does.
-        store.setChat(chat);
 
         try {
+            await projects.mutate(projectId, (content) => ({ content: { ...content, views: [...content.views, view] }, result: undefined }));
+            // Known as the Home chat before its CLI starts, which hears about Home as it does.
+            store.setChat(chat);
             const { selection, runtimeMode } = chats.startingPoint(provider);
             await chats.create({ chatId, provider, ...account, cwd, selection, ...(runtimeMode === undefined ? {} : { runtimeMode }) });
         } catch (e) {
-            store.setChat(before);
-            await projects.mutate(projectId, (content) => ({
-                content: { ...content, views: content.views.filter((candidate) => candidate.id !== chatId) },
-                result: undefined
-            }));
+            await this.unmake(chat, before, cwd);
             throw e;
         }
 
         return chat;
+    }
+
+    /* Takes back what a chat that could not be made left, each part whether or not another fails. */
+    private async unmake({ projectId, chatId }: HomeChat, before: HomeChat | null, cwd: string): Promise<void> {
+        const { store, projects } = this.deps;
+
+        await bestEffort('Forgetting a Home chat', (async () => store.setChat(before))());
+
+        await bestEffort(
+            'Removing the view of a Home chat',
+            projects.mutate(projectId, (content) => ({
+                content: { ...content, views: content.views.filter((candidate) => candidate.id !== chatId) },
+                result: undefined
+            }))
+        );
+
+        await bestEffort('Removing the folder of a Home chat', rm(cwd, { recursive: true, force: true }));
     }
 }

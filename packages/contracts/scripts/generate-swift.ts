@@ -1411,6 +1411,19 @@ function word(path: (string | number)[], name: string, value: string) {
     return { kind: 'unknown-word', path, name, word: value };
 }
 
+const homeCardFixture = {
+    id: 'builds',
+    column: 'first',
+    title: 'All builds pass',
+    block: { catalogVersion: 1, complete: true, defaults: {}, diagnostics: [], end: 0, fallback: '', id: 'builds', nodes: [], queries: {}, start: 0 },
+    revision: 'r1'
+};
+const homeDeviceFixture = { id: 'mac-1', name: 'Work Mac', kind: 'desktop', updatedAt: 1000 };
+
+function homeFixture(cards: object[], devices: object[]) {
+    return { deviceId: 'mac-1', chat: null, document: { rev: 1, updatedAt: 1000, heading: null, cards }, devices };
+}
+
 const tolerated = [
     {
         schema: 'request.chat.attach.result',
@@ -1462,6 +1475,15 @@ const tolerated = [
         input: { sessions: [sessionFixture([{ ...requestFixture, id: 'future', kind: 'future-kind' }, requestFixture])] },
         output: roots['request.session.list.result']!.parse({ sessions: [sessionFixture([requestFixture])] }),
         degraded: [dropped(['sessions', 0, 'agent', 'requests', 0])]
+    },
+    {
+        schema: 'event.home.changed',
+        input: homeFixture(
+            [{ ...homeCardFixture, id: 'next', column: 'third' }, homeCardFixture],
+            [homeDeviceFixture, { ...homeDeviceFixture, id: 'next', updatedAt: 'later' }]
+        ),
+        output: roots['event.home.changed']!.parse(homeFixture([homeCardFixture], [homeDeviceFixture])),
+        degraded: [dropped(['document', 'cards', 0]), dropped(['devices', 1])]
     },
     {
         schema: 'event.chat.status',

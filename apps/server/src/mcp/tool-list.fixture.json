@@ -2031,7 +2031,7 @@
                     },
                     "heading": {
                         "type": "string",
-                        "description": "One sentence over the page; left out, the old one stays"
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
                     },
                     "cards": {
                         "type": "array",

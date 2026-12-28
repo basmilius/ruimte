@@ -14,23 +14,15 @@ import {
 import { z } from 'zod';
 import type { ReachableProject } from '../agent-calls/reach.ts';
 import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
-import { HOME_ROWS, HOME_SOURCE_ARGS, type HomeSourceName } from '../context/ui-source-args.ts';
-import { HostError } from '../hosts/provider.ts';
+import { HOME_MAX_CHECKOUTS, HOME_MAX_PULLS, HOME_MAX_ROWS, HOME_ROWS, HOME_SOURCE_ARGS, type HomeSourceName } from '../context/ui-source-args.ts';
+import { HostError, type HostCheckout } from '../hosts/provider.ts';
 import type { HostRegistry } from '../hosts/registry.ts';
 import type { ShownChanges } from '../hosts/shown-changes.ts';
 import type { ProjectIndex } from '../projects/project-index.ts';
 import { scheduleText } from '../routines/routine-words.ts';
 
-/* A row is drawn at a glance, and a reading stops at 64 KB. */
-const MAX_ROWS = 100;
-
-// Every folder costs two calls of git before the host is asked.
-const MAX_CHECKOUTS = 60;
-
 /* A code host counts its calls by the hour, and the git panel keeps its answers this long as well. */
 const HOST_KEEP_MS = 30_000;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /* What the sources read, each narrow so a test stands in for it. */
 export interface HomeSourceHosts {
@@ -90,6 +82,14 @@ function dayIn(timeZone: string, at: number): string {
     );
 
     return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/* The day so many days before one, both as `YYYY-MM-DD`. A day of a zone may last 23 or 25 hours, so this counts days and no hours. */
+function daysBefore(day: string, days: number): string {
+    const date = new Date(`${day}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - days);
+
+    return date.toISOString().slice(0, 10);
 }
 
 /* A moment as a card prints it, in the time zone of the machine: the time alone today, with the day otherwise. */
@@ -163,7 +163,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
 
                 return rows
                     .sort((left, right) => AGENT_ORDER.indexOf(left.state) - AGENT_ORDER.indexOf(right.state) || left.title.localeCompare(right.title))
-                    .slice(0, MAX_ROWS);
+                    .slice(0, HOME_MAX_ROWS);
             }
         },
         routines: {
@@ -175,7 +175,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
 
                 return entries
                     .sort((left, right) => (left.next ?? Infinity) - (right.next ?? Infinity) || 0)
-                    .slice(0, MAX_ROWS)
+                    .slice(0, HOME_MAX_ROWS)
                     .map(({ routine, projectId, projectName, local, approved, next, runs }) => ({
                         projectId,
                         project: projectName,
@@ -198,22 +198,35 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
             keepMs: HOST_KEEP_MS,
             read: async (args) => {
                 const projects = await projectsFor(args);
-                const checkouts = (
+                const found = (
                     await Promise.all(projects.map(async (project) => (await hosts.hosts.checkouts(project.folder)).map((checkout) => ({ checkout, project }))))
                 ).flat();
+                const repositoryOf = ({ provider, locator }: HostCheckout): string => `${provider}:${locator}`.toLowerCase();
+                const seen = new Set<string>();
+
+                const checkouts = found
+                    .filter(({ checkout }) => {
+                        const repository = repositoryOf(checkout);
+                        const first = !seen.has(repository);
+                        seen.add(repository);
+
+                        return first;
+                    })
+                    .slice(0, HOME_MAX_CHECKOUTS);
+
                 const providers = [...new Set(checkouts.map(({ checkout }) => checkout.provider))];
                 // One search for every repository at once, since a code host counts the calls.
-                const found = await Promise.all(
+                const answers = await Promise.allSettled(
                     providers.map(async (provider) => {
                         const group = checkouts.filter(({ checkout }) => checkout.provider === provider);
                         const { items } = await hosts.hosts.providerOf(group[0]!.checkout).changes(
                             group.map(({ checkout }) => checkout),
-                            { state: 'open', limit: 50, ...(args.mine === true ? { mine: true } : {}) }
+                            { state: 'open', limit: HOME_MAX_PULLS, ...(args.mine === true ? { mine: true } : {}) }
                         );
 
                         return items.flatMap(({ ref, number, title, draft, author, url, updatedAt }) => {
                             const repository = ref.slice(0, ref.lastIndexOf('#')).toLowerCase();
-                            const owner = group.find(({ checkout }) => `${checkout.provider}:${checkout.locator}`.toLowerCase() === repository);
+                            const owner = group.find(({ checkout }) => repositoryOf(checkout) === repository);
 
                             return owner === undefined
                                 ? []
@@ -222,10 +235,18 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                     })
                 );
 
-                return found
+                const read = answers.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []));
+                const failed = answers.find((answer) => answer.status === 'rejected');
+
+                // One host that does not answer leaves out its own changes only.
+                if (read.length === 0 && failed !== undefined) {
+                    throw failed.reason;
+                }
+
+                return read
                     .flat()
                     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-                    .slice(0, MAX_ROWS);
+                    .slice(0, HOME_MAX_ROWS);
             }
         },
         ci: {
@@ -248,7 +269,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                     return [];
                 }
 
-                const { branches, unreachable } = await hosts.shownChanges.branches([...places.keys()].slice(0, MAX_CHECKOUTS), false);
+                const { branches, unreachable } = await hosts.shownChanges.branches([...places.keys()].slice(0, HOME_MAX_CHECKOUTS), false);
                 const rows = new Map<string, z.infer<typeof HOME_ROWS.ci>>();
 
                 for (const { cwd, change } of branches) {
@@ -277,7 +298,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                     throw new HostError(unreachable, 'The code host could not be read.');
                 }
 
-                return [...rows.values()].slice(0, MAX_ROWS);
+                return [...rows.values()].slice(0, HOME_MAX_ROWS);
             }
         },
         'usage.limits': {
@@ -298,17 +319,19 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                             resetsAt: stamp(window.resetsAt)
                         }))
                     )
-                    .slice(0, MAX_ROWS)
+                    .slice(0, HOME_MAX_ROWS)
         },
         'usage.tokens': {
             args: HOME_SOURCE_ARGS['usage.tokens'],
             result: z.array(HOME_ROWS['usage.tokens']),
             read: async (args) => {
                 const projects = new Map((await projectsFor(args)).map((project) => [project.projectId, project.name]));
-                const [timeZone, now] = [hosts.timeZone(), hosts.now()];
+                const timeZone = hosts.timeZone();
+                const today = dayIn(timeZone, hosts.now());
+
                 const summary = await hosts.usage({
-                    from: dayIn(timeZone, now - (Number(args.days) - 1) * DAY_MS),
-                    to: dayIn(timeZone, now),
+                    from: daysBefore(today, Number(args.days) - 1),
+                    to: today,
                     resolution: 'day',
                     timeZone
                 });
@@ -322,7 +345,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                             : [{ projectId, project, tokens: totalTokensOf(totals), costUsd: Math.round(costUsd * 100) / 100, sessions: sessions ?? 0 }];
                     })
                     .sort((left, right) => right.tokens - left.tokens)
-                    .slice(0, MAX_ROWS);
+                    .slice(0, HOME_MAX_ROWS);
             }
         }
     };

@@ -1,4 +1,5 @@
 import { existsSync, renameSync } from 'node:fs';
+import { CodedError } from '@adecore/agents';
 import { HomeChatSchema, type HomeChat, type HomeDevice } from '@ruimte/contracts';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
@@ -19,7 +20,7 @@ const StoredCardSchema = z.looseObject({
 });
 export type StoredCard = z.infer<typeof StoredCardSchema>;
 
-const StoredHeadingSchema = z.looseObject({ title: z.string(), from: z.string().optional(), routine: z.boolean().optional() });
+const StoredHeadingSchema = z.looseObject({ title: z.string(), from: z.string().optional(), routine: z.boolean().optional(), at: z.number().optional() });
 export type StoredHeading = z.infer<typeof StoredHeadingSchema>;
 
 const StoredPageSchema = z.looseObject({
@@ -51,11 +52,13 @@ export function isEmptyPage(page: PageContent): boolean {
 
 /*
  * `$RUIMTE_HOME/home.json`: a page per device of the person and the one chat they share. A file that does not read
- * is moved aside at the start, so the first write after it never takes the only copy along.
+ * is moved aside at the start, and nothing is written while it could not be, so no write takes the only copy along.
  */
 export class HomeStore {
     private readonly file: JsonFileStore<HomeFile>;
     private readonly now: () => number;
+    /* The file that would not read and is still in its place. */
+    private unread: string | null = null;
     private state: HomeFile;
 
     constructor(path: string | undefined, now: () => number) {
@@ -65,7 +68,8 @@ export class HomeStore {
         const read = this.file.read();
 
         if (read === null && path !== undefined && existsSync(path)) {
-            this.setAside(path);
+            this.unread = path;
+            this.setAside();
         }
 
         this.state = read ?? { revision: 0, chat: null, devices: [] };
@@ -136,18 +140,39 @@ export class HomeStore {
 
     /* On disk first, so nobody is told of a page a full disk did not take. */
     private commit(next: HomeFile): void {
+        if (!this.setAside()) {
+            throw new CodedError('home-unreadable', 'The file of Home does not read and could not be kept aside, so nothing is written over it.');
+        }
+
         this.file.write(next);
         this.state = next;
     }
 
-    private setAside(path: string): void {
+    /* False while a file that would not read is still in its place. */
+    private setAside(): boolean {
+        const path = this.unread;
+
+        if (path === null) {
+            return true;
+        }
+
+        // Taken away by hand, and what stands there from now on is written here.
+        if (!existsSync(path)) {
+            this.unread = null;
+
+            return true;
+        }
+
         const aside = path.replace(/(\.json)?$/, `-unreadable-${this.now()}.json`);
 
         try {
             renameSync(path, aside);
+            this.unread = null;
             console.warn(`Kept the file of Home that would not read as ${aside}`);
         } catch (e) {
-            console.warn(`The file of Home that would not read could not be moved aside:`, errorText(e));
+            console.warn('The file of Home that would not read could not be moved aside:', errorText(e));
         }
+
+        return this.unread === null;
     }
 }

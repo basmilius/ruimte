@@ -3,7 +3,7 @@ import { DESIGN_ASSET_MAX_BYTES, DESIGN_PAGE_MAX_BYTES, type ContextSource } fro
 import { MAX_AGENT_DEPTH, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
 import { NODE_NEW_KINDS } from '../canvas/node-kinds.ts';
 import { tableKinds } from '../providers/table.ts';
-import { HOME_PROJECT_SOURCES, HOME_ROWS, homeSourceExamples, uiSourceExamples } from './ui-source-args.ts';
+import { HOME_MAX_CHECKOUTS, HOME_MAX_PULLS, HOME_MAX_ROWS, HOME_PROJECT_SOURCES, HOME_ROWS, homeSourceExamples, uiSourceExamples } from './ui-source-args.ts';
 
 /*
  * Each rule is said once, where the agent decides; what a tool's description, schema, refusal or result
@@ -367,7 +367,7 @@ function homeNote(role: HomeNoteRole, reach: boolean, catalogFence: string | und
         .join('; ');
 
     return [
-        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both, and a narrow screen shows all cards under one another. `home_read` lists the devices and prints a page, `home_card` puts one card on, replaces it or takes it off and leaves the rest alone, and `home_write` writes a whole page with its heading.",
+        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both while all three fit. A narrower screen shows one or two columns at a time, which the person pages through in that order, and a wide card then leads `first`, so put what matters most in `first`. `home_read` lists the devices and prints a page, `home_card` puts one card on, replaces it or takes it off and leaves the rest alone, and `home_write` writes a whole page with its heading.",
         role === 'chat'
             ? 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them.'
             : 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
@@ -375,7 +375,7 @@ function homeNote(role: HomeNoteRole, reach: boolean, catalogFence: string | und
         ...(catalogFence === undefined
             ? []
             : [uiSessionNote({ fenceLanguage: catalogFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) + UI_CHILDREN_NOTE]),
-        `The body of a card is Ruimte UI markup without a fence, and shows no Image, Gallery, Compare or Model. A choice on a card is sent to the Home chat as the person's message. Prefer live data over numbers you type, which go stale: $rows = @Query("source", {args}), read in items={$rows} as="row" as {row.title}. Only a card reads these sources, where \`project\` null means every open project: ${sources}. The state of an agent is ${HOME_ROWS.agents.shape.state.options.join(', ')}, that of ci ${HOME_ROWS.ci.shape.state.options.join(', ')}. ${HOME_PROJECT_SOURCES.join(', ')} need \`project\` on the card, the id of an open project. A person sees what a card reads and you do not, so never claim to know it.`,
+        `The body of a card is Ruimte UI markup without a fence, and shows no Image, Gallery, Compare or Model. A choice on a card is sent to the Home chat as the person's message. Prefer live data over numbers you type, which go stale: $rows = @Query("source", {args}), read in items={$rows} as="row" as {row.title}. Only a card reads these sources, where \`project\` null means every open project but Chats: ${sources}. A list is cut off and does not say so: each of these at ${HOME_MAX_ROWS} rows, pulls at the ${HOME_MAX_PULLS} newest of a code host, pulls and ci at ${HOME_MAX_CHECKOUTS} checkouts, and a code host that does not answer is left out while there is something else to show. So never present a count as a total. agents misses a chat nobody opened since Ruimte started. The state of an agent is ${HOME_ROWS.agents.shape.state.options.join(', ')}, that of ci ${HOME_ROWS.ci.shape.state.options.join(', ')}. ${HOME_PROJECT_SOURCES.join(', ')} need \`project\` on the card, the id of an open project. A person sees what a card reads and you do not, so never claim to know it.`,
         'For a Home that is written again every morning, propose a routine with `routine_new`, whose brief says what to look up and which devices to write; it runs once the person approves it.',
         ...(reach
             ? []

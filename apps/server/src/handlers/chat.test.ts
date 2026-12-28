@@ -34,7 +34,12 @@ function register(started: string[]): Dispatcher {
         machineOf: (nodeId) => (nodeId === 'remote' ? 'machine-b' : null),
         storedHidden: async () => [],
         starting: () => false,
-        home: { sentFrom: (_clientId, _chatId, _text, send) => send(), editedFrom: () => undefined, withdrawn: () => undefined }
+        home: {
+            sendFrom: (_clientId, payload, send) => send(payload),
+            chooseFrom: (_clientId, _payload, send) => send(),
+            editedFrom: () => undefined,
+            withdrawn: () => undefined
+        }
     }).handlers?.(dispatcher);
     return dispatcher;
 }

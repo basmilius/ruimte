@@ -51,7 +51,7 @@ export interface ChatDeps {
     /* Whether another machine's task still has this chat to start, which only the daemon may do: a window would start it in the wrong folder. */
     starting(chatId: string): boolean;
     /* The Home chat, whose agent works on the page of the device a message came from. */
-    home: Pick<Home, 'sentFrom' | 'editedFrom' | 'withdrawn'>;
+    home: Pick<Home, 'sendFrom' | 'chooseFrom' | 'editedFrom' | 'withdrawn'>;
 }
 
 export function chatArea(deps: ChatDeps): Area {
@@ -111,13 +111,13 @@ function registerRequests(
 
             return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
         },
-        'chat.send': (payload, clientId) => home.sentFrom(clientId, payload.chatId, payload.text, async () => await shared['chat.send'](payload, clientId)),
-        'chat.uiChoice': (payload, clientId) => home.sentFrom(clientId, payload.chatId, null, async () => await shared['chat.uiChoice'](payload, clientId)),
+        'chat.send': (payload, clientId) => home.sendFrom(clientId, payload, async (message) => await shared['chat.send'](message, clientId)),
+        'chat.uiChoice': (payload, clientId) => home.chooseFrom(clientId, payload, async () => await shared['chat.uiChoice'](payload, clientId)),
         'chat.editQueued': async (payload, clientId) => {
             const answer = await shared['chat.editQueued'](payload, clientId);
 
-            if (answer.message?.turnId !== undefined) {
-                home.editedFrom(clientId, answer.message.turnId, answer.message.text);
+            if (answer.message != null) {
+                home.editedFrom(clientId, answer.message);
             }
 
             return answer;
@@ -125,8 +125,8 @@ function registerRequests(
         'chat.unqueue': async (payload, clientId) => {
             const answer = await shared['chat.unqueue'](payload, clientId);
 
-            if (answer.message?.turnId !== undefined) {
-                home.withdrawn(answer.message.turnId);
+            if (answer.message != null) {
+                home.withdrawn(answer.message);
             }
 
             return answer;

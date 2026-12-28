@@ -92,7 +92,7 @@ const homeWrite = defineTool('home', {
     audience: 'home',
     input: z.object({
         devices: DEVICES_INPUT,
-        heading: z.string().trim().min(1).max(300).optional().describe('One sentence over the page; left out, the old one stays'),
+        heading: z.string().trim().max(300).optional().describe('One sentence over the page; left out, the old one stays, and empty removes it'),
         cards: z.array(ListedCardInput).max(HOME_MAX_CARDS),
         revision: REVISION_INPUT
     }),

@@ -426,7 +426,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             projectFolder: folderOf,
             holdsProject: async (chatId, clientId) => {
                 const place = index().locate(chatId);
-                return place !== null && later.projects().store.holdsFolder(clientId, place.folder);
+                return place !== null && ((await later.projects().store.holdsFolder(clientId, place.folder)) || later.home().home.converses(clientId, chatId));
             },
             contextSources: (chatId) => context.list(chatId),
             reference: (chatId, id) =>

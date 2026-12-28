@@ -37,7 +37,9 @@ export const HomeHeadingSchema = z.object({
     // Where the page comes from, such as the name of the routine that wrote it.
     from: z.string().max(120).optional(),
     // Whether a routine wrote it rather than the Home chat.
-    routine: z.boolean().optional()
+    routine: z.boolean().optional(),
+    // When it was written, which a later change of a card leaves alone; absent on one from before this was kept.
+    at: z.number().nonnegative().optional()
 });
 export type HomeHeading = z.infer<typeof HomeHeadingSchema>;
 
@@ -119,7 +121,12 @@ const ReadsSchema = z.record(z.string().max(128), z.string().max(128)).optional(
 export const HomeLinkPayloadSchema = HomeCardTargetSchema.extend({ nodeId: z.string().min(1).max(256), reads: ReadsSchema });
 export type HomeLinkPayload = z.infer<typeof HomeLinkPayloadSchema>;
 
-export const HomeChoosePayloadSchema = HomeCardTargetSchema.extend({ choiceId: z.string().min(1).max(256), reads: ReadsSchema });
+export const HomeChoosePayloadSchema = HomeCardTargetSchema.extend({
+    choiceId: z.string().min(1).max(256),
+    reads: ReadsSchema,
+    // One per press and the same on a retry of it, which is answered with what the first one sent.
+    requestId: z.string().min(1).max(128).optional()
+});
 export type HomeChoosePayload = z.infer<typeof HomeChoosePayloadSchema>;
 
 export const HOME_REQUEST_SCHEMAS = {
@@ -135,7 +142,8 @@ export const HOME_REQUEST_SCHEMAS = {
     // A card that was rewritten meanwhile reads as `refused` with the code `block-stale`.
     'home.query': { payload: HomeQueryPayloadSchema, result: ChatUiQueryReadingSchema },
     'home.link': { payload: HomeLinkPayloadSchema, result: ChatUiLinkReadingSchema },
-    // Sends the choice of a card to the Home chat as the person's message.
+    // Sends the choice of a card to the Home chat as the person's message. Refused with `projects-not-reachable` when
+    // it needs what the card read while agents may not reach the other projects.
     'home.choose': { payload: HomeChoosePayloadSchema, result: ChatSendResultSchema }
 } as const;
 

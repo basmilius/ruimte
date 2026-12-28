@@ -5,7 +5,7 @@ import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
 import { itemsOf } from '../testing/test-daemon.ts';
-import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient } from './home-test-helpers.ts';
+import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 
 let machine: HomeMachine;
 let mac: HomeClient;
@@ -44,7 +44,7 @@ describe('the pages', () => {
 
         expect(written.slice(1)).toEqual(['written\tmac-1\tWork Mac', 'written\tphone-1\tPocket phone']);
         expect(titles(mac.heard.at(-1))).toEqual(['All builds pass', 'Two changes wait for you']);
-        expect(mac.heard.at(-1)!.document.heading).toEqual({ title: 'A calm morning' });
+        expect(mac.heard.at(-1)!.document.heading).toEqual({ title: 'A calm morning', at: machine.clock.now() });
         expect(titles(phone.heard.at(-1))).toEqual(['The train leaves at nine', 'Two changes wait for you']);
 
         await machine.tool(chatId, 'home_card', { devices: ['phone-1'], remove: 'train' });
@@ -52,6 +52,25 @@ describe('the pages', () => {
         expect(titles(phone.heard.at(-1))).toEqual(['Two changes wait for you']);
         // A device hears its own page only.
         expect([mac.heard.length, phone.heard.length]).toEqual([macBefore + 1, phoneBefore + 2]);
+    });
+
+    test('keep the time of a heading while a card changes, and lose the heading only when it is written empty', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        const written = machine.clock.now();
+        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
+        await machine.clock.advance(60_000);
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'One build fails') });
+
+        expect(mac.heard.at(-1)!.document).toMatchObject({ updatedAt: written + 60_000, heading: { title: 'A calm morning', at: written } });
+
+        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [] });
+        expect(mac.heard.at(-1)!.document.heading).not.toBeNull();
+
+        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: '', cards: [] });
+        expect(mac.heard.at(-1)!.document.heading).toBeNull();
+        // An empty page is one there is nothing to take over from.
+        expect(mac.heard.at(-1)!.devices).toMatchObject([{ id: MAC.id, updatedAt: null }]);
     });
 
     test('go their own way after one is taken over, which a page written meanwhile refuses', async () => {
@@ -113,6 +132,23 @@ describe('the pages', () => {
         const aside = (await readdir(machine.home)).find((name) => name.startsWith('home-unreadable-'));
         expect(await readFile(join(machine.home, aside!), 'utf8')).toBe('{ broken');
     });
+
+    test('are not written over a file that does not read while it could not be kept aside', async () => {
+        const file = join(machine.home, 'home.json');
+        const aside = join(machine.home, `home-unreadable-${machine.clock.now()}.json`);
+
+        await machine.restart(async () => {
+            await writeFile(file, '{ broken');
+            await mkdir(aside);
+        });
+
+        expect(refusalOf(await machine.client().ask('home.watch', { device: MAC }))).toBe('home-unreadable');
+        expect(await readFile(file, 'utf8')).toBe('{ broken');
+
+        await rm(aside, { recursive: true });
+        expect(titles(await machine.client().watch(MAC))).toEqual([]);
+        expect(await readFile(aside, 'utf8')).toBe('{ broken');
+    });
 });
 
 describe('the Home chat', () => {
@@ -142,6 +178,41 @@ describe('the Home chat', () => {
 
         expect(second.chatId).not.toBe(first.chatId);
         expect(phone.heard.at(-1)!.chat).toEqual(second);
+    });
+
+    test('leaves nothing behind when it could not be made', async () => {
+        const { projectId, chatId } = await start();
+        const store = machine.daemon.bundles.projects.store;
+        await store.mutate(projectId, (content) => ({ content: { ...content, views: [] }, result: undefined }));
+        await machine.daemon.pruned();
+        const folders = await readdir(store.scratchFolder);
+
+        expect((await mac.ask('home.start', { provider: 'claude', account: 'nobody' })).ok).toBe(false);
+
+        expect(await readdir(store.scratchFolder)).toEqual(folders);
+        expect(store.index.viewsOf(projectId)).toEqual([]);
+        expect((await start()).chatId).not.toBe(chatId);
+    });
+
+    test('reads the UI in its answers for a device, while any other chat needs its project held', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.daemon.chats.create({ chatId: 'lexer', provider: 'claude', cwd: machine.root });
+
+        /* Reads the query of an answer in this chat, as a client that shows the thread does. */
+        const read = async (client: HomeClient, chatId: string): Promise<Reply<unknown>> => {
+            await machine.say(client, { ...chat, chatId }, 'Look:\n```ruimte-ui\n$tasks = @Query("chat.tasks", {})\n<Tag>{@Count($tasks)}</Tag>\n```');
+            const answer = itemsOf(machine.daemon, chatId).findLast((item) => item.kind === 'assistant');
+            const block = answer?.kind === 'assistant' ? answer.ui![0]! : null;
+            resultOf(await client.ask('chat.attach', { chatId }));
+
+            return await client.ask('ui.query', { chatId, itemId: answer!.id, blockId: block!.id, revision: block!.revision, query: '$tasks' });
+        };
+
+        expect(await read(mac, chat.chatId)).toMatchObject({ ok: true, result: { state: 'fresh', value: [] } });
+        // A client that never opened Home is no device.
+        expect(refusalOf(await read(phone, chat.chatId))).toBe('refused-query');
+        expect(refusalOf(await read(mac, 'lexer'))).toBe('refused-query');
     });
 
     test('is still in chat.list after a restart, so a client knows whether it waits', async () => {
@@ -209,6 +280,24 @@ describe('the Home chat', () => {
         await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('go on'));
 
         expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
+    });
+
+    test('works for the device whose message got there first when two send the same words at once', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        // The upload is written to disk first, so the message of the phone overtakes this one.
+        const attachments = [{ name: 'notes.txt', mime: 'text/plain', data: btoa('notes') }];
+        const fromMac = mac.ask('chat.send', { chatId: chat.chatId, text: 'slow', attachments, delivery: 'queue' });
+        resultOf(await phone.ask('chat.send', { chatId: chat.chatId, text: 'slow', delivery: 'queue' }));
+        resultOf(await fromMac);
+
+        const { info } = machine.daemon.chats.get(chat.chatId)!;
+        expect(info.queue).toMatchObject([{ attachments: [{ name: 'notes.txt' }] }]);
+        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'For the phone') });
+
+        expect(titles(await phone.watch(PHONE))).toEqual(['For the phone']);
+        expect(titles(await mac.watch(MAC))).toEqual([]);
     });
 
     test('has no device to write to in a turn that woke the agent, so it names one', async () => {
@@ -283,7 +372,7 @@ describe('the tools', () => {
 
         await machine.tool(inChats, 'home_write', { devices: ['desktop'], heading: 'Good morning', cards: [card('builds', 'All builds pass')] });
 
-        expect((await mac.watch(MAC)).document.heading).toEqual({ title: 'Good morning', from: 'Morning page', routine: true });
+        expect((await mac.watch(MAC)).document.heading).toEqual({ title: 'Good morning', from: 'Morning page', routine: true, at: machine.clock.now() });
     });
 
     test('come with a routine the Home chat proposes in Chats, which waits for the person', async () => {
