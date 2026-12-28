@@ -20,7 +20,7 @@ function summaryLine(summary: ArtifactSummary): string {
 const artifactPublish = defineActionTool('artifact', {
     name: 'artifact_publish',
     action: 'artifact.publish',
-    description: "Publishes files as a new artifact version in this project's Output.",
+    description: 'On request: saves files as a new artifact version in Output.',
     input: z.object({
         title: z.string().optional(),
         kind: z.enum(ARTIFACT_KINDS, { error: `kind is one of ${ARTIFACT_KINDS.join(', ')}` }).optional(),

@@ -128,9 +128,9 @@ function databaseNote(ui: boolean): string {
 const DEVICE_NOTE =
     'The device tools work on a simulator or phone of this machine by its device id, from `device_list`: take a `device_shot`, act in its pixels with `device_input`, and take the next shot to see what happened.';
 
-/* Without it a model keeps a finished report as a file in the project, or shows it as a page that stays in one thread only. */
+/* Left to judge for itself what is worth keeping, a model publishes every picture and report it makes. A routine's brief asks for Output itself. */
 const OUTPUT_NOTE =
-    "A result the person should keep beyond this conversation (a report, a build, an export, a recording) goes to the project's Output with `artifact_publish`; an answer for now stays in the conversation.";
+    "Show a result in this conversation. Use `artifact_publish` (the project's Output) only when the person, your task or a routine's brief asks to save, export or keep it and names no other place.";
 
 /*
  * A CLI counts an agent with a live background task as busy, and a watch on a log (`tail -f`) never

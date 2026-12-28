@@ -59,6 +59,13 @@ describe('toolsNote', () => {
         expect(toolsNote({ depth: 2 })).not.toContain('task_new');
     });
 
+    test('every agent shows its results in the conversation, and saves to Output only on request', () => {
+        for (const note of [TOOLS_NOTE, TERMINAL_NOTE, VISUAL_NOTE, toolsNote({ depth: 2 })]) {
+            expect(note).toContain('Show a result in this conversation.');
+            expect(note).toContain("only when the person, your task or a routine's brief asks to save, export or keep it");
+        }
+    });
+
     test('the complete agent note contains a closed and compilable UI example', () => {
         // This checks the example syntax; CPU scheduling must not consume its compiler time budget.
         const blocks = compileUi(VISUAL_NOTE, { id: 'agent-note-example', final: true, fenceLanguage: RUIMTE_UI_FENCE, now: () => 0 });

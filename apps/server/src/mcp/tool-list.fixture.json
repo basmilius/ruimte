@@ -474,7 +474,7 @@
         },
         {
             "name": "artifact_publish",
-            "description": "Publishes files as a new artifact version in this project's Output.",
+            "description": "On request: saves files as a new artifact version in Output.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
