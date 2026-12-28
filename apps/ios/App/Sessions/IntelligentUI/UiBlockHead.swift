@@ -2,7 +2,7 @@ import RuimtePulsar
 import SwiftUI
 
 /// The first line of a card: its Summary, or the name of the one component in it, and what that adds up to at the end.
-/// The whole line folds the card.
+/// The whole line folds the card, apart from a link or a button in it; the chevron is the control VoiceOver meets.
 struct UiBlockHead: View {
     let context: UiRenderContext
     /// Nil when nothing stands under the head.
@@ -10,15 +10,13 @@ struct UiBlockHead: View {
 
     var body: some View {
         if let fold {
-            Button(action: fold.toggle) { line(open: fold.open) }
-                .buttonStyle(.plain)
-                .accessibilityValue(fold.open ? String(localized: "Expanded") : String(localized: "Collapsed"))
+            line(fold: fold).onTapGesture(perform: fold.toggle)
         } else {
-            line(open: nil)
+            line(fold: nil)
         }
     }
 
-    private func line(open: Bool?) -> some View {
+    private func line(fold: (open: Bool, toggle: () -> Void)?) -> some View {
         let layout = context.layout
         return HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
             if let summary = layout.summary {
@@ -31,17 +29,22 @@ struct UiBlockHead: View {
                 UiHeadTotals(node: totalled, context: context, bar: layout.summary == nil).font(.caption)
             }
             if context.streaming { Spinner(size: 12).uiOnFirstLine() }
-            if let open {
-                Image(lucide: open ? "chevron-down" : "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
-                    .uiOnFirstLine()
+            if let fold {
+                Button(action: fold.toggle) {
+                    Image(lucide: fold.open ? "chevron-down" : "chevron-right", size: 12)
+                        .foregroundStyle(MobileStyle.faint)
+                }
+                .buttonStyle(.plain)
+                .uiOnFirstLine()
+                .accessibilityLabel(layout.name ?? String(localized: "Interactive block"))
+                .accessibilityValue(fold.open ? String(localized: "Expanded") : String(localized: "Collapsed"))
             }
         }
         .font(.footnote).foregroundStyle(MobileStyle.muted)
         .padding(.horizontal, UiCardMetrics.padding).padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
         .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        .accessibilityElement(children: .contain)
     }
 
     private func title(_ main: UiNode) -> some View {
@@ -50,7 +53,7 @@ struct UiBlockHead: View {
             if main.type == "Diff", context.host.open != nil, UiLinkState.of(main, context: context).isChip {
                 UiDiffTitle(node: main, context: context, title: words)
             } else {
-                words
+                words.accessibilityAddTraits(.isHeader)
             }
         }
         .fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.middle)
@@ -99,7 +102,7 @@ struct UiHeadTotals: View {
             let checks = node.children(of: "Check")
             let done = checks.count { $0.bool("done") == true }
             words([
-                done > 0 ? String(localized: "\(done) done") : "",
+                done > 0 ? String(localized: "blocks.checks.done %lld", defaultValue: "\(done) done") : "",
                 done < checks.count ? String(localized: "\(checks.count - done) not") : "",
             ])
         case "Findings":

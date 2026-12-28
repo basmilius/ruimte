@@ -125,6 +125,16 @@ import XCTest
         let waiting = below([summary("one", child: "gone")], ["gone": approval])
         XCTAssertEqual(waiting.map(\.state), [.waiting])
         XCTAssertEqual(waiting.first?.reason, "Move it")
+        XCTAssertEqual(waiting.first?.asksQuestion, false)
+    }
+
+    func testAWaitNothingIsKnownOfReadsAsAPermission() {
+        let tree = AgentTree(
+            chatID: "lead", items: [row("child")],
+            sources: sources([task("lead", "child", 10)], statuses: ["child": .needsYou]))
+        XCTAssertEqual(tree.agents.map(\.state), [.waiting])
+        XCTAssertNil(tree.agents.first?.ask)
+        XCTAssertEqual(tree.agents.first?.asksQuestion, false)
     }
 
     func testAnAgentBelowAnotherWithASecondTaskGoesByTheRowOfThatTask() {

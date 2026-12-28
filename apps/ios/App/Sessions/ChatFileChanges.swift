@@ -15,7 +15,10 @@ struct ChatFileChange: Equatable, Identifiable {
 }
 
 enum ChatFileChanges {
-    static func hasChanges(_ tool: ChatToolItem) -> Bool { !fromTool(tool).isEmpty }
+    /// Whether `fromTool` finds any, without counting a line: a rebuild asks this of every edit in the thread.
+    static func hasChanges(_ tool: ChatToolItem) -> Bool {
+        (tool.changes ?? []).contains { !$0.diff.isEmpty } || !replacements(name: tool.name, input: tool.input).isEmpty
+    }
 
     static func fromTool(_ tool: ChatToolItem) -> [ChatFileChange] {
         let patches = (tool.changes ?? []).filter { !$0.diff.isEmpty }
@@ -347,9 +350,9 @@ struct ChatChangedFilesRow: View {
                     .chatLineName()
                     if moved != nil {
                         Text("the branch moved", comment: "On the card of the files a turn changed, lowercase")
-                            .foregroundStyle(MobileStyle.statusNeedsYou).lineLimit(1)
+                            .foregroundStyle(MobileStyle.statusNeedsYou).chatLineAside()
                     } else if !expanded {
-                        Text(verbatim: Self.names(files)).chatLineCode()
+                        Text(verbatim: Self.names(files)).chatLineCode().chatLineAside()
                     }
                 } side: {
                     if !reported {

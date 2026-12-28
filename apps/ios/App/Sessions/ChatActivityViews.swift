@@ -145,7 +145,7 @@ struct ChatWorkingRow: View {
     var body: some View {
         let startedAt = entry.startedAt ?? presentation.startedAt
         let waiting = presentation.connected ? presentation.waitingSince : nil
-        let tokens = presentation.thinkingTokens(turn: entry.items.first?.id)
+        let tokens = presentation.thinkingTokens(turn: entry.turnID)
         let counts =
             entry.counts?.line(canceled: presentation.canceledTasks(entry.counts), thinkingTokens: tokens) ?? ""
         ChatTurnHeader(counts: counts, icon: mark(waiting: waiting != nil)) {
@@ -399,7 +399,7 @@ private struct ChatCallWords: View {
     var body: some View {
         if let run = RuimteCommandLook.run(of: item) {
             Text(RuimteCommandLook.title(run)).foregroundStyle(tone).lineLimit(1).layoutPriority(2)
-            if !run.detail.isEmpty { ChatCommandDetail(run: run).lineLimit(1) }
+            if !run.detail.isEmpty { ChatCommandDetail(run: run).chatLineAside() }
             ForEach(RuimteCommandLook.tags(run), id: \.self) { tag in
                 Text(tag).font(.caption2).foregroundStyle(MobileStyle.muted).lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 1)
@@ -420,6 +420,7 @@ private struct ChatCallWords: View {
                 Text(line).foregroundStyle(tone)
                     .font(said ? .footnote : .system(.caption, design: .monospaced)).lineLimit(1)
                     .truncationMode(ChatToolPresentation.summaryIsPath(item) ? .middle : .tail)
+                    .chatLineAside()
                     .accessibilityLabel(
                         ChatToolPresentation.known(item.name) && mcp == nil ? "\(item.name), \(line)" : line)
             }
@@ -485,7 +486,7 @@ struct ChatToolGroupRow: View {
 
     @ViewBuilder private func runningWords(_ running: [ChatToolItem]) -> some View {
         if running.count > 1 {
-            Text("\(running.count) running").lineLimit(1)
+            Text("\(running.count) running").chatLineAside()
         } else if let tool = running.first {
             ChatCallWords(item: tool, live: false)
         }

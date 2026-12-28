@@ -162,7 +162,7 @@ struct ChatOutputCardView: View {
             Image(lucide: OutputKind.icon(entry.kind), size: ChatLineMetrics.icon)
         } words: {
             Text(verbatim: entry.title).chatLineName()
-            Text("Saved to Output").lineLimit(1)
+            Text("Saved to Output").chatLineAside()
         } side: {
             if entry.version.number > 1 {
                 Text("version \(entry.version.number)", comment: "A version of an item of Output, lowercase")

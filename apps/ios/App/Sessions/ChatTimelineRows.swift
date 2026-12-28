@@ -181,6 +181,7 @@ struct ChatTurnCounts: Equatable {
             shown(rowsFor(Array(conversation[..<start]), todos: todos, children: children)))
         if active {
             var header = ChatTimelineEntry(id: "working-\(turnID)", kind: .activity, items: [turn].compactMap { $0 })
+            header.turnID = turnID
             header.startedAt = (turn ?? items.first)?.item.createdAt
             header.counts = ChatTurnCounts(work)
             rows.append(header)

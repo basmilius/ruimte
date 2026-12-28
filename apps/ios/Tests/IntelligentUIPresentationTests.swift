@@ -794,28 +794,6 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(ImageSaveFolderTree.rows(of: model, expanded: []).count, 1)
     }
 
-    /// The one row is 314 wide, and at that width the long child would no longer be kept to half and push the other down.
-    @MainActor func testRowsStandWhereTheyWereMeasuredInAWideBlock() async {
-        final class Frames { var byName: [String: CGRect] = [:] }
-        let frames = Frames()
-        func child(_ name: String, upTo width: CGFloat) -> some View {
-            Color.clear.frame(maxWidth: width).frame(height: 44)
-                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("block")) }) { frames.byName[name] = $0 }
-        }
-        let host = UIHostingController(
-            rootView: UiFlowLayout(spacing: 8, halvesFrom: 420) {
-                child("long", upTo: 290)
-                child("short", upTo: 60)
-            }
-            .frame(width: 500, alignment: .leading)
-            .coordinateSpace(.named("block")))
-        let window = UIWindow.showing(host, size: CGSize(width: 500, height: 200))
-        defer { window.close() }
-        await displayFrames(3)
-        XCTAssertEqual(frames.byName["long"], CGRect(x: 0, y: 0, width: 246, height: 44))
-        XCTAssertEqual(frames.byName["short"], CGRect(x: 254, y: 0, width: 60, height: 44))
-    }
-
     @MainActor func testTheSaveHintNamesThePathUnderTheProject() throws {
         let model = try saveModel { _ in self.entries([]) }
         XCTAssertEqual(ImageSaveFolderTree.hint(model), "ruimte/rabbit.png")

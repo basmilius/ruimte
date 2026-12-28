@@ -211,7 +211,7 @@ struct ChatComputerCard: View {
             ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
         } words: {
             Text(verbatim: ComputerWords.used(apps)).chatLineName()
-            Text("\(actions.count) actions").lineLimit(1).monospacedDigit()
+            Text("\(actions.count) actions").monospacedDigit().chatLineAside()
         } side: {
             if failed > 0 { Text("\(failed) failed").foregroundStyle(MobileStyle.statusError) }
         } content: {

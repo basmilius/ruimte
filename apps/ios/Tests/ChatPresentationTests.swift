@@ -197,6 +197,7 @@ final class ChatPresentationTests: XCTestCase {
             ].map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
         XCTAssertEqual(presentation.startedAt, 42)
         XCTAssertEqual(presentation.entries.map(\.id), ["working-turn"])
+        XCTAssertEqual(presentation.entries.first?.turnID, "turn")
     }
 
     func testRevealWaitsForWordsAndFinishesWithoutSplittingEmoji() {

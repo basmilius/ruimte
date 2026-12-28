@@ -40,16 +40,18 @@ struct UiBlockView: View {
             openDiffs: Set(wantedDiffs))
         // Words, links and pictures alone need no card around them.
         let loose = shownAsText == nil && layout.loose
+        let folded = context.local.flag(Self.foldKey) == true
         VStack(alignment: .leading, spacing: 0) {
             content(nodes, shownAsText: shownAsText, context: context)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: nodes.map(\.id))
             UiBlockFooter(context: context, nodes: nodes, shownAsText: shownAsText, framed: !loose)
         }
         .frame(
-            maxWidth: .infinity, minHeight: context.streaming && !loose ? max(44, floor) : nil, alignment: .topLeading
+            maxWidth: .infinity, minHeight: context.streaming && !loose && !folded ? max(44, floor) : nil,
+            alignment: .topLeading
         )
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            if !model.complete { floor = max(floor, height) }
+            if !model.complete && !folded { floor = max(floor, height) }
         }
         .modifier(UiBlockFrame(framed: !loose))
         .background {
@@ -429,14 +431,6 @@ struct UiSkeleton: View {
 
 struct UiFlowLayout: Layout {
     var spacing: CGFloat = 6
-    /// From this width on a child takes at most half the row less half the gap, so two long ones end on one edge.
-    var halvesFrom: CGFloat?
-
-    func itemWidth(_ width: CGFloat) -> CGFloat {
-        guard let halvesFrom, width >= halvesFrom else { return width }
-        return (width - spacing) / 2
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map { $0.width }.max() ?? 0
@@ -452,7 +446,7 @@ struct UiFlowLayout: Layout {
         for row in arrange(width: width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(width), height: nil))
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
                 subviews[index].place(
                     at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
@@ -471,7 +465,7 @@ struct UiFlowLayout: Layout {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(width), height: nil))
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
             if !row.indices.isEmpty && row.width + spacing + size.width > width {
                 rows.append(row)
                 row = Row()

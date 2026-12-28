@@ -322,16 +322,21 @@ struct ChatInlineText: View {
         let parsed = MarkdownInline.parse(text, references: references)
         let hashes = context?.commits == nil ? [] : ChatCommitLinks.hashes(in: parsed)
         ChatFadingText(text: attributed(parsed, hashes: hashes), streaming: streaming)
-            .task(id: CommitQuestion(hashes: hashes, connected: context?.connected == true)) {
+            .task(
+                id: CommitQuestion(
+                    hashes: hashes, connected: context?.connected == true, cwd: context?.cwd, folder: context?.folder)
+            ) {
                 guard let context, context.connected, !hashes.isEmpty else { return }
                 context.commits?.look(for: hashes, cwd: context.cwd, folder: context.folder, client: context.client)
             }
     }
 
-    /// Asked anew once the machine is back.
+    /// Asked anew once the machine is back or where to look is known.
     private struct CommitQuestion: Equatable {
         let hashes: [String]
         let connected: Bool
+        let cwd: String?
+        let folder: String?
     }
 
     private func attributed(_ parsed: AttributedString, hashes: [String]) -> AttributedString {
@@ -493,7 +498,9 @@ enum ChatInlineMarks {
             guard !repos.contains(where: { $0.overlaps(span) }) else { continue }
             value[range].swiftUI.font = codeFont
             let token = String(value[range].characters)
-            if commits.contains(token) {
+            if value[range].link != nil {
+                // It already leads where the writer pointed it.
+            } else if commits.contains(token) {
                 value[range].link = ChatCommitLinks.url(token)
             } else if let cwd, ChatFileReference.parse(token, cwd: cwd) != nil {
                 value[range].link = ChatFileReference.url(token)

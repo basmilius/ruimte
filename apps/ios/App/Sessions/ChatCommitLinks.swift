@@ -41,8 +41,9 @@ struct ChatFoundCommit: Equatable {
         text.wholeMatch(of: /(?=.*[a-f])(?=.*[0-9])[0-9a-f]{7,40}/) != nil
     }
 
+    /// The hashes in inline code that is no link yet.
     nonisolated static func hashes(in text: AttributedString) -> [String] {
-        text.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }
+        text.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true && text[$0.1].link == nil }
             .map { String(text[$0.1].characters) }.filter(isHash)
     }
 

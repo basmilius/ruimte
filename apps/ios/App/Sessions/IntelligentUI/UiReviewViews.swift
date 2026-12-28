@@ -24,7 +24,10 @@ struct UiChecksView: View {
                     let key = "checks:\(node.id)"
                     let open = context.local.flag(key) == true
                     UiHairline()
-                    UiFoldRow(title: String(localized: "\(done.count) done"), open: open) {
+                    UiFoldRow(
+                        title: String(localized: "blocks.checks.done %lld", defaultValue: "\(done.count) done"),
+                        open: open
+                    ) {
                         context.local.setFlag(key, !open)
                     } side: {
                     } content: {

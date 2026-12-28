@@ -1,8 +1,34 @@
 import RuimtePulsar
 import RuimteShared
+import SwiftUI
 import XCTest
 
 @testable import Ruimte
+
+final class ChatLineTests: XCTestCase {
+    @MainActor func testWhatALineAddsLeavesItWhereOnlyASliverWouldFit() async {
+        final class Widths { var words: CGFloat = -1 }
+        let shown = { (room: CGFloat) async -> CGFloat in
+            let widths = Widths()
+            let host = UIHostingController(
+                rootView: Text(verbatim: "bun run check --filter client").chatLineAside()
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { widths.words = $0 }
+                    .frame(width: room, alignment: .leading))
+            let window = UIWindow.showing(host, size: CGSize(width: 400, height: 100))
+            defer { window.close() }
+            await displayFrames(3)
+            return widths.words
+        }
+        let sliver = await shown(20)
+        XCTAssertEqual(sliver, 0)
+        let cut = await shown(90)
+        XCTAssertGreaterThan(cut, 44)
+        XCTAssertLessThanOrEqual(cut, 90)
+        let whole = await shown(390)
+        XCTAssertGreaterThan(whole, 90)
+        XCTAssertLessThan(whole, 390)
+    }
+}
 
 final class ChatThoughtTests: XCTestCase {
     func testFlattenDropsTheMarksAndFoldsEveryLineIntoOne() {

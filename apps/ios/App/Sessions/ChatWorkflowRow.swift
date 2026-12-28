@@ -255,7 +255,7 @@ struct ChatWorkflowRow: View {
                 Text(workflow.name ?? String(localized: "Workflow")).chatLineName()
                 // Open, the description stands under the line.
                 if let aside = Self.phaseLine(phases, running: running) ?? (expanded ? nil : description) {
-                    Text(aside).lineLimit(1).monospacedDigit()
+                    Text(aside).monospacedDigit().chatLineAside()
                 }
             } side: {
                 side(ChatWorkflowLayout.counts(phases), stalled: stalled)
@@ -389,7 +389,7 @@ private struct WorkflowAgentLine: View {
         } words: {
             Text(view.agent.label).chatLineName()
             let words = [preview.tool, preview.text].compactMap { $0 }.joined(separator: " ")
-            if !words.isEmpty { Text(verbatim: words).lineLimit(1) }
+            if !words.isEmpty { Text(verbatim: words).chatLineAside() }
         } side: {
             if view.state == .running, let startedAt = view.agent.startedAt {
                 ChatElapsed(startedAt: startedAt)

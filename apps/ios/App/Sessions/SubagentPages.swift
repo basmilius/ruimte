@@ -142,7 +142,8 @@ struct SubagentConversationPage: View {
     @State private var viewportHeight: CGFloat = 700
 
     private var client: any MachineRequesting { model.client }
-    private var chatID: String { crumb.chatID ?? model.chatID }
+    /// The chat whose thread this is: a delegated agent's own, else the one that started the agent.
+    private var chatID: String { conversation.delegatedChat?.chatID ?? crumb.chatID ?? model.chatID }
     private var parent: ChatPresentation { model.presentation }
 
     /// The requests of the delegated chat this conversation is, answered in that chat and not the parent.
@@ -169,6 +170,8 @@ struct SubagentConversationPage: View {
                 bottomInset: insets.bottom,
                 onNearTop: { if conversation.status == .ready { conversation.loadEarlier() } }
             )
+            // The timeline keeps the chat it was made for, which is only known once the machine answered.
+            .id(chatID)
             .modifier(ChatToolCallsSetting(presentation: presentation))
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -227,12 +230,11 @@ struct SubagentConversationPage: View {
             SubagentConversationPage(
                 model: model,
                 crumb: SubagentCrumb(
-                    toolUseID: nested.toolUseID, description: nested.description, chatID: nested.chatID ?? crumb.chatID),
+                    toolUseID: nested.toolUseID, description: nested.description,
+                    chatID: nested.chatID ?? (chatID == model.chatID ? nil : chatID)),
                 session: session)
         }
         .onAppear {
-            let cwd = model.info?.cwd ?? ""
-            presentation.setCwd(cwd)
             presentation.agentSources = parent.agentSources
             conversation.onChange = { [presentation] change in
                 switch change {
@@ -243,6 +245,8 @@ struct SubagentConversationPage: View {
             }
             conversation.start()
         }
+        .onChange(of: model.connected, initial: true) { _, connected in presentation.setConnected(connected) }
+        .onChange(of: conversation.cwd ?? model.info?.cwd ?? "", initial: true) { _, cwd in presentation.setCwd(cwd) }
         .onDisappear { conversation.stop() }
         .modifier(HoldsChat(model: model, session: session))
     }
@@ -357,7 +361,7 @@ struct SubagentInspector: View {
 
     private func send() async {
         do {
-            try await model.stopSubagent(crumb.toolUseID, in: model.chatID)
+            try await model.stopSubagent(crumb.toolUseID, in: crumb.chatID ?? model.chatID)
         } catch {
             failure = error.localizedDescription
         }

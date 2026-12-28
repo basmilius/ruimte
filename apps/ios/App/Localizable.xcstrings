@@ -5476,6 +5476,23 @@
         }
       }
     },
+    "blocks.checks.done %lld" : {
+      "comment" : "How many checks of a list are done, lowercase",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld done"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld gedaan"
+          }
+        }
+      }
+    },
     "terminal.clear" : {
       "comment" : "Clears a terminal's scrollback",
       "localizations" : {

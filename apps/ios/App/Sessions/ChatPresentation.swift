@@ -98,6 +98,8 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     /// What a turn did, or did so far.
     var counts: ChatTurnCounts?
     var startedAt: Double?
+    /// The turn an `activity` is of, whose record may not be here.
+    var turnID: String?
     /// Whether what another node or Ruimte said opened the turn, as a person's message does.
     var opens = false
 
@@ -108,6 +110,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.expandable == rhs.expandable && lhs.todos == rhs.todos && lhs.expanded == rhs.expanded
             && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
+            && lhs.turnID == rhs.turnID
             && lhs.opens == rhs.opens
     }
 }

@@ -96,11 +96,9 @@ struct UiSectionView: View {
     }
 }
 
-/// The widths of a block from which it holds more than one column, as the desktop's `@min-[420px]` and
-/// `@min-[640px]`.
+/// The width of a block from which it holds more than one column, as the desktop's `@min-[420px]`.
 enum UiBlockWidth {
     static let two: CGFloat = 420
-    static let three: CGFloat = 640
 }
 
 /// The one component that divides the width: its panes stand side by side, a hairline between them, and stack in a

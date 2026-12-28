@@ -59,6 +59,17 @@ import XCTest
         XCTAssertEqual(links.compactMap(ChatCommitLinks.hash(from:)), ["30e7316e3"])
     }
 
+    func testCodeInsideALinkKeepsTheAddressOfTheLink() {
+        for text in ["30e7316e3", "README.md"] {
+            let source = MarkdownInline.parse("See [`\(text)`](https://example.com/page).")
+            XCTAssertEqual(ChatCommitLinks.hashes(in: source), [])
+            let marked = ChatInlineMarks.marked(
+                source, font: .body, mentions: [], skills: [], cwd: "/work", commits: ["30e7316e3"])
+            XCTAssertEqual(
+                Set(marked.runs.compactMap(\.link).map(\.absoluteString)), ["https://example.com/page"], text)
+        }
+    }
+
     func testHashesOfOnePassGoInOneRequestAndAreAskedAgainAfterAMinute() async {
         var time = Date(timeIntervalSince1970: 1_000)
         let machine = CommitMachine()

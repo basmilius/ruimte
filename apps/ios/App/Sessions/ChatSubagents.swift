@@ -347,6 +347,8 @@ final class SubagentConversation {
     /// The requests of a delegated chat that still wait, answered in that chat, which `delegatedChat` names.
     private(set) var pending: [ChatItem] = []
     private(set) var delegatedChat: (chatID: String, provider: String)?
+    /// Where the agent works, which may be a worktree of its own.
+    private(set) var cwd: String?
     @ObservationIgnored var onChange: (Change) -> Void = { _ in }
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private let chatID: String
@@ -487,6 +489,7 @@ final class SubagentConversation {
     /// newest page, which is why the machine names them apart.
     private func readPending(_ page: ChatSubagentPage) {
         let chatID = page.context?.chatId
+        if let context = page.context, !context.cwd.isEmpty, context.cwd != cwd { cwd = context.cwd }
         let next = chatID.map { (chatID: $0, provider: page.context?.provider ?? "") }
         if next?.chatID != delegatedChat?.chatID || next?.provider != delegatedChat?.provider { delegatedChat = next }
         // `isPending` holds only what this app can answer; a request it cannot read is answered on the machine.

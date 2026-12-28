@@ -36,7 +36,7 @@ struct ChatAgentSheet: View {
                 Group {
                     ForEach(lines(rest)) { line($0) }
                     if !finished.isEmpty {
-                        finishedLine(finished, open: showsFinished)
+                        finishedLine(finished, open: showsFinished, byItself: rest.isEmpty)
                         if showsFinished { ForEach(lines(finished)) { line($0) } }
                     }
                 }
@@ -87,13 +87,18 @@ struct ChatAgentSheet: View {
                             chatID: agent.openedBy == model.chatID ? nil : agent.openedBy))
                 }
             },
-            fold: { withAnimation(.easeOut(duration: 0.15)) { folds[agent.id] = !line.open } }
+            fold: { fold(agent.id, open: !line.open, byItself: agent.trouble != nil) }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) { stopButton(agent) }
         .contextMenu { stopButton(agent) }
     }
 
-    private func finishedLine(_ agents: [TreeAgent], open: Bool) -> some View {
+    /// What a person folds back to where it stands by itself follows the agents again.
+    private func fold(_ id: String, open: Bool, byItself: Bool) {
+        withAnimation(.easeOut(duration: 0.15)) { folds[id] = open == byItself ? nil : open }
+    }
+
+    private func finishedLine(_ agents: [TreeAgent], open: Bool, byItself: Bool) -> some View {
         let stopped = agents.count { $0.state == .cancelled }
         let words = [
             agents.count > stopped
@@ -101,7 +106,7 @@ struct ChatAgentSheet: View {
             stopped > 0 ? String(localized: "\(stopped) stopped", comment: "Sub-agents, lowercase") : nil,
         ]
         return Button {
-            withAnimation(.easeOut(duration: 0.15)) { folds[Self.finishedFold] = !open }
+            fold(Self.finishedFold, open: !open, byItself: byItself)
         } label: {
             HStack(spacing: MobileSpacing.medium) {
                 Image(lucide: "chevron-right", size: 16).rotationEffect(.degrees(open ? 90 : 0))
@@ -118,7 +123,9 @@ struct ChatAgentSheet: View {
     }
 
     @ViewBuilder private func stopButton(_ agent: TreeAgent) -> some View {
-        if let call = agent.call, let kind = ChatSubagents.stop(call, turnRunning: turnRunning(agent.openedBy)) {
+        if !agent.state.settled, let call = agent.call,
+            let kind = ChatSubagents.stop(call, turnRunning: turnRunning(agent.openedBy))
+        {
             Button(kind.title, lucideIcon: "square", role: .destructive) { stop(agent, call: call, kind: kind) }
                 .tint(MobileStyle.swipeDestructive)
         }
@@ -171,8 +178,10 @@ private struct ChatAgentTreeRow: View {
                 open?()
             } label: {
                 HStack(spacing: MobileSpacing.medium) {
-                    AgentStateMark(state: state, question: (agent.ask ?? trouble?.ask)?.approval == nil)
-                        .frame(width: Self.mark)
+                    AgentStateMark(
+                        state: state, question: (agent.state == .waiting ? agent : trouble)?.asksQuestion == true
+                    )
+                    .frame(width: Self.mark)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: title).font(.callout).foregroundStyle(MobileStyle.text)
                         if let reason = agent.reason {

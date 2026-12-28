@@ -114,6 +114,11 @@ struct TreeAgent: Identifiable {
     var every: [TreeAgent] { [self] + below }
     var below: [TreeAgent] { agents.flatMap(\.every) }
 
+    /// Whether it waits on an answer. A wait nothing is known of reads as a permission.
+    var asksQuestion: Bool {
+        if case .questions? = ask?.kind { true } else { false }
+    }
+
     /// The first agent below this one a person should see: one that waits on them, else one that failed under an agent
     /// that settled. While that agent is still at work, the failure is its own to deal with.
     var trouble: TreeAgent? {

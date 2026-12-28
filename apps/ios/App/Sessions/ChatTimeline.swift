@@ -1293,9 +1293,11 @@ struct ChatEntryView: View {
 
             case .message:
                 if let item = entry.items.first {
-                    // What led to a running image reads on its row.
-                    if let thought = entry.thought?.item.thinkingItem { ChatThinkingRow(item: thought) }
-                    ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
+                    if let tool = item.item.toolItem, let thought = entry.thought?.item.thinkingItem {
+                        GeneratedImageRow(item: tool, thought: thought)
+                    } else {
+                        ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
+                    }
                 }
             case .visual:
                 if let visual = entry.visual {

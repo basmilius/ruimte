@@ -134,7 +134,7 @@ private struct ChatSubagentOwnRow: View {
             }
         } words: {
             Text(ChatSubagents.title(item)).chatLineName()
-            if !expanded, !aside.isEmpty { Text(aside).lineLimit(1) }
+            if !expanded, !aside.isEmpty { Text(aside).chatLineAside() }
         } side: {
             if running {
                 if item.background {
@@ -195,7 +195,7 @@ struct ChatTaskLine: View {
             }
         } words: {
             Text(item.description.isEmpty ? String(localized: "Task") : item.description).chatLineName()
-            if let aside = line ?? modelName(child) { Text(aside).lineLimit(1) }
+            if let aside = line ?? modelName(child) { Text(aside).chatLineAside() }
         } side: {
             side(state, task: task)
         }

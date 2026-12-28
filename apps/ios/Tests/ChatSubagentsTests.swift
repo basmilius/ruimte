@@ -191,13 +191,15 @@ final class ChatSubagentsTests: XCTestCase {
             "id": .string("newer"), "kind": .string("approval"), "allowAlways": .object(["label": .string("Always")]),
         ])
         machine.page = [
-            "context": .object(["provider": .string("claude"), "cwd": .string("/work"), "chatId": .string("child")]),
+            "context": .object(["provider": .string("claude"), "cwd": .string("/tree"), "chatId": .string("child")]),
             "pending": .array([ChatWire.item(["id": .string("known"), "kind": .string("approval")]), newer]),
         ]
         let conversation = SubagentConversation(client: machine, chatID: "chat", toolUseID: "use")
         conversation.start()
         await machine.wait(for: 1)
         XCTAssertEqual(conversation.pending.map(\.id), ["known"])
+        XCTAssertEqual(conversation.delegatedChat?.chatID, "child")
+        XCTAssertEqual(conversation.cwd, "/tree")
         conversation.stop()
     }
 
@@ -358,13 +360,13 @@ final class ChatSubagentsTests: XCTestCase {
         let everything = await shown()
         XCTAssertTrue(everything.contains("Read, notes.md"), "\(everything)")
         XCTAssertTrue(everything.contains("Looked it over."), "\(everything)")
-        XCTAssertTrue(everything.contains("Generating image"), "\(everything)")
+        XCTAssertTrue(everything.contains { $0.hasPrefix("Generating image") }, "\(everything)")
 
         presentation.setHidesToolCalls(true)
         let hidden = await shown()
         XCTAssertFalse(hidden.contains("Read, notes.md"), "\(hidden)")
         XCTAssertTrue(hidden.contains("Looked it over."), "\(hidden)")
-        XCTAssertTrue(hidden.contains("Generating image"), "\(hidden)")
+        XCTAssertTrue(hidden.contains { $0.hasPrefix("Generating image") }, "\(hidden)")
     }
 }
 

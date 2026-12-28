@@ -86,7 +86,7 @@ struct ChatTodosRow: View {
             Image(lucide: "list-todo", size: ChatLineMetrics.icon)
         } words: {
             Text("To-do").chatLineName()
-            if !expanded, let active { Text(verbatim: ChatLineWords.flat(active.text)).lineLimit(1) }
+            if !expanded, let active { Text(verbatim: ChatLineWords.flat(active.text)).chatLineAside() }
         } side: {
             Text("\(list.done) of \(list.todos.count)", comment: "How many steps of a list are done").monospacedDigit()
         } content: {

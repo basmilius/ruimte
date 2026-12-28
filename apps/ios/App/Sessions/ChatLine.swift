@@ -43,6 +43,7 @@ struct ChatLine<Icon: View, Words: View, Side: View>: View {
     @ViewBuilder var icon: Icon
     @ViewBuilder var words: Words
     @ViewBuilder var side: Side
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(
         tone: ChatLineTone? = nil, open: Bool = false, press: ChatLinePress = .none, @ViewBuilder icon: () -> Icon,
@@ -63,10 +64,19 @@ struct ChatLine<Icon: View, Words: View, Side: View>: View {
                     .foregroundStyle(tone?.color ?? MobileStyle.muted)
                     .centeredOnFirstLine(of: .footnote)
                 // Words can be sans and mono, so only a shared baseline puts them on one line.
-                HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { words }
-                Spacer(minLength: 0)
-                HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { side }
-                    .fixedSize().layoutPriority(3)
+                if typeSize.isAccessibilitySize {
+                    // Beside the end of the line, letters this large would leave no room for the words.
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { words }
+                        HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { side }
+                    }
+                    Spacer(minLength: 0)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { words }
+                    Spacer(minLength: 0)
+                    HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { side }
+                        .fixedSize().layoutPriority(3)
+                }
                 ChatLineChevron(open: open, press: press)
             }
             .font(.footnote).foregroundStyle(MobileStyle.muted)
@@ -170,6 +180,11 @@ extension View {
         font(.system(.caption, design: .monospaced)).lineLimit(1)
     }
 
+    /// What a line adds behind its name, left out where only a sliver of it would fit.
+    func chatLineAside() -> some View {
+        ChatLineAside { lineLimit(1) }.clipped()
+    }
+
     /// What a line opens to, under its words.
     func chatLineBody() -> some View {
         padding(.leading, ChatLineMetrics.indent).padding(.top, 2).padding(.bottom, 8)
@@ -190,6 +205,30 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+private struct ChatLineAside: Layout {
+    /// Room for a few letters and the dots after them.
+    static let narrowest: CGFloat = 44
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let words = subviews.first else { return .zero }
+        let whole = words.sizeThatFits(.unspecified)
+        guard let width = proposal.width, width < whole.width else { return whole }
+        guard width >= Self.narrowest else { return CGSize(width: 0, height: whole.height) }
+        return words.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+        cache: inout ()
+    ) -> CGFloat? {
+        subviews.first.map { bounds.minY + $0.dimensions(in: .unspecified)[guide] }
     }
 }
 

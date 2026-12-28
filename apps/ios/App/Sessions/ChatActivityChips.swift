@@ -119,8 +119,8 @@ struct ChatActivityChips: View {
                         chip(tree.label) {
                             AgentStateMark(
                                 state: tree.summary,
-                                question: tree.agents.flatMap(\.every).first { $0.state == .waiting }?.ask?.approval
-                                    == nil,
+                                question: tree.agents.flatMap(\.every).first { $0.state == .waiting }?.asksQuestion
+                                    == true,
                                 size: 13)
                         }
                     }
