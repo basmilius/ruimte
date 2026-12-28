@@ -72,6 +72,16 @@ describe('the rows of the first column', () => {
         });
     });
 
+    test('what finished last stands first', () => {
+        const views = [
+            view('unknown', { self: node('unknown', { finished: true }) }),
+            view('older', { self: node('older', { finished: true, activity: 1 }) }),
+            view('newer', { self: node('newer', { finished: true, activity: 2 }) })
+        ];
+
+        expect(rows(homeGroups([project(views)], LIVE, new Set())).finished).toEqual(['newer', 'older', 'unknown']);
+    });
+
     test('a chat that is answered elsewhere on Home has no row', () => {
         const views = [view('home', { self: node('home', asks) })];
 

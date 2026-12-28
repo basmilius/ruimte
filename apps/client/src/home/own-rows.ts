@@ -52,7 +52,7 @@ function rootOf(agent: ProjectAgent, agents: ReadonlyMap<string, ProjectAgent>):
 /*
  * The attention queue of every open project as Home lists it. Each thing that waits keeps a card of its own, so
  * the count is the one of attention, and a sub-agent's stands at the agent it works for. Everywhere else a
- * sub-agent has no row. `hidden` are chats that are answered on Home itself.
+ * sub-agent has no row. What finished last stands first, over all projects. `hidden` are chats that are answered on Home itself.
  */
 export function homeGroups(projects: readonly HomeProject[], stores: Pick<AgentStores, 'sessions' | 'chats'>, hidden: ReadonlySet<string>): HomeGroups {
     const groups: HomeGroups = { waiting: [], working: [], stopped: [], finished: [] };
@@ -81,6 +81,8 @@ export function homeGroups(projects: readonly HomeProject[], stores: Pick<AgentS
 
         groups[group].push({ key: entry.key, project: place.project, agent: root, entry, asks: group === 'waiting' ? (asking?.title ?? null) : null });
     }
+
+    groups.finished.sort((before, next) => (next.agent.node.activity ?? 0) - (before.agent.node.activity ?? 0));
 
     return groups;
 }
