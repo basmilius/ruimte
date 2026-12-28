@@ -1,0 +1,98 @@
+import { createHash } from 'node:crypto';
+import { UI_CATALOG_VERSION, UI_HOST_LIMITS, compileUiBlock, uiLinkTargets, type UiBlock, type UiDiagnostic, type UiNode } from '@adecore/intelligent-ui';
+import type { HomeCard, HomeDocument } from '@ruimte/contracts';
+import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
+import type { StoredCard, StoredPage } from './home-store.ts';
+
+/* A card is compiled once per object the store holds, since every push of a page needs the block again. */
+const compiled = new WeakMap<StoredCard, HomeCard>();
+
+const PROJECT_SOURCES: ReadonlySet<string> = new Set(HOME_PROJECT_SOURCES);
+
+/* What shows an attachment of a chat, which a card has none of. */
+const ATTACHMENT_COMPONENTS: ReadonlySet<string> = new Set(['Image', 'Compare', 'Model']);
+
+/*
+ * The card as a client draws it. Its revision is a digest of what it says, so a card an agent wrote again
+ * unchanged stays the same one, and a newer catalog makes another.
+ */
+export function homeCardOf(stored: StoredCard): HomeCard {
+    const known = compiled.get(stored);
+
+    if (known !== undefined) {
+        return known;
+    }
+
+    const { id, column, wide, title, detail, note, icon, tone, projectId, ui } = stored;
+    const head = { id, column, wide, title, detail, note, icon, tone, projectId };
+    const revision = createHash('sha256')
+        .update(JSON.stringify([UI_CATALOG_VERSION, head, ui]))
+        .digest('hex');
+    const card: HomeCard = { ...head, revision, block: { ...compileUiBlock(ui, { id, final: true, querySchemas: HOME_SOURCE_ARGS }), revision } };
+    compiled.set(stored, card);
+
+    return card;
+}
+
+export function documentOf(page: StoredPage): HomeDocument {
+    return { rev: page.rev, updatedAt: page.updatedAt, heading: page.heading, cards: page.cards.map(homeCardOf) };
+}
+
+function typesIn(nodes: readonly UiNode[]): string[] {
+    return nodes.flatMap((node) => [node.type, ...typesIn(node.children)]);
+}
+
+/* Whether the block links to a file, a change or a commit as it is written, which only a project can place. */
+function linksIntoProject(block: UiBlock): boolean {
+    try {
+        return Object.values(uiLinkTargets(block)).some((target) => target.type !== 'Node');
+    } catch {
+        // Past its evaluation budget without its readings; each link is checked again when a person opens it.
+        return false;
+    }
+}
+
+interface CardProblems {
+    /* Why the card cannot be written, a sentence each. */
+    errors: string[];
+    warnings: string[];
+}
+
+function lineAt(source: string, position: number): number {
+    return source.slice(0, position).split('\n').length;
+}
+
+/* What is wrong with a card an agent wrote, beyond what the fields of the tool already refuse. */
+export function problemsOf(stored: StoredCard): CardProblems {
+    const { block, projectId } = homeCardOf(stored);
+    const said = ({ start, message }: UiDiagnostic): string => `line ${lineAt(stored.ui, start)}: ${message}`;
+    const errors = block.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').map(said);
+    const warnings = block.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning').map(said);
+    const queries = Object.entries(block.queries);
+
+    if (block.nodes.length === 0 && errors.length === 0) {
+        errors.push('ui draws nothing');
+    }
+
+    if (queries.length > UI_HOST_LIMITS.queries) {
+        errors.push(`a card reads at most ${UI_HOST_LIMITS.queries} queries`);
+    }
+
+    if (typesIn(block.nodes).some((type) => ATTACHMENT_COMPONENTS.has(type))) {
+        errors.push('a card shows no Image, Gallery, Compare or Model, since their attachments belong to a chat');
+    }
+
+    if (projectId === undefined) {
+        for (const [name, { source }] of queries) {
+            if (PROJECT_SOURCES.has(source)) {
+                errors.push(`${name} reads ${source}, which needs project on the card`);
+            }
+        }
+
+        if (linksIntoProject(block)) {
+            errors.push('a link to a file, a diff or a commit needs project on the card');
+        }
+    }
+
+    return { errors, warnings };
+}

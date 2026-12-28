@@ -58,14 +58,52 @@ export const HomeChatSchema = z.object({
 });
 export type HomeChat = z.infer<typeof HomeChatSchema>;
 
+const HomeDeviceIdSchema = z.string().min(1).max(64);
+
+/* A device of the person with a Home of its own on this machine. */
+export const HomeDeviceSchema = z.object({
+    // Made by the device once and kept there. It only says which document is meant and grants nothing.
+    id: HomeDeviceIdSchema,
+    // What the person calls it, such as the name of their Mac or iPhone.
+    name: z.string().min(1).max(120),
+    // `desktop`, `web`, `iphone` or `ipad`. Open, so a new one fails nobody.
+    kind: z.string().min(1).max(32)
+});
+export type HomeDevice = z.infer<typeof HomeDeviceSchema>;
+
+const HomeDeviceEntrySchema = HomeDeviceSchema.extend({
+    // When its page was last written; null while it is empty, and then there is nothing to take over.
+    updatedAt: z.number().nonnegative().nullable()
+});
+export type HomeDeviceEntry = z.infer<typeof HomeDeviceEntrySchema>;
+
 export const HomeStateSchema = z.object({
-    // Null until a person first asks something.
+    // The device this is the Home of.
+    deviceId: HomeDeviceIdSchema,
+    // One chat for every device; null until a person first asks something.
     chat: HomeChatSchema.nullable(),
-    document: HomeDocumentSchema
+    document: HomeDocumentSchema,
+    // Every device with a Home here, this one included.
+    devices: z.array(HomeDeviceEntrySchema)
 });
 export type HomeState = z.infer<typeof HomeStateSchema>;
 
+export const HomeWatchPayloadSchema = z.object({ device: HomeDeviceSchema });
+export type HomeWatchPayload = z.infer<typeof HomeWatchPayloadSchema>;
+
+export const HomeTakePayloadSchema = z.object({
+    deviceId: HomeDeviceIdSchema,
+    from: HomeDeviceIdSchema,
+    // The rev the person saw on this device, so a page written meanwhile is not replaced unseen.
+    baseRev: z.number().int().nonnegative()
+});
+export type HomeTakePayload = z.infer<typeof HomeTakePayloadSchema>;
+
+export const HomeForgetPayloadSchema = z.object({ deviceId: HomeDeviceIdSchema });
+export type HomeForgetPayload = z.infer<typeof HomeForgetPayloadSchema>;
+
 const HomeCardTargetSchema = z.object({
+    deviceId: HomeDeviceIdSchema,
     cardId: CardIdSchema,
     revision: z.string().min(1).max(128),
     // What a person set in the inputs of the block.
@@ -75,16 +113,23 @@ const HomeCardTargetSchema = z.object({
 export const HomeQueryPayloadSchema = HomeCardTargetSchema.extend({ query: z.string().min(1).max(128) });
 export type HomeQueryPayload = z.infer<typeof HomeQueryPayloadSchema>;
 
-export const HomeLinkPayloadSchema = HomeCardTargetSchema.extend({ nodeId: z.string().min(1).max(256) });
+// The `readId` of each query as the person saw it, so a row that moved meanwhile opens or sends nothing else. Without it the newest reading counts.
+const ReadsSchema = z.record(z.string().max(128), z.string().max(128)).optional();
+
+export const HomeLinkPayloadSchema = HomeCardTargetSchema.extend({ nodeId: z.string().min(1).max(256), reads: ReadsSchema });
 export type HomeLinkPayload = z.infer<typeof HomeLinkPayloadSchema>;
 
-export const HomeChoosePayloadSchema = HomeCardTargetSchema.extend({ choiceId: z.string().min(1).max(256) });
+export const HomeChoosePayloadSchema = HomeCardTargetSchema.extend({ choiceId: z.string().min(1).max(256), reads: ReadsSchema });
 export type HomeChoosePayload = z.infer<typeof HomeChoosePayloadSchema>;
 
 export const HOME_REQUEST_SCHEMAS = {
-    // Answers the state as it stands and hears `home.changed` from then on.
-    'home.watch': { payload: EmptySchema, result: HomeStateSchema },
+    // Answers the Home of this device, which it makes empty the first time, and hears `home.changed` of it from then on.
+    'home.watch': { payload: HomeWatchPayloadSchema, result: HomeStateSchema },
     'home.unwatch': { payload: EmptySchema, result: EmptySchema },
+    // Replaces the page of this device with a copy of another's; both go their own way after. Refused with `rev-conflict` past `baseRev`.
+    'home.take': { payload: HomeTakePayloadSchema, result: HomeStateSchema },
+    // Drops the Home of a device the person no longer uses. One that comes back starts empty.
+    'home.forget': { payload: HomeForgetPayloadSchema, result: EmptySchema },
     // Makes the Home chat, or answers the one there is. Refused with `scratch-unavailable` where the machine has no Chats project.
     'home.start': { payload: ProjectNewChatPayloadSchema, result: HomeChatSchema },
     // A card that was rewritten meanwhile reads as `refused` with the code `block-stale`.

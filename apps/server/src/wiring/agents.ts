@@ -11,7 +11,7 @@ import { artifactReport } from '../artifacts/artifact-report.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ChatManager } from '../chat/chat-manager.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
-import { ruimteUiSources } from '../chat/ui-sources.ts';
+import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerUseStore } from '../computer/store.ts';
 import { ContextStore } from '../context/context-store.ts';
@@ -131,7 +131,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
 
 /* What the agents reach that is wired after them, asked only once a session or a chat runs. */
 type AgentsLater = Later<
-    Pick<DaemonBundles, 'projects' | 'git' | 'devices' | 'databases' | 'launches' | 'usage' | 'work' | 'artifacts' | 'routines' | 'extensions'>
+    Pick<DaemonBundles, 'projects' | 'git' | 'devices' | 'databases' | 'launches' | 'usage' | 'work' | 'artifacts' | 'routines' | 'extensions' | 'home'>
 >;
 
 interface AgentsInput {
@@ -152,6 +152,8 @@ export interface AgentsBundle {
     // The generic chats, which most of the daemon reads and drives, and Ruimte's own part over them.
     chats: ChatCore;
     chatManager: ChatManager;
+    /* What a UI block reads a project through, for the cards on Home too. */
+    uiHosts: UiSourceHosts;
     context: ContextStore;
     outboxLink: OutboxLink;
     checkpoints: Checkpoints;
@@ -322,36 +324,37 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             later.work().tasks.coordinator.messagesSettled(chatId);
         })
     );
+    const uiHosts: UiSourceHosts = {
+        place: (chatId) => index().locate(chatId),
+        node: (id) => {
+            const place = index().locate(id);
+            return !place || index().isHiddenChat(id)
+                ? null
+                : {
+                      projectId: place.projectId,
+                      canvasId: place.canvasId,
+                      title: index().titleFor(id) ?? id,
+                      hidden: later.projects().store.hiddenAgents.get(id) !== undefined
+                  };
+        },
+        worktreePaths: (folder) => later.git().checkouts.paths(folder),
+        worktreeAt: (folder, cwd) => worktreePlaceOf(later.git().checkouts, folder, cwd),
+        gitStatus: (cwd) => later.git().statuses.status(cwd),
+        gitLog: readLog,
+        // A checkout may hold the home, so the file is judged where it really lies before git reads it.
+        gitDiff: async (root, path, options) => {
+            await machineHome.refuse(root);
+            await machineHome.refuseHolding(resolve(root, path));
+
+            return await fileChange(root, path, options);
+        },
+        launches: (projectId) => later.launches().agentHost.list(projectId),
+        tasks: (chatId) => tasks.ofParent(chatId),
+        databases: () => later.databases().agents
+    };
     const chatManager: ChatManager = new ChatManager({
         providers: providers.providers,
-        intelligentUi: ruimteUiSources({
-            place: (chatId) => index().locate(chatId),
-            node: (id) => {
-                const place = index().locate(id);
-                return !place || index().isHiddenChat(id)
-                    ? null
-                    : {
-                          projectId: place.projectId,
-                          canvasId: place.canvasId,
-                          title: index().titleFor(id) ?? id,
-                          hidden: later.projects().store.hiddenAgents.get(id) !== undefined
-                      };
-            },
-            worktreePaths: (folder) => later.git().checkouts.paths(folder),
-            worktreeAt: (folder, cwd) => worktreePlaceOf(later.git().checkouts, folder, cwd),
-            gitStatus: (cwd) => later.git().statuses.status(cwd),
-            gitLog: readLog,
-            // A checkout may hold the home, so the file is judged where it really lies before git reads it.
-            gitDiff: async (root, path, options) => {
-                await machineHome.refuse(root);
-                await machineHome.refuseHolding(resolve(root, path));
-
-                return await fileChange(root, path, options);
-            },
-            launches: (projectId) => later.launches().agentHost.list(projectId),
-            tasks: (chatId) => tasks.ofParent(chatId),
-            databases: () => later.databases().agents
-        }),
+        intelligentUi: ruimteUiSources(uiHosts),
         store: new ChatStore(config.home, { attachments }),
         // A chat no window shows and that has nothing under way holds its whole thread, and an idle CLI, for nobody; its record has the thread.
         unloadAfterMs: CHAT_UNLOAD_AFTER_MS,
@@ -431,7 +434,9 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
                 index().referenceBeside(chatId, id) ??
                 (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
             standalone: (chatId) => standsOffCanvas(index().locate(chatId)),
-            inlineChat: (chatId) => index().isHiddenChat(chatId),
+            inlineChat: (chatId) => index().isHiddenChat(chatId) && later.home().chats.roleOf(chatId) !== 'chat',
+            homeRole: (chatId) => later.home().chats.roleOf(chatId),
+            homePrompt: (chatId, text) => later.home().promptNote(chatId, text),
             design: (chatId) => index().designOf(chatId),
             designFolder: (chatId) => index().designFolderOfChat(chatId),
             turnEnded: (chatId, state) => {
@@ -475,6 +480,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         snapshotSchedule,
         chats,
         chatManager,
+        uiHosts,
         context,
         outboxLink,
         checkpoints,

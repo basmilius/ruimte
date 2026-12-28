@@ -1,0 +1,156 @@
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ManualClock } from '@adecore/agents/testing';
+import type { HomeChat, HomeDevice, HomeState, ServerFrame } from '@ruimte/contracts';
+import { projectOverlays } from '../projects/overlays.ts';
+import { projectLinks } from '../projects/project-file-test-helpers.ts';
+import { ProjectStore } from '../projects/project-store.ts';
+import { canvasContent, chatNode } from '../testing/canvas-content.ts';
+import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
+
+export const MAC: HomeDevice = { id: 'mac-1', name: 'Work Mac', kind: 'desktop' };
+export const PHONE: HomeDevice = { id: 'phone-1', name: 'Pocket phone', kind: 'iphone' };
+
+export type Reply<T> = { ok: true; result: T } | { ok: false; error: { code: string; message: string } };
+
+/* A client of the person as a socket has it: what it asks and the events of Home it hears. */
+export interface HomeClient {
+    ask<T>(type: string, payload: unknown): Promise<Reply<T>>;
+    /* Watches as a device, and answers its Home. */
+    watch(device: HomeDevice): Promise<HomeState>;
+    heard: HomeState[];
+    leave(): void;
+}
+
+/* A machine with two open projects, `parser` with the chat `lexer` in it and `shop` with the chat `cart`. */
+export class HomeMachine {
+    readonly clock = new ManualClock();
+    readonly root: string;
+    readonly home: string;
+    readonly projects: { parser: string; shop: string };
+    daemon!: TestDaemon;
+    private store: ProjectStore;
+    private readonly leaves: Array<() => void> = [];
+
+    private constructor(root: string, store: ProjectStore, projects: { parser: string; shop: string }) {
+        this.root = root;
+        this.home = join(root, 'home');
+        this.store = store;
+        this.projects = projects;
+    }
+
+    static async open(): Promise<HomeMachine> {
+        const root = await mkdtemp(join(tmpdir(), 'ruimte-home-'));
+        const home = join(root, 'home');
+        const store = new ProjectStore(home, projectLinks(), projectOverlays(home));
+
+        const project = async (name: string, chatId: string, title: string): Promise<string> => {
+            const folder = join(root, name);
+            await mkdir(folder);
+            const { summary, document } = await store.openProject({ folder });
+            await store.save(summary.projectId, document.rev, { ...canvasContent([chatNode(chatId, title, 0)]), name });
+
+            return summary.projectId;
+        };
+
+        const machine = new HomeMachine(root, store, {
+            parser: await project('parser', 'lexer', 'Rewrite the lexer'),
+            shop: await project('shop', 'cart', 'Fix the cart')
+        });
+        await machine.boot();
+
+        return machine;
+    }
+
+    async boot(): Promise<void> {
+        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock });
+    }
+
+    /* The machine as it comes back over the same home. `between` runs while it is down. */
+    async restart(between: () => Promise<void> = async () => undefined): Promise<void> {
+        await this.daemon.stop();
+        this.store.closeAll();
+        await between();
+        this.store = new ProjectStore(this.home, projectLinks(), projectOverlays(this.home));
+        await this.boot();
+    }
+
+    async close(): Promise<void> {
+        await this.daemon.stop();
+        this.store.closeAll();
+        await rm(this.root, { recursive: true, force: true });
+    }
+
+    /* A person closes the project in the last window that has it. */
+    async closeProject(projectId: string): Promise<void> {
+        await this.store.closeProject(projectId, 'client-mac');
+    }
+
+    client(id: string): HomeClient {
+        const { daemon } = this;
+        const heard: HomeState[] = [];
+
+        const leave = daemon.bundles.home.home.subscribe(id, (event) => {
+            if (event.event === 'home.changed') {
+                heard.push(event.payload);
+            }
+        });
+        this.leaves.push(leave);
+
+        const ask = async <T>(type: string, payload: unknown): Promise<Reply<T>> => {
+            const frames: ServerFrame[] = [];
+            await daemon.dispatcher.handle({ id, send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));
+
+            return frames[0] as Reply<T>;
+        };
+
+        return {
+            ask,
+            heard,
+            leave,
+            watch: async (device) => resultOf(await ask<HomeState>('home.watch', { device }))
+        };
+    }
+
+    /* A tool as the agent of a chat calls it. */
+    tool(caller: string, name: string, input: Record<string, unknown> = {}): Promise<string[]> {
+        return invokeTool(this.daemon, caller, name, input);
+    }
+
+    /* Sends to the Home chat from a client and waits until its agent answered. The fake agent echoes all it was told. */
+    async say(client: HomeClient, chat: HomeChat, text: string): Promise<string> {
+        resultOf(await client.ask('chat.send', { chatId: chat.chatId, text }));
+        await this.settled(chat.chatId);
+
+        return this.lastAnswer(chat.chatId);
+    }
+
+    async settled(chatId: string): Promise<void> {
+        await this.daemon.until(() => this.daemon.chats.get(chatId)?.info.activeTurnId === null);
+    }
+
+    lastAnswer(chatId: string): string {
+        return (
+            itemsOf(this.daemon, chatId)
+                .flatMap((item) => (item.kind === 'assistant' ? [item.text] : []))
+                .at(-1) ?? ''
+        );
+    }
+}
+
+export function resultOf<T>(reply: Reply<T>): T {
+    if (!reply.ok) {
+        throw new Error(`${reply.error.code}: ${reply.error.message}`);
+    }
+
+    return reply.result;
+}
+
+export function refusalOf(reply: Reply<unknown>): string {
+    return reply.ok ? 'answered' : reply.error.code;
+}
+
+export function card(id: string, title: string, rest: Record<string, unknown> = {}): Record<string, unknown> {
+    return { id, column: 'first', title, ui: `<Summary>${title}</Summary>`, ...rest };
+}

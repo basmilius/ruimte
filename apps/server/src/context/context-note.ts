@@ -3,7 +3,7 @@ import { DESIGN_ASSET_MAX_BYTES, DESIGN_PAGE_MAX_BYTES, type ContextSource } fro
 import { MAX_AGENT_DEPTH, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
 import { NODE_NEW_KINDS } from '../canvas/node-kinds.ts';
 import { tableKinds } from '../providers/table.ts';
-import { uiSourceExamples } from './ui-source-args.ts';
+import { HOME_PROJECT_SOURCES, HOME_ROWS, homeSourceExamples, uiSourceExamples } from './ui-source-args.ts';
 
 /*
  * Each rule is said once, where the agent decides; what a tool's description, schema, refusal or result
@@ -72,6 +72,9 @@ const VISUAL_LAYOUT_NOTE = 'Keep the page responsive and check it with `visual_p
 
 const UI_DETAIL_HINT = '`ui_catalog` gives props and rules';
 
+const UI_CHILDREN_NOTE =
+    'Children sit in their parent, a Stat in Stats: Column in Table, Option in Segmented, Select or Radio, Item in Checklist, Event in Timeline, Place in Map, Image in Gallery, Entry in EntityList, Pane in Columns, Alternative in Alternatives with Pro and Con in it, Branch and Leaf in Tree.';
+
 /*
  * The catalog of UI blocks and how to use it, said only to an agent a person reads in a thread: a
  * hidden task child's answer reaches its parent as text, where a block would be source.
@@ -89,7 +92,7 @@ function uiNote(databases: boolean, uiFence: string | undefined): string {
         uiSessionNote({ fenceLanguage: uiFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) +
         [
             'Write a block when the answer has structure a person scans or acts on (numbers to compare, rows, steps, a status, shortcuts after finished work); what a sentence or a short list says stays prose.',
-            'Children sit in their parent, a Stat in Stats: Column in Table, Option in Segmented, Select or Radio, Item in Checklist, Event in Timeline, Place in Map, Image in Gallery, Entry in EntityList, Pane in Columns, Alternative in Alternatives with Pro and Con in it, Branch and Leaf in Tree.',
+            UI_CHILDREN_NOTE,
             'Show an image or model file of your own with `chat_attach` and `attachment=<id>`.',
             'Each items={$rows} as="row" names each item, read without $ as {row.name}. Chart data rows are {label: "Core", passed: 32, failed: 1}. File and Diff paths, and file links, are relative to your working folder; a Node id is one a Ruimte tool printed.',
             `Live data: $name = @Query("source", {args}), with these sources and arguments: ${sources}. git.status gives the branch, ahead, behind, counts per state and the first files.${databases ? ' database.query rows are records for Table and Chart.' : ''} Sources are literal; arguments may reference local inputs. Queries only read, never start work or run writes.`
@@ -354,6 +357,41 @@ export function designTaskNote(path: string): string {
     ].join(' ');
 }
 
+/* Who hears about Home: the chat a person asks from there, or the run of a routine in Chats, which nobody sits beside. */
+export type HomeNoteRole = 'chat' | 'routine';
+
+/* What an agent that writes Home hears. `catalogFence` is set for one that was not told about UI blocks already. */
+function homeNote(role: HomeNoteRole, reach: boolean, catalogFence: string | undefined): string {
+    const sources = homeSourceExamples()
+        .map(({ name, args, fields }) => `${name} ${args}${fields === null ? '' : ` with ${fields.join(', ')}`}`)
+        .join('; ');
+
+    return [
+        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both, and a narrow screen shows all cards under one another. `home_read` lists the devices and prints a page, `home_card` puts one card on, replaces it or takes it off and leaves the rest alone, and `home_write` writes a whole page with its heading.",
+        role === 'chat'
+            ? 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them.'
+            : 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
+        'A title says the news in one short sentence ("Two pull requests wait for your review"), never a label such as "Pull requests". Keep to a few cards a person takes in at a glance, keep the id of a card you write again, and leave cards nobody asked you to change as they are.',
+        ...(catalogFence === undefined
+            ? []
+            : [uiSessionNote({ fenceLanguage: catalogFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) + UI_CHILDREN_NOTE]),
+        `The body of a card is Ruimte UI markup without a fence, and shows no Image, Gallery, Compare or Model. A choice on a card is sent to the Home chat as the person's message. Prefer live data over numbers you type, which go stale: $rows = @Query("source", {args}), read in items={$rows} as="row" as {row.title}. Only a card reads these sources, where \`project\` null means every open project: ${sources}. The state of an agent is ${HOME_ROWS.agents.shape.state.options.join(', ')}, that of ci ${HOME_ROWS.ci.shape.state.options.join(', ')}. ${HOME_PROJECT_SOURCES.join(', ')} need \`project\` on the card, the id of an open project. A person sees what a card reads and you do not, so never claim to know it.`,
+        'For a Home that is written again every morning, propose a routine with `routine_new`, whose brief says what to look up and which devices to write; it runs once the person approves it.',
+        ...(reach
+            ? []
+            : [
+                  'You cannot read the other open projects yourself. When that is what the person asks for, say they can turn on "Agents may reach all open projects" under Agents in the settings.'
+              ])
+    ].join(' ');
+}
+
+/* What the Home chat hears in front of a prompt, since the devices share its one thread. */
+export function homePromptNote(device: { id: string; name: string; kind: string }, card: string | null): string {
+    const from = `Ruimte: this message comes from ${JSON.stringify(device.name)} (${device.kind}, device ${device.id})`;
+
+    return card === null ? `${from}.` : `${from}, where the person pressed a choice on the card ${JSON.stringify(card)}.`;
+}
+
 export interface ChatPromptOptions {
     sources: ContextSource[];
     depth: number;
@@ -367,14 +405,20 @@ export interface ChatPromptOptions {
     uiFence?: string;
 
     design?: { folder: string; onCanvas: boolean } | null;
+
+    home?: HomeNoteRole | null;
 }
 
 /* The part of a chat's prompt that is about Ruimte's tools, without the names of what is linked. */
-export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, design }: ChatPromptOptions): string {
+export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, design, home }: ChatPromptOptions): string {
     const designs = design === null || design === undefined;
     const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, designs, uiFence });
 
-    return designs ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
+    return [
+        tools,
+        ...(designs ? [] : [designNote(design.folder, design.onCanvas)]),
+        ...(home === null || home === undefined ? [] : [homeNote(home, reach === true, visuals === true && depth === 0 ? undefined : uiFence)])
+    ].join(' ');
 }
 
 /*

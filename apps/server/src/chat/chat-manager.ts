@@ -25,6 +25,7 @@ import {
     contextPrompt,
     designMovedNote,
     type ChatPromptOptions,
+    type HomeNoteRole,
     VISUAL_RESUME_NOTE
 } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
@@ -91,6 +92,10 @@ export interface ChatFacts {
     endedAt(chatId: string): number | null;
     // Whether the chat is the hidden one an inline edit runs in, which hears how to answer and is no list's business.
     inlineChat(chatId: string): boolean;
+    // What the chat is to Home, whose tools and page it hears about: the hidden chat every device asks from, a routine run in Chats, or null.
+    homeRole(chatId: string): HomeNoteRole | null;
+    // Where a prompt of the Home chat came from, for its agent alone; null for any other prompt.
+    homePrompt(chatId: string, text: string): string | null;
     // The folder a chat works on as a design and whether that design stands on a canvas, which it hears about when its CLI starts; null for any other chat.
     design(chatId: string): { folder: string; onCanvas: boolean } | null;
     // The same folder, also for a hidden design agent, whose design a person may keep and then share while its CLI runs on.
@@ -242,7 +247,11 @@ export class ChatManager {
                 // A chat an agent opened works for it, which a CLI may mark its session with.
                 subagentFor: (chatId) => facts.depthOf(chatId) > 0,
                 promptNotesFor: (chatId) => this.promptNotesFor(chatId),
-                promptHeardFor: (chatId, text) => this.skillNotesFor(chatId, text),
+                promptHeardFor: (chatId, text) => {
+                    const from = facts.homePrompt(chatId, text);
+
+                    return [...(from === null ? [] : [from]), ...this.skillNotesFor(chatId, text)];
+                },
                 hostSkillsFor: () => facts.skills().map((placed) => placed.skill.name),
                 // A CLI names its session from the prompt, so a title it pushes itself reads a Ruimte skill as its title too.
                 cliTitleFor: (_chatId, title) =>
@@ -250,7 +259,7 @@ export class ChatManager {
                         title,
                         facts.skills().map((placed) => placed.skill)
                     ),
-                hiddenFor: (chatId) => facts.inlineChat(chatId),
+                hiddenFor: (chatId) => facts.inlineChat(chatId) || facts.homeRole(chatId) === 'chat',
                 referencesFor: (chatId) => this.referencesFor(chatId),
                 envFor: (chatId, base) => this.envFor(chatId, base),
                 admit: (chatId, cwd) => facts.checkCwd(chatId, cwd),
@@ -424,7 +433,8 @@ export class ChatManager {
             databases: !this.facts.inlineChat(chatId) && this.facts.databases(chatId),
             reach: !this.facts.inlineChat(chatId) && this.facts.reachOpenProjects(),
             uiFence: this.core.uiFence,
-            design: this.facts.design(chatId)
+            design: this.facts.design(chatId),
+            home: this.facts.homeRole(chatId)
         };
     }
 

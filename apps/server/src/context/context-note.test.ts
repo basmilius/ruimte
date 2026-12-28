@@ -144,6 +144,21 @@ describe('toolsNote', () => {
         expect(chatPrompt({ sources: [], depth: 0, computer: true })).toContain('`computer_*`');
     });
 
+    test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat nothing of it', () => {
+        const chat = { sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
+        const blocks = 'Components by group';
+        const home = chatPrompt({ ...chat, home: 'chat' });
+
+        expect(chatPrompt(chat)).not.toContain('home_');
+        expect(home).toStartWith(chatPrompt(chat));
+        expect(home.split(blocks)).toHaveLength(2);
+        expect(home).toContain('Agents may reach all open projects');
+        expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
+
+        // A routine's chat works out of sight, so it hears of no blocks but for Home.
+        expect(chatPrompt({ ...chat, visuals: false, home: 'routine' }).split(blocks)).toHaveLength(2);
+    });
+
     test('tells a chat that works on a design where its files go, and every other chat nothing about designs', () => {
         const prompt = chatPrompt({
             sources: [],

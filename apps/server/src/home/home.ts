@@ -1,0 +1,216 @@
+import { CodedError } from '@adecore/agents';
+import { ClientSinks } from '@adecore/agents/host';
+import type {
+    ChatSendResult,
+    ChatUiLinkReading,
+    ChatUiQueryReading,
+    HomeCard,
+    HomeChat,
+    HomeChoosePayload,
+    HomeDevice,
+    HomeLinkPayload,
+    HomeQueryPayload,
+    HomeState,
+    HomeTakePayload,
+    ProjectNewChatPayload
+} from '@ruimte/contracts';
+import type { SessionEvent, SessionSink } from '../wire.ts';
+import { documentOf, homeCardOf } from './home-cards.ts';
+import type { HomeChats } from './home-chat.ts';
+import type { HomeReadings } from './home-readings.ts';
+import { isEmptyPage, type HomeStore, type PageContent, type StoredDevice } from './home-store.ts';
+import type { PromptDevices } from './prompt-devices.ts';
+
+interface HomeDeps {
+    store: HomeStore;
+    chats: HomeChats;
+    prompts: PromptDevices;
+    readings: Pick<HomeReadings, 'query' | 'link' | 'choice'>;
+    /* Whether agents may reach the other open projects. */
+    reachable(): boolean;
+    send(chatId: string, text: string): Promise<ChatSendResult>;
+    now(): number;
+}
+
+const STALE_CARD = { code: 'block-stale', reason: 'This card was written again. Look at the new one.' };
+
+/* The pages of Home as the person's devices see them: who watches which, and what a person does on a card. */
+export class Home {
+    private readonly deps: HomeDeps;
+    private readonly sinks = new ClientSinks<SessionEvent>((clientId) => this.gone(clientId));
+    /* Which device each connection is, from its first `home.watch` until it closes, so a prompt still has one after the page did. */
+    private readonly devices = new Map<string, string>();
+    private readonly watching = new Set<string>();
+
+    constructor(deps: HomeDeps) {
+        this.deps = deps;
+    }
+
+    subscribe(clientId: string, sink: SessionSink): () => void {
+        return this.sinks.subscribe(clientId, sink);
+    }
+
+    watch(clientId: string, device: HomeDevice): HomeState {
+        this.devices.set(clientId, device.id);
+        this.watching.add(clientId);
+
+        if (this.deps.store.meet(device)) {
+            this.tell(() => true, clientId);
+        }
+
+        return this.stateOf(device.id);
+    }
+
+    unwatch(clientId: string): void {
+        this.watching.delete(clientId);
+    }
+
+    /* The connection closed, and with it what it said of its device. */
+    gone(clientId: string): void {
+        this.devices.delete(clientId);
+        this.watching.delete(clientId);
+    }
+
+    take({ deviceId, from, baseRev }: HomeTakePayload): HomeState {
+        const device = this.known(deviceId);
+        const source = this.known(from);
+
+        if (isEmptyPage(source.page) || from === deviceId) {
+            throw new CodedError('nothing-to-take', 'That device has no page to take over.');
+        }
+
+        if (device.page.rev !== baseRev) {
+            throw new CodedError('rev-conflict', 'This page was written again. Look at it before you replace it.');
+        }
+
+        this.write(new Map([[deviceId, { heading: source.page.heading, cards: source.page.cards }]]));
+
+        return this.stateOf(deviceId);
+    }
+
+    forget(deviceId: string): void {
+        if ([...this.watching].some((clientId) => this.devices.get(clientId) === deviceId)) {
+            throw new CodedError('device-in-use', 'That device has Home open now.');
+        }
+
+        if (this.deps.store.forget(deviceId)) {
+            this.tell(() => true);
+        }
+    }
+
+    async start(payload: ProjectNewChatPayload): Promise<HomeChat> {
+        const before = this.deps.chats.current?.chatId;
+        const chat = await this.deps.chats.start(payload);
+
+        if (chat.chatId !== before) {
+            this.tell(() => true);
+        }
+
+        return chat;
+    }
+
+    async query({ deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
+        const card = this.card(deviceId, cardId, revision);
+
+        return card === null ? { state: 'refused', readAt: this.deps.now(), ...STALE_CARD } : await this.deps.readings.query(card, query, values);
+    }
+
+    async link({ deviceId, cardId, revision, nodeId, values, reads }: HomeLinkPayload): Promise<ChatUiLinkReading> {
+        const card = this.card(deviceId, cardId, revision);
+
+        return card === null ? { state: 'plain', ...STALE_CARD } : await this.deps.readings.link(card, nodeId, values, reads);
+    }
+
+    /* Sends a choice on a card to the Home chat, which is made when a card came from a routine before anyone asked anything. */
+    async choose({ deviceId, cardId, revision, choiceId, values, reads }: HomeChoosePayload): Promise<ChatSendResult> {
+        const card = this.card(deviceId, cardId, revision);
+
+        if (card === null) {
+            throw new CodedError(STALE_CARD.code, STALE_CARD.reason);
+        }
+
+        const { label, context } = await this.deps.readings.choice(card, choiceId, this.deps.reachable(), values, reads);
+        const { chatId } = await this.start({});
+        const text = context === label ? label : `${label}\n\n${context}`;
+
+        return await this.sent(deviceId, text, card.title, () => this.deps.send(chatId, text));
+    }
+
+    /* Sends a message of a client, remembering from which device when it goes to the Home chat. */
+    async sentFrom<T extends { turnId?: string }>(clientId: string, chatId: string, text: string, send: () => Promise<T>): Promise<T> {
+        const deviceId = this.devices.get(clientId);
+
+        return deviceId === undefined || this.deps.chats.current?.chatId !== chatId ? await send() : await this.sent(deviceId, text, null, send);
+    }
+
+    /* A queued message was written again. Its turn says which one, and that of another chat is none of ours. */
+    editedFrom(clientId: string, turnId: string, text: string): void {
+        this.deps.prompts.edited(turnId, this.devices.get(clientId) ?? null, text);
+    }
+
+    withdrawn(turnId: string): void {
+        this.deps.prompts.withdrawn(turnId);
+    }
+
+    /* Writes the pages of these devices, all or none, and tells the clients on them. */
+    write(pages: ReadonlyMap<string, PageContent>): void {
+        const { store } = this.deps;
+        // The other devices list only whether there is a page to take over, not every time it is written.
+        const listed = [...pages].some(([deviceId, page]) => isEmptyPage(this.known(deviceId).page) !== isEmptyPage(page));
+        store.write(pages);
+        this.tell((deviceId) => listed || pages.has(deviceId));
+    }
+
+    private known(deviceId: string): StoredDevice {
+        const device = this.deps.store.device(deviceId);
+
+        if (device === null) {
+            throw new CodedError('device-not-found', 'That device has no Home on this machine.');
+        }
+
+        return device;
+    }
+
+    private card(deviceId: string, cardId: string, revision: string): HomeCard | null {
+        const stored = this.deps.store.device(deviceId)?.page.cards.find((card) => card.id === cardId);
+        const card = stored === undefined ? null : homeCardOf(stored);
+
+        return card?.revision === revision ? card : null;
+    }
+
+    private async sent<T extends { turnId?: string }>(deviceId: string, text: string, card: string | null, send: () => Promise<T>): Promise<T> {
+        const noted = this.deps.prompts.sending(deviceId, text, card);
+
+        try {
+            const result = await send();
+            noted.sent(result.turnId);
+
+            return result;
+        } catch (e) {
+            noted.undo();
+            throw e;
+        }
+    }
+
+    private stateOf(deviceId: string): HomeState {
+        const { store, chats } = this.deps;
+
+        return {
+            deviceId,
+            chat: chats.current,
+            document: documentOf(this.known(deviceId).page),
+            devices: store.devices.map(({ id, name, kind, page }) => ({ id, name, kind, updatedAt: isEmptyPage(page) ? null : page.updatedAt }))
+        };
+    }
+
+    /* Hands each client on a device `hears` holds for the Home of that device. */
+    private tell(hears: (deviceId: string) => boolean, except: string | null = null): void {
+        for (const clientId of this.watching) {
+            const deviceId = this.devices.get(clientId);
+
+            if (deviceId !== undefined && clientId !== except && hears(deviceId)) {
+                this.sinks.to(clientId, { event: 'home.changed', payload: this.stateOf(deviceId) });
+            }
+        }
+    }
+}

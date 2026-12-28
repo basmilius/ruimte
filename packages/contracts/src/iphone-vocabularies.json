@@ -372,6 +372,7 @@
     "event.git.progress #/properties/phase": ["branch", "commit", "done", "failed", "fetch", "merge", "pull", "push", "rebase", "stage", "start", "stash"],
     "event.git.status #/properties/status/properties/files/items/properties/state": ["conflicted", "staged", "unstaged", "untracked"],
     "event.git.status #/properties/status/properties/operation": ["cherry-pick", "merge", "rebase", "revert"],
+    "event.home.changed #/properties/document/properties/cards/items/properties/column": ["first", "second"],
     "event.language.status #/properties/status/properties/sidecars/items/properties/state": ["crashed", "idle", "ready", "starting"],
     "event.language.status #/properties/status/properties/state": ["crashed", "indexing", "installing", "not-installed", "ready", "starting", "stopped"],
     "event.launch.status #/properties/kind": ["group", "service", "task"],
@@ -1482,6 +1483,10 @@
         "running",
         "waiting"
     ],
+    "request.home.link.result #/properties/state": ["chip", "plain"],
+    "request.home.query.result #/properties/state": ["failed", "fresh", "refused"],
+    "request.home.take.result #/properties/document/properties/cards/items/properties/column": ["first", "second"],
+    "request.home.watch.result #/properties/document/properties/cards/items/properties/column": ["first", "second"],
     "request.language.install.result #/properties/status/properties/sidecars/items/properties/state": ["crashed", "idle", "ready", "starting"],
     "request.language.install.result #/properties/status/properties/state": [
         "crashed",

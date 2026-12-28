@@ -25,6 +25,7 @@ import { wireDatabases } from './wiring/databases.ts';
 import { createComputer, wireDevices } from './wiring/devices.ts';
 import { wireExtensions } from './wiring/extensions.ts';
 import { wireGit } from './wiring/git.ts';
+import { wireHome } from './wiring/home.ts';
 import type { HttpInput } from './wiring/http.ts';
 import { wireLanguage } from './wiring/language.ts';
 import { lateness } from './wiring/later.ts';
@@ -131,6 +132,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
     const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
+    const homeBundle = provide('home', wireHome({ home, identity, providers, agents, projects, routines, git, usage, uiHosts: agents.uiHosts, seams }));
     const processes = provide(
         'processes',
         await wireProcesses({
@@ -161,6 +163,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             databases,
             remote,
             usage,
+            home: homeBundle,
             artifacts,
             routines,
             templates,
@@ -285,6 +288,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         git,
         devices,
         usage,
+        home: homeBundle,
         processes,
         maintenance,
         chatMover: mover,

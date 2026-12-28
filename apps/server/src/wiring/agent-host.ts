@@ -8,6 +8,7 @@ import type { ArtifactsBundle } from './artifacts.ts';
 import type { DatabasesBundle } from './databases.ts';
 import type { DevicesBundle } from './devices.ts';
 import type { GitBundle } from './git.ts';
+import type { HomeBundle } from './home.ts';
 import type { LanguageBundle } from './language.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { ProjectsBundle } from './projects.ts';
@@ -34,6 +35,7 @@ interface AgentHostInput {
     extensions: NonNullable<AgentHost['extensions']>;
     remote: RemoteBundle;
     usage: UsageBundle;
+    home: HomeBundle;
     artifacts: ArtifactsBundle;
     routines: RoutinesBundle;
     templates: TemplatesBundle;
