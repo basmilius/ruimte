@@ -1,23 +1,29 @@
 import { Markdown } from '@adecore/agents-react/chat/ui';
 import { useChatRow } from '@adecore/agents-react/state';
-import { IconButton, ScrollArea, Surface, useNow } from '@adecore/ui';
+import { ButtonGroup, IconButton, ScrollArea, Surface, useNow } from '@adecore/ui';
 import { MessagesSquare, X } from 'lucide-react';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
 import { WorkingMark } from '@/attention/WorkingMark';
-import { latestAnswerOf, showsAnswer } from './answer';
+import { endpointKey } from '@/state/keys';
+import { answerEndedAt, latestAnswerOf, showsAnswer } from './answer';
 import { conversationDialog } from './conversation';
 
+/* The answer a person put away in each Home chat, which stays away while the box makes room for the conversation or a project. */
+const useDismissed = create<Record<string, string>>(() => ({}));
+
 /* What the Home chat just said, short, over the prompt box. The rest of the conversation opens apart. */
-export function LatestAnswer({ chatId }: { chatId: string }) {
+export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatId: string }) {
     'use no memo';
     const { t } = useTranslation(['home', 'common']);
+    const key = endpointKey(endpointId, chatId);
     const answer = useChatRow(chatId, latestAnswerOf);
+    const endedAt = useChatRow(chatId, answerEndedAt);
     const status = useChatRow(chatId, (row) => row?.info?.status);
-    const [dismissed, setDismissed] = useState<string | null>(null);
+    const dismissed = useDismissed((all) => all[key] ?? null);
     const now = useNow(30_000, answer !== null);
 
-    if (!showsAnswer({ status, answer, dismissed, now })) {
+    if (!showsAnswer({ status, answer, endedAt, dismissed, now })) {
         return null;
     }
 
@@ -29,10 +35,12 @@ export function LatestAnswer({ chatId }: { chatId: string }) {
                 {status === 'running' && <WorkingMark plain />}
                 <span>{t(status === 'running' ? 'answer.working' : 'answer.label')}</span>
                 <span className="grow" />
-                <IconButton icon={MessagesSquare} size="sm" label={t('conversation.open')} onClick={() => conversationDialog.set(true)} />
-                {status !== 'running' && answer !== null && (
-                    <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => setDismissed(answer.id)} />
-                )}
+                <ButtonGroup>
+                    <IconButton icon={MessagesSquare} size="sm" label={t('conversation.open')} onClick={() => conversationDialog.set(true)} />
+                    {status !== 'running' && answer !== null && (
+                        <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => useDismissed.setState({ [key]: answer.id })} />
+                    )}
+                </ButtonGroup>
             </div>
             {text !== null && (
                 <ScrollArea className="max-h-28" viewportClassName="px-4 pb-3 text-sm">

@@ -18,11 +18,6 @@ export interface TakeOver {
 export const takeOverDialog = createDialogState<TakeOver>();
 export const forgetDeviceDialog = createDialogState<{ endpointId: string; device: HomeDeviceEntry }>();
 
-/* The other devices that have a page to copy. */
-export function pagesElsewhere(state: HomeState): HomeDeviceEntry[] {
-    return state.devices.filter((device) => device.id !== state.deviceId && device.updatedAt !== null);
-}
-
 /* Takes the page of the device in a question, and asks again when this device's page changed under it. */
 export async function settleTakeOver({ endpointId, device, baseRev }: TakeOver): Promise<void> {
     if ((await takeHome(endpointId, device.id, baseRev)) === 'taken') {

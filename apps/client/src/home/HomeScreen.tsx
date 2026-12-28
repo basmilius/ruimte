@@ -2,7 +2,7 @@ import { ErrorBoundary, LazyBoundary, lazyNamed, useContentSize } from '@adecore
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { placeCards, type ColumnCount } from './columns';
-import { EmptySecond, StartTiles } from './EmptyPage';
+import { EmptySecond, PageFailure, StartTiles } from './EmptyPage';
 import { useHomeHolds, useHomeMachine } from './home-machine';
 import { HomeCardView } from './HomeCardView';
 import { HomeDialogs } from './HomeDialogs';
@@ -28,7 +28,9 @@ export function HomeScreen() {
     const arrived = useArrivals(machine?.id ?? '', document);
     const count = usePager((state) => state.count);
     const [measureDock, dock] = useContentSize();
-    const away = page.standing === 'away';
+    const old = page.standing === 'away' || page.standing === 'failed';
+    const closed =
+        page.standing === 'ready' ? null : page.failure !== null ? t('page.failed', { reason: page.failure }) : t('box.away', { machine: machine?.name ?? '' });
 
     const layOut = (columns: ColumnCount) => {
         if (machine === null || document === null || page.state === null || !hasPage(page.state)) {
@@ -37,12 +39,15 @@ export function HomeScreen() {
 
         const placed = placeCards(document.cards, columns);
         const draw = (cards: typeof document.cards) =>
-            cards.map((card) => <HomeCardView key={card.id} endpointId={machine.id} card={card} arrived={arrived.has(card.id)} away={away} />);
+            cards.map((card) => (
+                <HomeCardView key={`${machine.id}:${card.id}`} endpointId={machine.id} card={card} arrived={arrived.has(card.id)} old={old} closed={closed} />
+            ));
 
         return {
             lead: (
                 <>
-                    <PageHeading document={document} count={columns} away={away} />
+                    {page.failure !== null && <PageFailure endpointId={machine.id} reason={page.failure} />}
+                    <PageHeading document={document} count={columns} old={old} />
                     {draw(placed.wide)}
                 </>
             ),
@@ -60,7 +65,7 @@ export function HomeScreen() {
                     </ErrorBoundary>
                 }
                 page={layOut}
-                covered={dock.height + 24}
+                covered={machine === null ? 0 : dock.height + 24}
             />
             {machine !== null && (
                 <div

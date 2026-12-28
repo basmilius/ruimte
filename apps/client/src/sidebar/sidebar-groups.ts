@@ -57,7 +57,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
             }
             const snapshot = machines[endpoint.id];
             if (snapshot?.state !== 'ready') {
-                incomplete.push({ label: endpoint.label, state: snapshot?.state ?? 'loading' });
+                incomplete.push({ label: endpoint.label, endpointId: endpoint.id, state: snapshot?.state ?? 'loading' });
             }
             for (const { summary } of projects) {
                 const listed = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId);

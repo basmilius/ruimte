@@ -11,7 +11,7 @@
         "subagent": "Gevraagd door zijn sub-agent {{title}}"
     },
     "own": {
-        "working": "Bezig",
+        "working": "Aan het werk",
         "stopped": "Gestopt",
         "finished": "Klaar",
         "recent": "Recente projecten",
@@ -23,7 +23,7 @@
         "failed": "Je pagina kon niet worden gelezen. {{reason}}"
     },
     "card": {
-        "linkWithoutProject": "Deze link hoort bij geen project",
+        "linkWithoutProject": "Deze link hoort niet bij een project",
         "choiceFailed": "Je keuze is niet verstuurd"
     },
     "refused": {
@@ -32,7 +32,15 @@
         "deviceInUse": "Dat apparaat heeft Home nu open.",
         "deviceNotFound": "Dat apparaat heeft hier geen Home meer.",
         "cardChanged": "Deze kaart is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
-        "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw."
+        "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw.",
+        "projectsNotReachable": "Zet \"Agents mogen alle open projecten bereiken\" aan onder Instellingen, Agents, en probeer het opnieuw.",
+        "homeUnreadable": "Het bestand met je Home is niet te lezen."
+    },
+    "device": {
+        "desktop": "desktop-app",
+        "web": "browser",
+        "iphone": "iPhone",
+        "ipad": "iPad"
     },
     "machine": {
         "choose": "Welke machine bewaart je Home?",

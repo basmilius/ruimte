@@ -2,9 +2,9 @@ import { useChatPreferences } from '@adecore/agents-react/chat';
 import { ComposerBox, ComposerInput, type ComposerInputHandle } from '@adecore/agents-react/chat/ui';
 import { Icon, Tooltip } from '@adecore/ui';
 import { ArrowUp } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askFirst, useAsking } from './asking';
+import { askFirst, questionOf, setQuestion, useQuestion } from './asking';
 import { HomeBoxMachine } from './HomeBoxMachine';
 
 /*
@@ -14,17 +14,19 @@ import { HomeBoxMachine } from './HomeBoxMachine';
 export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointId: string; disabled: boolean; placeholder: string }) {
     const { t } = useTranslation(['home', 'agent-chat']);
     const sendKey = useChatPreferences((preferences) => preferences.sendKey);
-    const { draft: text, sending, failure, wantsFocus } = useAsking();
-    const [aria] = useState(() => ({ 'aria-label': t('box.label') }));
+    const { draft: text, sending, failure, wantsFocus } = useQuestion(endpointId);
+    const label = t('box.label');
+    // The input sets its attributes anew for every other object.
+    const aria = useMemo(() => ({ 'aria-label': label }), [label]);
     const input = useRef<ComposerInputHandle | null>(null);
     const blocked = disabled || sending || text.trim() === '';
 
     useEffect(() => {
         if (wantsFocus) {
-            input.current?.setCaret(useAsking.getState().draft.length);
-            useAsking.setState({ wantsFocus: false });
+            input.current?.setCaret(questionOf(endpointId).draft.length);
+            setQuestion(endpointId, { wantsFocus: false });
         }
-    }, [wantsFocus]);
+    }, [wantsFocus, endpointId]);
 
     const send = (): void => {
         if (!blocked) {
@@ -75,7 +77,7 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
                 disabled={disabled || sending}
                 tabbable
                 aria={aria}
-                onChange={(draft) => useAsking.setState({ draft })}
+                onChange={(draft) => setQuestion(endpointId, { draft })}
                 onKeyDown={onKeyDown}
             />
         </ComposerBox>

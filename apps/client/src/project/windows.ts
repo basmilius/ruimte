@@ -1,13 +1,15 @@
 import { isApplePlatform } from '@adecore/ui';
 import type { ProjectSummary } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { currentProjectKey } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { toastFailure } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
@@ -142,14 +144,44 @@ const REAL_MOVE: MoveDeps = {
 
 /*
  * To Home, with the project left as it is: it stays open on its machine and in the menu, and its sessions go on.
- * False when a person stays for a conflict nobody settled, or when there is no project to leave.
+ * False when there is no project to leave, when a person stays for a conflict nobody settled, and when an edit could
+ * not be saved, which would be gone with the workspace.
  */
 export async function goHome(): Promise<boolean> {
-    if (windowWorkspace() === null || auxWindowId() !== null || !(await confirmLeavingConflict())) {
+    const workspace = windowWorkspace();
+
+    if (workspace === null || auxWindowId() !== null) {
         return false;
     }
 
-    await fireAndForget('leaveWorkspace', leaveWorkspace());
+    const leavesConflict = useProject.getState().conflict !== null;
+
+    if (!(await confirmLeavingConflict()) || windowWorkspace() !== workspace) {
+        return false;
+    }
+
+    try {
+        if (leavesConflict) {
+            const { drawings, diagrams } = workspace.connection;
+            await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
+            // The person let go of the project's own edits, which cannot be written while the conflict stands.
+            await fireAndForget('leaveWorkspace', leaveWorkspace());
+        } else {
+            await leaveWorkspace();
+        }
+    } catch (e) {
+        // A conflict that came up meanwhile has its own dialog on screen.
+        if (useProject.getState().conflict === null) {
+            toastFailure(i18next.t('project:error.projectNotSaved'), e);
+        }
+
+        return false;
+    }
+
+    if (windowWorkspace() !== workspace) {
+        return false;
+    }
+
     showStart();
 
     return true;

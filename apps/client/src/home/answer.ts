@@ -26,18 +26,27 @@ export function latestAnswerOf(chat: Pick<ChatState, 'items' | 'order'> | undefi
     return null;
 }
 
+/* When the turn that gave the latest answer ended, since a long one began its answer well before. Null without a turn that did. */
+export function answerEndedAt(chat: Pick<ChatState, 'items' | 'order'> | undefined): number | null {
+    const turnId = latestAnswerOf(chat)?.turnId ?? null;
+    const turn = turnId === null ? undefined : chat?.items[turnId];
+
+    return turn?.kind === 'turn' ? turn.endedAt : null;
+}
+
 interface Standing {
     status: string | undefined;
     answer: { id: string; createdAt: number } | null;
+    endedAt: number | null;
     dismissed: string | null;
     now: number;
 }
 
 /* An answer stays while the chat goes on with it, and for a while after, unless a person put it away. */
-export function showsAnswer({ status, answer, dismissed, now }: Standing): boolean {
+export function showsAnswer({ status, answer, endedAt, dismissed, now }: Standing): boolean {
     if (status === 'running') {
         return true;
     }
 
-    return answer !== null && answer.id !== dismissed && (status === 'needs-you' || now - answer.createdAt < FRESH_MS);
+    return answer !== null && answer.id !== dismissed && (status === 'needs-you' || now - (endedAt ?? answer.createdAt) < FRESH_MS);
 }

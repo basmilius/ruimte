@@ -7,23 +7,25 @@ import { useTranslation } from 'react-i18next';
 import type { ColumnCount } from './columns';
 
 /* What the page says on top, with who wrote it and when. */
-export function PageHeading({ document, count, away }: { document: HomeDocument; count: ColumnCount; away: boolean }) {
+export function PageHeading({ document, count, old }: { document: HomeDocument; count: ColumnCount; old: boolean }) {
     'use no memo';
     const { t } = useTranslation('home');
     useFormatLocale();
-    const { heading, updatedAt } = document;
+    const { heading } = document;
+    // A card that changed later does not make the heading a new one.
+    const writtenAt = heading?.at ?? document.updatedAt;
     // Past midnight the same page is one of yesterday.
-    const now = useNow(60_000, updatedAt !== null);
+    const now = useNow(60_000, writtenAt !== null);
 
     if (heading === null) {
         return null;
     }
 
-    const when = updatedAt === null ? null : formatMoment(updatedAt, now);
+    const when = writtenAt === null ? null : formatMoment(writtenAt, now);
 
     return (
         <header className="flex shrink-0 flex-col gap-1">
-            <p className={clsx('flex items-center gap-1.5 text-xs text-text-muted', away && 'opacity-50')}>
+            <p className={clsx('flex items-center gap-1.5 text-xs text-text-muted', old && 'opacity-50')}>
                 <Icon icon={heading.routine === true ? CalendarClock : MessageSquare} size={12} />
                 <span className="min-w-0 truncate">{[heading.from ?? t('page.fromChat'), when].filter((part) => part !== null).join(', ')}</span>
             </p>

@@ -1,16 +1,17 @@
 import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@adecore/agents-react/chat';
 import { Composer } from '@adecore/agents-react/chat/ui';
 import { useChatRow } from '@adecore/agents-react/state';
-import { Dialog, IconButton, messageOf } from '@adecore/ui';
+import { Dialog, IconButton } from '@adecore/ui';
 import { X } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HiddenChat } from '@/nodes/HiddenChat';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
-import { handOverDraft, useAsking } from './asking';
+import { handOverDraft, setQuestion, useQuestion } from './asking';
 import { conversationDialog } from './conversation';
 import { FirstQuestion } from './FirstQuestion';
+import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
 import { LatestAnswer } from './LatestAnswer';
@@ -43,11 +44,18 @@ function Conversation({ endpointId, chatId }: { endpointId: string; chatId: stri
     );
 }
 
-function ChatBox({ endpointId, chatId, placeholder }: { endpointId: string; chatId: string; placeholder: string }) {
-    const { t } = useTranslation('canvas');
+interface ChatBoxProps {
+    endpointId: string;
+    chatId: string;
+    /* Whether the machine takes a question of this device now. */
+    usable: boolean;
+    placeholder: string;
+}
+
+function ChatBox({ endpointId, chatId, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
     const info = useChatRow(chatId, (row) => row?.info);
-    const { failure, sending, draft } = useAsking();
+    const { failure, sending, draft } = useQuestion(endpointId);
     const open = status === 'open';
     const read = info !== undefined;
 
@@ -56,23 +64,23 @@ function ChatBox({ endpointId, chatId, placeholder }: { endpointId: string; chat
     // The box for the first question makes room while that question may still be refused.
     useEffect(() => {
         if (read && !sending && draft !== '') {
-            handOverDraft(chatId);
+            handOverDraft(endpointId, chatId);
         }
-    }, [read, sending, draft, chatId]);
+    }, [read, sending, draft, endpointId, chatId]);
 
     if (info === undefined) {
-        return <FirstQuestion endpointId={endpointId} disabled={!open} placeholder={placeholder} />;
+        return <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />;
     }
 
     // A send that timed out or lost its link may have arrived, so the composer does not offer it again.
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
-            useAsking.setState({ failure: null });
+            setQuestion(endpointId, { failure: null });
             await askHome(endpointId, text, extras);
 
             return 'sent';
         } catch (e) {
-            useAsking.setState({ failure: messageOf(e, t('chat.sendFailed')) });
+            setQuestion(endpointId, { failure: homeErrorOf(e) });
 
             return failedSendOutcome(e);
         }
@@ -80,13 +88,13 @@ function ChatBox({ endpointId, chatId, placeholder }: { endpointId: string; chat
 
     return (
         <>
-            <LatestAnswer chatId={chatId} />
+            <LatestAnswer endpointId={endpointId} chatId={chatId} />
             {failure !== null && (
                 <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
                     {failure}
                 </p>
             )}
-            <Composer chatId={chatId} info={info} focused disabled={!open} providerFixed={false} onSend={send} onRetarget={keepProvider} />
+            <Composer chatId={chatId} info={info} focused disabled={!usable} providerFixed onSend={send} onRetarget={keepProvider} />
         </>
     );
 }
@@ -105,18 +113,18 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
               : t('box.placeholder');
 
     // An error is about the machine that was asked and the visit it was asked in.
-    useEffect(() => () => useAsking.setState({ failure: null }), [machine.id]);
+    useEffect(() => () => setQuestion(machine.id, { failure: null }), [machine.id]);
 
     // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
     return (
         <>
-            {!(talking && chat !== null) && (
+            {chat === null && (
+                // Outside the host of a chat, which needs a machine this client has a row for: its menu leads to another one.
+                <FirstQuestion key={machine.id} endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
+            )}
+            {chat !== null && !talking && (
                 <HomeChatHost key={machine.id} endpointId={machine.id} box>
-                    {chat !== null && page.standing !== 'outdated' ? (
-                        <ChatBox endpointId={machine.id} chatId={chat.chatId} placeholder={placeholder} />
-                    ) : (
-                        <FirstQuestion endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
-                    )}
+                    <ChatBox endpointId={machine.id} chatId={chat.chatId} usable={usable} placeholder={placeholder} />
                 </HomeChatHost>
             )}
             {chat !== null && <Conversation endpointId={machine.id} chatId={chat.chatId} />}

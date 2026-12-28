@@ -35,11 +35,13 @@ interface HomeCardViewProps {
     card: HomeCard;
     /* New or moved since the page a person last saw. */
     arrived: boolean;
-    /* The machine is away, so what the card says may be from before. */
-    away: boolean;
+    /* The page is no longer followed, so what the card says may be from before. */
+    old: boolean;
+    /* Why the machine can be asked nothing now, or null. */
+    closed: string | null;
 }
 
-export function HomeCardView({ endpointId, card, arrived, away }: HomeCardViewProps) {
+export function HomeCardView({ endpointId, card, arrived, old, closed }: HomeCardViewProps) {
     const place = `cards:${endpointId}`;
     const folded = useFolded(place, card.id);
     const icon = cardIconOf(card);
@@ -59,14 +61,14 @@ export function HomeCardView({ endpointId, card, arrived, away }: HomeCardViewPr
                     </span>
                 }
             >
-                {card.note !== undefined && <span className={clsx(away && 'opacity-50')}>{card.note}</span>}
+                {card.note !== undefined && <span className={clsx(old && 'opacity-50')}>{card.note}</span>}
                 {card.projectId !== undefined && <CardProject endpointId={endpointId} projectId={card.projectId} />}
             </Card.Header>
             <Card.Body flush>
                 {card.detail !== undefined && <p className="px-4 pb-2 text-xs text-text-muted">{card.detail}</p>}
                 <ErrorBoundary label={card.title} compact resetKeys={[card.revision]}>
                     <LazyBoundary fallback={<div className="h-16" />}>
-                        <CardBlock endpointId={endpointId} card={card} />
+                        <CardBlock endpointId={endpointId} card={card} closed={closed} />
                     </LazyBoundary>
                 </ErrorBoundary>
             </Card.Body>

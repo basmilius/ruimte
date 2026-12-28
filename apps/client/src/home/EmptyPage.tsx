@@ -9,10 +9,11 @@ import { useHome } from '@/state/home';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { useKeyOf } from '@/surface/shortcut-overrides';
-import { suggest, useAsking } from './asking';
+import { suggest, useQuestion } from './asking';
 import type { HomeMachine } from './home-machine';
+import { useOtherDevices } from './other-devices';
 import { retryHomePage, type HomePage } from './pages';
-import { pagesElsewhere, takeOver } from './take-over';
+import { takeOver } from './take-over';
 import { addMachineDialog, useWays } from './ways';
 
 const EXAMPLES = ['morning', 'open', 'week'] as const;
@@ -70,7 +71,7 @@ export function StartTiles() {
 
 function Elsewhere({ endpointId, state }: { endpointId: string; state: HomeState }) {
     const { t } = useTranslation('home');
-    const devices = pagesElsewhere(state);
+    const devices = useOtherDevices(state).filter((device) => device.updatedAt !== null);
 
     if (devices.length === 0) {
         return null;
@@ -91,7 +92,7 @@ function Elsewhere({ endpointId, state }: { endpointId: string; state: HomeState
 
 function Examples({ endpointId }: { endpointId: string }) {
     const { t } = useTranslation('home');
-    const sending = useAsking((state) => state.sending);
+    const { sending } = useQuestion(endpointId);
 
     return (
         <Group label={t('examples.label')}>
@@ -129,9 +130,23 @@ function MachineChoice({ machines }: { machines: readonly HomeMachine[] }) {
     );
 }
 
+/* Why the page could not be read, over the one there was or in place of one. */
+export function PageFailure({ endpointId, reason }: { endpointId: string; reason: string }) {
+    const { t } = useTranslation(['home', 'common']);
+
+    return (
+        <div role="alert" className="flex flex-col items-start gap-2 text-sm text-text-muted">
+            <p>{t('page.failed', { reason })}</p>
+            <Button size="sm" variant="secondary" onClick={() => retryHomePage(endpointId)}>
+                <Icon icon={RotateCw} size={12} /> {t('common:action.retry')}
+            </Button>
+        </div>
+    );
+}
+
 /* The second column of a page without cards: what to ask, or why nothing can be asked yet. */
 export function EmptySecond({ page, machine, machines }: { page: HomePage; machine: HomeMachine | null; machines: readonly HomeMachine[] }) {
-    const { t } = useTranslation(['home', 'common']);
+    const { t } = useTranslation('home');
 
     if (machine === null) {
         return machines.length === 0 ? null : <MachineChoice machines={machines} />;
@@ -150,16 +165,5 @@ export function EmptySecond({ page, machine, machines }: { page: HomePage; machi
         return <p className="text-sm text-text-muted">{t('machine.outdated', { machine: machine.name })}</p>;
     }
 
-    if (page.standing === 'failed') {
-        return (
-            <div role="alert" className="flex flex-col items-start gap-2 text-sm text-text-muted">
-                <p>{t('page.failed', { reason: page.failure ?? '' })}</p>
-                <Button size="sm" variant="secondary" onClick={() => retryHomePage(machine.id)}>
-                    <Icon icon={RotateCw} size={12} /> {t('common:action.retry')}
-                </Button>
-            </div>
-        );
-    }
-
-    return null;
+    return page.failure === null ? null : <PageFailure endpointId={machine.id} reason={page.failure} />;
 }

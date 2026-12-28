@@ -17,6 +17,10 @@ export function homeRefusal(code: string | undefined): string | null {
             return i18next.t('home:refused.cardChanged');
         case 'stale-read':
             return i18next.t('home:refused.dataChanged');
+        case 'projects-not-reachable':
+            return i18next.t('home:refused.projectsNotReachable');
+        case 'home-unreadable':
+            return i18next.t('home:refused.homeUnreadable');
         default:
             return null;
     }

@@ -736,7 +736,6 @@
         "openHint": "Eerdere chats"
     },
     "start": {
-        "failed": "Het startscherm kon niet worden getoond",
         "start": "Starten",
         "machines": "Machines",
         "noMachines": "Nog geen machines op je account. Log op een machine in op de desktop-app, dan verschijnt hij hier.",

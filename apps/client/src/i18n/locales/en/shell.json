@@ -736,7 +736,6 @@
         "openHint": "Earlier chats"
     },
     "start": {
-        "failed": "The start screen could not be shown",
         "start": "Start",
         "machines": "Machines",
         "noMachines": "No machines on your account yet. Sign in to the desktop app on one, and it appears here.",

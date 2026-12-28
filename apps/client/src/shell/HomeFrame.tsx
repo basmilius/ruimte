@@ -23,8 +23,10 @@ import { useKeyOf } from '@/surface/shortcut-overrides';
 import { failed } from '@/surface/surface-failure';
 import { Brand } from '@/ui/Brand';
 import { usageDialog } from '@/usage/dialog';
+import { useConnectionDotShown } from '../machines/connection-dot';
 import { ConnectionDot } from '../machines/ConnectionDot';
 import { UpdateButtons } from './UpdateButtons';
+import { useUpdatesShown } from './updates-shown';
 
 const BRAND_PADDING_PX = 16;
 
@@ -50,6 +52,9 @@ function HomeRail() {
     const usagePeek = useUsagePeekShown((state) => state.shown);
     const paletteKey = useKeyOf('palette');
     const settingsKey = useKeyOf('settings');
+    // These draw nothing while they have nothing to say, and their separator goes with them.
+    const updates = useUpdatesShown();
+    const connectionDot = useConnectionDotShown();
 
     return (
         <WorkspaceRail aria-label={t('rail.label')}>
@@ -64,7 +69,7 @@ function HomeRail() {
             <WorkspaceRailSpacer />
             <UpdateButtons />
             <ConnectionDot />
-            <WorkspaceRailSeparator />
+            {(updates || connectionDot) && <WorkspaceRailSeparator />}
             <UsageLimitsCard side="left" open={usagePeek}>
                 <IconButton icon={ChartNoAxesColumn} label={t('sidebar.usage')} tooltip={false} onClick={() => usageDialog.set(true)} />
             </UsageLimitsCard>

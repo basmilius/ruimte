@@ -5,7 +5,7 @@ const ELEMENTS = ['p', 'br', 'strong', 'em', 'code', 'a'];
 function componentsFor(openUrl: (url: string) => void): Components {
     return {
         // The words stand between chips and tags on one line, so a paragraph of their own would break it.
-        p: ({ children }) => <>{children} </>,
+        p: ({ children }) => children,
         code: ({ children }) => <code className="rounded-sm bg-ui-tile px-1 py-px font-mono text-code">{children}</code>,
         a: ({ href, children }) =>
             href !== undefined && /^https?:\/\//i.test(href) ? (
@@ -18,7 +18,11 @@ function componentsFor(openUrl: (url: string) => void): Components {
     };
 }
 
-/* Words an agent wrote between the parts of a block. Only emphasis, code and web links are drawn; the rest stays text. */
+/*
+ * Words an agent wrote between the parts of a block. Only emphasis, code and web links are drawn; the rest stays text.
+ * Markdown trims a paragraph, so the whitespace at either end is put back: it is the space beside a chip, or the
+ * lack of one before a comma.
+ */
 export function UiProse({ text, openUrl }: { text: string; openUrl(url: string): void }) {
     if (text.trim() === '') {
         return text;
@@ -30,6 +34,7 @@ export function UiProse({ text, openUrl }: { text: string; openUrl(url: string):
             <ReactMarkdown allowedElements={ELEMENTS} unwrapDisallowed components={componentsFor(openUrl)}>
                 {text.trim()}
             </ReactMarkdown>
+            {/\s$/.test(text) && ' '}
         </>
     );
 }

@@ -1,9 +1,11 @@
 import { failedSendOutcome, offerDraft } from '@adecore/agents-react/chat';
+import { useChats } from '@adecore/agents-react/state';
 import { create } from 'zustand';
+import { endpointKey } from '@/state/keys';
 import { homeErrorOf } from './home-errors';
 import { askHome, homePageOf } from './pages';
 
-interface Asking {
+interface Question {
     /* What stands in the prompt box before there is a Home chat, whose composer keeps a draft itself. */
     draft: string;
     /* The box takes the focus once it is on screen. */
@@ -13,45 +15,69 @@ interface Asking {
     failure: string | null;
 }
 
-export const useAsking = create<Asking>(() => ({ draft: '', wantsFocus: false, sending: false, failure: null }));
+const NOTHING_ASKED: Question = { draft: '', wantsFocus: false, sending: false, failure: null };
 
-/* Puts a question in the prompt box, for the person to change and send. */
-export function suggest(endpointId: string, text: string): void {
-    const chat = homePageOf(endpointId)?.chat ?? null;
+/* By machine, or a question typed for one would go to the chat of another. */
+const useAsking = create<Record<string, Question>>(() => ({}));
 
-    if (chat === null) {
-        useAsking.setState({ draft: text, wantsFocus: true });
-    } else {
-        offerDraft(chat.chatId, text);
-    }
+export function useQuestion(endpointId: string): Question {
+    return useAsking((all) => all[endpointId] ?? NOTHING_ASKED);
 }
 
-/* Hands what still stands in the box to the composer of the chat that took its place. */
-export function handOverDraft(chatId: string): void {
-    const { draft } = useAsking.getState();
+export function questionOf(endpointId: string): Question {
+    return useAsking.getState()[endpointId] ?? NOTHING_ASKED;
+}
+
+export function setQuestion(endpointId: string, change: Partial<Question>): void {
+    useAsking.setState({ [endpointId]: { ...questionOf(endpointId), ...change } });
+}
+
+/* For a test, which shares this process with others. */
+export function forgetQuestions(): void {
+    useAsking.setState({}, true);
+}
+
+/* Puts a question in the prompt box, under what already stands there, for the person to change and send. */
+export function suggest(endpointId: string, text: string): void {
+    const chatId = homePageOf(endpointId)?.chat?.chatId;
+
+    // A chat that was not read yet has no composer, and the box that stands in for it hands its text over.
+    if (chatId !== undefined && useChats.getState().byKey[endpointKey(endpointId, chatId)]?.info !== undefined) {
+        offerDraft(chatId, text);
+
+        return;
+    }
+
+    const { draft } = questionOf(endpointId);
+    setQuestion(endpointId, { draft: draft.trim() === '' ? text : `${draft.trimEnd()}\n\n${text}`, wantsFocus: true });
+}
+
+/* Hands what still stands in the box to the composer of the chat that took its place on the same machine. */
+export function handOverDraft(endpointId: string, chatId: string): void {
+    const { draft } = questionOf(endpointId);
 
     if (draft !== '') {
-        useAsking.setState({ draft: '' });
+        setQuestion(endpointId, { draft: '' });
         offerDraft(chatId, draft);
     }
 }
 
 /* Sends what stands in the prompt box, which makes the Home chat. A refusal leaves it there; one that went unanswered may have arrived, so it is not offered again. */
 export async function askFirst(endpointId: string): Promise<void> {
-    const { draft, sending } = useAsking.getState();
+    const { draft, sending } = questionOf(endpointId);
     const text = draft.trim();
 
     if (sending || text === '') {
         return;
     }
 
-    useAsking.setState({ sending: true, failure: null });
+    setQuestion(endpointId, { sending: true, failure: null });
 
     try {
         await askHome(endpointId, text);
-        useAsking.setState({ draft: '', sending: false });
+        setQuestion(endpointId, { draft: '', sending: false });
     } catch (e) {
         const kept = failedSendOutcome(e) === 'refused' ? draft : '';
-        useAsking.setState({ draft: kept, sending: false, failure: homeErrorOf(e) });
+        setQuestion(endpointId, { draft: kept, sending: false, failure: homeErrorOf(e) });
     }
 }

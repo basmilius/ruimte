@@ -5,6 +5,7 @@ import { openInSystemBrowser } from '@/desktop/bridge';
 import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
 import { homeDeviceId } from '@/state/home';
 import { useToasts } from '@/state/toasts';
+import { machineTransport } from '@/transport';
 import { connectedTransport } from '@/workspace/reach';
 import { homeErrorOf, homeRefusal } from './home-errors';
 import type { UiBlockPort } from './ui-block/port';
@@ -48,18 +49,24 @@ function inWords<Answer extends { code?: string; reason?: string }>(answer: Answ
 /* What the block of a card may ask: its sources, links and choices, each as the card stood when the person saw it. */
 export function cardPort(endpointId: string, card: HomeCard): UiBlockPort<ChatUiLinkReading> {
     const at = () => ({ deviceId: homeDeviceId(), cardId: card.id, revision: card.revision });
-    const machine = async () => (await connectedTransport(endpointId)).transport;
+    // Every card reads on a clock, so these fail at once on a machine that is away rather than bring it up each time.
+    const machine = machineTransport(endpointId);
 
     return {
-        query: async (query, values) => inWords(await (await machine()).request('home.query', { ...at(), values, query })),
-        link: async (nodeId, values, reads) => inWords(await (await machine()).request('home.link', { ...at(), values, nodeId, reads })),
+        query: async (query, values) => inWords(await machine.request('home.query', { ...at(), values, query })),
+        link: async (nodeId, values, reads) => inWords(await machine.request('home.link', { ...at(), values, nodeId, reads })),
         openLink: (link) => void openHomeLink(endpointId, link, card.projectId),
+        linkFailed: (reason) =>
+            useToasts.getState().show({
+                kind: 'error',
+                title: i18next.t('agent-chat:blocks.openFailed'),
+                ...(reason === undefined ? {} : { description: homeErrorOf(reason) })
+            }),
         openUrl: openHomeUrl,
-        choose: async (choiceId, values, reads) => {
-            const transport = await machine();
-
+        choose: async (choiceId, values, reads, requestId) => {
             try {
-                const { queued } = await transport.request('home.choose', { ...at(), values, choiceId, reads });
+                const { transport } = await connectedTransport(endpointId);
+                const { queued } = await transport.request('home.choose', { ...at(), values, choiceId, reads, requestId });
 
                 return queued ? 'queued' : 'sent';
             } catch (e) {

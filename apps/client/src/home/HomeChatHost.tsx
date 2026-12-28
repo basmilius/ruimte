@@ -1,20 +1,51 @@
-import { ChatHostProvider, type ChatHostLayer } from '@adecore/agents-react';
+import { ChatHostProvider, type ChatHost, type ChatHostLayer } from '@adecore/agents-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CHAT_HOST } from '@/chat/host';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
 import { openHomeLink, openHomeUrl } from './card-port';
 import { HomeBoxMachine } from './HomeBoxMachine';
+import { whenMet } from './pages';
 
-/* A link in the Home chat leads out of Home, where the workspace's own refuses whatever is not in the open project. */
+const NO_STATUS: ReturnType<NonNullable<ChatHost['useComposerStatus']>> = [];
+
+/* Asks once the machine knows this connection, since it refuses what stands in the Home chat to any other. */
+function onceMet<Payload, Answer>(
+    ask: ((endpointId: string, payload: Payload) => Promise<Answer>) | undefined
+): ((endpointId: string, payload: Payload) => Promise<Answer>) | undefined {
+    return (
+        ask &&
+        (async (endpointId, payload) => {
+            await whenMet(endpointId);
+
+            return await ask(endpointId, payload);
+        })
+    );
+}
+
+/*
+ * A link in the Home chat leads out of Home, where the workspace's own refuses whatever is not in the open project.
+ * What opens a dialog or a panel of a workspace is left out: here it would show nothing, and stand over the next
+ * project that opens.
+ */
 const CONVERSATION_HOST: ChatHostLayer = {
     intelligentUi: {
+        query: onceMet(CHAT_HOST.intelligentUi?.query),
+        link: onceMet(CHAT_HOST.intelligentUi?.link),
+        diff: onceMet(CHAT_HOST.intelligentUi?.diff),
         openLink: (endpointId, link) => void openHomeLink(endpointId, link),
         openUrl: (_endpointId, url) => openHomeUrl(url)
     },
-    ComposerHeaderSlot: null
+    ComposerHeaderSlot: null,
+    fork: null,
+    openNewChat: null,
+    fileLinks: null,
+    useCommitLink: () => null,
+    useComposerStatus: () => NO_STATUS,
+    attachments: { saveToProject: undefined }
 };
 
 function useBoxPlaceholder(): string {

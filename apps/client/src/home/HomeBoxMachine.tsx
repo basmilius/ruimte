@@ -8,13 +8,14 @@ import { useServers } from '@/state/server';
 import { useEndpointConnection } from '@/transport/status';
 import { conversationDialog } from './conversation';
 import { useHomeMachine } from './home-machine';
+import { useOtherDevices } from './other-devices';
 import { useKeptHome } from './pages';
 import { forgetDeviceDialog, takeOver } from './take-over';
 
 /* A device without a page has nothing to copy, and can still be removed. */
 function DeviceItems({ endpointId, state }: { endpointId: string; state: HomeState }) {
     const { t } = useTranslation('home');
-    const others = state.devices.filter((device) => device.id !== state.deviceId);
+    const others = useOtherDevices(state);
 
     if (others.length === 0) {
         return null;

@@ -51,8 +51,9 @@ import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
 import { chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
-import { useAsking } from './asking';
+import { forgetQuestions, questionOf } from './asking';
 import { conversationDialog } from './conversation';
+import { whenMet } from './pages';
 import { takeOverDialog } from './take-over';
 
 const STUDIO = 'home-studio';
@@ -209,7 +210,7 @@ afterEach(async () => {
     globalThis.IntersectionObserver = layoutObserver;
     useTasks.setState({ byEndpoint: {} });
     useHome.setState({ machine: null, folded: {} });
-    useAsking.setState({ draft: '', wantsFocus: false, sending: false, failure: null });
+    forgetQuestions();
     removeDesktop();
 });
 
@@ -596,7 +597,7 @@ describe('the page of this device', () => {
         const box = await firstQuestionFails('chat-busy');
         await until(() => box() === 'Show what changed in my projects this week');
 
-        expect(useAsking.getState().draft).toBe('');
+        expect(questionOf(STUDIO).draft).toBe('');
         expect(text()).toContain('The question did not get through');
     });
 
@@ -604,7 +605,7 @@ describe('the page of this device', () => {
         const box = await firstQuestionFails('timeout');
 
         expect(box()).toBe('');
-        expect(useAsking.getState().draft).toBe('');
+        expect(questionOf(STUDIO).draft).toBe('');
         expect(text()).toContain('The question did not get through');
     });
 
@@ -711,6 +712,45 @@ describe('the page of this device', () => {
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'home-chat', text: 'Add my reviews' });
     });
 
+    test('an answer a person put away stays away when Home opens again', async () => {
+        home = { ...home, chat: { projectId: 'chats', chatId: 'quiet-chat' } };
+        chats = [chatInfoOf('quiet-chat')];
+        studio.answer('chat.attach', () => ({
+            info: chatInfoOf('quiet-chat'),
+            items: [{ kind: 'assistant', id: 'told', createdAt: JUST_NOW, text: 'Nothing broke tonight.', streaming: false } as unknown as ChatItem]
+        }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Nothing broke tonight.'));
+        await clickOn(button('Close', page.host.querySelector('[aria-label="Latest answer"]')!));
+        await until(() => !text().includes('Nothing broke tonight.'));
+
+        await page.unmount();
+        await open();
+        await until(() => page.host.querySelector('.cm-content') !== null);
+        await until(() => useChats.getState().byKey[endpointKey(STUDIO, 'quiet-chat')]?.items.told !== undefined);
+        expect(text()).not.toContain('Nothing broke tonight.');
+    });
+
+    test('words keep the space beside a tag, and get none before a comma', async () => {
+        home = { ...home, document: pageOf([cardOf('words', 'Words', 'The build is <Tag>red</Tag>, so look at it.')]) };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Words')?.textContent?.includes('so look at it.') === true);
+
+        expect(sectionTitled('Words')?.textContent).toContain('The build is red, so look at it.');
+    });
+
+    test('the heading tells when it was written, not when a card changed since', async () => {
+        const document = pageOf([cardOf('builds', 'Builds', 'All green.')]);
+        home = { ...home, document: { ...document, updatedAt: Date.UTC(2020, 7, 20, 12), heading: { ...document.heading!, at: Date.UTC(2020, 2, 10, 12) } } };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Two builds finished'));
+
+        expect(page.host.querySelector('header:has(h1)')?.textContent).toContain('Mar 10');
+    });
+
     test('an approval of the Home chat is answered at the prompt box and counts nowhere else', async () => {
         home = { ...home, chat: { projectId: 'chats', chatId: 'home-chat' } };
         chats = [waiting('home-chat')];
@@ -746,6 +786,183 @@ describe('the page of this device', () => {
     });
 });
 
+describe('what a machine answers late, not or only once', () => {
+    test('an answer from before the page the machine told of does not take its place', async () => {
+        const first = Promise.withResolvers<HomeState>();
+        studio.answer('home.watch', () => first.promise);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => studio.requests('home.watch').length === 1);
+        await act(async () => studio.emit('home.changed', { ...home, document: pageOf([cardOf('late', 'Late', 'The newer page.')], 2) }));
+        await until(() => text().includes('The newer page.'));
+
+        await act(async () => first.resolve({ ...home, document: pageOf([cardOf('late', 'Late', 'The older page.')], 1) }));
+        await until(() => button('Send') !== null);
+        expect(text()).toContain('The newer page.');
+        expect(text()).not.toContain('The older page.');
+    });
+
+    test('a page that cannot be followed again says why over the one there was, and a retry follows it', async () => {
+        home = { ...home, document: pageOf([cardOf('builds', 'Builds', 'All green.')]) };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('All green.'));
+
+        const refuse = async (): Promise<HomeState> => {
+            throw new TransportError('home-unreadable', 'home.json is broken');
+        };
+        studio.answer('home.watch', refuse);
+        await act(async () => studio.drop());
+        await act(async () => studio.reopen());
+        await until(() => text().includes('The file with your Home cannot be read.'));
+        expect(text()).toContain('All green.');
+
+        studio.answer('home.watch', () => home);
+        await clickOn(button('Try again'));
+        await until(() => !text().includes('The file with your Home cannot be read.'));
+    });
+
+    test('the conversation waits with what it reads until the machine knows this connection', async () => {
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Show what changed in my projects this week') !== null);
+        const next = Promise.withResolvers<HomeState>();
+        studio.answer('home.watch', () => next.promise);
+        await act(async () => studio.drop());
+        await act(async () => studio.reopen());
+        await until(() => studio.requests('home.watch').length === 2);
+
+        let known = false;
+        const asked = whenMet(STUDIO).then(() => {
+            known = true;
+        });
+        await act(async () => undefined);
+        expect(known).toBe(false);
+
+        await act(async () => next.resolve(home));
+        await asked;
+        expect(known).toBe(true);
+    });
+
+    test('a choice that failed is sent again as the same press, and says why it failed', async () => {
+        home = { ...home, document: pageOf([cardOf('retry', 'Retry it', '<Choices><Choice>Publish</Choice><Choice>Not yet</Choice></Choices>')]) };
+        const refuse = async (): Promise<{ queued: boolean }> => {
+            throw new TransportError('projects-not-reachable', 'reachOpenProjects is off');
+        };
+        studio.answer('home.choose', refuse);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        const publish = (): HTMLButtonElement | undefined =>
+            [...(sectionTitled('Retry it')?.querySelectorAll('button') ?? [])].find((row) => row.textContent?.includes('Publish'));
+        await until(() => publish() !== undefined);
+        await clickOn(publish()!);
+        await until(() => document.body.textContent?.includes('Agents may reach all open projects') === true);
+
+        studio.answer('home.choose', () => ({ queued: false }));
+        await until(() => publish()?.disabled === false);
+        await clickOn(publish()!);
+        await until(() => studio.requests('home.choose').length === 2);
+        const [first, second] = studio.requests('home.choose');
+        expect(first!.requestId).toMatch(/\S/);
+        expect(second!.requestId).toBe(first!.requestId!);
+    });
+
+    test('a card reads nothing while its machine is away, and again as soon as it is back', async () => {
+        const live = '$git = @Query("git.status", {})\n<Tag>{$git.branch}</Tag>';
+        home = { ...home, document: pageOf([cardOf('away', 'Branch', live, { projectId: ATLAS.projectId })]) };
+        let branch = 'main';
+        studio.answer('home.query', () => ({ state: 'fresh' as const, value: { branch }, readAt: 1, readId: branch }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Branch')?.textContent?.includes('main') === true);
+
+        const asked = studio.requests('home.query').length;
+        await act(async () => studio.lose());
+        await until(() => text().includes('Not connected'));
+        expect(sectionTitled('Branch')?.textContent).toContain('main');
+        expect(studio.requests('home.query')).toHaveLength(asked);
+
+        branch = 'release';
+        await act(async () => studio.reopen());
+        await until(() => sectionTitled('Branch')?.textContent?.includes('release') === true);
+    });
+
+    test('a link is asked about once more when it is pressed, and one that is gone opens nothing', async () => {
+        home = { ...home, document: pageOf([cardOf('link', 'Look', 'Open <Node id="docs">the docs chat</Node>.', { projectId: ATLAS.projectId })]) };
+        const target = { type: 'Node' as const, id: 'docs' };
+        studio.answer('home.link', () => ({ state: 'chip' as const, label: 'Write docs', target }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        const chip = (): HTMLElement | undefined =>
+            [...(sectionTitled('Look')?.querySelectorAll<HTMLElement>('button, [role="button"]') ?? [])].find((row) => /docs/.test(row.textContent ?? ''));
+        await until(() => chip() !== undefined);
+
+        studio.answer('home.link', () => ({ state: 'plain' as const, code: 'node-gone', reason: 'That chat was closed' }));
+        await clickOn(chip()!);
+        await until(() => document.body.textContent?.includes('That chat was closed') === true);
+        expect(useProject.getState().current).toBeNull();
+        expect(studio.requests('project.open')).toEqual([]);
+    });
+});
+
+describe('two machines that each keep a Home', () => {
+    async function openBoth(): Promise<void> {
+        attic.answer('home.watch', () => home);
+        useHome.setState({ machine: STUDIO });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        await open();
+    }
+
+    test('a question typed for one stays with it', async () => {
+        await openBoth();
+        const question = 'Show what changed in my projects this week';
+        await until(() => button(question) !== null);
+        await clickOn(button(question));
+        const box = (): string => page.host.querySelector('.cm-content')?.textContent ?? '';
+        await until(() => box() === question);
+
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => button('Attic, options for Home') !== null && button(question) !== null);
+        expect(box()).not.toContain(question);
+
+        await act(async () => useHome.getState().pickMachine(STUDIO));
+        await until(() => box() === question);
+    });
+
+    test('an example goes under what a person already typed', async () => {
+        await openBoth();
+        const question = 'Show what changed in my projects this week';
+        await until(() => button(question) !== null && page.host.querySelector('.cm-content') !== null);
+        const editor = (): EditorView => EditorView.findFromDOM(page.host.querySelector<HTMLElement>('.cm-content')!)!;
+        await act(async () => editor().dispatch(editor().state.replaceSelection('In Dutch, please.'), { userEvent: 'input.type' }));
+        await clickOn(button(question));
+
+        await until(() => editor().state.doc.toString() === `In Dutch, please.\n\n${question}`);
+    });
+
+    test('a choice made on one is still open on the other, also under the same card', async () => {
+        home = { ...home, document: pageOf([cardOf('same', 'Same card', '<Choices><Choice>Go on</Choice><Choice>Stop here</Choice></Choices>')]) };
+        studio.answer('home.choose', () => ({ queued: false }));
+        attic.answer('home.choose', () => ({ queued: false }));
+        await openBoth();
+        await until(() => button('Go on') !== null);
+        await clickOn(button('Go on'));
+        await until(() => studio.requests('home.choose').length === 1);
+
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => button('Attic, options for Home') !== null && (button('Stop here') as HTMLButtonElement | null)?.disabled === false);
+        await clickOn(button('Stop here'));
+        await until(() => attic.requests('home.choose').length === 1);
+        expect(studio.requests('home.choose')).toHaveLength(1);
+    });
+
+    test('what was snoozed is read from both, also where no project was opened', async () => {
+        await openBoth();
+        await until(() => studio.requests('snooze.list').length > 0 && attic.requests('snooze.list').length > 0);
+    });
+});
+
 describe('the Home of another device', () => {
     beforeEach(() => {
         home = { ...home, devices: [...home.devices, LAPTOP] };
@@ -770,6 +987,14 @@ describe('the Home of another device', () => {
         await until(() => text().includes('Leave at nine.'));
 
         expect(studio.requests('home.take')).toEqual([{ deviceId: homeDeviceId(), from: 'laptop', baseRev: 0 }]);
+    });
+
+    test('the app and the browser of one computer are told apart', async () => {
+        home = { ...home, devices: [...home.devices, { ...LAPTOP, id: 'laptop-web', kind: 'web' }] };
+        await open();
+
+        await until(() => button('Travel laptop (browser)') !== null);
+        expect(button('Travel laptop (desktop app)')).not.toBeNull();
     });
 
     test('a page with cards is only replaced after a question', async () => {
@@ -853,6 +1078,70 @@ describe('the pager', () => {
             await until(() => shown().includes('Second column of your page'));
         } finally {
             width.mockRestore();
+        }
+    });
+
+    test('a window that grows or shrinks keeps the answer a person is on, and scrolling past a column is not stopping there', async () => {
+        let pixels = 1400;
+        const width = spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => pixels);
+        const measured: ResizeObserverCallback[] = [];
+        const observer = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = class {
+            constructor(tell: ResizeObserverCallback) {
+                measured.push(tell);
+            }
+
+            observe(): void {}
+            unobserve(): void {}
+            disconnect(): void {}
+        };
+        const resize = async (next: number): Promise<void> => {
+            pixels = next;
+            await act(async () => {
+                for (const tell of measured) {
+                    tell([{ contentRect: { width: next, height: 800 } } as ResizeObserverEntry], {} as ResizeObserver);
+                }
+            });
+        };
+        try {
+            const sample = PROMPT_SAMPLES.find((entry) => entry.label === 'Question · Single choice')!.items[0] as ChatItem;
+            chats = [chatInfoOf('build', { status: 'needs-you' })];
+            studio.answer('chat.attach', () => ({ info: chats[0]!, items: [sample] }));
+            addMachine(studio, STUDIO, 'Studio', ATLAS);
+            await open();
+            const option = (): HTMLElement | null => sectionTitled('Needs you')?.querySelector<HTMLElement>('[role="radio"]') ?? null;
+            await until(() => option() !== null);
+            const columns = (): string | null => page.host.querySelector('[data-columns]')!.getAttribute('data-columns');
+            await until(() => columns() === '3');
+            const before = option();
+            await clickOn(before);
+
+            await resize(800);
+            expect(columns()).toBe('2');
+            await resize(400);
+            expect(columns()).toBe('1');
+            expect(option()).toBe(before);
+            expect(option()!.getAttribute('aria-checked')).toBe('true');
+
+            const shown = (): Array<string | null> => [...page.host.querySelectorAll('nav [aria-current]')].map((bar) => bar.getAttribute('aria-label'));
+            const scroller = page.host.querySelector<HTMLElement>('[data-columns] > div')!;
+            scroller.scrollTo = () => undefined;
+            const scrolledTo = async (left: number): Promise<void> => {
+                scroller.scrollLeft = left;
+                await act(async () => scroller.dispatchEvent(new Event('scroll', { bubbles: true })));
+            };
+            await clickOn(button('Second column of your page'));
+            await scrolledTo(400);
+            expect(shown()).toEqual(['Second column of your page']);
+            await scrolledTo(800);
+            await scrolledTo(400);
+            expect(shown()).toEqual(['First column of your page']);
+
+            await resize(1400);
+            expect(option()).toBe(before);
+        } finally {
+            width.mockRestore();
+            globalThis.ResizeObserver = observer;
         }
     });
 });

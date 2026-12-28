@@ -7,7 +7,7 @@ import { hasLocalMachine, listedEndpoints } from '@/state/local-machine';
 import { fireAndForget } from '@/transport-api/transport';
 import { pool } from '@/transport/index';
 import { useOpenEndpoints } from '@/transport/status';
-import { restoreRows } from '@/workspace/connections';
+import { machineFor, restoreRows } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 
 export interface HomeMachine {
@@ -50,7 +50,14 @@ export function useHomeHolds(homeMachineId: string | null): void {
         .join('\n');
 
     useEffect(() => {
-        const releases = listedEndpoints(endpoints).map((endpoint) => pool.hold(endpoint));
+        const listed = listedEndpoints(endpoints);
+
+        // What waits, was snoozed or was seen on a machine is only known through its clients, which a project makes otherwise.
+        for (const { id } of listed) {
+            machineFor(id);
+        }
+
+        const releases = listed.map((endpoint) => pool.hold(endpoint));
 
         return () => {
             for (const release of releases) {

@@ -2,12 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import type { ProjectSummary } from '@ruimte/contracts';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { useToasts } from '@/state/toasts';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { showProject } from '../../testing/show-project';
 import { useLeaveConflict } from './leave-conflict';
 import { NO_TABS, startWindowTabs, useWindowTabs, type TabsShell } from './window-tabs';
-import { closeProjectOn, moveToNewWindow, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
+import { closeProjectOn, goHome, moveToNewWindow, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
 
 function spyMove(over: Partial<MoveDeps> = {}): { deps: Partial<MoveDeps>; steps: string[] } {
     const steps: string[] = [];
@@ -219,6 +220,85 @@ describe('closing the project on screen', () => {
         useLeaveConflict.getState().answer!(true);
         expect(await closing).toBe(true);
         expect(steps).toEqual(['let go', 'close']);
+    });
+});
+
+describe('going Home', () => {
+    afterEach(() => {
+        useLeaveConflict.setState({ answer: null });
+        useProject.setState({ conflict: null });
+        useToasts.setState({ toasts: [] });
+        showProject(null);
+    });
+
+    const conflict = { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'];
+    const kept = { flushOrKeep: async () => undefined, dispose: () => undefined };
+
+    /* A workspace whose project leaves as `leave` says; what a disposed connection lets go of does nothing here. */
+    function showLeaving(leave: () => Promise<void>, drawings: Partial<typeof kept> = {}): void {
+        showProject('a');
+        const connection = {
+            endpointId: 'local',
+            projects: { leave, dispose: () => undefined },
+            drawings: { ...kept, ...drawings },
+            diagrams: kept,
+            dispose: () => undefined
+        };
+        useWindow.setState({ content: { kind: 'workspace', workspace: { connection } as unknown as Workspace } });
+    }
+
+    function onHome(): boolean {
+        return useWindow.getState().content.kind === 'start';
+    }
+
+    test('keeps the project on screen and says so when its last edits could not be saved', async () => {
+        showLeaving(() => Promise.reject(new Error('The disk is full')));
+
+        expect(await goHome()).toBe(false);
+        expect(onHome()).toBe(false);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Could not save the project', description: 'The disk is full' }]);
+    });
+
+    test('stays for a conflict that comes up while the last edits are saved, which its own dialog says', async () => {
+        showLeaving(async () => {
+            useProject.setState({ conflict });
+            throw new Error('conflict');
+        });
+
+        expect(await goHome()).toBe(false);
+        expect(onHome()).toBe(false);
+        expect(useToasts.getState().toasts).toEqual([]);
+    });
+
+    test('goes once the person leaves a conflict, whose edits cannot be saved', async () => {
+        showLeaving(() => Promise.reject(new Error('conflict')));
+        useProject.setState({ conflict });
+        const going = goHome();
+        useLeaveConflict.getState().answer!(true);
+
+        expect(await going).toBe(true);
+        expect(onHome()).toBe(true);
+    });
+
+    test('stays when a drawing can be kept nowhere, also after the person left a conflict of the project', async () => {
+        showLeaving(() => Promise.reject(new Error('conflict')), { flushOrKeep: () => Promise.reject(new Error('No room for the drawing')) });
+        useProject.setState({ conflict });
+        const going = goHome();
+        useLeaveConflict.getState().answer!(true);
+
+        expect(await going).toBe(false);
+        expect(onHome()).toBe(false);
+    });
+
+    test('leaves the window alone when another project opened while the last edits were saved', async () => {
+        const saved = Promise.withResolvers<void>();
+        showLeaving(() => saved.promise);
+        const going = goHome();
+        showProject('b');
+        saved.resolve();
+
+        expect(await going).toBe(false);
+        expect(useProject.getState().current?.projectId).toBe('b');
     });
 });
 

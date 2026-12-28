@@ -167,13 +167,13 @@ function TopRow({ bars }: { readonly bars: boolean }) {
         <div className="relative flex h-[47px] shrink-0 items-center gap-4 pl-[86px]">
             <TrafficLights className="absolute top-[18px] left-[17px]" />
             <Wordmark className="h-auto w-[68px] shrink-0 text-text" />
-            <span className="flex items-center gap-2 text-[14px] font-medium text-text">
+            <span className="flex grow basis-0 items-center gap-2 text-[14px] font-medium text-text">
                 <House size={16} strokeWidth={1.75} className="text-text-muted" />
                 Home
                 <ChevronDown size={14} strokeWidth={1.75} className="text-text-muted" />
             </span>
             {bars && (
-                <span className="flex grow items-center justify-end gap-2.5 pr-3">
+                <span className="flex shrink-0 items-center gap-2.5">
                     <span className="flex h-5 items-center gap-1 rounded-full bg-status-needs-you px-1.5 text-[13px] font-medium text-bg tabular-nums">
                         <Hand size={12} strokeWidth={1.75} />2
                     </span>
@@ -181,6 +181,7 @@ function TopRow({ bars }: { readonly bars: boolean }) {
                     <span className="h-[5px] w-5 rounded-full bg-text/20" />
                 </span>
             )}
+            <span className="grow basis-0" />
         </div>
     );
 }

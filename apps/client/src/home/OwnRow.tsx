@@ -1,4 +1,4 @@
-import { Button, Tooltip } from '@adecore/ui';
+import { Button, Icon, Tooltip } from '@adecore/ui';
 import clsx from 'clsx';
 import { CalendarClock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -30,7 +30,7 @@ export function AgentName({ row: { project, agent } }: { row: HomeRow }) {
             </span>
             <span className={clsx(ICON_SLOT, 'text-text-muted')}>
                 {view === null ? (
-                    <CalendarClock size={14} aria-hidden />
+                    <Icon icon={CalendarClock} size={14} />
                 ) : (
                     <ViewGlyph
                         id={view.id}

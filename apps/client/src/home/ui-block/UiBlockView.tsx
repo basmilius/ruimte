@@ -1,14 +1,5 @@
 import { Markdown, UI_RENDERERS, UiBlockFrame, type UiRenderContext, type UiRendererProps } from '@adecore/agents-react/chat/ui';
-import {
-    evaluateUiBlock,
-    isUiComponent,
-    UI_CATALOG_VERSION,
-    uiInputValues,
-    UiState,
-    type UiBlock,
-    type UiNode,
-    type UiViewNode
-} from '@adecore/intelligent-ui';
+import { evaluateUiBlock, isUiComponent, UI_CATALOG_VERSION, uiInputValues, type UiBlock, type UiNode, type UiViewNode } from '@adecore/intelligent-ui';
 import { ErrorBoundary } from '@adecore/ui';
 import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,27 +7,31 @@ import { create } from 'zustand';
 import type { UiBlockLink, UiBlockPort } from './port';
 import { UiProse } from './UiProse';
 import { useBlockLinks } from './use-block-links';
-import { useLiveQueries, writtenIds } from './use-live-queries';
+import { keptBlock, useLiveQueries, writtenIds, type KeptBlock } from './use-live-queries';
 
-const KEPT_STATES = 64;
-const states = new Map<string, UiState>();
+const KEPT_BLOCKS = 64;
+const kept = new Map<string, KeptBlock>();
 
-/* The inputs of a block by a name of the caller's, so a block that moves on the page keeps what a person set. */
-function stateFor(name: string, block: UiBlock): UiState {
-    const state = states.get(name) ?? new UiState(block);
-    states.delete(name);
-    states.set(name, state);
+/* The inputs and readings of a block by a name of the caller's, so a block that moves on the page keeps what a person set. */
+function keptFor(name: string, block: UiBlock): KeptBlock {
+    const mine = kept.get(name) ?? keptBlock(block);
+    kept.delete(name);
+    kept.set(name, mine);
 
-    if (states.size > KEPT_STATES) {
-        states.delete(states.keys().next().value!);
+    if (kept.size > KEPT_BLOCKS) {
+        kept.delete(kept.keys().next().value!);
     }
 
-    return state;
+    return mine;
 }
 
 interface Picked {
+    /* One per press; a retry of a press that failed keeps it, since the first may have arrived. */
+    requestId: string;
     revision: string;
     choiceId: string;
+    /* The inputs it was sent with, as JSON. */
+    inputs: string;
     state: 'sending' | 'sent' | 'queued' | 'failed';
 }
 
@@ -45,10 +40,19 @@ const usePicked = create<Record<string, Picked>>(() => ({}));
 
 function pick(name: string, picked: Picked): void {
     usePicked.setState(({ [name]: _before, ...others }) => {
-        const kept = Object.entries(others).slice(-(KEPT_STATES - 1));
+        const kept = Object.entries(others).slice(-(KEPT_BLOCKS - 1));
 
         return { ...Object.fromEntries(kept), [name]: picked };
     }, true);
+}
+
+/* How a press ended, unless a later one took its place meanwhile. */
+function settle(name: string, requestId: string, state: Picked['state']): void {
+    const now = usePicked.getState()[name];
+
+    if (now?.requestId === requestId) {
+        pick(name, { ...now, state });
+    }
 }
 
 /* Parents whose text is a label, read as it is written. */
@@ -66,6 +70,11 @@ function writtenTexts(nodes: readonly UiNode[]): Set<string> {
 
 function isInline(node: UiViewNode): boolean {
     return INLINE.has(node.type) && node.error === undefined && node.children.length === 0 && !(node.type === 'Diff' && node.props.open === true);
+}
+
+/* The whitespace between two tags of the markup, which would be a line of its own. */
+function isBlank(node: UiViewNode): boolean {
+    return node.type === '$text' && String(node.props.text ?? '').trim() === '';
 }
 
 interface NodesProps {
@@ -142,26 +151,38 @@ function Nodes({ nodes, parent, written, context }: NodesProps): ReactNode {
         }
     }
 
-    return runs.map((run) =>
-        isInline(run[0]!) ? (
-            <div key={`run:${run[0]!.id}`} className="wrap-break-word text-text">
-                {run.map(draw)}
-            </div>
-        ) : (
-            draw(run[0]!)
-        )
-    );
+    return runs
+        .filter((run) => !run.every(isBlank))
+        .map((run) =>
+            isInline(run[0]!) ? (
+                <div key={`run:${run[0]!.id}`} className="wrap-break-word text-text">
+                    {run.map(draw)}
+                </div>
+            ) : (
+                draw(run[0]!)
+            )
+        );
+}
+
+interface UiBlockViewProps<Link extends UiBlockLink> {
+    block: UiBlock;
+    name: string;
+    port: UiBlockPort<Link>;
+    /* Why the host can be asked nothing now, which closes the choices too; null while it can. */
+    closed?: string | null;
 }
 
 /*
  * One block outside a chat, on the renderers a chat draws it with. It stands without a border of its own, for
- * a card that has one. `name` is the block's for as long as it is on the page, whatever its revision.
+ * a card that has one. `name` is the block's for as long as it is on the page, whatever its revision; a view of
+ * another name is another view, so it goes in the `key` too.
  */
-export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { block: UiBlock; name: string; port: UiBlockPort<Link> }) {
+export function UiBlockView<Link extends UiBlockLink>({ block, name, port, closed = null }: UiBlockViewProps<Link>) {
     // The state changes in place and only its snapshot says so; compiled, the first evaluation would stay.
     'use no memo';
     const { t } = useTranslation('agent-chat');
-    const [state] = useState(() => stateFor(name, block));
+    const [mine] = useState(() => keptFor(name, block));
+    const { state } = mine;
     const [element, setElement] = useState<HTMLDivElement | null>(null);
     const picked = usePicked((all) => all[name]);
     state.sync(block);
@@ -170,8 +191,8 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { b
         () => state.snapshot()
     );
 
-    const queries = useLiveQueries(block, state, port, element);
-    const links = useBlockLinks(block, state, port, queries.reads);
+    const queries = useLiveQueries({ block, kept: mine, port, closed, element });
+    const links = useBlockLinks({ block, state, port, reads: queries.reads, online: closed === null, onStale: queries.refresh });
     const evaluation = evaluateUiBlock(block, state);
     const written = writtenTexts(block.nodes);
     const ids = writtenIds(evaluation.nodes);
@@ -180,16 +201,26 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { b
     const answer = picked?.revision === revision ? picked : null;
 
     const choose = (choiceId: string): void => {
-        const before = usePicked.getState()[name];
+        const picks = usePicked.getState()[name];
+        const before = picks?.revision === revision ? picks : undefined;
 
-        if (before?.state === 'sending' || (before?.revision === revision && before.state !== 'failed')) {
+        if (before !== undefined && before.state !== 'failed') {
             return;
         }
 
-        pick(name, { revision, choiceId, state: 'sending' });
-        void port.choose(choiceId, uiInputValues(block, state), queries.reads).then(
-            (sent) => pick(name, { revision, choiceId, state: sent }),
-            () => pick(name, { revision, choiceId, state: 'failed' })
+        const values = uiInputValues(block, state);
+        const inputs = JSON.stringify(values);
+        const again = before?.choiceId === choiceId && before.inputs === inputs;
+        const requestId = again ? before.requestId : crypto.randomUUID();
+        pick(name, { requestId, revision, choiceId, inputs, state: 'sending' });
+
+        void port.choose(choiceId, values, queries.reads, requestId).then(
+            (sent) => settle(name, requestId, sent),
+            () => {
+                settle(name, requestId, 'failed');
+                // It may have been refused for readings that no longer hold, and a retry needs newer ones.
+                queries.refresh();
+            }
         );
     };
 
@@ -206,7 +237,7 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { b
         openLink: links.open,
         openUrl: (url) => port.openUrl(url),
         liveNode: (nodeId) => queries.nodeState(ids.get(nodeId) ?? nodeId),
-        ...(queries.ready ? { onChoose: choose } : { choiceReason: queries.status?.reason ?? t('blocks.choice.reading') })
+        ...(queries.ready && closed === null ? { onChoose: choose } : { choiceReason: closed ?? queries.status?.reason ?? t('blocks.choice.reading') })
     };
 
     return (

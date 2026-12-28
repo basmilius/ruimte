@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { UiBlockLink, UiBlockPort, UiInputs, UiReads } from './port';
 
 const SETTLE_MS = 300;
-/* The link was asked for by a reading the host replaced since; the next one asks again. */
+/* The link was asked for by a reading the host replaced since, so it was not checked. */
 const STALE_READ = 'stale-read';
 const UNCHECKED: UiBlockLink = { state: 'plain', code: 'link-unchecked' };
 
 interface Checked<Link> {
+    /* The revision of the block the host was asked about. */
+    revision: string | undefined;
     target: string;
     link: Link;
 }
@@ -29,16 +31,32 @@ function targetsOf(block: UiBlock, state: UiState): Record<string, UiLinkTarget>
     }
 }
 
-/* Asks the host about every link of a block, again only for a link whose target moved. */
-export function useBlockLinks<Link extends UiBlockLink>(
-    block: UiBlock,
-    state: UiState,
-    port: UiBlockPort<Link>,
-    reads: UiReads
-): { link(target: UiLinkTarget): UiBlockLink; open(target: UiLinkTarget): void } {
+interface BlockLinksOptions<Link extends UiBlockLink> {
+    block: UiBlock;
+    state: UiState;
+    port: UiBlockPort<Link>;
+    reads: UiReads;
+    /* Whether the host can be asked now. */
+    online: boolean;
+    /* The host said `reads` no longer hold. */
+    onStale(): void;
+}
+
+interface BlockLinks {
+    link(target: UiLinkTarget): UiBlockLink;
+    open(target: UiLinkTarget): void;
+}
+
+/*
+ * Asks the host about every link of a block, again for a link whose target moved, and about all of them once it can
+ * be asked again. A press asks once more, since what a link leads to may be closed or gone by then.
+ */
+export function useBlockLinks<Link extends UiBlockLink>({ block, state, port, reads, online, onStale }: BlockLinksOptions<Link>): BlockLinks {
+    const { revision } = block;
     const [checked, setChecked] = useState<Record<string, Checked<Link>>>({});
     const latest = useRef({ port, reads });
     const asked = useRef(new Map<string, string>());
+    const shown = useRef(false);
     const targets = targetsOf(block, state);
     const signature = JSON.stringify(targets);
     const inputs = JSON.stringify(uiInputValues(block, state));
@@ -48,13 +66,26 @@ export function useBlockLinks<Link extends UiBlockLink>(
         latest.current = { port, reads };
     }, [port, reads]);
 
+    // Where a press leads is asked first, and whoever left meanwhile is not taken there.
+    useEffect(() => {
+        shown.current = true;
+
+        return () => {
+            shown.current = false;
+        };
+    }, []);
+
     useEffect(() => {
         const known = asked.current;
 
         return () => known.clear();
-    }, [block.id, block.revision]);
+    }, [block.id, revision, online]);
 
     useEffect(() => {
+        if (!online) {
+            return;
+        }
+
         let stopped = false;
 
         const check = async (): Promise<void> => {
@@ -72,11 +103,11 @@ export function useBlockLinks<Link extends UiBlockLink>(
                     return;
                 }
 
-                if (link === null) {
+                if (link === null || link.code === STALE_READ) {
                     failed = true;
-                } else if (link.code !== STALE_READ) {
+                } else {
                     asked.current.set(nodeId, target);
-                    setChecked((before) => ({ ...before, [nodeId]: { target, link } }));
+                    setChecked((before) => ({ ...before, [nodeId]: { revision, target, link } }));
                 }
             }
 
@@ -92,24 +123,54 @@ export function useBlockLinks<Link extends UiBlockLink>(
             stopped = true;
             clearTimeout(timer);
         };
-    }, [block.id, block.revision, signature, inputs, readings]);
+    }, [block.id, revision, signature, inputs, readings, online]);
 
-    const find = (target: UiLinkTarget): Link | null => {
+    const nodeOf = (wanted: string): string | undefined => Object.keys(targets).find((id) => JSON.stringify(targets[id]) === wanted);
+
+    const openNow = async (target: UiLinkTarget): Promise<void> => {
         const wanted = JSON.stringify(target);
-        const nodeId = Object.keys(targets).find((id) => JSON.stringify(targets[id]) === wanted);
-        const entry = nodeId === undefined ? undefined : checked[nodeId];
+        const nodeId = nodeOf(wanted);
 
-        return entry?.target === wanted ? entry.link : null;
+        if (nodeId === undefined) {
+            return;
+        }
+
+        try {
+            const link = await port.link(nodeId, JSON.parse(inputs) as UiInputs, reads);
+
+            if (!shown.current) {
+                return;
+            }
+
+            if (link.code === STALE_READ) {
+                onStale();
+                port.linkFailed(link.reason);
+
+                return;
+            }
+
+            setChecked((before) => ({ ...before, [nodeId]: { revision, target: wanted, link } }));
+
+            if (link.state === 'chip') {
+                port.openLink(link);
+            } else {
+                port.linkFailed(link.reason);
+            }
+        } catch (e) {
+            if (shown.current) {
+                port.linkFailed(e);
+            }
+        }
     };
 
     return {
-        link: (target) => find(target) ?? UNCHECKED,
-        open: (target) => {
-            const link = find(target);
+        link: (target) => {
+            const wanted = JSON.stringify(target);
+            const nodeId = nodeOf(wanted);
+            const entry = nodeId === undefined ? undefined : checked[nodeId];
 
-            if (link?.state === 'chip') {
-                port.openLink(link);
-            }
-        }
+            return entry?.target === wanted && entry.revision === revision ? entry.link : UNCHECKED;
+        },
+        open: (target) => void openNow(target)
     };
 }

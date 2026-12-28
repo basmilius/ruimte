@@ -32,7 +32,15 @@
         "deviceInUse": "That device has Home open now.",
         "deviceNotFound": "That device has no Home here anymore.",
         "cardChanged": "This card was just updated. Look at it and try again.",
-        "dataChanged": "This just changed. Look at it and try again."
+        "dataChanged": "This just changed. Look at it and try again.",
+        "projectsNotReachable": "Turn on \"Agents may reach all open projects\" under Settings, Agents, and try again.",
+        "homeUnreadable": "The file with your Home cannot be read."
+    },
+    "device": {
+        "desktop": "desktop app",
+        "web": "browser",
+        "iphone": "iPhone",
+        "ipad": "iPad"
     },
     "machine": {
         "choose": "Which machine keeps your Home?",
