@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatItem, ComputerFrame, ComputerUseStatus, ProjectCanvasView, RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { useComputer } from '@/computer/computer';
+import { computerPictureDialog } from '@/computer/picture-dialog';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { chatInfoOf } from '../../testing/chat-info';
 import { openChatPage } from '../../testing/chat-page';
@@ -201,6 +202,20 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         await atWork();
         await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
         expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
+    test('keeps the large picture open once the agent is done and its card is gone', async () => {
+        await openChat([LOOK()]);
+        await atWork();
+        await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
+        await clickOn(page.host.querySelector('button[aria-label="Show larger"]'));
+        await until(() => document.querySelector('[role="dialog"] [role="img"][aria-label="Inbox"]') !== null);
+
+        await atWork({ sessions: [] });
+        await act(async () => machine.emit('chat.event', { chatId, seq: 2, event: { type: 'reset', info: chatInfoOf(chatId), items: [] } }));
+        expect(page.host.querySelector('button[aria-label="Show larger"]')).toBeNull();
+        expect(document.querySelector('[role="dialog"] [role="img"][aria-label="Inbox"]')).not.toBeNull();
+        await act(async () => computerPictureDialog.set(null));
     });
 
     test('says why a call failed, also once the agent is done', async () => {
