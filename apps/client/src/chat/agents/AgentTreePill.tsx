@@ -32,10 +32,10 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     const { total, done, active, waiting } = countAgents(agents);
     const summary = summaryState(agents);
 
-    const label =
-        active > 0 && total > 1
-            ? [t('activity.progress', { done, total }), waiting > 0 && t('activity.needsYou', { count: waiting })].filter(Boolean).join(', ')
-            : t('activity.subagents', { count: active > 0 ? active : total });
+    const counts = active > 0 && total > 1;
+    const label = counts
+        ? [t('activity.progress', { done, total }), waiting > 0 && t('activity.needsYou', { count: waiting })].filter(Boolean).join(', ')
+        : t('activity.subagents', { count: active > 0 ? active : total });
 
     const setOpen = (open: boolean): void => setColumn(open ? (pill.current?.parentElement?.getBoundingClientRect().width ?? 0) : null);
 
@@ -44,7 +44,7 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     return (
         <Popover.Root open={column !== null} onOpenChange={setOpen}>
             <Surface
-                render={<Popover.Trigger ref={pill} aria-label={summary === 'waiting' ? label : `${label}, ${stateWord(summary)}`} />}
+                render={<Popover.Trigger ref={pill} aria-label={counts && waiting > 0 ? label : `${label}, ${stateWord(summary)}`} />}
                 className="pointer-events-auto inline-flex h-7.5 max-w-full min-w-0 items-center gap-1.5 rounded-full px-3 text-xs text-text-muted tabular-nums hover:text-text"
             >
                 <AgentStateMark state={summary} wait={everyAgent(agents).find(({ state }) => state === summary)?.wait ?? null} />

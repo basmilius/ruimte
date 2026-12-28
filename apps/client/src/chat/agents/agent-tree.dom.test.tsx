@@ -180,6 +180,12 @@ describe('the sub-agents of a chat', () => {
         expect(row('Write the queue')!.textContent).toContain('Needs you');
     });
 
+    test('the pill of one agent that waits on a person says so to a screen reader', async () => {
+        const waiting = chatInfoOf('writer', { status: 'needs-you', requests: [APPROVAL] });
+        await open({ tasks: [TASKS[1]!], infos: [chatInfoOf(LEAD.id), waiting], rows: [ROWS[0]!] });
+        await until(() => pill()?.getAttribute('aria-label') === '1 sub-agent, Needs you');
+    });
+
     test('a row opens the chat of its agent, or the result of one that was cleaned up, and closes the list', async () => {
         await open();
         await openList();

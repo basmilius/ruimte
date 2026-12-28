@@ -124,6 +124,29 @@ describe('the agents of a chat', () => {
         expect(shapeOf(agentTree('lead', [again], stores(tasks), 'here'))).toEqual([['child', ['going', 'new']]]);
     });
 
+    test('a task handed on to a new child shows that child alone, whatever the rows still say', () => {
+        const old = { id: 'task-task-deep', toolUseId: 'spawn', title: 'Deep', status: 'running', origin: 'ruimte', childId: 'before' } as const;
+        const tasks = [task('lead', 'child', 10), task('child', 'after', 20, { id: 'task-deep' })];
+        const below = agentTree('lead', [row('child')], stores(tasks, [chatInfoOf('child', { subagents: [old] })]), 'here');
+
+        expect(shapeOf(below)).toEqual([['child', ['after']]]);
+        expect(below[0]!.agents[0]!.call?.toolUseId).toBe('spawn');
+
+        const moved = task('lead', 'after', 10, { id: 'task-child' });
+
+        expect(shapeOf(agentTree('lead', [row('child')], stores([moved]), 'here'))).toEqual(['after']);
+    });
+
+    test('a settled agent that runs again on a task this client does not know yet reads as running', () => {
+        const again = { id: 'task-task-new', toolUseId: 'spawn-new', title: 'Again', status: 'running', origin: 'ruimte', childId: 'deep' } as const;
+        const tasks = [task('lead', 'child', 10), task('child', 'deep', 20, DONE)];
+        const infos = [chatInfoOf('child', { subagents: [again] }), chatInfoOf('deep', { status: 'needs-you', requests: [APPROVAL] })];
+
+        expect(agentTree('lead', [row('child')], stores(tasks, infos), 'here')[0]!.agents).toMatchObject([
+            { state: 'waiting', call: { toolUseId: 'spawn-new' } }
+        ]);
+    });
+
     test('an agent without a known task goes by its newest row, and says when it was stopped or waits', () => {
         const gone = { id: 'x', toolUseId: 'one', title: 'Gone', origin: 'ruimte', childId: 'gone' } as const;
         const below = (subagents: ChatInfo['subagents'], infos: ChatInfo[] = []) =>

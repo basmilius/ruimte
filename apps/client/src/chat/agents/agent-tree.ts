@@ -59,8 +59,15 @@ const SETTLED: readonly TreeAgentState[] = ['done', 'failed', 'cancelled'];
 export function agentTree(chatId: string, items: readonly ChatSubagentItem[], stores: TreeStores, endpointId: string): TreeAgent[] {
     const seen = new Set([chatId]);
     const calls = new Set(items.map((item) => item.toolUseId));
+    const taskOf = (item: ChatSubagentItem): Task | null => {
+        const taskId = taskIdOfRow(item);
+
+        return taskId === null ? null : (stores.tasks[endpointId]?.[taskId] ?? null);
+    };
+    // A task handed on to another account keeps its row and names a new child, which only the task itself says.
+    const childOf = (item: ChatSubagentItem): string | undefined => taskOf(item)?.childId ?? item.childId;
     // An agent that was given more work has a row for each task, and stands once in the place of its first.
-    const latest = new Map(items.flatMap((item) => (item.childId === undefined ? [] : [[item.childId, item] as const])));
+    const latest = new Map(items.flatMap((item) => (item.childId === undefined ? [] : [[childOf(item)!, item] as const])));
 
     const itemAgents = (parentToolUseId: string | undefined): TreeAgent[] =>
         items.flatMap((item) => {
@@ -74,16 +81,17 @@ export function agentTree(chatId: string, items: readonly ChatSubagentItem[], st
                 return [nativeAgent(item, chatId, endpointId, itemAgents(item.toolUseId))];
             }
 
-            if (seen.has(item.childId)) {
+            const childId = childOf(item)!;
+
+            if (seen.has(childId)) {
                 return [];
             }
 
-            seen.add(item.childId);
+            seen.add(childId);
 
-            const row = latest.get(item.childId)!;
-            const taskId = taskIdOfRow(row);
+            const row = latest.get(childId)!;
 
-            return [nodeAgent(item.childId, row, taskId === null ? null : (stores.tasks[endpointId]?.[taskId] ?? null), chatId, endpointId, stores, seen)];
+            return [nodeAgent(childId, row, taskOf(row), chatId, endpointId, stores, seen)];
         });
 
     return itemAgents(undefined);
@@ -99,7 +107,16 @@ function agentsUnder(chatId: string, machine: string, since: number, stores: Tre
             return taskId === null ? [] : [[taskId, summary] as const];
         })
     );
-    const given = Object.values(stores.tasks[machine] ?? {})
+    const tasks = stores.tasks[machine] ?? {};
+    // The newest row of each agent whose task this client does not know. A known task says itself which agent has it.
+    const untold = new Map(
+        summaries.flatMap((summary) => {
+            const taskId = taskIdOfRow(summary);
+
+            return summary.childId === undefined || (taskId !== null && tasks[taskId] !== undefined) ? [] : [[summary.childId, summary] as const];
+        })
+    );
+    const given = Object.values(tasks)
         .filter((task) => task.parentId === chatId && (task.status === 'open' || task.createdAt >= since || rows.has(task.id)))
         .sort((left, right) => left.createdAt - right.createdAt);
     const newest = new Map(given.map((task) => [task.childId, task]));
@@ -116,7 +133,8 @@ function agentsUnder(chatId: string, machine: string, since: number, stores: Tre
             .map((summary) => nativeAgent(summary, chatId, machine, own(summary.toolUseId)));
 
     const tasked = [...newest.values()].flatMap((task) => {
-        if (seen.has(task.childId)) {
+        // A settled agent that runs again got a task this client has yet to hear of.
+        if (seen.has(task.childId) || (task.status !== 'open' && untold.get(task.childId)?.status === 'running')) {
             return [];
         }
 
@@ -125,9 +143,7 @@ function agentsUnder(chatId: string, machine: string, since: number, stores: Tre
         return [nodeAgent(task.childId, rows.get(task.id) ?? openCall(task), task, chatId, machine, stores, seen)];
     });
 
-    // An agent whose task this client does not know still has its row in the chat that started it.
-    const latest = new Map(summaries.flatMap((summary) => (summary.childId === undefined ? [] : [[summary.childId, summary] as const])));
-    const untasked = [...latest].flatMap(([childId, summary]) => {
+    const untasked = [...untold].flatMap(([childId, summary]) => {
         if (seen.has(childId)) {
             return [];
         }
