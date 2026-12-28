@@ -30,6 +30,8 @@ export interface HomeSourceHosts {
     chats(): ChatInfo[];
     terminals(): SessionInfo[];
     routines(): Promise<RoutineEntry[]>;
+    /* Whether a project is Chats, whose routines belong to no project a card can name. */
+    isChats(projectId: string): boolean;
     hosts: Pick<HostRegistry, 'checkouts' | 'providerOf'>;
     shownChanges: Pick<ShownChanges, 'branches'>;
     worktreePaths(folder: string): Promise<string[]>;
@@ -159,7 +161,10 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
             result: z.array(HOME_ROWS.routines),
             read: async (args, _project, open) => {
                 const projects = new Set(projectsFor(args, open).map((project) => project.projectId));
-                const entries = (await hosts.routines()).filter((entry) => projects.has(entry.projectId));
+                // Chats is no open project, but a list of every routine without the ones there would look complete.
+                const entries = (await hosts.routines()).filter(
+                    ({ projectId }) => projects.has(projectId) || (args.project === null && hosts.isChats(projectId))
+                );
 
                 return entries
                     .sort((left, right) => (left.next ?? Infinity) - (right.next ?? Infinity) || 0)

@@ -21,5 +21,5 @@ Decisions the code cannot show. Do not reverse one without asking Bas.
 
 - What a card reads goes to the person's client and never to an agent: no tool prints a reading, and `home_read` prints the markup. So a card may name a project its agent may not reach. A choice is the one way back, since the person sends it. While agents may not reach the other projects, a choice that prints a reading is refused.
 - Any agent changes Home when the person asks it to (December 28, 2026). While agents may not reach the other projects, `home_read` gives a visitor only the cards written from its own project; of the others it prints the id and the place, so a page can be written with them kept.
-- A card names only a project open on this machine that is not Chats, checked when it is written and at every read.
+- A card names only a project open on this machine that is not Chats, checked when it is written and at every read. A list of the routines of every project does hold those of Chats, or it would look complete without them (December 29, 2026).
 - Nothing here runs on a clock. A page that is written again every morning is a routine the person approved.

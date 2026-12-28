@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatUiHost } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ChatUiQueryReading, HomeCard, HostChange, UsageLimitsSnapshot, UsageSummaryResult } from '@ruimte/contracts';
+import type { ChatUiQueryReading, HomeCard, HostChange, RoutineEntry, UsageLimitsSnapshot, UsageSummaryResult } from '@ruimte/contracts';
 import { FakeHostProvider } from '../hosts/host-test-helpers.ts';
 import { HostError, type HostCheckout } from '../hosts/provider.ts';
 import { homeCardOf } from './home-cards.ts';
@@ -24,6 +24,7 @@ function hostsWith(answers: Partial<HomeSourceHosts>): HomeSourceHosts {
         chats: unasked,
         terminals: unasked,
         routines: unasked,
+        isChats: unasked,
         hosts: { checkouts: unasked, providerOf: unasked },
         shownChanges: { branches: unasked },
         worktreePaths: async () => [],
@@ -80,7 +81,37 @@ function onHost(provider: FakeHostProvider): HomeSourceHosts['hosts'] {
     };
 }
 
+function routineIn(projectId: string, projectName: string, title: string): RoutineEntry {
+    return {
+        projectId,
+        projectName,
+        routine: { id: title, title, schedule: { kind: 'weekly', days: [1], time: '08:00' } },
+        local: {},
+        approved: true,
+        next: null,
+        runs: []
+    } as unknown as RoutineEntry;
+}
+
 describe('the live sources of Home', () => {
+    test('list the routines of Chats beside those of the open projects, and only for a card that asks for all', async () => {
+        const hosts = hostsWith({
+            routines: async () => [
+                routineIn(PARSER.projectId, 'Parser', 'Check the dependencies'),
+                routineIn('p-chats', 'Chats', 'Write my Home'),
+                routineIn('p-closed', 'Closed', 'Clean up')
+            ],
+            isChats: (projectId) => projectId === 'p-chats'
+        });
+        const readings = readingsOf(homeSources(hosts, NO_CHAT_SOURCES));
+
+        expect((await read(readings, 'routines', '{project: null}')).value).toMatchObject([
+            { project: 'Parser', title: 'Check the dependencies' },
+            { project: 'Chats', title: 'Write my Home' }
+        ]);
+        expect((await read(readings, 'routines', `{project: "${PARSER.projectId}"}`)).value).toMatchObject([{ project: 'Parser' }]);
+    });
+
     test('read the open changes of every repository in one search, each with its project', async () => {
         const provider = new FakeHostProvider();
         provider.changeList.push(
