@@ -27,6 +27,7 @@ function row(childId: string, patch: Partial<ChatSubagentItem> = {}): ChatSubage
 
 function stores(tasks: readonly Task[], infos: readonly ChatInfo[] = []): TreeStores {
     return {
+        endpoints: [],
         tasks: { here: Object.fromEntries(tasks.map((one) => [one.id, one])) },
         chats: Object.fromEntries(infos.map((info) => [`here:${info.chatId}`, { info }])) as TreeStores['chats'],
         sessions: {},
@@ -134,7 +135,9 @@ describe('the agents of a chat', () => {
 
         const moved = task('lead', 'after', 10, { id: 'task-child' });
 
-        expect(shapeOf(agentTree('lead', [row('child')], stores([moved]), 'here'))).toEqual(['after']);
+        expect(agentTree('lead', [row('child')], stores([moved]), 'here')).toMatchObject([{ id: 'after', call: { childId: 'child' } }]);
+        // A fork of the lead keeps the row as it was, and has no stop for it.
+        expect(agentTree('fork', [row('child')], stores([moved]), 'here')).toMatchObject([{ id: 'after', call: null }]);
     });
 
     test('a settled agent that runs again on a task this client does not know yet reads as running', () => {

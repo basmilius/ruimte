@@ -3,6 +3,7 @@ import { useChats } from '@adecore/agents-react/state';
 import { ErrorBoundary, Popover, Surface } from '@adecore/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEndpoints } from '@/state/endpoints';
 import { useSessions } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
 import { useWaitingSince } from '@/state/waiting';
@@ -18,6 +19,7 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     const stateWord = useStateWord();
     const { id: endpointId, keyOf } = useChatScope();
     const key = keyOf(chatId);
+    const endpoints = useEndpoints((state) => state.endpoints);
     const tasks = useTasks((state) => state.byEndpoint);
     const chats = useChats((state) => state.activityByKey);
     const sessions = useSessions((state) => state.byKey);
@@ -28,7 +30,7 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
     // The branches a person folded or unfolded against what they do by themselves; kept while the list is closed.
     const [folds, setFolds] = useState<Readonly<Record<string, boolean>>>({});
 
-    const agents = agentTree(chatId, items, { tasks, chats, sessions, waitingSince }, endpointId);
+    const agents = agentTree(chatId, items, { endpoints, tasks, chats, sessions, waitingSince }, endpointId);
     const { total, done, active, waiting } = countAgents(agents);
     const summary = summaryState(agents);
 

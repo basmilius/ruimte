@@ -225,6 +225,7 @@ function AgentLine({
     const below = everyAgent(agent.agents).length;
     const state = trouble === null || agent.state === 'waiting' ? agent.state : trouble.state;
     const time = timeOf(agent, now);
+    const stop = useStopOf(agent);
     const inset = Math.min(depth, MAX_INDENT) * INDENT_PX;
 
     const reason =
@@ -266,7 +267,7 @@ function AgentLine({
                     className={clsx(
                         'shrink-0 text-xs text-text-faint tabular-nums',
                         reason !== null && 'mt-px self-start',
-                        'group-has-[[data-stop]]:group-hover:invisible group-has-[[data-stop]]:group-has-focus-visible:invisible pointer-coarse:group-has-[[data-stop]]:invisible'
+                        stop !== null && 'group-hover:invisible group-has-focus-visible:invisible pointer-coarse:invisible'
                     )}
                 >
                     {time}
@@ -277,7 +278,7 @@ function AgentLine({
 
     const row = {
         // The stop button takes the place of the time, and would cover the title in a row without one.
-        className: clsx('flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 pr-2.5 text-left', time === '' && 'group-has-[[data-stop]]:pr-9'),
+        className: clsx('flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 text-left', time === '' && stop !== null ? 'pr-9' : 'pr-2.5'),
         style: { paddingLeft: 10 + inset }
     };
 
@@ -329,7 +330,7 @@ function AgentLine({
                     <Icon icon={ChevronRight} size={14} className={clsx(open && 'rotate-90')} />
                 </button>
             )}
-            <StopAgent agent={agent} title={title} onClose={onClose} />
+            {stop !== null && <StopAgent agent={agent} stop={stop} title={title} onClose={onClose} />}
         </div>
     );
 }
@@ -380,31 +381,39 @@ function useOpenAgent(agent: TreeAgent, chatId: string, listed: boolean): (() =>
     return task?.result == null ? null : () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
 }
 
-function StopAgent({ agent, title, onClose }: { agent: TreeAgent; title: string; onClose: () => void }) {
+interface AgentStop {
+    kind: NonNullable<ReturnType<typeof stopOf>>;
+    toolUseId: string;
+}
+
+/* What a stop of this agent goes by; null for one that settled and one nothing can stop now. */
+function useStopOf(agent: TreeAgent): AgentStop | null {
+    const { call, openedBy, openerMachine } = agent;
+    const turnRunning = useChats((state) => (state.statusByKey[endpointKey(openerMachine, openedBy)]?.info.activeTurnId ?? null) !== null);
+    const kind = call === null || isSettled(agent) ? null : stopOf(call, turnRunning);
+
+    return call === null || kind === null ? null : { kind, toolUseId: call.toolUseId };
+}
+
+function StopAgent({ agent, stop, title, onClose }: { agent: TreeAgent; stop: AgentStop; title: string; onClose: () => void }) {
     const { t } = useTranslation('shell');
     const host = useChatHost();
-    const { openedBy, openerMachine, machine, call } = agent;
-    const turnRunning = useChats((state) => (state.statusByKey[endpointKey(openerMachine, openedBy)]?.info.activeTurnId ?? null) !== null);
-    const stop = call === null || isSettled(agent) ? null : stopOf(call, turnRunning);
-
-    if (call === null || stop === null) {
-        return null;
-    }
+    const { openedBy, openerMachine, machine } = agent;
 
     const send = (): void => {
         // Straight to the machine of the chat that started it: the action finds a chat's machine by its node, which a hidden one has not.
         machineTransport(openerMachine)
-            .request('chat.stopSubagent', { chatId: openedBy, toolUseId: call.toolUseId })
+            .request('chat.stopSubagent', { chatId: openedBy, toolUseId: stop.toolUseId })
             .catch((e: unknown) => {
                 useToasts.getState().show({ kind: 'error', title: t('agentTree.stopFailed', { title }), description: messageOf(e) });
             });
     };
 
     const run = (): void => {
-        if (stop === 'task' && call.childId !== undefined) {
+        if (stop.kind === 'task') {
             // A popup lies over every dialog, so the open list would cover the question.
             onClose();
-            host.confirm.stopTask(machine, call.childId, title, send);
+            host.confirm.stopTask(machine, agent.id, title, send);
 
             return;
         }
@@ -413,10 +422,7 @@ function StopAgent({ agent, title, onClose }: { agent: TreeAgent; title: string;
     };
 
     return (
-        <span
-            data-stop
-            className="absolute top-1.5 right-1.5 grid size-6 place-items-center opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
+        <span className="absolute top-1.5 right-1.5 grid size-6 place-items-center opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 pointer-coarse:opacity-100">
             <IconButton icon={Square} size="xs" label={t('agentTree.stop', { title })} onClick={run} />
         </span>
     );

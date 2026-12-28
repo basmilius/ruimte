@@ -3,12 +3,14 @@ import type { ChatStatuses } from '@adecore/agents-react/state';
 import { HOST_TASK_ORIGIN, taskIdOfRow, taskRowId, type AgentKind, type ChatSubagentItem, type ChatSubagentSummary, type Task } from '@ruimte/contracts';
 import { nodeWork } from '@/state/agent-work';
 import { childNeedsYou } from '@/state/delegation';
-import { endpointKey, endpointOfNode } from '@/state/keys';
+import type { Endpoint } from '@/state/endpoints';
+import { endpointKey, endpointOfNodeIn } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
 import type { TasksById } from '@/state/tasks';
 import { waitDetailsOf, type WaitDetails } from '@/state/waiting';
 
 export interface TreeStores {
+    readonly endpoints: readonly Endpoint[];
     readonly tasks: Readonly<Record<string, TasksById>>;
     readonly chats: ChatStatuses;
     readonly sessions: SessionsByKey;
@@ -91,7 +93,11 @@ export function agentTree(chatId: string, items: readonly ChatSubagentItem[], st
 
             const row = latest.get(childId)!;
 
-            return [nodeAgent(childId, row, taskOf(row), chatId, endpointId, stores, seen)];
+            const task = taskOf(row);
+            // A fork copies the rows of the tasks its original gave. Only the original's follow the task, so only there a stop is sure to reach the agent.
+            const call = task === null || task.parentId === chatId ? row : null;
+
+            return [{ ...nodeAgent(childId, row, task, chatId, endpointId, stores, seen), call }];
         });
 
     return itemAgents(undefined);
@@ -180,8 +186,8 @@ function nodeAgent(
     stores: TreeStores,
     seen: Set<string>
 ): TreeAgent {
-    const { chats, sessions, tasks, waitingSince } = stores;
-    const machine = endpointOfNode(task ?? {}, openerMachine);
+    const { endpoints, chats, sessions, tasks, waitingSince } = stores;
+    const machine = endpointOfNodeIn(endpoints, task ?? {}, openerMachine);
     const key = endpointKey(machine, id);
     const info = chats[key]?.info;
     const node = { id, kind: info === undefined && sessions[key] !== undefined ? 'terminal' : 'chat' } as const;
