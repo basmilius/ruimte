@@ -935,7 +935,6 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
         );
     }
 
-    // A chat keeps its own mark at rest, since it only folds while it has sub-agents.
     const foldsAsChat = expandable && view.kind === 'chat';
     const toggle = (): void => {
         if (foldsAsChat) {
@@ -975,10 +974,8 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
                     }
                 }}
             >
-                {foldsAsChat && <FoldChevron open={expanded} />}
-                {expandable && !foldsAsChat ? (
-                    <Icon icon={ChevronRight} size={14} className={clsx(expanded && 'rotate-90')} />
-                ) : view.kind === 'browser' && !view.icon && !view.image ? (
+                {expandable && <FoldChevron open={expanded} />}
+                {view.kind === 'browser' && !view.icon && !view.image ? (
                     <Icon icon={Globe} size={14} />
                 ) : (
                     <ViewGlyph
@@ -990,7 +987,7 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
                         endpointId={endpointId}
                         provider={view.provider}
                         path={view.path}
-                        className={clsx('col-start-1 row-start-1', foldsAsChat && 'group-hover:hidden group-focus-visible:hidden')}
+                        className={clsx('col-start-1 row-start-1', expandable && 'group-hover:hidden group-focus-visible:hidden')}
                     />
                 )}
             </span>
