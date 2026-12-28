@@ -168,11 +168,9 @@ describe('what a person does on a card', () => {
         expect(refusalOf(await choose(plan))).toBe('block-stale');
     });
 
-    test('says what is wrong with a choice that no reading would complete, also while agents may not reach other projects', async () => {
+    test('sends a choice that prints no reading, also while agents may not reach other projects', async () => {
         const plan = await put('plan', '$agents = @Query("agents", {})\n<Tag>{@Count($agents)}</Tag>\n<Choices><Choice>Start now</Choice></Choices>');
 
-        expect(refusalOf(await choose(plan, { choiceId: 'no-such-choice' }))).toBe('refused_choice');
-        // One that prints no reading needs no reach.
         resultOf(await choose(plan));
     });
 
@@ -270,7 +268,7 @@ describe('a choice whose readings take a while', () => {
         });
         const { block, revision } = homeCardOf(stored);
         const choiceId = block.nodes[0]!.children[0]!.id;
-        const choosing = home.choose('window', { deviceId: MAC.id, cardId: 'plan', revision, choiceId });
+        const choosing = home.choose({ deviceId: MAC.id, cardId: 'plan', revision, choiceId });
         meanwhile(store, () => {
             reachable = false;
         });

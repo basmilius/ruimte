@@ -50,9 +50,8 @@ describe('the pages', () => {
         await machine.tool(chatId, 'home_card', { devices: ['phone-1'], remove: 'train' });
 
         expect(titles(phone.heard.at(-1))).toEqual(['Two changes wait for you']);
-        // Every write reaches each device once, with its own page and the time the others were written.
-        expect([mac.heard.length, phone.heard.length]).toEqual([macBefore + 2, phoneBefore + 2]);
-        expect(titles(mac.heard.at(-1))).toEqual(['All builds pass', 'Two changes wait for you']);
+        // A device hears its own page only.
+        expect([mac.heard.length, phone.heard.length]).toEqual([macBefore + 1, phoneBefore + 2]);
     });
 
     test('keep the time of a heading while a card changes, and lose the heading only when it is written empty', async () => {
@@ -72,23 +71,6 @@ describe('the pages', () => {
         expect(mac.heard.at(-1)!.document.heading).toBeNull();
         // An empty page is one there is nothing to take over from.
         expect(mac.heard.at(-1)!.devices).toMatchObject([{ id: MAC.id, updatedAt: null }]);
-    });
-
-    test('tell a device when the page of another was written again', async () => {
-        const { chatId } = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'All builds pass') });
-        await machine.clock.advance(60_000);
-        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'One build fails') });
-
-        expect(phone.heard.at(-1)).toMatchObject({
-            deviceId: PHONE.id,
-            devices: [
-                { id: MAC.id, updatedAt: machine.clock.now() },
-                { id: PHONE.id, updatedAt: null }
-            ]
-        });
     });
 
     test('go their own way after one is taken over, which a page written meanwhile refuses', async () => {

@@ -24,7 +24,6 @@ import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
 import { usePulsarAccount } from '@/pulsar/account';
 import { anyDialogOpen } from '@/registry/dialog-state';
-import { useRoutineLists } from '@/routines/routine-list';
 import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
@@ -337,23 +336,6 @@ describe('the first column', () => {
 
         await act(async () => attic.lose());
         await until(() => text().includes('Attic: Not connected'));
-        expect(text()).not.toContain('Nothing is waiting for you.');
-    });
-});
-
-describe('a machine whose routines are not read', () => {
-    test('is not said to have nothing waiting, before they are in or when they do not come', async () => {
-        // A list read before this test would stand while its machine is asked again.
-        useRoutineLists.setState({ lists: {} });
-        const routines = Promise.withResolvers<{ routines: [] }>();
-        studio.answer('routine.list', () => routines.promise as never);
-        addMachine(studio, STUDIO, 'Studio', ATLAS);
-        await open();
-        await until(() => studio.requests('routine.list').length > 0 && sectionTitled('Recent projects') !== null);
-        expect(text()).not.toContain('Nothing is waiting for you.');
-
-        await act(async () => routines.reject(new TransportError('internal', 'The routines are gone')));
-        await until(() => text().includes('Studio: Could not load routines'));
         expect(text()).not.toContain('Nothing is waiting for you.');
     });
 });

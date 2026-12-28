@@ -7,8 +7,7 @@ export interface IncompleteSource {
     label: string;
     /* Only for a whole machine, since two of them may have the same name. */
     endpointId?: string;
-    /* `routines` is a machine that gave its projects and not its routines. */
-    state: SidebarGroup['state'] | 'routines';
+    state: SidebarGroup['state'];
 }
 
 /* Names what a list leaves out, so a machine that is away is not read as one with nothing to say. */

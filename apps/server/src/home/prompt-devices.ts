@@ -31,15 +31,6 @@ export interface PromptOrigin {
     card: string | null;
 }
 
-const UNKNOWN: PromptOrigin = { deviceId: null, card: null };
-
-/* The one origin all of these have, or null when they differ. */
-function agreed(origins: readonly PromptOrigin[]): PromptOrigin | null {
-    const [first, ...others] = origins;
-
-    return first !== undefined && others.every((other) => other.deviceId === first.deviceId && other.card === first.card) ? first : null;
-}
-
 interface QueuedMessage {
     id: string;
     key: string | null;
@@ -54,7 +45,7 @@ interface QueuedMessage {
 export class PromptDevices {
     private readonly origins = new Map<string, PromptOrigin>();
     /* The sends the chat has not shown in its queue or thread yet; `text` is null for a choice, whose words only the chat knows. */
-    private readonly underway = new Set<{ key: string; text: string | null; origin: PromptOrigin }>();
+    private readonly underway = new Set<{ key: string; text: string | null }>();
     // The messages that went out, so one the thread writes again is no new prompt.
     private readonly items = new Set<string>();
     private readonly wakes = new Set<string>();
@@ -76,31 +67,24 @@ export class PromptDevices {
             return () => undefined;
         }
 
-        const send = { key, text, origin };
-        const underway = this.originsUnderway(key);
+        const known = this.origins.get(key);
 
-        // What the chat took already stays with whom it came from.
-        if (underway.length > 0 || !this.origins.has(key)) {
-            // Two devices may press the same choice at once, and the chat takes one of them without saying whose.
-            this.keep(key, agreed([...underway, origin]) ?? UNKNOWN);
+        if (known === undefined) {
+            this.keep(key, origin);
+        } else if (known.deviceId !== origin.deviceId && [...this.underway].some((send) => send.key === key)) {
+            // Two devices press the same choice at once, and the chat takes one of them without saying whose.
+            this.keep(key, { deviceId: null, card: null });
         }
 
+        const send = { key, text };
         this.underway.add(send);
 
         return (sent) => {
             this.underway.delete(send);
 
             // A send that failed may still wait in the queue, for the person to send again.
-            if (sent || this.queue.some((queued) => queued.key === key)) {
-                return;
-            }
-
-            const others = this.originsUnderway(key);
-
-            if (others.length === 0) {
+            if (!sent && !this.queue.some((queued) => queued.key === key)) {
                 this.origins.delete(key);
-            } else {
-                this.keep(key, agreed(others) ?? UNKNOWN);
             }
         };
     }
@@ -150,7 +134,9 @@ export class PromptDevices {
             return this.originOf(this.moved.key);
         }
 
-        return agreed([...this.underway].filter((send) => (send.text ?? text) === text).map((send) => send.origin));
+        const [first, ...others] = [...this.underway].filter((send) => (send.text ?? text) === text).map((send) => this.originOf(send.key));
+
+        return first != null && others.every((other) => other?.deviceId === first.deviceId && other.card === first.card) ? first : null;
     }
 
     /* The agent began a turn nobody sent, so no device is asking. */
@@ -172,10 +158,6 @@ export class PromptDevices {
         this.running = this.originOf(key)?.deviceId ?? null;
         this.arrived(key);
         this.origins.delete(key ?? '');
-    }
-
-    private originsUnderway(key: string): PromptOrigin[] {
-        return [...this.underway].filter((send) => send.key === key).map((send) => send.origin);
     }
 
     private originOf(key: string | null): PromptOrigin | null {

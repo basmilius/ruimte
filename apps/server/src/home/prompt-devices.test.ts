@@ -24,12 +24,6 @@ test('the same choice pressed on two devices at once is of neither, and one pres
     contested.went({ id: 'user-1', uiChoice });
     expect(contested.current).toBeNull();
 
-    const refused = new PromptDevices();
-    refused.sending({ uiChoice }, MAC, null);
-    refused.sending({ uiChoice }, PHONE, null)(false);
-    refused.went({ id: 'user-1', uiChoice });
-    expect(refused.current).toBe('mac-1');
-
     const later = new PromptDevices();
     later.sending({ uiChoice }, MAC, null)(true);
     later.sending({ uiChoice }, PHONE, null);

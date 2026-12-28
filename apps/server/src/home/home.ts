@@ -68,7 +68,7 @@ export class Home {
         this.watching.add(clientId);
 
         if (met) {
-            this.tell(clientId);
+            this.tell(() => true, clientId);
         }
 
         return this.stateOf(device.id);
@@ -107,7 +107,7 @@ export class Home {
         }
 
         if (this.deps.store.forget(deviceId)) {
-            this.tell();
+            this.tell(() => true);
         }
     }
 
@@ -124,33 +124,31 @@ export class Home {
 
         if (chatId !== this.toldChat) {
             this.toldChat = chatId;
-            this.tell();
+            this.tell(() => true);
         }
     }
 
-    async query(clientId: string, { deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
+    async query({ deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
         const card = this.card(deviceId, cardId, revision);
 
-        return card === null
-            ? { state: 'refused', readAt: this.deps.now(), ...STALE_CARD }
-            : await this.deps.readings.query({ clientId, deviceId }, card, query, values);
+        return card === null ? { state: 'refused', readAt: this.deps.now(), ...STALE_CARD } : await this.deps.readings.query(deviceId, card, query, values);
     }
 
-    async link(clientId: string, { deviceId, cardId, revision, nodeId, values, reads }: HomeLinkPayload): Promise<ChatUiLinkReading> {
+    async link({ deviceId, cardId, revision, nodeId, values, reads }: HomeLinkPayload): Promise<ChatUiLinkReading> {
         const card = this.card(deviceId, cardId, revision);
 
-        return card === null ? { state: 'plain', ...STALE_CARD } : await this.deps.readings.link({ clientId, deviceId }, card, nodeId, values, reads);
+        return card === null ? { state: 'plain', ...STALE_CARD } : await this.deps.readings.link(deviceId, card, nodeId, values, reads);
     }
 
     /*
      * Sends a choice on a card to the Home chat, which is made when a card came from a routine before anyone asked anything.
      * One that was refused sent nothing, so the same press may try again.
      */
-    choose(clientId: string, payload: HomeChoosePayload): Promise<ChatSendResult> {
+    choose(payload: HomeChoosePayload): Promise<ChatSendResult> {
         const { requestId } = payload;
 
         if (requestId === undefined) {
-            return this.chooseOnce(clientId, payload);
+            return this.chooseOnce(payload);
         }
 
         const earlier = this.choices.get(requestId);
@@ -159,7 +157,7 @@ export class Home {
             return earlier;
         }
 
-        const sending = this.chooseOnce(clientId, payload);
+        const sending = this.chooseOnce(payload);
         this.choices.set(requestId, sending);
 
         if (this.choices.size > MAX_CHOICES) {
@@ -213,10 +211,13 @@ export class Home {
         return this.devices.has(clientId) && this.deps.chats.current?.chatId === chatId;
     }
 
-    /* Writes the pages of these devices, all or none, and tells every client, since the others list when a page was written. */
+    /* Writes the pages of these devices, all or none, and tells the clients on them. */
     write(pages: ReadonlyMap<string, PageContent>): void {
-        this.deps.store.write(pages);
-        this.tell();
+        const { store } = this.deps;
+        // The other devices list only whether there is a page to take over, not every time it is written.
+        const listed = [...pages].some(([deviceId, page]) => isEmptyPage(this.known(deviceId).page) !== isEmptyPage(page));
+        store.write(pages);
+        this.tell((deviceId) => listed || pages.has(deviceId));
     }
 
     private known(deviceId: string): StoredDevice {
@@ -236,7 +237,7 @@ export class Home {
         return card?.revision === revision ? card : null;
     }
 
-    private async chooseOnce(clientId: string, payload: HomeChoosePayload): Promise<ChatSendResult> {
+    private async chooseOnce(payload: HomeChoosePayload): Promise<ChatSendResult> {
         const { chats, readings, reachable, send, sentUnder } = this.deps;
         const { deviceId, cardId, revision, choiceId, values, reads, requestId = randomUUID() } = payload;
 
@@ -261,7 +262,7 @@ export class Home {
         };
 
         const live = reachable();
-        const { label, context, about } = await readings.choice({ clientId, deviceId }, pressed(), choiceId, live, values, reads);
+        const { label, context, about } = await readings.choice(deviceId, pressed(), choiceId, live, values, reads);
         const { chatId } = await this.start({});
         // Reading and starting take a while, in which a project may close, the card be written again and the switch be turned off.
         await readings.requireOpen(about);
@@ -305,12 +306,12 @@ export class Home {
         };
     }
 
-    /* Hands each client that watches the Home of its device. */
-    private tell(except: string | null = null): void {
+    /* Hands each client on a device `hears` holds for the Home of that device. */
+    private tell(hears: (deviceId: string) => boolean, except: string | null = null): void {
         for (const clientId of this.watching) {
             const deviceId = this.devices.get(clientId);
 
-            if (deviceId !== undefined && clientId !== except) {
+            if (deviceId !== undefined && clientId !== except && hears(deviceId)) {
                 this.sinks.to(clientId, { event: 'home.changed', payload: this.stateOf(deviceId) });
             }
         }

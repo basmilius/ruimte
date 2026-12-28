@@ -3,13 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
 import { useMachineEntries } from '@/machines/use-machine-entries';
 import { HeldRoutines } from '@/routines/HeldRoutines';
-import { useRoutineLists } from '@/routines/routine-list';
 import { useAgentStores } from '@/sidebar/agent-node';
 import { IncompleteSources, type IncompleteSource } from '@/sidebar/IncompleteSources';
 import { useSidebarGroups } from '@/sidebar/sidebar-groups';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
-import { machineAnswers } from '@/transport/features';
 import { useConnections } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
 import { NeedsYou } from './NeedsYou';
@@ -23,16 +21,12 @@ import { useWays } from './ways';
 const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
 const LISTS = ['working', 'stopped', 'finished'] as const;
 
-/* The machines whose rows are missing, all or those of its routines. One that never had a project open is only known by its link. */
-function useAwayMachines(incomplete: readonly IncompleteSource[], withProjects: readonly string[]): { away: IncompleteSource[]; complete: boolean } {
+/* The machines whose rows are missing. One that never had a project open is only known by its link. */
+function useAwayMachines(incomplete: readonly IncompleteSource[]): { away: IncompleteSource[]; complete: boolean } {
     const endpoints = listedEndpoints(useEndpoints((state) => state.endpoints));
     // A machine of the account has no row until its link is asked for.
     const unopened = useMachineEntries().some((entry) => entry.endpoint === null);
     const connections = useConnections();
-    const routines = useRoutineLists((state) => state.lists);
-    const unread = endpoints.filter(
-        ({ id }) => withProjects.includes(id) && machineAnswers(connections[id], 'routine.list') && routines[id]?.status !== 'ready'
-    );
     const named = new Set(incomplete.map((source) => source.endpointId));
     const failed = endpoints.filter(
         ({ id }) => !named.has(id) && connections[id]?.status === 'closed' && (connections[id].attempts > 1 || typeof connections[id].failure === 'string')
@@ -41,10 +35,9 @@ function useAwayMachines(incomplete: readonly IncompleteSource[], withProjects: 
     return {
         away: [
             ...incomplete.filter((source) => source.state !== 'loading'),
-            ...failed.map(({ id, label }) => ({ label, endpointId: id, state: 'offline' as const })),
-            ...unread.filter(({ id }) => routines[id]?.status === 'failed').map(({ id, label }) => ({ label, endpointId: id, state: 'routines' as const }))
+            ...failed.map(({ id, label }) => ({ label, endpointId: id, state: 'offline' as const }))
         ],
-        complete: incomplete.length === 0 && !unopened && unread.length === 0 && endpoints.every(({ id }) => connections[id]?.status === 'open')
+        complete: incomplete.length === 0 && !unopened && endpoints.every(({ id }) => connections[id]?.status === 'open')
     };
 }
 
@@ -56,6 +49,7 @@ export function OwnColumn({ homeChatId }: { homeChatId: string | null }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
+    const { away, complete } = useAwayMachines(incomplete);
     const { before } = useWays();
 
     const projects: HomeProject[] = groups
@@ -71,7 +65,6 @@ export function OwnColumn({ homeChatId }: { homeChatId: string | null }) {
             machineLabel: group.machineLabel
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
-    const { away, complete } = useAwayMachines(incomplete, machines);
     const lists = homeGroups(projects, stores, new Set(homeChatId === null ? [] : [homeChatId]));
     const waiting = lists.waiting.length;
 

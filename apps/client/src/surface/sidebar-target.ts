@@ -21,25 +21,17 @@ interface SidebarNavigation {
     open(endpointId: string, projectId: string): Promise<string>;
     current(): { endpointId: string | null; projectId: string | null };
     reveal(target: SidebarTarget): void;
-    /* The project is in another window, which came to the front without knowing what a person asked for. */
-    handOver(target: SidebarTarget): void;
 }
 
 export function sidebarNavigator(navigation: SidebarNavigation): (target: SidebarTarget) => Promise<void> {
     let serial = 0;
     return async (target) => {
         const attempt = ++serial;
-        const before = navigation.current();
         const outcome = await navigation.open(target.endpointId, target.projectId);
         const current = navigation.current();
-        if (attempt !== serial || outcome !== 'done') {
+        if (attempt !== serial || outcome !== 'done' || current.endpointId !== target.endpointId || current.projectId !== target.projectId) {
             return;
         }
-        if (current.endpointId === target.endpointId && current.projectId === target.projectId) {
-            navigation.reveal(target);
-        } else if (current.endpointId === before.endpointId && current.projectId === before.projectId) {
-            // A window that did not move was refused the project; one that did went on to yet another.
-            navigation.handOver(target);
-        }
+        navigation.reveal(target);
     };
 }

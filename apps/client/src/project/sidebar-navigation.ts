@@ -2,7 +2,6 @@ import { useSubagentView, type SubagentTrail } from '@adecore/agents-react/chat'
 import { isDrawnChatView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
-import { desktop } from '@/desktop/bridge';
 import { revealNode, showView } from '@/project/views';
 import { useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
@@ -40,12 +39,6 @@ export function showInChat(endpointId: string, chatId: string, trail: SubagentTr
 export const openSidebarTarget = sidebarNavigator({
     open: openProject,
     current: currentProject,
-    handOver({ endpointId, projectId, viewId, run }) {
-        // The shell carries a view and nothing smaller, so a node is found from its canvas.
-        if (run === undefined) {
-            desktop()?.openWindow?.(endpointKey(endpointId, projectId), viewId);
-        }
-    },
     reveal(target) {
         if (target.run) {
             showRoutineRun(target.run);

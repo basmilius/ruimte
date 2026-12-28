@@ -11,8 +11,6 @@ import { homeSources, type HomeSource, type HomeSourceHosts } from './home-sourc
 const PARSER = { projectId: 'p-parser', name: 'Parser', folder: '/work/parser' };
 const SHOP = { projectId: 'p-shop', name: 'Shop', folder: '/work/shop' };
 
-const WINDOW = { clientId: 'window-1', deviceId: 'mac-1' };
-
 // The sources of a chat are tested beside it (`chat/ui-sources.integration.test.ts`); here only their place in the list counts.
 const NO_CHAT_SOURCES = { sources: { 'git.status': {}, 'git.log': {}, 'launch.status': {} } } as unknown as ChatUiHost;
 
@@ -54,7 +52,7 @@ function readingsOf(sources: Readonly<Record<string, HomeSource>>, clock = new M
 async function read(readings: HomeReadings, source: string, args = '{}'): Promise<ChatUiQueryReading> {
     const ui = `$rows = @Query("${source}", ${args})\n<Tag>{@Count($rows)}</Tag>`;
 
-    return await readings.query(WINDOW, homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
+    return await readings.query('mac-1', homeCardOf({ id: 'card', column: 'first', title: 'Card', ui }), '$rows');
 }
 
 function checkout(locator: string, path: string): HostCheckout {
@@ -273,7 +271,7 @@ test('a reading that waited its turn tells only of the projects it is kept under
     expect((await read(readings, 'usage.tokens')).value).toMatchObject([{ project: 'Parser' }]);
 });
 
-test('a person picks from the rows of their own window, whatever another one of the same device read of the card meanwhile', async () => {
+test('a person picks from the rows of their own device, whatever another one read of the same card meanwhile', async () => {
     const { ci, 'usage.tokens': tokens } = homeSources(hostsWith({}), NO_CHAT_SOURCES);
     const row = { project: 'Parser', tokens: 1, costUsd: 0, sessions: 1 };
     const readings = readingsOf({
@@ -294,15 +292,14 @@ test('a person picks from the rows of their own window, whatever another one of 
             '<Choices><Choice>Start</Choice></Choices>'
         ].join('\n')
     });
-    const other = { ...WINDOW, clientId: 'window-2' };
-    const drawn = await readings.query(WINDOW, card, '$rows', { $days: 1 });
-    await readings.query(other, card, '$rows', { $days: 2 });
+    const drawn = await readings.query('mac-1', card, '$rows', { $days: 1 });
+    await readings.query('phone-1', card, '$rows', { $days: 2 });
 
-    expect(await readings.query(WINDOW, card, '$ci', { $days: 1, $project: PARSER.projectId })).toMatchObject({ state: 'fresh' });
-    // A connection made anew has read nothing yet, and says itself what it drew.
+    expect(await readings.query('mac-1', card, '$ci', { $days: 1, $project: PARSER.projectId })).toMatchObject({ state: 'fresh' });
+    // Another window of the device read the card since, and this one says itself what it drew.
     const picked = { $days: 1, $project: PARSER.projectId };
-    const again = { ...WINDOW, clientId: 'window-3' };
-    expect(await readings.choice(again, card, choiceOf(card), true, picked, { $rows: drawn.readId! })).toMatchObject({ label: 'Start' });
+    await readings.query('mac-1', card, '$rows', { $days: 2 });
+    expect(await readings.choice('mac-1', card, choiceOf(card), true, picked, { $rows: drawn.readId! })).toMatchObject({ label: 'Start' });
 });
 
 function choiceOf(card: HomeCard): string {

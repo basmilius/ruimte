@@ -56,12 +56,6 @@ function failureOf(error: unknown): { code: string; reason: string } {
     return { code: 'read-failed', reason: 'This could not be read.' };
 }
 
-/* Who draws a card. A device may have it in several windows, each with inputs of its own. */
-export interface HomeReader {
-    clientId: string;
-    deviceId: string;
-}
-
 /* A choice as it goes to the Home chat, and the projects whose readings it may print, which `requireOpen` checks before it is sent. */
 export interface HomeChoice {
     label: string;
@@ -85,8 +79,8 @@ interface Placed {
     key: string;
 }
 
-function shownKey(reader: string, card: HomeCard, query: string): string {
-    return JSON.stringify([reader, card.revision, query]);
+function shownKey(deviceId: string, card: HomeCard, query: string): string {
+    return JSON.stringify([deviceId, card.revision, query]);
 }
 
 function openProject(open: readonly ReachableProject[], projectId: string): ReachableProject {
@@ -118,10 +112,7 @@ export class HomeReadings {
     private readonly deps: HomeReadingsDeps;
     private readonly byId = new Map<string, KeptReading>();
     private readonly newest = new Map<string, ChatUiQueryReading>();
-    /*
-     * The newest reading of a query of one version of a card, whose rows are the ones a person picks from. Kept per
-     * connection, and per device for a connection that is new and has read nothing yet.
-     */
+    /* The newest reading of a query of one version of a card on one device, whose rows are the ones a person picks from. */
     private readonly ofQuery = new Map<string, ChatUiQueryReading>();
     private readonly pending = new Map<string, Promise<ChatUiQueryReading>>();
     private readonly waiting: Array<() => void> = [];
@@ -131,21 +122,21 @@ export class HomeReadings {
         this.deps = deps;
     }
 
-    async query(reader: HomeReader, card: HomeCard, query: string, values?: Values): Promise<ChatUiQueryReading> {
+    async query(deviceId: string, card: HomeCard, query: string, values?: Values): Promise<ChatUiQueryReading> {
         try {
             const open = await this.deps.openProjects();
-            const placed = this.placed(open, card, query, values, this.held(reader, card));
+            const placed = this.placed(open, card, query, values, this.held(deviceId, card));
 
-            return await this.readFor(reader, card, query, placed, open);
+            return await this.readFor(deviceId, card, query, placed, open);
         } catch (error) {
             return { state: 'refused', readAt: this.deps.clock.now(), ...failureOf(error) };
         }
     }
 
-    async link(reader: HomeReader, card: HomeCard, nodeId: string, values?: Values, reads?: Reads): Promise<ChatUiLinkReading> {
+    async link(deviceId: string, card: HomeCard, nodeId: string, values?: Values, reads?: Reads): Promise<ChatUiLinkReading> {
         try {
             const open = await this.deps.openProjects();
-            const seen = await this.seen(open, reader, card, values, reads);
+            const seen = await this.seen(open, deviceId, card, values, reads);
             const target = uiLinkTargets(card.block, values, seen.values)[nodeId];
 
             if (target === undefined) {
@@ -162,17 +153,14 @@ export class HomeReadings {
      * What a choice sends to the Home chat. `live` says whether readings may fill it in: without it a choice that prints
      * one is refused, since its agent may not read other projects.
      */
-    async choice(reader: HomeReader, card: HomeCard, choiceId: string, live: boolean, values?: Values, reads?: Reads): Promise<HomeChoice> {
+    async choice(deviceId: string, card: HomeCard, choiceId: string, live: boolean, values?: Values, reads?: Reads): Promise<HomeChoice> {
         try {
-            const { values: seen, about } = live ? await this.seen(await this.deps.openProjects(), reader, card, values, reads) : NOTHING_SEEN;
+            const { values: seen, about } = live ? await this.seen(await this.deps.openProjects(), deviceId, card, values, reads) : NOTHING_SEEN;
             const { label, context } = resolveUiChoice(card.block, choiceId, values, seen);
 
             return { label, context, about: [...about] };
         } catch (error) {
             if (!live && Object.keys(card.block.queries).length > 0) {
-                // Only a choice that its readings would complete is refused for the switch; any other says what is wrong with it.
-                await this.choice(reader, card, choiceId, true, values, reads);
-
                 throw projectsNotReachable();
             }
 
@@ -195,29 +183,22 @@ export class HomeReadings {
         }
     }
 
-    private async readFor(
-        { clientId, deviceId }: HomeReader,
-        card: HomeCard,
-        query: string,
-        placed: Placed,
-        open: readonly ReachableProject[]
-    ): Promise<ChatUiQueryReading> {
+    private async readFor(deviceId: string, card: HomeCard, query: string, placed: Placed, open: readonly ReachableProject[]): Promise<ChatUiQueryReading> {
         const reading = await this.read(placed, open);
 
         if (reading.state === 'fresh') {
             this.ofQuery.set(shownKey(deviceId, card, query), reading);
-            this.ofQuery.set(shownKey(clientId, card, query), reading);
             dropOldest(this.ofQuery);
         }
 
         return reading;
     }
 
-    private held({ clientId, deviceId }: HomeReader, card: HomeCard): Record<string, unknown> {
+    private held(deviceId: string, card: HomeCard): Record<string, unknown> {
         const values: Record<string, unknown> = Object.create(null);
 
         for (const name of Object.keys(card.block.queries)) {
-            const reading = this.ofQuery.get(shownKey(clientId, card, name)) ?? this.ofQuery.get(shownKey(deviceId, card, name));
+            const reading = this.ofQuery.get(shownKey(deviceId, card, name));
 
             if (reading !== undefined) {
                 values[name] = reading.value;
@@ -228,12 +209,12 @@ export class HomeReadings {
     }
 
     /* What every query of the card read: the reading a client says it drew, else the newest one. A query that fails is left out. */
-    private async seen(open: readonly ReachableProject[], reader: HomeReader, card: HomeCard, values: Values, reads: Reads = {}): Promise<Seen> {
+    private async seen(open: readonly ReachableProject[], deviceId: string, card: HomeCard, values: Values, reads: Reads = {}): Promise<Seen> {
         const seen: Record<string, unknown> = Object.create(null);
         const about = new Set<string>();
         const queries = Object.keys(card.block.queries).slice(0, UI_HOST_LIMITS.queries);
         const drawn = new Map(queries.flatMap((query) => (Object.hasOwn(reads, query) ? [[query, this.byId.get(reads[query]!)] as const] : [])));
-        const held = this.held(reader, card);
+        const held = this.held(deviceId, card);
 
         // The inputs were picked from what the client drew, which is not the newest reading once another window read after it.
         for (const [query, kept] of drawn) {
@@ -253,7 +234,7 @@ export class HomeReadings {
             if (!drawn.has(query)) {
                 try {
                     const placed = this.placed(open, card, query, values, held);
-                    take(query, await this.readFor(reader, card, query, placed, open), placed);
+                    take(query, await this.readFor(deviceId, card, query, placed, open), placed);
                 } catch (error) {
                     // Left out as a reading that failed is; this only logs what nobody expected.
                     failureOf(error);
