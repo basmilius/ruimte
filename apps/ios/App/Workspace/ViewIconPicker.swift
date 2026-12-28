@@ -62,10 +62,17 @@ struct IconChoiceGrid: View {
         case "infra": String(localized: "Infrastructure", comment: "Group of icons")
         case "data": String(localized: "Data & science", comment: "Group of icons")
         case "hardware": String(localized: "Hardware", comment: "Group of icons")
-        case "design": String(localized: "Design & media", comment: "Group of icons")
+        case "design": String(localized: "Design & color", comment: "Group of icons")
+        case "media": String(localized: "Audio & video", comment: "Group of icons")
         case "writing": String(localized: "Writing & learning", comment: "Group of icons")
         case "planning": String(localized: "Planning", comment: "Group of icons")
-        case "life": String(localized: "Life & world", comment: "Group of icons")
+        case "business": String(localized: "Business & money", comment: "Group of icons")
+        case "games": String(localized: "Games & parties", comment: "Group of icons")
+        case "home": String(localized: "Home & living", comment: "Group of icons")
+        case "health": String(localized: "Health", comment: "Group of icons")
+        case "food": String(localized: "Food & drink", comment: "Group of icons")
+        case "travel": String(localized: "Travel", comment: "Group of icons")
+        case "nature": String(localized: "Nature & weather", comment: "Group of icons")
         default: nil
         }
     }

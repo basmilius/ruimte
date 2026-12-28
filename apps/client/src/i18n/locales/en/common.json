@@ -73,10 +73,17 @@
             "infra": "Infrastructure",
             "data": "Data & science",
             "hardware": "Hardware",
-            "design": "Design & media",
+            "design": "Design & color",
+            "media": "Audio & video",
             "writing": "Writing & learning",
             "planning": "Planning",
-            "life": "Life & world"
+            "business": "Business & money",
+            "games": "Games & parties",
+            "home": "Home & living",
+            "health": "Health",
+            "food": "Food & drink",
+            "travel": "Travel",
+            "nature": "Nature & weather"
         }
     },
     "status": {
