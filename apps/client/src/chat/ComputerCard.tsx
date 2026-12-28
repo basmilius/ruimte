@@ -384,7 +384,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     const locked = mayBeLocked && frame?.locked === true;
 
     useEffect(() => {
-        if (watches && frame !== null && frame.picture !== null && !frame.locked) {
+        if (watches && frame !== null && frame.picture !== null && !frame.locked && (video !== null || frame.picture.image !== null)) {
             rememberPicture(run, { frame, video });
         }
     }, [run, watches, frame, video]);

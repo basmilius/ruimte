@@ -175,6 +175,15 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).not.toBeNull();
     });
 
+    test('shows the icon of the app once the agent is done, where no picture of its window came', async () => {
+        await openChat([LOOK()], { frame: { locked: false, picture: { ...PICTURE, image: null } } });
+        await atWork();
+        await until(() => page.host.querySelector('[role="img"][aria-label="Inbox"]') !== null);
+        await atWork({ sessions: [] });
+        expect(text()).toContain('1 step');
+        expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).toBeNull();
+    });
+
     test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
         expect(text()).toContain("Couldn't click New Message. The app did not take it");

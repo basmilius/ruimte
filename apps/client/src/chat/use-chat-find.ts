@@ -195,7 +195,8 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
                 return;
             }
             const matches: Range[] = [];
-            let currentRange: Range | null = null;
+            // A thought has its title and its body in two elements of one field, and the hits count on from one to the other.
+            const ofCurrent: Range[] = [];
             for (const field of thread.querySelectorAll<HTMLElement>('[data-find-field]')) {
                 // The nearest owner, so a sub-agent's own step inside its row never counts as the row.
                 const itemId = field.closest<HTMLElement>('[data-find-item]')?.dataset.findItem;
@@ -204,11 +205,12 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
                 }
                 const ranges = findRanges(field, pattern);
                 matches.push(...ranges);
-                if (current !== null && current.itemId === itemId && current.field === field.dataset.findField && ranges.length > 0) {
-                    // Rendered markdown can drop a match the source has; the last one on screen is the nearest.
-                    currentRange = ranges[Math.min(current.occurrence, ranges.length - 1)]!;
+                if (current !== null && current.itemId === itemId && current.field === field.dataset.findField) {
+                    ofCurrent.push(...ranges);
                 }
             }
+            // Rendered markdown can drop a match the source has; the last one on screen is the nearest.
+            const currentRange = current === null ? null : (ofCurrent[Math.min(current.occurrence, ofCurrent.length - 1)] ?? null);
             setFindHighlights(chatId, matches, currentRange);
             const pending = pendingScroll.current;
             if (currentRange === null || pending === null || pending.key !== currentKey) {

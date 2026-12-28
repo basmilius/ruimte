@@ -3,7 +3,7 @@ import { GIT_FIND_COMMITS_MAX, type GitFoundCommit } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { openUiLink } from '@/chat/ui-links';
-import { currentEndpointId } from '@/state/current-endpoint';
+import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
@@ -27,7 +27,7 @@ function keyOf(endpointId: string, cwd: string, hash: string): string {
 }
 
 async function ask(endpointId: string, cwd: string, hashes: string[]): Promise<void> {
-    const folder = endpointId === currentEndpointId() ? useProject.getState().current?.folder : undefined;
+    const folder = useProject.getState().current?.folder;
     const answer = await orNull(
         'git.findCommits',
         machineTransport(endpointId).request('git.findCommits', { cwd, hashes, ...(folder === undefined ? {} : { folder }) })
@@ -80,7 +80,9 @@ function lookFor(endpointId: string, cwd: string, hash: string): void {
 
 /* The commit a hash in a reply names, once the chat's machine found it in its own repositories. */
 export function useCommitLink(hash: string, cwd: string, endpointId: string): CommitLink | null {
-    const answers = useMachineAnswers(endpointId, 'git.findCommits');
+    // A commit opens as a tab of this window, which reads only the workspace's machine.
+    const opens = useEndpointId() === endpointId;
+    const answers = useMachineAnswers(endpointId, 'git.findCommits') && opens;
     const commit = useCommitLinks((s) => s.found[keyOf(endpointId, cwd, hash)]);
 
     useEffect(() => {
@@ -89,7 +91,7 @@ export function useCommitLink(hash: string, cwd: string, endpointId: string): Co
         }
     }, [answers, endpointId, cwd, hash]);
 
-    if (commit === undefined) {
+    if (commit === undefined || !opens) {
         return null;
     }
 

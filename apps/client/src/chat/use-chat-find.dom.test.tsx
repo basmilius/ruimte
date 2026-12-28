@@ -6,10 +6,11 @@ import type { ProjectView } from '@ruimte/contracts';
 import { act, useRef } from 'react';
 import * as searchModule from '@/chat/search';
 import { useTimelineFind } from '@/chat/use-chat-find';
+import * as highlights from '@/find/highlights';
 import { openFocusedFind } from '@/find/hosts';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { mount, type Mounted } from '../../testing/dom';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { typeInto } from '../../testing/dom-helpers';
 
 function makeItems(text: string): { structure: Record<string, ChatThreadItem>; order: string[] } {
@@ -156,6 +157,80 @@ describe('useTimelineFind', () => {
             expect(indexSpy).toHaveBeenCalledTimes(callsAfterClose);
         } finally {
             indexSpy.mockRestore();
+        }
+    });
+
+    test('steps from a match in the title of a thought to the one in its body', async () => {
+        const thought: ChatThreadItem = {
+            id: 'th',
+            kind: 'thinking',
+            createdAt: 2,
+            turnId: null,
+            text: 'Find the target. Then move the target.',
+            streaming: false,
+            endedAt: 3
+        };
+        const structure = { th: thought };
+        const rows = makeRows(structure, ['th']);
+        const painted = spyOn(highlights, 'setFindHighlights');
+        let frameElement: HTMLDivElement | null = null;
+
+        function Harness() {
+            const frame = useRef<HTMLDivElement | null>(null);
+            const thread = useRef<HTMLDivElement | null>(null);
+            const scroller = useRef<HTMLDivElement | null>(null);
+            const find = useTimelineFind({
+                chatId: 'chat-find-thought',
+                frame,
+                thread,
+                scroller,
+                enabled: true,
+                rows,
+                structure,
+                order: ['th'],
+                firstRowInView: () => 0,
+                openTurn: () => undefined,
+                openGroup: () => undefined,
+                openSubagent: () => undefined,
+                scrollToRow: () => undefined,
+                coveredHeight: () => 0,
+                stopFollowing: () => undefined
+            });
+
+            return (
+                <div
+                    ref={(element) => {
+                        frame.current = element;
+                        frameElement = element;
+                    }}
+                    tabIndex={-1}
+                >
+                    {find.bar}
+                    <div ref={scroller}>
+                        <div ref={thread} data-find-item="th">
+                            <span data-find-field="text">Find the target.</span>
+                            <div data-find-field="text">Then move the target.</div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const currentIn = (): string | null | undefined => painted.mock.calls.at(-1)?.[2]?.startContainer.textContent;
+
+        try {
+            page = mount();
+            await page.render(<Harness />);
+            frameElement!.getClientRects = () => [new DOMRect(0, 0, 400, 300)] as unknown as DOMRectList;
+            frameElement!.focus();
+            await act(async () => void openFocusedFind());
+            await typeInto(page.host.querySelector<HTMLInputElement>('[data-find-bar] input')!, 'target');
+            await until(() => currentIn() === 'Find the target.');
+
+            await clickOn(page.host.querySelector('[data-find-bar] button[aria-label="Next match"]'));
+            await until(() => currentIn() === 'Then move the target.');
+        } finally {
+            painted.mockRestore();
         }
     });
 });
