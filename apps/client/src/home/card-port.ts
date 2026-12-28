@@ -1,0 +1,56 @@
+import type { ChatUiLinkReading, HomeCard } from '@ruimte/contracts';
+import i18next from 'i18next';
+import { openUiLink } from '@/chat/ui-links';
+import { openInSystemBrowser } from '@/desktop/bridge';
+import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
+import { homeDeviceId } from '@/state/home';
+import { useToasts } from '@/state/toasts';
+import { connectedTransport } from '@/workspace/reach';
+import type { UiBlockPort } from './ui-block/port';
+
+/* Home stands outside every project, so what a link names opens in its own project first. */
+export async function openHomeLink(endpointId: string, link: ChatUiLinkReading, about?: string): Promise<void> {
+    const projectId = link.projectId ?? about;
+    const target = link.target;
+
+    if (target === undefined || projectId === undefined) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('home:card.linkWithoutProject') });
+
+        return;
+    }
+
+    if (target.type === 'Node') {
+        const place = link.viewId === undefined ? { viewId: target.id } : { viewId: link.viewId, nodeId: target.id };
+        await openSidebarTarget({ endpointId, projectId, ...place });
+    } else if (await showSidebarProject(endpointId, projectId)) {
+        openUiLink(endpointId, { ...link, projectId });
+    }
+}
+
+export function openHomeUrl(input: string): void {
+    const url = URL.canParse(input) ? new URL(input) : null;
+
+    if (url?.protocol === 'http:' || url?.protocol === 'https:') {
+        openInSystemBrowser(url.href);
+    } else {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('chat:uiLink.invalidUrl') });
+    }
+}
+
+/* What the block of a card may ask: its sources, links and choices, each as the card stood when the person saw it. */
+export function cardPort(endpointId: string, card: HomeCard): UiBlockPort<ChatUiLinkReading> {
+    const at = () => ({ deviceId: homeDeviceId(), cardId: card.id, revision: card.revision });
+    const machine = async () => (await connectedTransport(endpointId)).transport;
+
+    return {
+        query: async (query, values) => (await machine()).request('home.query', { ...at(), values, query }),
+        link: async (nodeId, values, reads) => (await machine()).request('home.link', { ...at(), values, nodeId, reads }),
+        openLink: (link) => void openHomeLink(endpointId, link, card.projectId),
+        openUrl: openHomeUrl,
+        choose: async (choiceId, values, reads) => {
+            const { queued } = await (await machine()).request('home.choose', { ...at(), values, choiceId, reads });
+
+            return queued ? 'queued' : 'sent';
+        }
+    };
+}

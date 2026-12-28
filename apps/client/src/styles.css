@@ -448,6 +448,12 @@
         opacity: 0.35;
         animation: design-shine 3.2s steps(48) infinite;
     }
+    @keyframes home-card-in {
+        from {
+            opacity: 0;
+            translate: 0 8px;
+        }
+    }
     @keyframes design-shine {
         from {
             transform: translateX(-100%);

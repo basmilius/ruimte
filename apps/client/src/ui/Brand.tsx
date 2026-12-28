@@ -78,14 +78,3 @@ export function Brand({ className }: BrandProps) {
         </span>
     );
 }
-
-export function BrandIntro() {
-    return (
-        <header className="flex flex-col items-center gap-4 py-6 text-center">
-            <h1 className="text-text">
-                <Wordmark width={236} />
-            </h1>
-            <p className="text-base text-text-muted">Space for AI Engineering.</p>
-        </header>
-    );
-}

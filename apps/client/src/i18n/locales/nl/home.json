@@ -1,0 +1,72 @@
+{
+    "pager": {
+        "label": "Kolommen",
+        "own": "Je agents",
+        "ownWaiting_one": "Je agents, {{shown}} wacht op jou",
+        "ownWaiting_other": "Je agents, {{shown}} wachten op jou",
+        "first": "Eerste kolom van je pagina",
+        "second": "Tweede kolom van je pagina"
+    },
+    "needsYou": {
+        "subagent": "Gevraagd door zijn sub-agent {{title}}"
+    },
+    "own": {
+        "working": "Bezig",
+        "stopped": "Gestopt",
+        "finished": "Klaar",
+        "recent": "Recente projecten",
+        "allProjects": "Alle projecten tonen",
+        "failed": "Je agents konden niet worden getoond"
+    },
+    "page": {
+        "fromChat": "Uit de Home-chat",
+        "failed": "Je pagina kon niet worden gelezen. {{reason}}"
+    },
+    "card": {
+        "linkWithoutProject": "Deze link hoort bij geen project"
+    },
+    "machine": {
+        "choose": "Welke machine bewaart je Home?",
+        "keeps": "Machine die je Home bewaart",
+        "away": "Niet verbonden",
+        "old": "Heeft een update nodig",
+        "outdated": "Werk {{machine}} bij om Home daar te gebruiken."
+    },
+    "box": {
+        "placeholder": "Vraag iets of pas Home aan",
+        "away": "{{machine}} is niet verbonden",
+        "label": "Bericht aan Home",
+        "menu": "{{machine}}, opties voor Home",
+        "failed": "Het invoerveld kon niet worden getoond"
+    },
+    "answer": {
+        "label": "Laatste antwoord",
+        "working": "Bezig…"
+    },
+    "conversation": {
+        "open": "Gesprek tonen",
+        "title": "Home-chat"
+    },
+    "examples": {
+        "label": "Vraag om een pagina",
+        "morning": "Laat zien wat mijn agents vannacht hebben afgerond en wat nog op mij wacht",
+        "open": "Laat de open pull requests van mijn projecten zien en welke falen",
+        "week": "Laat zien wat er deze week in mijn projecten is veranderd"
+    },
+    "take": {
+        "useHomeOf": "Gebruik de Home van",
+        "empty": "leeg",
+        "title": "De Home van {{device}} gebruiken?",
+        "description": "Die vervangt de pagina op dit apparaat.",
+        "changedTitle": "Deze pagina is veranderd. Toch de Home van {{device}} gebruiken?",
+        "changedDescription": "Je pagina is net bijgewerkt. Bekijk hem voordat je hem vervangt.",
+        "confirm": "Pagina vervangen",
+        "failed": "De Home van {{device}} kon niet worden gebruikt"
+    },
+    "forget": {
+        "action": "{{device}} verwijderen",
+        "title": "{{device}} verwijderen?",
+        "description": "Dit verwijdert de pagina ervan. Open je Home daar opnieuw, dan begint die leeg.",
+        "confirm": "Verwijderen"
+    }
+}

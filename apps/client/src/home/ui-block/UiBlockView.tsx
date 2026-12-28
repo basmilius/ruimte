@@ -1,0 +1,214 @@
+import { Markdown, UI_RENDERERS, UiBlockFrame, type UiRenderContext, type UiRendererProps } from '@adecore/agents-react/chat/ui';
+import {
+    evaluateUiBlock,
+    isUiComponent,
+    UI_CATALOG_VERSION,
+    uiInputValues,
+    UiState,
+    type UiBlock,
+    type UiNode,
+    type UiViewNode
+} from '@adecore/intelligent-ui';
+import { ErrorBoundary } from '@adecore/ui';
+import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { UiBlockLink, UiBlockPort } from './port';
+import { UiProse } from './UiProse';
+import { useBlockLinks } from './use-block-links';
+import { useLiveQueries, writtenIds } from './use-live-queries';
+
+const KEPT_STATES = 64;
+const states = new Map<string, UiState>();
+
+/* The inputs of a block by a name of the caller's, so a block that moves on the page keeps what a person set. */
+function stateFor(name: string, block: UiBlock): UiState {
+    const state = states.get(name) ?? new UiState(block);
+    states.delete(name);
+    states.set(name, state);
+
+    if (states.size > KEPT_STATES) {
+        states.delete(states.keys().next().value!);
+    }
+
+    return state;
+}
+
+/* Parents whose text is a label, read as it is written. */
+const LITERAL = new Set(['Tag', 'Choice', 'Item', 'Switch', 'Button', 'Leaf']);
+/* Parents that stack what they hold, where words and chips beside each other are one paragraph. */
+const STACKS = new Set(['$block', 'Tab', 'Pane', 'Section']);
+const INLINE = new Set(['$text', 'Tag', 'Keys', 'File', 'Commit', 'Node', 'Ref', 'Diff']);
+
+/* The texts the agent wrote out. The value of an expression is data, and data is not Markdown. */
+function writtenTexts(nodes: readonly UiNode[]): Set<string> {
+    return new Set(
+        nodes.flatMap((node) => [...(node.type === '$text' && node.expressions.text === undefined ? [node.id] : []), ...writtenTexts(node.children)])
+    );
+}
+
+function isInline(node: UiViewNode): boolean {
+    return INLINE.has(node.type) && node.error === undefined && node.children.length === 0 && !(node.type === 'Diff' && node.props.open === true);
+}
+
+interface NodesProps {
+    nodes: readonly UiViewNode[];
+    parent: string;
+    written: ReadonlySet<string>;
+    context: UiRenderContext;
+}
+
+function NodeBody({ node, parent, written, context }: Omit<NodesProps, 'nodes'> & { node: UiViewNode }): ReactNode {
+    if (node.type === '$text') {
+        const text = String(node.props.text ?? '');
+
+        return LITERAL.has(parent) || !written.has(node.sourceId ?? node.id) ? text : <UiProse text={text} openUrl={(url) => context.openUrl?.(url)} />;
+    }
+
+    if (!isUiComponent(node.type) || node.error !== undefined) {
+        return <Markdown text={node.fallback} fileLinks={false} />;
+    }
+
+    const Renderer = UI_RENDERERS[node.type] as ((props: UiRendererProps<Record<string, unknown>>) => ReactNode) | null;
+
+    // The parent draws such a node itself, as a table does its columns.
+    if (Renderer === null) {
+        return null;
+    }
+
+    return (
+        <Renderer node={node} context={context}>
+            <Nodes nodes={node.children} parent={node.type} written={written} context={context} />
+        </Renderer>
+    );
+}
+
+function Nodes({ nodes, parent, written, context }: NodesProps): ReactNode {
+    const draw = (node: UiViewNode): ReactNode => {
+        const body = (
+            <ErrorBoundary label={node.type} compact resetKeys={[node]}>
+                <NodeBody node={node} parent={parent} written={written} context={context} />
+            </ErrorBoundary>
+        );
+        const live = context.liveNode?.(node.id);
+
+        if (live === undefined) {
+            return <Fragment key={node.id}>{body}</Fragment>;
+        }
+
+        const shape = node.type === '$text' ? 'chat-ui-live-text' : 'chat-ui-live contents';
+
+        return (
+            <span key={node.id} className={live === 'stale' ? `${shape} chat-ui-stale` : shape}>
+                {body}
+            </span>
+        );
+    };
+
+    if (parent === 'Choices') {
+        return [...nodes].sort((a, b) => Number(b.props.primary === true) - Number(a.props.primary === true)).map(draw);
+    }
+
+    if (!STACKS.has(parent)) {
+        return nodes.map(draw);
+    }
+
+    const runs: UiViewNode[][] = [];
+
+    for (const node of nodes) {
+        const last = runs.at(-1);
+
+        if (last !== undefined && isInline(node) && isInline(last[0]!)) {
+            last.push(node);
+        } else {
+            runs.push([node]);
+        }
+    }
+
+    return runs.map((run) =>
+        isInline(run[0]!) ? (
+            <div key={`run:${run[0]!.id}`} className="wrap-break-word text-text">
+                {run.map(draw)}
+            </div>
+        ) : (
+            draw(run[0]!)
+        )
+    );
+}
+
+/*
+ * One block outside a chat, on the renderers a chat draws it with. It stands without a border of its own, for
+ * a card that has one. `name` is the block's for as long as it is on the page, whatever its revision.
+ */
+export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { block: UiBlock; name: string; port: UiBlockPort<Link> }) {
+    // The state changes in place and only its snapshot says so; compiled, the first evaluation would stay.
+    'use no memo';
+    const { t } = useTranslation('agent-chat');
+    const [state] = useState(() => stateFor(name, block));
+    const [element, setElement] = useState<HTMLDivElement | null>(null);
+    const [picked, setPicked] = useState<{ revision: string; choiceId: string; state: 'sending' | 'sent' | 'queued' | 'failed' } | null>(null);
+    const sending = useRef(false);
+    state.sync(block);
+    useSyncExternalStore(
+        (listener) => state.subscribe(listener),
+        () => state.snapshot()
+    );
+
+    const queries = useLiveQueries(block, state, port, element);
+    const links = useBlockLinks(block, state, port, queries.reads);
+    const evaluation = evaluateUiBlock(block, state);
+    const written = writtenTexts(block.nodes);
+    const ids = writtenIds(evaluation.nodes);
+    const readable = block.catalogVersion === UI_CATALOG_VERSION && (block.nodes.length > 0 || block.diagnostics.length === 0);
+    const revision = block.revision ?? '';
+    const answer = picked?.revision === revision ? picked : null;
+
+    const choose = (choiceId: string): void => {
+        if (sending.current) {
+            return;
+        }
+
+        sending.current = true;
+        setPicked({ revision, choiceId, state: 'sending' });
+        void port
+            .choose(choiceId, uiInputValues(block, state), queries.reads)
+            .then(
+                (sent) => setPicked({ revision, choiceId, state: sent }),
+                () => setPicked({ revision, choiceId, state: 'failed' })
+            )
+            .finally(() => {
+                sending.current = false;
+            });
+    };
+
+    const context: UiRenderContext = {
+        scopeId: name,
+        chatId: name,
+        itemId: name,
+        blockId: block.id,
+        phase: 'final',
+        answer: answer === null || answer.state === 'failed' ? null : { choiceId: answer.choiceId, state: answer.state },
+        failedChoiceId: answer?.state === 'failed' ? answer.choiceId : null,
+        live: queries.status,
+        link: links.link,
+        openLink: links.open,
+        openUrl: (url) => port.openUrl(url),
+        liveNode: (nodeId) => queries.nodeState(ids.get(nodeId) ?? nodeId),
+        ...(queries.ready ? { onChoose: choose } : { choiceReason: queries.status?.reason ?? t('blocks.choice.reading') })
+    };
+
+    return (
+        <div ref={setElement} className="min-w-0">
+            <UiBlockFrame
+                nodes={evaluation.nodes}
+                phase="final"
+                draw={(nodes, parent) => <Nodes nodes={nodes} parent={parent} written={written} context={context} />}
+                context={context}
+                live={queries.status}
+                shownAsText={readable ? null : t('blocks.unreadable')}
+                className="rounded-none! border-0! bg-transparent! shadow-none! not-has-[>[id]]:px-3.5 not-has-[>[id]]:pb-3"
+            >
+                {readable ? undefined : <Markdown text={block.fallback} fileLinks={false} />}
+            </UiBlockFrame>
+        </div>
+    );
+}

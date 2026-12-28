@@ -12,7 +12,6 @@ import { windowDialogs } from '@/registry/dialogs';
 import { allSettingsSections } from '@/settings/sections';
 import { useAppShortcuts } from '@/shell/app-shortcuts';
 import { useNativeMenu } from '@/shell/menu/native-menu';
-import { StartScreen } from '@/shell/StartScreen';
 import { activeViewOf, useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
@@ -31,16 +30,17 @@ const WorkspaceShell = lazyNamed(async () => {
 
     return import('@/shell/WorkspaceShell');
 }, 'WorkspaceShell');
+const HomeFrame = lazyNamed(() => import('@/shell/HomeFrame'), 'HomeFrame');
 const FirstRunScreen = lazyNamed(() => import('@/onboarding/FirstRunScreen'), 'FirstRunScreen');
 const BLANK = <div className="h-full w-full bg-bg" />;
 
-/* The start screen, or the blank frame before it while a cold start is still trying the last project. */
+/* Home, or the blank frame before it while a cold start is still trying the last project. */
 function WindowContent() {
     const content = useWindow((s) => s.content);
     const booting = useWindow((s) => s.booting);
     const opening = useProjectSwitch((state) => state.kind === 'connecting' || state.kind === 'opening');
     const onStartScreen = content.kind !== 'workspace' && !booting && machineMode() !== 'ask';
-    // A requested workspace loads beside its connection; an idle start screen only prefetches it.
+    // A requested workspace loads beside its connection; an idle Home only prefetches it.
     useEffect(() => {
         if (opening) {
             void fireAndForget('WorkspaceShell.preload', WorkspaceShell.preload());
@@ -67,8 +67,14 @@ function WindowContent() {
     }
     return (
         <div className="relative h-full w-full bg-bg">
-            {/* An auxiliary window never leaves its project, so it has no start screen. */}
-            {!booting && auxWindowId() === null && <StartScreen />}
+            {/* An auxiliary window never leaves its project, so it has no Home. */}
+            {!booting && auxWindowId() === null && (
+                <ErrorBoundary label={failed('home')}>
+                    <LazyBoundary fallback={BLANK}>
+                        <HomeFrame />
+                    </LazyBoundary>
+                </ErrorBoundary>
+            )}
             <DormantScreen />
             <ProjectSwitchScreen />
         </div>

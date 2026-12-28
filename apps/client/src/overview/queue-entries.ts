@@ -11,6 +11,8 @@ export type QueueGroup = (typeof QUEUE_GROUPS)[number];
 
 export interface QueueEntry {
     key: string;
+    /* The `key` of the project it is from. */
+    projectKey: string;
     group: QueueGroup;
     node: SidebarNode;
     /* The machine of its project. */
@@ -75,7 +77,7 @@ export function queueEntries(projects: readonly QueueProject[], live: LiveAgents
             const opens = view === null || !view.hidden || view.drawnBy !== undefined;
             const target = { endpointId, projectId, viewId: view?.id ?? '', nodeId: node.id, ...(node.run ? { run: node.run } : {}) };
 
-            return [{ key: `${key}:${node.id}`, group, node, endpointId, place, target: opens ? target : null }];
+            return [{ key: `${key}:${node.id}`, projectKey: key, group, node, endpointId, place, target: opens ? target : null }];
         });
     });
     const waits = entries.filter((entry) => entry.group === 'waiting').sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));

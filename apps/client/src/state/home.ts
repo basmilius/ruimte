@@ -1,0 +1,64 @@
+import { z } from 'zod';
+import { create } from 'zustand';
+import { storedIdLists, storedJson } from '@/state/stored-json';
+
+export const HOME_DEVICE_STORAGE_KEY = 'ruimte.home.device';
+export const HOME_MACHINE_STORAGE_KEY = 'ruimte.home.machine';
+export const HOME_FOLDS_STORAGE_KEY = 'ruimte.home.folded';
+
+const storedDevice = storedJson<string>(HOME_DEVICE_STORAGE_KEY, z.string().min(1).max(64));
+const storedMachine = storedJson<string>(HOME_MACHINE_STORAGE_KEY, z.string().min(1));
+const storedFolds = storedIdLists(HOME_FOLDS_STORAGE_KEY);
+
+/* The id for a page whose storage keeps nothing, which is then a device of its own for as long as it lasts. */
+let unkept: string | null = null;
+
+/*
+ * The id this app's Home goes by on a machine, made the first time it is asked for. Read from the storage
+ * each time, so a second window that opens meanwhile is the same device.
+ */
+export function homeDeviceId(): string {
+    const kept = storedDevice.read();
+
+    if (kept !== null) {
+        return kept;
+    }
+
+    unkept ??= crypto.randomUUID();
+    storedDevice.write(unkept);
+
+    return unkept;
+}
+
+interface HomeStore {
+    /* The machine a person picked to keep their Home, by row id. This machine and a lone one need no pick. */
+    machine: string | null;
+    /* What is folded, by place: the lists of the first column under `own`, the cards under their machine. */
+    folded: Record<string, string[]>;
+    pickMachine(endpointId: string): void;
+    setFolded(place: string, id: string, folded: boolean): void;
+}
+
+export const useHome = create<HomeStore>((set, get) => ({
+    machine: storedMachine.read(),
+    folded: storedFolds.read() ?? {},
+    pickMachine(endpointId) {
+        storedMachine.write(endpointId);
+        set({ machine: endpointId });
+    },
+    setFolded(place, id, folded) {
+        const others = (get().folded[place] ?? []).filter((entry) => entry !== id);
+        const next = { ...get().folded, [place]: folded ? [...others, id] : others };
+        storedFolds.write(next);
+        set({ folded: next });
+    }
+}));
+
+/* Every window shares these keys, so one that kept its first reading would write over what another folded. */
+export function reloadHome(): void {
+    useHome.setState({ machine: storedMachine.read(), folded: storedFolds.read() ?? {} });
+}
+
+export function useFolded(place: string, id: string): boolean {
+    return useHome((state) => state.folded[place]?.includes(id) ?? false);
+}

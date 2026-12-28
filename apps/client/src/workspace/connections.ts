@@ -211,6 +211,20 @@ export function machineIn(endpoints: readonly Endpoint[], endpointId: string): M
     return endpoint ? machineOn(endpoint) : null;
 }
 
+/*
+ * Asks a machine for the session and chat rows a closed workspace took along while the socket stayed open. The
+ * clients ask a fresh socket themselves.
+ */
+export function restoreRows(endpointId: string): void {
+    if (!clearedRows.delete(endpointId)) {
+        return;
+    }
+
+    const machine = machineFor(endpointId);
+    void machine?.sessions.loadStatuses();
+    void machine?.chats.loadStatuses();
+}
+
 /* The active machine always has a row in the endpoint list, so it always has clients. */
 function activeMachine(): Machine {
     return machineFor(activeEndpoint().id)!;
@@ -291,11 +305,7 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
                 textDrafts.retry(connection.endpointId);
             }
 
-            // The clients ask a fresh socket themselves. Only rows a closed workspace took along while the socket stayed open are asked for here.
-            if (clearedRows.delete(connection.endpointId)) {
-                void connection.sessions.loadStatuses();
-                void connection.chats.loadStatuses();
-            }
+            restoreRows(connection.endpointId);
         },
         endpointId
     });

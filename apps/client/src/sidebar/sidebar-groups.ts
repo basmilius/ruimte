@@ -21,7 +21,8 @@ import { subagentsUnder } from './subagents';
 
 type ListedNode = ProjectSidebarView['nodes'][number];
 
-export function useSidebarGroups(enabled: boolean, active: SidebarProject, expandedIds: ReadonlySet<string>, stores: AgentStores) {
+/* `active` is the project on screen as it stands here, or null for a list outside any project. */
+export function useSidebarGroups(enabled: boolean, active: SidebarProject | null, expandedIds: ReadonlySet<string>, stores: AgentStores) {
     const endpoints = useEndpoints((state) => state.endpoints);
     const current = useProject((state) => state.current);
     const currentEndpointId = useProject((state) => state.currentEndpointId);
@@ -63,7 +64,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                 const views = listed?.views ?? null;
                 const drawn = listed?.drawn ?? [];
                 const key = sidebarProjectKey(endpoint.id, summary.projectId);
-                const isActive = currentEndpointId === endpoint.id && current?.projectId === summary.projectId;
+                const isActive = active !== null && currentEndpointId === endpoint.id && current?.projectId === summary.projectId;
                 const state = isActive
                     ? machineTransport(endpoint.id).status === 'open'
                         ? 'ready'

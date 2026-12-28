@@ -1,0 +1,47 @@
+import { ChatHostProvider } from '@adecore/agents-react';
+import { Button } from '@adecore/ui';
+import { useTranslation } from 'react-i18next';
+import { useAskingNode } from '@/attention/asking-node';
+import { WaitingPrompt } from '@/attention/NeedsYouCard';
+import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
+import { useEndpoints } from '@/state/endpoints';
+import { ConnectionProvider } from '@/workspace/ConnectionProvider';
+import { machineIn } from '@/workspace/connections';
+import type { HomeRow } from './own-rows';
+import { openRow, targetOf } from './row-target';
+
+/* What one agent asks, answered on the machine it runs on without opening its project. */
+export function WaitingAnswer({ row, onFocusEmpty }: { row: HomeRow; onFocusEmpty(): void }) {
+    const { t } = useTranslation('shell');
+    const { node } = row.entry;
+    const asking = useAskingNode(node.endpointId ?? row.entry.endpointId, node);
+    const machine = machineIn(
+        useEndpoints((state) => state.endpoints),
+        asking.endpointId
+    );
+    const onOpen = targetOf(row) === null ? undefined : () => openRow(row);
+
+    // A routine that runs a command or a launch has no chat to answer in.
+    if (node.run?.answers === false) {
+        return <div className="p-3">{onOpen && <Button onClick={onOpen}>{t('attention.openRoutine')}</Button>}</div>;
+    }
+
+    if (machine === null) {
+        return null;
+    }
+
+    return (
+        <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
+            <ConnectionProvider connection={machine}>
+                <WaitingPrompt
+                    endpointId={asking.endpointId}
+                    node={asking.node}
+                    onOpen={onOpen}
+                    onFocusEmpty={onFocusEmpty}
+                    heading={false}
+                    preferredKind={node.status === 'needs-you' ? node.wait?.kind : undefined}
+                />
+            </ConnectionProvider>
+        </ChatHostProvider>
+    );
+}

@@ -15,7 +15,7 @@ The rules of the React UI that hold across its folders. `README.md` is the map; 
     - A value read in render from outside React goes through `useSyncExternalStore`.
     - A hook is called by its `use` name, never passed as a value.
     - A language or region change empties every compiled cache (`src/compiler-runtime.ts`).
-- The start screen and the workspace are separate chunks: nothing `main.tsx` or the start screen imports statically may reach `shell/WorkspaceShell.tsx` or what only it draws. A panel, view or dialog not every workspace opens loads through `lazyNamed` or `lazyDialog` inside its `ErrorBoundary`. A chunk that fails to load reloads the page once (`src/stale-chunks.ts`), unless only a prefetch asked for it.
+- Home and the workspace are separate chunks, and so is Home from the first load: nothing `main.tsx` or Home (`shell/HomeFrame.tsx`) imports statically may reach `shell/WorkspaceShell.tsx` or what only it draws. A panel, view or dialog not every workspace opens loads through `lazyNamed` or `lazyDialog` inside its `ErrorBoundary`. A chunk that fails to load reloads the page once (`src/stale-chunks.ts`), unless only a prefetch asked for it.
 - UI uses only semantic tokens (`@adecore/ui/theme.css`, `@adecore/agents-react/theme.css`, `styles.css`), no raw colors.
     - A border is an alpha over what is behind it, and every surface clips its background to the padding box.
     - Tooltips are `Tooltip`, never `title`. Icon buttons are `IconButton`, related ones in a `ButtonGroup`.

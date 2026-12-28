@@ -1,6 +1,6 @@
-import { Icon, IconButton, Tooltip, Menu, ProjectSwitcher, ProjectSwitcherGroups } from '@adecore/ui';
-import { FolderOpen, MessageSquarePlus, Plus } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Icon, IconButton, Tooltip, Menu, ProjectSwitcher, ProjectSwitcherGroups, type ProjectSwitcherItem } from '@adecore/ui';
+import { FolderOpen, House, MessageSquarePlus, Plus } from 'lucide-react';
+import type { MouseEvent, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ProjectMenuRow } from '@/clients/project/list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
@@ -8,6 +8,7 @@ import { newChat } from '@/project/new-chat';
 import { openProjectClickAction } from '@/project/open-actions';
 import { useProjectMenu, type ProjectMenuModel } from '@/project/project-menu-model';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { goHome } from '@/project/windows';
 import { useUi } from '@/state/ui';
 
 /*
@@ -61,6 +62,24 @@ function chatsRowOf(model: ProjectMenuModel): ReactNode {
     return model.chats !== null || model.offersChat ? <ChatsRow chats={model.chats} offersChat={model.offersChat} /> : undefined;
 }
 
+interface MenuItem extends ProjectSwitcherItem {
+    /* Null for Home. */
+    row: ProjectMenuRow | null;
+}
+
+/* The first row of the menu, since Home is where a window stands without a project. */
+function homeItem(name: string): MenuItem {
+    return { id: 'home', name, icon: <Icon icon={House} size={16} />, row: null };
+}
+
+function openItem({ row }: MenuItem, event: MouseEvent<HTMLElement>): void {
+    if (row === null) {
+        void goHome();
+    } else {
+        openProjectClickAction(event, row.endpointId, row.summary.projectId);
+    }
+}
+
 /*
  * The menu behind the plus at the end of the tabs. The open projects are the tabs themselves, so it
  * offers what a tab can come from: the projects closed lately, the Chats project and a folder.
@@ -71,11 +90,7 @@ export function ProjectAddMenu({ model }: { model: ProjectMenuModel }) {
         <Menu.Root>
             <IconButton render={<Menu.Trigger />} icon={Plus} size="sm" label={t('projectTabs.add')} />
             <Menu.Popup className="min-w-60">
-                <ProjectSwitcherGroups
-                    projects={model.recentProjects}
-                    onSelect={({ row }, event) => openProjectClickAction(event, row.endpointId, row.summary.projectId)}
-                    before={chatsRowOf(model)}
-                >
+                <ProjectSwitcherGroups<MenuItem> projects={[homeItem(t('menu.home')), ...model.recentProjects]} onSelect={openItem} before={chatsRowOf(model)}>
                     <OpenFolderItem />
                 </ProjectSwitcherGroups>
             </Menu.Popup>
@@ -90,11 +105,11 @@ export function ProjectMenu() {
 
     return (
         <>
-            <ProjectSwitcher
+            <ProjectSwitcher<MenuItem>
                 className="max-w-80 min-w-0"
                 current={
                     current === null
-                        ? null
+                        ? homeItem(t('menu.home'))
                         : {
                               id: `${currentEndpointId}:${current.projectId}`,
                               name: current.scratch === true ? t('chats.name') : current.name,
@@ -109,10 +124,11 @@ export function ProjectMenu() {
                               )
                           }
                 }
-                projects={model.projects}
+                projects={[homeItem(t('menu.home')), ...model.projects]}
                 recentProjects={model.recentProjects}
-                onSelect={({ row }, event) => openProjectClickAction(event, row.endpointId, row.summary.projectId)}
+                onSelect={openItem}
                 leading={
+                    current !== null &&
                     machine && (
                         <Tooltip label={machine.label}>
                             <span className="flex shrink-0 items-center">

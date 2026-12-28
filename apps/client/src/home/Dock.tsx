@@ -1,0 +1,113 @@
+import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@adecore/agents-react/chat';
+import { Composer } from '@adecore/agents-react/chat/ui';
+import { useChatRow } from '@adecore/agents-react/state';
+import { Dialog, IconButton, messageOf } from '@adecore/ui';
+import { X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { HiddenChat } from '@/nodes/HiddenChat';
+import { useEndpointConnection } from '@/transport/status';
+import { chatClientFor } from '@/workspace/connections';
+import { conversationDialog } from './conversation';
+import { FirstQuestion } from './FirstQuestion';
+import type { HomeMachine } from './home-machine';
+import { HomeChatHost } from './HomeChatHost';
+import { LatestAnswer } from './LatestAnswer';
+import { askHome, type HomePage } from './pages';
+
+// The CLI of the Home chat stays the one it began with.
+function keepProvider(): Promise<void> {
+    return Promise.resolve();
+}
+
+function Conversation({ endpointId, chatId }: { endpointId: string; chatId: string }) {
+    const { t } = useTranslation(['home', 'common']);
+    const open = conversationDialog.useOpen();
+    const close = (): void => conversationDialog.set(false);
+
+    return (
+        <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
+            <Dialog.Popup className="flex h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0">
+                <div className="flex shrink-0 items-center gap-3 px-5 py-3">
+                    <Dialog.Title size="lg" className="grow">
+                        {t('conversation.title')}
+                    </Dialog.Title>
+                    <IconButton icon={X} label={t('common:action.close')} onClick={close} />
+                </div>
+                <HomeChatHost endpointId={endpointId}>
+                    <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => askHome(endpointId, text, extras)} />
+                </HomeChatHost>
+            </Dialog.Popup>
+        </Dialog.Root>
+    );
+}
+
+function ChatBox({ endpointId, chatId, placeholder }: { endpointId: string; chatId: string; placeholder: string }) {
+    const { t } = useTranslation('canvas');
+    const { status } = useEndpointConnection(endpointId);
+    const info = useChatRow(chatId, (row) => row?.info);
+    const [failure, setFailure] = useState<string | null>(null);
+    const open = status === 'open';
+
+    useEffect(() => (open ? chatClientFor(endpointId)?.observe(chatId) : undefined), [endpointId, chatId, open]);
+
+    if (info === undefined) {
+        return <FirstQuestion endpointId={endpointId} disabled={!open} placeholder={placeholder} />;
+    }
+
+    // A send that timed out or lost its link may have arrived, so the composer does not offer it again.
+    const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
+        try {
+            setFailure(null);
+            await askHome(endpointId, text, extras);
+
+            return 'sent';
+        } catch (e) {
+            setFailure(messageOf(e, t('chat.sendFailed')));
+
+            return failedSendOutcome(e);
+        }
+    };
+
+    return (
+        <>
+            <LatestAnswer chatId={chatId} />
+            {failure !== null && (
+                <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
+                    {failure}
+                </p>
+            )}
+            <Composer chatId={chatId} info={info} focused disabled={!open} providerFixed={false} onSend={send} onRetarget={keepProvider} />
+        </>
+    );
+}
+
+/* The prompt box of Home: its chat with the latest answer over it, or the way to the first question. */
+export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }) {
+    const { t } = useTranslation('home');
+    const talking = conversationDialog.useOpen();
+    const chat = page.state?.chat ?? null;
+    const usable = page.standing === 'ready';
+    const placeholder =
+        page.standing === 'away'
+            ? t('box.away', { machine: machine.name })
+            : page.standing === 'outdated'
+              ? t('machine.outdated', { machine: machine.name })
+              : t('box.placeholder');
+
+    // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
+    return (
+        <>
+            {!(talking && chat !== null) && (
+                <HomeChatHost key={machine.id} endpointId={machine.id} box>
+                    {chat !== null && page.standing !== 'outdated' ? (
+                        <ChatBox endpointId={machine.id} chatId={chat.chatId} placeholder={placeholder} />
+                    ) : (
+                        <FirstQuestion endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
+                    )}
+                </HomeChatHost>
+            )}
+            {chat !== null && <Conversation endpointId={machine.id} chatId={chat.chatId} />}
+        </>
+    );
+}

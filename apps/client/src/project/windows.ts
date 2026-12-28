@@ -8,6 +8,7 @@ import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterC
 import { endpointKey, splitKey } from '@/state/keys';
 import { currentProjectKey } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
@@ -138,6 +139,21 @@ const REAL_MOVE: MoveDeps = {
         await openProject(endpointId, id);
     }
 };
+
+/*
+ * To Home, with the project left as it is: it stays open on its machine and in the menu, and its sessions go on.
+ * False when a person stays for a conflict nobody settled, or when there is no project to leave.
+ */
+export async function goHome(): Promise<boolean> {
+    if (windowWorkspace() === null || auxWindowId() !== null || !(await confirmLeavingConflict())) {
+        return false;
+    }
+
+    await fireAndForget('leaveWorkspace', leaveWorkspace());
+    showStart();
+
+    return true;
+}
 
 /*
  * The project on screen, into a window of its own, whose corner goes to `at` when given. What is on

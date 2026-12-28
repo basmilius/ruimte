@@ -241,6 +241,7 @@ export function WaitingPrompt({
     onFocusEmpty,
     onSent,
     summary = false,
+    heading = true,
     completed = false,
     preferredKind
 }: {
@@ -251,6 +252,8 @@ export function WaitingPrompt({
     onFocusEmpty?(): void;
     onSent?(): void;
     summary?: boolean;
+    /* Off where the caller already says whose prompt it is. */
+    heading?: boolean;
     completed?: boolean;
     preferredKind?: WaitDetails['kind'];
 }) {
@@ -365,7 +368,9 @@ export function WaitingPrompt({
                     sending={session.sending}
                     error={session.errorOf(active.id)}
                     top={
-                        summary ? undefined : (
+                        summary || (!heading && !stepper) ? undefined : !heading ? (
+                            <div className="flex justify-end px-1 pt-1 text-xs text-text-muted">{stepper}</div>
+                        ) : (
                             <div className="flex h-[39px] min-w-0 shrink-0 items-center gap-2 border-b border-dashed border-border pl-2.5 pr-1 text-xs text-text-muted">
                                 {onOpen ? (
                                     <button type="button" className="min-w-0 truncate font-medium text-text hover:underline" onClick={onOpen}>

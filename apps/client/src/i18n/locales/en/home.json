@@ -1,0 +1,72 @@
+{
+    "pager": {
+        "label": "Columns",
+        "own": "Your agents",
+        "ownWaiting_one": "Your agents, {{shown}} needs you",
+        "ownWaiting_other": "Your agents, {{shown}} need you",
+        "first": "First column of your page",
+        "second": "Second column of your page"
+    },
+    "needsYou": {
+        "subagent": "Asked by its sub-agent {{title}}"
+    },
+    "own": {
+        "working": "Working",
+        "stopped": "Stopped",
+        "finished": "Finished",
+        "recent": "Recent projects",
+        "allProjects": "Show all projects",
+        "failed": "Your agents could not be shown"
+    },
+    "page": {
+        "fromChat": "From the Home chat",
+        "failed": "Your page could not be read. {{reason}}"
+    },
+    "card": {
+        "linkWithoutProject": "This link belongs to no project"
+    },
+    "machine": {
+        "choose": "Which machine keeps your Home?",
+        "keeps": "Machine that keeps your Home",
+        "away": "Not connected",
+        "old": "Needs an update",
+        "outdated": "Update {{machine}} to use Home there."
+    },
+    "box": {
+        "placeholder": "Ask or change Home",
+        "away": "{{machine}} is not connected",
+        "label": "Message to Home",
+        "menu": "{{machine}}, options for Home",
+        "failed": "The prompt box could not be shown"
+    },
+    "answer": {
+        "label": "Latest answer",
+        "working": "Working…"
+    },
+    "conversation": {
+        "open": "Show conversation",
+        "title": "Home chat"
+    },
+    "examples": {
+        "label": "Ask for a page",
+        "morning": "Show what my agents finished overnight and what still needs me",
+        "open": "Show the open pull requests of my projects and which ones fail",
+        "week": "Show what changed in my projects this week"
+    },
+    "take": {
+        "useHomeOf": "Use the Home of",
+        "empty": "empty",
+        "title": "Use the Home of {{device}}?",
+        "description": "It replaces the page on this device.",
+        "changedTitle": "This page changed. Use the Home of {{device}} anyway?",
+        "changedDescription": "Your page was just updated. Look at it before you replace it.",
+        "confirm": "Replace page",
+        "failed": "The Home of {{device}} could not be used"
+    },
+    "forget": {
+        "action": "Remove {{device}}",
+        "title": "Remove {{device}}?",
+        "description": "This deletes its page. If you open Home there again, it starts empty.",
+        "confirm": "Remove"
+    }
+}
