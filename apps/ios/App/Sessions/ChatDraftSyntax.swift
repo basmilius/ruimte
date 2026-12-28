@@ -117,13 +117,16 @@ enum ChatDraftSyntax {
         return result as String
     }
 
-    /// Where the text spells a model or an account as `@model:<cli>/<id>` or `@account:<cli>/<id>`, as the shared
-    /// composer's `namedChipRanges` finds them: by the pattern alone, so a draft keeps no list of them. The value is
-    /// `<cli>/<id>`, and punctuation after the id ends the sentence, except a `]` that closes a `[` in the id.
+    /// Where the text spells a model or an account as `@model:<cli>/<id>`, `@model:<cli>:<account>/<id>` or
+    /// `@account:<cli>/<id>`, as the shared composer's `namedChipRanges` finds them: by the pattern alone, so a draft
+    /// keeps no list of them. The value is what follows the kind, and punctuation after the id ends the sentence,
+    /// except a `]` that closes a `[` in the id.
     static func namedTokens(in text: String) -> [ChatDraftToken] {
         let source = text as NSString
         let code = codeRanges(in: text)
-        return matches(#"(?<![^\s(\[{"'\x{201C}\x{2018}])@(model|account):([a-z0-9][a-z0-9-]*)/([^\s`]+)"#, in: text)
+        // An account runs on no other account.
+        let head = #"@(model(?=:)|account(?=:[^:/]*/)):([a-z0-9][a-z0-9-]*(?::[a-z][a-z0-9_-]{0,63})?)"#
+        return matches(#"(?<![^\s(\[{"'\x{201C}\x{2018}])"# + head + #"/([^\s`]+)"#, in: text)
             .compactMap { match in
                 var id = source.substring(with: match.range(at: 3))
                 while let last = id.last, !matches("^" + tokenEnd + "$", in: String(last)).isEmpty,
