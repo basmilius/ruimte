@@ -184,6 +184,25 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).toBeNull();
     });
 
+    test('shows the icon of the app it ended in, also when it used that one before another', async () => {
+        await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE), CLICK()]);
+        expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
+    });
+
+    test('closes the large picture for a wait, and leaves it closed after the answer', async () => {
+        await openChat([LOOK()]);
+        await atWork();
+        await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
+        await clickOn(page.host.querySelector('button[aria-label="Show larger"]'));
+        expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+        await atWork({ waitingFor: [{ nodeId: chatId, bundleId: MAIL.bundleId, holder: null }] });
+        await until(() => document.querySelector('[role="dialog"]') === null);
+        await atWork();
+        await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+
     test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
         expect(text()).toContain("Couldn't click New Message. The app did not take it");

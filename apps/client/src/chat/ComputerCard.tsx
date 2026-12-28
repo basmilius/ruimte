@@ -250,21 +250,32 @@ interface FinishedRunProps {
     steps: readonly ToolRunStep[];
     actions: readonly ComputerAction[];
     expanded: boolean;
+    enlarged: boolean;
     onToggle(): void;
+    onEnlarge(open: boolean): void;
 }
 
 /* A run that is over: the last picture of its window and the last thing it did, and everything it did behind that. */
-function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
+function FinishedRun({ endpointId, run, steps, actions, expanded, enlarged, onToggle, onEnlarge }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
     const picture = useLastPictures((s) => s.byRun[run] ?? null);
-    const [enlarged, setEnlarged] = useState(false);
     const apps = appsOf(actions);
+    // The apps are in the order they were first used, and the run may have ended in an earlier one.
+    const lastName = actions.findLast((action) => action.app !== null)?.app?.name;
     const failed = actions.filter((action) => action.state === 'failed').length;
 
     return (
         <Card
-            picture={<SmallPicture endpointId={endpointId} app={apps.at(-1) ?? null} picture={picture} enlarged={enlarged} onEnlarge={setEnlarged} />}
+            picture={
+                <SmallPicture
+                    endpointId={endpointId}
+                    app={apps.find(({ name }) => name === lastName) ?? null}
+                    picture={picture}
+                    enlarged={enlarged}
+                    onEnlarge={onEnlarge}
+                />
+            }
             name={names(apps)}
             detail={t('card.count', { count: actions.length })}
             side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failed', { count: failed })}</span>}
@@ -389,8 +400,24 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
         }
     }, [run, watches, frame, video]);
 
+    // A wait takes the picture away, and the large one must not come back by itself after the answer.
+    if (waits && enlarged) {
+        setEnlarged(false);
+    }
+
     if (!atWork && !locked) {
-        return <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle} />;
+        return (
+            <FinishedRun
+                endpointId={endpointId}
+                run={run}
+                steps={steps}
+                actions={actions}
+                expanded={expanded}
+                enlarged={enlarged}
+                onToggle={onToggle}
+                onEnlarge={setEnlarged}
+            />
+        );
     }
 
     const lastApp = actions.findLast((action) => action.app !== null)?.app ?? null;
