@@ -82,15 +82,22 @@ enum ChatToolBody {
     }
 }
 
+/// An opened call: what it was asked, and under it what it answered, on one quiet ground.
 struct ChatToolBodyView: View {
     let item: ChatToolItem
+    /// The last lines a call that still runs printed.
+    var tail: [ChatAnsiToken] = []
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let changes = ChatFileChanges.grouped(ChatFileChanges.fromTool(item))
-        let output = ChatToolBody.output(item)
         if changes.isEmpty {
             let lines = ChatToolBody.lines(item)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
+                // What the agent called its command, where the line above shows the command itself.
+                if let about = about(lines) {
+                    Text(about).font(.footnote).foregroundStyle(MobileStyle.muted)
+                }
                 if let command = lines.command {
                     ChatToolPane { ChatShellCommandText(command: ChatToolBody.clipped(command)) }
                 }
@@ -99,7 +106,7 @@ struct ChatToolBodyView: View {
                         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
                             ForEach(lines.arguments, id: \.key) { argument in
                                 GridRow {
-                                    Text(argument.key).foregroundStyle(MobileStyle.faint).fixedSize()
+                                    Text(argument.key).foregroundStyle(MobileStyle.muted).fixedSize()
                                     Text(ChatToolBody.clipped(argument.value)).foregroundStyle(MobileStyle.text)
                                 }
                             }
@@ -109,24 +116,43 @@ struct ChatToolBodyView: View {
                 if let text = lines.text {
                     ChatToolPane { Text(ChatToolBody.clipped(text)).foregroundStyle(MobileStyle.text) }
                 }
-                ChatToolOutput(item: item)
+                answer
             }
-            .modifier(ChatToolText())
+            .padding(12)
+            .modifier(ChatToolGround())
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(changes) { change in ChatFileChangeView(change: change, ruled: change.id != changes.first?.id) }
-            }
-            .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 10))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(MobileStyle.border) }
-            // The answer to a reported patch only repeats the paths it touched.
-            if (item.changes ?? []).allSatisfy(\.diff.isEmpty), ChatToolBody.hasOutput(output) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ChatToolOutput(item: item)
+                // The answer to a reported patch only repeats the paths it touched.
+                if (item.changes ?? []).allSatisfy(\.diff.isEmpty), ChatToolBody.hasOutput(ChatToolBody.output(item)) {
+                    ChatCardRule()
+                    VStack(alignment: .leading, spacing: 8) { answer }.padding(12)
                 }
-                .modifier(ChatToolText())
+            }
+            .modifier(ChatToolGround())
+        }
+    }
+
+    @ViewBuilder private var answer: some View {
+        if item.state != .running {
+            ChatToolOutput(item: item)
+        } else if !tail.isEmpty {
+            ScrollView(.horizontal) {
+                Text(
+                    ChatAnsi.attributed(
+                        tail, dark: colorScheme == .dark, base: MobileStyle.muted, ground: MobileStyle.panel)
+                )
+                .fixedSize()
             }
         }
+    }
+
+    private func about(_ lines: ChatToolCallLines) -> String? {
+        let summary = ChatToolPresentation.summary(item)
+        guard lines.command != nil, !summary.isEmpty, summary != ChatToolPresentation.lineDetail(item) else {
+            return nil
+        }
+        return summary
     }
 }
 
@@ -227,9 +253,13 @@ struct ChatWholeBar<Value>: View {
     }
 }
 
-private struct ChatToolText: ViewModifier {
+/// The ground of what an opened call holds.
+private struct ChatToolGround: ViewModifier {
     func body(content: Content) -> some View {
-        content.font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+        content.font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: 10))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -243,7 +273,6 @@ private struct ChatToolPane<Content: View>: View {
         ScrollView {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.height
                 } action: {
@@ -252,8 +281,6 @@ private struct ChatToolPane<Content: View>: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: min(height, Self.maxHeight))
-        .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(MobileStyle.border) }
     }
 }
 

@@ -4,13 +4,15 @@ import SafariServices
 import SwiftUI
 import UIKit
 
-/// How a File, Diff, Commit or Node reads: a chip the daemon found in the project, or mono text with the reason it
+/// How a File, Diff, Commit, Node or Ref reads: a chip the daemon found in the project, or mono text with the reason it
 /// is not one. Until the daemon checked it, a link is text without a reason.
 enum UiLinkState: Equatable {
     case chip(label: String?)
     case plain(reason: String?)
 
     @MainActor static func of(_ node: UiNode, context: UiRenderContext) -> Self {
+        // An address is all there is to know of a Ref, and nothing is asked anywhere.
+        if node.type == "Ref" { return .chip(label: nil) }
         guard context.model.complete, let reading = context.model.resolvedLinks[node.id] else {
             return .plain(reason: nil)
         }
@@ -69,8 +71,8 @@ struct UiLinkFace {
 
     init(_ node: UiNode, label: String?) {
         switch node.type {
-        // A CodeBlock links as a File by its `file` and `start`, and a Leaf by its `path`.
-        case "File", "CodeBlock", "Leaf":
+        // A CodeBlock links as a File by its `file` and `start`, and a Leaf and a Finding by their `path`.
+        case "File", "CodeBlock", "Leaf", "Finding":
             let path = node.string(node.type == "CodeBlock" ? "file" : "path") ?? ""
             let line = node.number(node.type == "CodeBlock" ? "start" : "line").map { ":\(Int($0))" }
             icon = "file"
@@ -95,6 +97,15 @@ struct UiLinkFace {
             full = label ?? sha
             mono = true
             copy = (String(localized: "Copy hash"), sha)
+        case "Ref":
+            let url = node.string("url") ?? ""
+            let repo = ChatRepoLink(url)
+            icon = repo?.icon ?? "link"
+            name = repo?.label ?? UiFormat.domain(url)
+            suffix = nil
+            full = url
+            mono = false
+            copy = (String(localized: "Copy link"), url)
         default:
             let id = node.string("id") ?? ""
             icon = "square-dashed"
@@ -152,11 +163,13 @@ struct UiInlineRun: View {
     let nodes: [UiNode]
     let parent: String
     let context: UiRenderContext
+    /// Runs into the words as the first of them, such as the title of a Callout.
+    var lead: String?
     @State private var reason: String?
     @State private var browsing: URL?
 
     var body: some View {
-        if nodes.allSatisfy({ !$0.isText || $0.isBlankText }) {
+        if lead == nil && nodes.allSatisfy({ !$0.isText || $0.isBlankText }) {
             UiFlowLayout(spacing: 6) {
                 ForEach(nodes.filter { !$0.isText }) { node in
                     if node.type == "Tag" {
@@ -180,6 +193,10 @@ struct UiInlineRun: View {
 
     private var attributed: AttributedString {
         var value = AttributedString()
+        if let lead {
+            value = AttributedString(lead + " ")
+            value.inlinePresentationIntent = .stronglyEmphasized
+        }
         for node in nodes {
             if node.isText {
                 let prose = context.written.contains(node.sourceID) && !UiCatalog.literalParents.contains(parent)
@@ -218,7 +235,7 @@ struct UiInlineRun: View {
         case .chip(let label):
             let face = UiLinkFace(node, label: label)
             var chip = AttributedString("\u{2009}\(face.name)")
-            chip.font = face.mono ? .system(.subheadline, design: .monospaced) : nil
+            chip.font = face.mono ? .system(.footnote, design: .monospaced) : nil
             if let suffix = face.suffix {
                 var line = AttributedString(suffix)
                 line.foregroundColor = MobileStyle.muted
@@ -232,11 +249,15 @@ struct UiInlineRun: View {
             }
             chip += AttributedString("\u{2009}")
             chip.backgroundColor = MobileStyle.inset
-            if context.host.open != nil { chip.link = UiLinkOpening.url("link", node: node) }
+            if node.type == "Ref" {
+                chip.link = UiLinkDestination.externalURL(face.full)
+            } else if context.host.open != nil {
+                chip.link = UiLinkOpening.url("link", node: node)
+            }
             return chip
         case .plain(let reason):
             var text = AttributedString(UiLinkFace(node, label: nil).plain)
-            text.font = .system(.subheadline, design: .monospaced)
+            text.font = .system(.footnote, design: .monospaced)
             text.foregroundColor = MobileStyle.muted
             if reason != nil { text.link = UiLinkOpening.url("reason", node: node) }
             return text
@@ -287,6 +308,7 @@ struct UiLinkChip: View {
     /// Why the link stays text whatever the machine says of its target, such as an open Diff it would not read.
     var refused: String? = nil
     @State private var reason: String?
+    @State private var browsing: URL?
 
     var body: some View {
         let state = refused.map { UiLinkState.plain(reason: $0) } ?? UiLinkState.of(node, context: context)
@@ -295,8 +317,14 @@ struct UiLinkChip: View {
             case .chip(let label):
                 let face = UiLinkFace(node, label: label)
                 let status = UiNodeStatus.of(node, context: context)
+                let external = node.type == "Ref"
+                let closed = external ? false : context.host.open == nil
                 Button {
-                    Task { reason = await UiLinkOpening.open(node, context: context) }
+                    if external {
+                        browsing = UiLinkDestination.externalURL(face.full)
+                    } else {
+                        Task { reason = await UiLinkOpening.open(node, context: context) }
+                    }
                 } label: {
                     HStack(spacing: 5) {
                         Image(lucide: face.icon, size: 12).foregroundStyle(MobileStyle.muted)
@@ -308,16 +336,16 @@ struct UiLinkChip: View {
                         if let status { Circle().fill(status.color).frame(width: 6, height: 6) }
                     }
                     .foregroundStyle(MobileStyle.text)
-                    .padding(.horizontal, 9).frame(minHeight: 28)
+                    .padding(.horizontal, 8).frame(minHeight: 24)
                     .background(MobileStyle.inset, in: Capsule())
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .frame(minHeight: 36).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(context.host.open == nil)
+                .disabled(closed)
                 .accessibilityLabel(face.full)
                 // The dot says the state by its color alone, so the chip says it in words too.
                 .accessibilityValue(status?.word ?? "")
-                .accessibilityHint(context.host.open == nil ? "" : String(localized: "Opens in the project"))
+                .accessibilityHint(closed || external ? "" : String(localized: "Opens in the project"))
                 .contextMenu {
                     Button(face.copy.title, lucideIcon: "copy") {
                         UIPasteboard.general.string = face.copy.text
@@ -331,7 +359,7 @@ struct UiLinkChip: View {
                     Button {
                         self.reason = reason
                     } label: {
-                        text.frame(minHeight: 44)
+                        text.frame(minHeight: 36)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(reason)
@@ -341,6 +369,7 @@ struct UiLinkChip: View {
             }
         }
         .uiReason($reason)
+        .modifier(UiBrowserSheet(url: $browsing))
     }
 }
 
@@ -362,7 +391,7 @@ struct UiLinkRow: View {
                     Spinner(size: 12, label: String(localized: "Loading diff")).foregroundStyle(MobileStyle.faint)
                 }
                 UiNodesView(nodes: node.children, parent: node.type, context: context)
-                    .font(.subheadline).foregroundStyle(MobileStyle.muted)
+                    .foregroundStyle(MobileStyle.muted)
             }
         }
     }

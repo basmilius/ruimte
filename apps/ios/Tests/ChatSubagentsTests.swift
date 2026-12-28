@@ -43,40 +43,6 @@ final class ChatSubagentsTests: XCTestCase {
         ])
     }
 
-    @MainActor func testSectionsPutWhatMovedLastFirstAndUntimedEntriesLast() {
-        let items = [
-            agent("a", started: 10), agent("b", started: 20), agent("c", started: 0),
-            agent("d", status: "done", finished: 5), agent("e", status: "failed", finished: 9),
-            agent("f", status: "done"),
-        ]
-        let work = ChatSubagents.threadWork([tool("t", parent: "use-a", created: 30)])
-        let sections = ChatSubagents.sections(items, work: work)
-        XCTAssertEqual(sections.active.map(\.id), ["a", "b", "c"])
-        XCTAssertEqual(sections.done.map(\.id), ["e", "d", "f"])
-    }
-
-    @MainActor func testThePageDerivesItsListsAgainOnlyWhenASubagentMoved() {
-        let model = ChatModel(client: SubagentMachine(), chatID: "chat")
-        let reply = ChatWire.item(["id": .string("reply"), "kind": .string("assistant"), "text": .string("Hi")])
-        model.attached(
-            .object(["info": ChatWire.info(), "items": .array([agentValue("a", started: 10), reply])]), since: nil)
-        let derived = SubagentListDerivation()
-        var reads = 0
-        let lists = {
-            derived.lists(revision: model.subagentRevision) {
-                reads += 1
-                return model.items
-            }
-        }
-        XCTAssertEqual(lists().active.map(\.id), ["a"])
-        model.receive(.object(["type": .string("delta"), "itemId": .string("reply"), "text": .string(" there")]))
-        _ = lists()
-        XCTAssertEqual(reads, 1)
-        model.receive(.object(["type": .string("item"), "item": toolValue("t", parent: "use-a", created: 30)]))
-        XCTAssertEqual(lists().work["use-a"]?.count, 1)
-        XCTAssertEqual(reads, 2)
-    }
-
     @MainActor func testAStreamedWordLeavesWhatTheChatScreenReadsAlone() {
         let model = ChatModel(client: SubagentMachine(), chatID: "chat")
         let turn = { (id: String, state: String) in
@@ -148,43 +114,21 @@ final class ChatSubagentsTests: XCTestCase {
     @MainActor func testAStoppedAgentReadsAsCancelledRatherThanFailed() {
         let row = agent("a", status: "failed", finished: 5, extra: ["stopped": .bool(true)])
         XCTAssertEqual(ChatSubagents.statusWord(row, task: nil), .cancelled)
-        XCTAssertEqual(ChatSubagents.outcome(row), "Canceled")
-    }
-
-    @MainActor func testAHandedBackReportReplacesTheNoticeInThePreview() {
-        let notice = "This agent's report was delivered to you as a message from \"agent-1\". Read it there."
-        let row = agent("a", status: "done", finished: 5, extra: ["result": .string(notice)])
-        let handback = tool(
-            "h", parent: "use-a", name: "SubagentHandback", created: 4,
-            input: .object(["message": .string("## Done\n**All** tests [pass](https://x)")]))
-        XCTAssertEqual(ChatSubagents.preview(row, work: [handback], tail: nil), .text("Done All tests pass"))
-        XCTAssertTrue(ChatSubagents.needsTail(row, work: []))
-        XCTAssertFalse(ChatSubagents.needsTail(row, work: [handback]))
-        XCTAssertEqual(
-            ChatSubagents.preview(
-                agent("b", status: "done", extra: ["result": .string("Fixed it")]), work: [], tail: nil),
-            .text("Fixed it"))
-    }
-
-    @MainActor func testARunningEntryShowsItsLatestToolCall() {
-        let work = [
-            tool("1", parent: "use-a", created: 1, input: .object(["file_path": .string("a.swift")])),
-            tool("2", parent: "use-a", name: "Bash", created: 2, input: .object(["command": .string("swift test")])),
-        ]
-        XCTAssertEqual(
-            ChatSubagents.preview(agent("a"), work: work, tail: nil), .tool(name: "Bash", detail: "swift test"))
-        XCTAssertEqual(
-            ChatSubagents.preview(agent("b", extra: ["lastTool": .string("Grep")]), work: [], tail: nil),
-            .tool(name: "Grep", detail: ""))
+        XCTAssertEqual(ChatSubagents.outcome(row), "1s")
+        XCTAssertEqual(ChatSubagents.outcome(agent("a", status: "failed", extra: ["stopped": .bool(true)])), "canceled")
     }
 
     @MainActor func testStopIsOfferedByTheSameRulesAsTheDesktop() {
         let task = agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string("node")])
-        XCTAssertEqual(ChatSubagents.stop(task, turnRunning: true), .task)
-        XCTAssertNil(ChatSubagents.stop(agent("t", extra: ["origin": .string("ruimte")]), turnRunning: false))
-        XCTAssertEqual(ChatSubagents.stop(agent("n"), turnRunning: false), .mark)
-        XCTAssertNil(ChatSubagents.stop(agent("n"), turnRunning: true))
-        XCTAssertNil(ChatSubagents.stop(agent("d", status: "done"), turnRunning: false))
+        XCTAssertEqual(ChatSubagents.stop(AgentCall(task), turnRunning: true), .task)
+        XCTAssertNil(
+            ChatSubagents.stop(
+                AgentCall(agent("t", extra: ["origin": .string("ruimte")])), turnRunning: false))
+        XCTAssertEqual(ChatSubagents.stop(AgentCall(agent("n")), turnRunning: false), .mark)
+        XCTAssertNil(ChatSubagents.stop(AgentCall(agent("n")), turnRunning: true))
+        XCTAssertNil(ChatSubagents.stop(AgentCall(agent("d", status: "done")), turnRunning: false))
+        let native = agent("c", extra: ["native": .object(["agentId": .string("x")])])
+        XCTAssertEqual(ChatSubagents.stop(AgentCall(native), turnRunning: true), .native)
     }
 
     @MainActor func testTheTimeIsHowLongItRunsOrWhenItEnded() {
@@ -237,7 +181,7 @@ final class ChatSubagentsTests: XCTestCase {
                     "state": .string("done"), "input": .object(["message": .string("Report")]),
                 ]),
             ].map(\.chatItem), info: nil)
-        XCTAssertEqual(presentation.entries.map(\.kind), [.tools, .message])
+        XCTAssertEqual(presentation.entries.map(\.kind), [.call, .message])
     }
 
     @MainActor func testARequestOfADelegatedChatThisAppCannotReadIsNotOfferedToAnswer() async {
@@ -326,26 +270,6 @@ final class ChatSubagentsTests: XCTestCase {
             .subagent(agent("new", status: "done", finished: 20)),
         ]
         XCTAssertEqual(ChatSubagents.activity(items).map(\.id), ["running-turn", "still", "late", "new"])
-    }
-
-    func testTheChipShowsWorkFirstAndCountsWhatStillRuns() {
-        XCTAssertEqual(ChatSubagents.summaryWord([.done, .failed, .running]), .running)
-        XCTAssertEqual(ChatSubagents.summaryWord([.done, .cancelled, .failed]), .failed)
-        XCTAssertEqual(ChatSubagents.summaryWord([.done, .done]), .done)
-        XCTAssertEqual(ChatSubagents.badgeCount([.running, .done, .running]), 2)
-        XCTAssertEqual(ChatSubagents.badgeCount([.done, .failed, .done]), 3)
-    }
-
-    func testTheChipCountsProgressWhileMoreThanOneWorks() {
-        XCTAssertEqual(
-            ChatSubagents.chipLabel(
-                [.done, .running, .waiting, .paused], words: [.done, .running, .running, .running]),
-            "1 of 4 sub-agents done, 1 needs you")
-        XCTAssertEqual(
-            ChatSubagents.chipLabel([.done, .done, .running], words: [.done, .done, .running]),
-            "2 of 3 sub-agents done")
-        XCTAssertEqual(ChatSubagents.chipLabel([.running], words: [.running]), "1 sub-agent")
-        XCTAssertEqual(ChatSubagents.chipLabel([.done, .failed], words: [.done, .failed]), "2 sub-agents")
     }
 
     func testTheBackgroundChipNamesOnlyTheKindsThatRun() {

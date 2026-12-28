@@ -81,28 +81,17 @@ struct ChatTodosRow: View {
 
     var body: some View {
         let expanded = presentation.expandedGroups.contains(list.toggleID) == list.closes
-        VStack(alignment: .leading, spacing: 0) {
-            ChatExpansionButton(expanding: !expanded) {
-                presentation.toggleGroup(list.toggleID)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(lucide: "list-todo", size: 14)
-                    Text("To-do").fontWeight(.medium).foregroundStyle(MobileStyle.text)
-                    Text("\(list.done) of \(list.todos.count) done", comment: "Steps of an agent's to-do list")
-                    Spacer(minLength: 0)
-                    Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.faint)
-                }
-                .font(.footnote).monospacedDigit().lineLimit(1).foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, 12).frame(minHeight: 32).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if expanded { lines.padding(.bottom, 8) }
+        let active = list.todos.first { $0.state == .active }
+        ChatLineCard(open: expanded, press: .folds { presentation.toggleGroup(list.toggleID) }) {
+            Image(lucide: "list-todo", size: ChatLineMetrics.icon)
+        } words: {
+            Text("To-do").chatLineName()
+            if !expanded, let active { Text(verbatim: ChatLineWords.flat(active.text)).lineLimit(1) }
+        } side: {
+            Text("\(list.done) of \(list.todos.count)", comment: "How many steps of a list are done").monospacedDigit()
+        } content: {
+            lines.padding(.bottom, 8)
         }
-        .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
     }
 
     private var lines: some View {
@@ -120,7 +109,7 @@ struct ChatTodosRow: View {
 
     private func line(_ todo: ChatTodo) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            mark(todo).frame(width: 14).centeredOnFirstLine(of: .footnote)
+            mark(todo).frame(width: ChatLineMetrics.gutter).centeredOnFirstLine(of: .footnote)
             Text(verbatim: todo.text)
                 .foregroundStyle(todo.state == .done ? MobileStyle.muted : MobileStyle.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -135,13 +124,13 @@ struct ChatTodosRow: View {
         case .open:
             Image(lucide: "circle", size: 14).foregroundStyle(MobileStyle.faint).accessibilityLabel("To do")
         case .active where list.running:
-            Spinner(size: 14, label: String(localized: "In progress")).foregroundStyle(MobileStyle.accent)
+            Spinner(size: 14, label: String(localized: "In progress")).foregroundStyle(MobileStyle.statusRunning)
         // A still ring would read as work, so a turn that stopped halfway shows a pause.
         case .active:
-            Image(lucide: "circle-pause", size: 14).foregroundStyle(MobileStyle.muted)
+            Image(lucide: "circle-pause", size: 14).foregroundStyle(MobileStyle.faint)
                 .accessibilityLabel("Stopped here")
         case .done:
-            Image(lucide: "circle-check", size: 14).foregroundStyle(MobileStyle.positive).accessibilityLabel("Done")
+            Image(lucide: "circle-check", size: 14).foregroundStyle(MobileStyle.faint).accessibilityLabel("Done")
         }
     }
 
@@ -150,7 +139,7 @@ struct ChatTodosRow: View {
             whole = true
         } label: {
             HStack(spacing: 8) {
-                Image(lucide: "chevron-right", size: 12).frame(width: 14)
+                Image(lucide: "chevron-right", size: 12).frame(width: ChatLineMetrics.gutter)
                 Text(verbatim: text)
                 Spacer(minLength: 0)
             }

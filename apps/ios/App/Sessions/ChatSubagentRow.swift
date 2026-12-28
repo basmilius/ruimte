@@ -9,17 +9,17 @@ struct ChatSubagentRow: View {
     let presentation: ChatPresentation
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             if let item = branch.item {
                 ChatSubagentOwnRow(item: item, children: branch.children, presentation: presentation)
             }
             if !branch.nested.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(branch.nested, id: \.record.id) { nested in
                         ChatSubagentRow(branch: nested, presentation: presentation)
                     }
                 }
-                .padding(.leading, 24)
+                .chatLineChildren()
             }
         }
     }
@@ -59,23 +59,20 @@ private struct ChatSubagentOwnRow: View {
         }
     }
 
+    /// The conversation opens on a page of its own, as a row of the sub-agent list does.
+    private var press: ChatLinePress {
+        opens
+            ? .leads { presentation.conversationRequest = SubagentCrumb(item) }
+            : .folds { presentation.toggleSubagent(item.id) }
+    }
+
     private var row: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if opens {
-                // The conversation opens on a page of its own, as a row of the sub-agent list does.
-                Button {
-                    presentation.conversationRequest = SubagentCrumb(item)
-                } label: {
-                    header
-                }.buttonStyle(.plain).font(.footnote).foregroundStyle(MobileStyle.muted)
-                    .accessibilityHint("Opens the conversation")
+        VStack(alignment: .leading, spacing: 0) {
+            if item.origin == .ruimte {
+                ChatTaskLine(item: item, sources: presentation.agentSources, open: expanded, press: press)
+                    .accessibilityHint(opens ? "Opens the conversation" : "")
             } else {
-                ChatExpansionButton(expanding: !expanded) {
-                    presentation.toggleSubagent(item.id)
-                } label: {
-                    header
-                }.buttonStyle(.plain).font(.footnote).foregroundStyle(MobileStyle.muted)
-                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                subagentLine.accessibilityHint(opens ? "Opens the conversation" : "")
             }
             if expanded {
                 let shown = shownChildren
@@ -89,7 +86,7 @@ private struct ChatSubagentOwnRow: View {
                         }
                         ScrollViewReader { reader in
                             ScrollView {
-                                LazyVStack(alignment: .leading, spacing: 4) {
+                                LazyVStack(alignment: .leading, spacing: 0) {
                                     ForEach(shown) { child in
                                         ChatSubagentStep(record: child).id(child.id)
                                     }
@@ -114,8 +111,7 @@ private struct ChatSubagentOwnRow: View {
                         }
                     }
                 }
-                .padding(.leading, 14)
-                .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 1) }
+                .chatLineChildren()
             }
         }
     }
@@ -126,49 +122,30 @@ private struct ChatSubagentOwnRow: View {
         return children.filter { $0.item.toolItem.map(UiGeneratedImage.isGeneration) ?? true }
     }
 
-    @ViewBuilder private var header: some View {
-        if item.origin == .ruimte {
-            ChatTaskLine(item: item, sources: presentation.agentSources, open: !opens && expanded)
-        } else {
-            subagentLine
-        }
-    }
-
-    /// One line, as a tool call's: what it is, what it was asked, and where it stands.
+    /// Its name, what it does or found, and how long it took. Only a failure has a color.
     private var subagentLine: some View {
-        let failed = ChatSubagents.statusWord(item, task: nil) == .failed
-        return HStack(spacing: 8) {
-            Image(lucide: "bot", size: 14)
-            ChatLiveLabel(text: String(localized: "Sub-agent"), active: running).lineLimit(1).layoutPriority(2)
-            let detail = [item.description, item.summary ?? "", item.subagentType ?? ""].first { !$0.isEmpty } ?? ""
-            if !detail.isEmpty {
-                // Above the spacer, which would otherwise take half of what the line has left.
-                Text(detail).foregroundStyle(MobileStyle.muted).lineLimit(1).layoutPriority(0.5)
+        let word = ChatSubagents.statusWord(item, task: nil)
+        let aside = ChatSubagents.aside(item)
+        return ChatLine(tone: word == .failed ? .failed : nil, open: expanded, press: press) {
+            if running {
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } else {
+                ChatAgentMark(provider: word == .failed ? nil : presentation.info?.provider)
             }
-            Spacer(minLength: 0)
-            if item.background {
-                Text("background", comment: "A sub-agent that runs in the background, lowercase")
-                    .foregroundStyle(MobileStyle.muted).fixedSize().layoutPriority(1)
-            }
-            // A tool's name can be long, and the line still has to say which agent this is.
-            if running, let tool = item.lastTool, !tool.isEmpty {
-                Text(tool).foregroundStyle(MobileStyle.muted).lineLimit(1).frame(maxWidth: 96).fixedSize()
-                    .layoutPriority(1)
-            }
-            Group {
-                if running {
-                    // Just the time, as a running call's line has it: a phone's line has no room for the words too.
-                    ChatElapsed(startedAt: item.startedAt)
-                } else if let outcome = ChatSubagents.outcome(item) {
-                    Text(outcome).monospacedDigit().foregroundStyle(
-                        failed ? MobileStyle.statusError : MobileStyle.muted)
+        } words: {
+            Text(ChatSubagents.title(item)).chatLineName()
+            if !expanded, !aside.isEmpty { Text(aside).lineLimit(1) }
+        } side: {
+            if running {
+                if item.background {
+                    Text("background", comment: "A sub-agent that runs in the background, lowercase")
                 }
+                ChatElapsed(startedAt: item.startedAt)
+            } else {
+                Text(ChatSubagents.outcome(item)).monospacedDigit()
+                    .foregroundStyle(word == .failed ? MobileStyle.statusError : MobileStyle.muted)
             }
-            .foregroundStyle(MobileStyle.muted).fixedSize().layoutPriority(1)
-            Image(lucide: opens || !expanded ? "chevron-right" : "chevron-down", size: 12)
         }
-        .font(.footnote).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
-        .frame(minHeight: 28).contentShape(Rectangle())
     }
 }
 
@@ -200,8 +177,9 @@ private struct ChatSubagentStep: View {
 struct ChatTaskLine: View {
     let item: ChatSubagentItem
     let sources: ChatAgentSources?
-    let open: Bool
-    /// Said under the title in place of where the task stands, as a design agent's card says what it wrote.
+    var open = false
+    let press: ChatLinePress
+    /// Said in the place of the model, as a design agent's card says what it wrote.
     var line: String?
 
     var body: some View {
@@ -209,59 +187,37 @@ struct ChatTaskLine: View {
         let child = item.childId.flatMap { sources?.attention?.agents[$0] }
         let state = ChatSubagents.taskRowState(
             item, task: task, childWaiting: ChatSubagents.childWaiting(item, attention: sources?.attention))
-        let span = ChatSubagents.taskSpan(item, task: task)
-        HStack(alignment: .top, spacing: 8) {
-            ChatAgentMark(provider: child?.provider, dot: state.look.color)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ChatSubagents.taskTitle(item, model: modelName(child)))
-                    .fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1)
-                Group {
-                    if let line, state == .running {
-                        ChatLiveLabel(text: line)
-                    } else if let line {
-                        Text(line).foregroundStyle(MobileStyle.muted)
-                    } else {
-                        stateLine(state, task: task)
-                    }
-                }
-                .font(.caption).lineLimit(1)
+        ChatLine(tone: state == .failed ? .failed : nil, open: open, press: press) {
+            if state == .running {
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } else {
+                ChatAgentMark(provider: child?.provider)
             }
-            Spacer(minLength: 0)
-            Group {
-                if state == .running || state == .waiting, span.startedAt > 0 {
-                    ChatElapsed(startedAt: span.startedAt)
-                } else if let duration = ChatSubagents.taskDuration(item, task: task, state: state) {
-                    Text(duration).monospacedDigit()
-                }
-            }
-            .font(.caption).foregroundStyle(MobileStyle.muted).fixedSize()
-            Image(lucide: open ? "chevron-down" : "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
+        } words: {
+            Text(item.description.isEmpty ? String(localized: "Task") : item.description).chatLineName()
+            if let aside = line ?? modelName(child) { Text(aside).lineLimit(1) }
+        } side: {
+            side(state, task: task)
         }
-        .font(.footnote)
-        .frame(minHeight: 32).contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func stateLine(_ state: TaskRowState, task: AgentTask?) -> some View {
+    /// The time while all is well, words once it is held up or went wrong.
+    @ViewBuilder private func side(_ state: TaskRowState, task: AgentTask?) -> some View {
+        let span = ChatSubagents.taskSpan(item, task: task)
+        let duration = ChatSubagents.taskDuration(item, task: task, state: state)
         switch state {
-        case .running:
-            ChatLiveLabel(text: ChatSubagents.taskStateText(state, task: task, now: .now))
+        case .running: if span.startedAt > 0 { ChatElapsed(startedAt: span.startedAt) }
+        case .waiting:
+            Text("waiting for you", comment: "On a call that waits on a person's approval, lowercase")
+                .foregroundStyle(MobileStyle.statusNeedsYou)
         case .paused:
             // The time it waits for reads as today, tomorrow or a day, so it is said again once a minute.
-            TimelineView(.everyMinute) { context in
-                Text(ChatSubagents.taskStateText(state, task: task, now: context.date))
-                    .foregroundStyle(MobileStyle.muted)
-            }
-        default:
-            Text(ChatSubagents.taskStateText(state, task: task, now: .now)).foregroundStyle(Self.tone(state))
-        }
-    }
-
-    private static func tone(_ state: TaskRowState) -> Color {
-        switch state {
-        case .waiting: MobileStyle.statusNeedsYou
-        case .failed: MobileStyle.statusError
-        default: MobileStyle.muted
+            TimelineView(.everyMinute) { context in Text(ChatSubagents.pausedWords(task, now: context.date)) }
+        case .failed:
+            Text(ChatSubagents.failedWords(duration)).monospacedDigit().foregroundStyle(MobileStyle.statusError)
+        case .cancelled: Text("canceled", comment: "A task of an agent, lowercase")
+        case .done:
+            Text(duration ?? String(localized: "done", comment: "How an agent ended, lowercase")).monospacedDigit()
         }
     }
 
@@ -274,19 +230,15 @@ struct ChatTaskLine: View {
     }
 }
 
-/// An agent's mark in the gutter of the tool lines, its state a dot on the corner.
+/// An agent's mark in the gutter of a line, a robot for one whose CLI is not known.
 struct ChatAgentMark: View {
     let provider: String?
-    let dot: Color
 
     var body: some View {
-        ProviderMark(provider: provider ?? "", size: 14)
-            .overlay(alignment: .bottomTrailing) {
-                Circle().fill(dot).frame(width: 8, height: 8)
-                    .background { Circle().fill(MobileStyle.surface).padding(-2) }
-                    .offset(x: 3, y: 1)
-            }
-            .padding(.top, 2)
-            .accessibilityHidden(true)
+        if let provider, !provider.isEmpty {
+            ProviderMark(provider: provider, size: ChatLineMetrics.icon).accessibilityHidden(true)
+        } else {
+            Image(lucide: "bot", size: ChatLineMetrics.icon)
+        }
     }
 }

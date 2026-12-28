@@ -16,6 +16,10 @@ struct ChatContentContext {
     var referenced: [ChatThreadReference] = []
     /// The project's Output, which a chip may name.
     var output: ProjectOutput? = nil
+    var commits: ChatCommitLinks? = nil
+
+    /// The project folder, whose other repositories the machine searches for a commit too.
+    @MainActor var folder: String? { workspace?.summary?.folder }
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -183,6 +187,10 @@ struct ChatLinkRouting: ViewModifier {
                         uiTarget = .node(viewID: place.viewID, nodeID: place.nodeID)
                         return .handled
                     }
+                    if let hash = ChatCommitLinks.hash(from: url) {
+                        openCommit(hash)
+                        return .handled
+                    }
                     if let reference = ChatFileReference.link(url, cwd: context.cwd) {
                         target = reference
                         return .handled
@@ -229,6 +237,18 @@ struct ChatLinkRouting: ViewModifier {
                     }
                 }
             }
+    }
+
+    private func openCommit(_ hash: String) {
+        guard let commits = context.commits else { return }
+        Task {
+            guard
+                let commit = await commits.open(
+                    hash, cwd: context.cwd, folder: context.folder, client: context.client)
+            else { return }
+            designChat = nil
+            uiTarget = .commit(cwd: commit.cwd, sha: commit.sha)
+        }
     }
 
     private var lookup: ChatReferenceLookup {
@@ -298,15 +318,30 @@ struct ChatInlineText: View {
     @Environment(\.chatNamesReferences) private var namesReferences
     @Environment(\.font) private var font
 
-    var body: some View { ChatFadingText(text: attributed, streaming: streaming) }
+    var body: some View {
+        let parsed = MarkdownInline.parse(text, references: references)
+        let hashes = context?.commits == nil ? [] : ChatCommitLinks.hashes(in: parsed)
+        ChatFadingText(text: attributed(parsed, hashes: hashes), streaming: streaming)
+            .task(id: CommitQuestion(hashes: hashes, connected: context?.connected == true)) {
+                guard let context, context.connected, !hashes.isEmpty else { return }
+                context.commits?.look(for: hashes, cwd: context.cwd, folder: context.folder, client: context.client)
+            }
+    }
 
-    private var attributed: AttributedString {
+    /// Asked anew once the machine is back.
+    private struct CommitQuestion: Equatable {
+        let hashes: [String]
+        let connected: Bool
+    }
+
+    private func attributed(_ parsed: AttributedString, hashes: [String]) -> AttributedString {
         ChatInlineMarks.marked(
-            MarkdownInline.parse(text, references: references), font: font, mentions: mentions, skills: skills,
+            parsed, font: font, mentions: mentions, skills: skills,
             cwd: context?.cwd,
             references: ChatInlineReferences(
                 picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup),
-            labels: labels.map { ($0, text) })
+            labels: labels.map { ($0, text) },
+            commits: Set(hashes.filter { context?.commits?.found[$0] != nil }))
     }
 }
 
@@ -369,6 +404,8 @@ struct ChatPill: Hashable, Sendable {
         case named(String)
         /// A file the message carries, named at its place in the sentence: a picture or any other file, and its number.
         case attachment(image: Bool, n: Int)
+        /// A pull request or an issue on GitHub, and the words of its link that say more than its number.
+        case repo(ChatRepoLink, words: String?)
     }
 
     let kind: Kind
@@ -384,13 +421,17 @@ struct ChatPill: Hashable, Sendable {
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
         case .attachment(let image, _): image ? "image" : "file"
+        case .repo(let link, _): link.icon
         }
     }
 
     /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
     var word: String? {
-        guard case .attachment(let image, let n) = kind else { return nil }
-        return ChatAttachmentText.word(image: image, n: n)
+        switch kind {
+        case .attachment(let image, let n): ChatAttachmentText.word(image: image, n: n)
+        case .repo(let link, let words): (words.map { $0 + " " } ?? "") + link.label
+        default: nil
+        }
     }
 
     /// Whether a mark stands in place of the sigil.
@@ -399,7 +440,7 @@ struct ChatPill: Hashable, Sendable {
     var tint: Color {
         switch kind {
         case .code, .reference, .named, .attachment: MobileStyle.text
-        case .file: MobileStyle.accent
+        case .file, .repo: MobileStyle.accent
         case .skill, .ruimteSkill: MobileStyle.skill
         }
     }
@@ -434,25 +475,35 @@ enum ChatInlineMarks {
     static func marked(
         _ source: AttributedString, font: Font?, mentions: [String], skills: [String], cwd: String?,
         references: ChatInlineReferences = ChatInlineReferences(),
-        labels: (files: ChatAttachmentLabels, markdown: String)? = nil
+        labels: (files: ChatAttachmentLabels, markdown: String)? = nil, commits: Set<String> = []
     ) -> AttributedString {
         var value = references.named ? linked(source, lookup: references.lookup) : source
+        let chipFont = ChatInlineFonts.chip(around: font)
         var pills: [Mark] = []
+        for (link, range) in value.runs[\.link] {
+            guard let link, let repo = ChatRepoLink(link.absoluteString) else { continue }
+            let words = repo.words(String(value[range].characters))
+            pills.append((offsets(range, in: value), .repo(repo, words: words), chipFont, link, ""))
+        }
+        let repos = pills.map(\.range)
         let codeFont = ChatInlineFonts.code(around: font)
         let codeRuns = value.runs[\.inlinePresentationIntent].filter { $0.0?.contains(.code) == true }.map(\.1)
         for range in codeRuns {
+            let span = offsets(range, in: value)
+            guard !repos.contains(where: { $0.overlaps(span) }) else { continue }
             value[range].swiftUI.font = codeFont
             let token = String(value[range].characters)
-            if let cwd, ChatFileReference.parse(token, cwd: cwd) != nil {
+            if commits.contains(token) {
+                value[range].link = ChatCommitLinks.url(token)
+            } else if let cwd, ChatFileReference.parse(token, cwd: cwd) != nil {
                 value[range].link = ChatFileReference.url(token)
             }
-            pills.append((offsets(range, in: value), .code, codeFont, nil, ""))
+            pills.append((span, .code, codeFont, nil, ""))
         }
         let plain = String(value.characters)
         let code = pills.map(\.range)
         // A link already leads somewhere of its own, so a reply's `#Name` inside one stays text.
         let links = value.runs[\.link].filter { $0.0 != nil }.map { offsets($0.1, in: value) }
-        let chipFont = ChatInlineFonts.chip(around: font)
         let lookup = references.lookup
         if references.named {
             for (link, range) in value.runs[\.link] {
@@ -503,7 +554,8 @@ enum ChatInlineMarks {
             if let word = mark.word {
                 // Read as words, as the desktop's pill reads.
                 let covered = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
-                let attributes = value[covered].runs.first?.attributes ?? .init()
+                var attributes = value[covered].runs.first?.attributes ?? .init()
+                attributes.inlinePresentationIntent = nil
                 value.replaceSubrange(covered, with: AttributedString(word, attributes: attributes))
                 upper = pill.range.lowerBound + word.count
             }

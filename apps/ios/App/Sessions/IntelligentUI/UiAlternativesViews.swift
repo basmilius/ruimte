@@ -1,52 +1,53 @@
 import SwiftUI
 
-/// Cards stacked in a narrow block and side by side in a wider one; three stand in one row only where the block is
-/// wide enough for them.
+/// One line per option, of which the recommended one stands open.
 struct UiAlternativesView: View {
     let node: UiNode
     let context: UiRenderContext
 
     var body: some View {
-        let count = node.children(of: "Alternative").count
-        UiColumnsLayout(columns: { width in
-            count == 3 && width >= UiBlockWidth.three ? 3 : width >= UiBlockWidth.two ? 2 : 1
-        }) {
-            ForEach(node.children.filter { !$0.isText }) { child in
-                UiNodeView(node: child, parent: node.type, context: context)
+        let options = node.children(of: "Alternative")
+        let advised = options.contains { $0.bool("recommended") == true }
+        UiRows(nodes: node.children.filter { !$0.isText }) { child in
+            if child.type == "Alternative" && child.error == nil {
+                UiAlternativeView(node: child, advised: advised, context: context)
+            } else {
+                UiNodeView(node: child, parent: node.type, context: context).uiPartPadding()
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "\(count) options"))
+        .accessibilityLabel(String(localized: "\(options.count) options"))
     }
 }
 
-/// It only shows: a person chooses with a Choice under it. The description and the points come in the order they
-/// were written.
+/// It only shows: a person chooses with a Choice under it. How many points speak for and against stands in its line, so
+/// the options compare while they are closed. Without a recommended one they all arrive open.
 struct UiAlternativeView: View {
     let node: UiNode
+    /// Whether one of the set is recommended.
+    let advised: Bool
     let context: UiRenderContext
 
     var body: some View {
-        let title = node.string("title") ?? ""
+        let key = "alternative:\(node.id)"
         let recommended = node.bool("recommended") == true
-        VStack(alignment: .leading, spacing: 8) {
+        let open = context.local.flag(key) ?? (recommended || !advised)
+        let pros = node.children(of: "Pro").count
+        let cons = node.children(of: "Con").count
+        let tally = [
+            pros > 0 ? String(localized: "\(pros) for") : "", cons > 0 ? String(localized: "\(cons) against") : "",
+        ].filter { !$0.isEmpty }.joined(separator: ", ")
+        UiFoldRow(title: node.string("title") ?? "", open: open) {
+            context.local.setFlag(key, !open)
+        } side: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
                 if recommended { UiPill(text: String(localized: "Recommended"), pill: .accent) }
+                if !tally.isEmpty { Text(tally).font(.caption) }
             }
-            UiNodesView(nodes: node.children, parent: node.type, context: context, spacing: 6)
-                .font(.subheadline).foregroundStyle(MobileStyle.muted)
+            .fixedSize()
+        } content: {
+            UiNodesView(nodes: node.children, parent: node.type, context: context, spacing: 4)
+                .foregroundStyle(MobileStyle.muted)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile()
-        .overlay {
-            if recommended {
-                RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.accent, lineWidth: 2)
-            }
-        }
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -57,13 +58,12 @@ struct UiPointView: View {
 
     var body: some View {
         let pro = node.type == "Pro"
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(lucide: pro ? "plus" : "minus", size: 12)
-                .foregroundStyle(pro ? MobileStyle.positive : MobileStyle.statusError)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                .foregroundStyle(pro ? MobileStyle.positive : MobileStyle.statusError).uiOnFirstLine()
                 .accessibilityLabel(pro ? String(localized: "For:") : String(localized: "Against:"))
             UiNodesView(nodes: node.children, parent: node.type, context: context)
-                .font(.footnote).foregroundStyle(MobileStyle.text)
+                .foregroundStyle(MobileStyle.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)

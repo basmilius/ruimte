@@ -24,13 +24,39 @@ final class IntelligentUIPresentationTests: XCTestCase {
 
     func testTheRendererOnlyNamesComponentsTheCatalogHas() {
         XCTAssertTrue(UiCatalog.literalParents.isSubset(of: UiCatalog.components))
-        XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalogData.links))
+        XCTAssertTrue(UiCatalog.chips.subtracting(["Ref"]).isSubset(of: UiCatalogData.links))
+        XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalog.components))
     }
 
-    func testAComponentThisAppDoesNotDrawShowsItsText() throws {
-        XCTAssertTrue(UiCatalog.undrawn.isSubset(of: UiCatalogData.components))
-        let flow = try node(#"{"id":"f","type":"Flow","props":{},"fallback":"A to B"}"#)
-        XCTAssertEqual(UiFallbackProblem.of(flow, catalogVersion: 1), .unknown("Flow"))
+    func testACalloutRunsItsTitleIntoItsWords() throws {
+        func lead(_ title: String) throws -> String? {
+            UiCalloutView.lead(try node(#"{"id":"c","type":"Callout","props":{"title":"\#(title)"}}"#))
+        }
+        XCTAssertEqual(try lead("One thing left"), "One thing left.")
+        XCTAssertEqual(try lead("Ready?"), "Ready?")
+        XCTAssertNil(try lead(""))
+    }
+
+    /// Which parts a block has, what names it and whether a card stands around it, against the desktop's own function.
+    func testABlockIsLaidOutAsOnTheDesktop() throws {
+        let url = try XCTUnwrap(
+            Bundle(for: Self.self).url(forResource: "intelligent-ui-presentation", withExtension: "json"))
+        for fixture in try XCTUnwrap(JSONValue.decode(Data(contentsOf: url)).arrayValue) {
+            let name = fixture["name"]?.stringValue ?? ""
+            let layout = UiBlockLayout(UiNode.list(fixture["nodes"]?.arrayValue ?? []))
+            let wanted = try XCTUnwrap(fixture["layout"], name)
+            XCTAssertEqual(layout.summary?.id, wanted["summary"]?.stringValue, name)
+            XCTAssertEqual(layout.main?.id, wanted["main"]?.stringValue, name)
+            XCTAssertEqual(layout.kind, wanted["kind"]?.stringValue, name)
+            XCTAssertEqual(layout.named, wanted["named"]?.boolValue, name)
+            XCTAssertEqual(layout.loose, wanted["loose"]?.boolValue, name)
+            let parts = wanted["parts"]?.arrayValue ?? []
+            XCTAssertEqual(
+                layout.parts.map { $0.nodes.map(\.id) },
+                parts.map { ($0["nodes"]?.arrayValue ?? []).compactMap(\.stringValue) }, name)
+            XCTAssertEqual(layout.parts.map { "\($0.kind)" }, parts.map { $0["kind"]?.stringValue ?? "" }, name)
+            XCTAssertEqual(layout.parts.map(\.flush), parts.map { $0["flush"]?.boolValue == true }, name)
+        }
     }
 
     func testAChipCopiesTheHashOfACommitAndTheTitleOfANode() throws {
@@ -55,6 +81,8 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertTrue(UiCatalog.hasLinkTarget(try node(#"{"id":"b","type":"CodeBlock","props":{"file":"a.ts"}}"#)))
         XCTAssertFalse(UiCatalog.hasLinkTarget(try node(#"{"id":"b","type":"CodeBlock","props":{}}"#)))
         XCTAssertFalse(UiCatalog.hasLinkTarget(try node(#"{"id":"c","type":"Changes","props":{}}"#)))
+        XCTAssertTrue(UiCatalog.hasLinkTarget(try node(#"{"id":"f","type":"Finding","props":{"path":"a.ts"}}"#)))
+        XCTAssertFalse(UiCatalog.hasLinkTarget(try node(#"{"id":"r","type":"Ref","props":{"url":"https://a.b"}}"#)))
         let block = try node(#"{"id":"b","type":"CodeBlock","props":{"file":"src/total.ts","start":12}}"#)
         XCTAssertEqual(UiLinkFace(block, label: nil).full, "src/total.ts:12")
         XCTAssertEqual(UiLinkFace(block, label: nil).name, "total.ts")
@@ -157,22 +185,19 @@ final class IntelligentUIPresentationTests: XCTestCase {
                 try node(#"{"id":"s","type":"Stat","props":{"label":"CI","value":21,"unit":"min","previous":28}}"#)))
         XCTAssertEqual(apart.value, UiFormat.number(21))
         XCTAssertEqual(apart.unit, "min")
-        XCTAssertEqual(apart.change?.direction, .down)
-        XCTAssertEqual(apart.change?.text, "-" + Format.percent(25))
+        XCTAssertEqual(apart.change, String(localized: "\("-7") from \("28")"))
         let hugging = try XCTUnwrap(
             UiStatFigure(
                 try node(#"{"id":"s","type":"Stat","props":{"label":"Share","value":12,"unit":"%","previous":10}}"#)))
         XCTAssertEqual(hugging.value, UiFormat.number(12) + "%")
         XCTAssertNil(hugging.unit)
-        XCTAssertEqual(hugging.change?.text, "+" + Format.percent(20))
+        XCTAssertEqual(hugging.change, String(localized: "\("+2") from \("10")"))
         let fromZero = try XCTUnwrap(
             UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"New","value":4,"previous":0}}"#)))
-        XCTAssertEqual(fromZero.change?.direction, .up)
-        XCTAssertEqual(fromZero.change?.text, UiFormat.number(0))
+        XCTAssertEqual(fromZero.change, String(localized: "\("+4") from \("0")"))
         let level = try XCTUnwrap(
             UiStatFigure(try node(#"{"id":"s","type":"Stat","props":{"label":"Same","value":4,"previous":4}}"#)))
-        XCTAssertEqual(level.change?.direction, .level)
-        XCTAssertEqual(level.change?.text, Format.percent(0))
+        XCTAssertEqual(level.change, String(localized: "from \("4")"))
     }
 
     func testATrendIsDrawnOnAScaleOfItsOwn() {
@@ -668,7 +693,7 @@ final class IntelligentUIPresentationTests: XCTestCase {
                             kind: UiTableColumn.Kind(rawValue: $0["as"]?.stringValue ?? "") ?? .text,
                             tones: ($0["tones"]?.objectValue ?? [:]).compactMapValues {
                                 $0.stringValue.flatMap(UiTone.init(rawValue:))
-                            })
+                            }, check: $0["check"]?.boolValue == true)
                     }
                     if node.children(of: "Column").isEmpty {
                         // Derived columns follow the rows' key order on the desktop; that order does not reach the app.
@@ -676,6 +701,16 @@ final class IntelligentUIPresentationTests: XCTestCase {
                     } else {
                         XCTAssertEqual(actual, wanted, name)
                     }
+                }
+                if let marks = expected["marks"]?.arrayValue {
+                    let column = try XCTUnwrap(UiTableColumn.of(node).first(where: \.check))
+                    let rows = node.props["rows"]?.arrayValue?.compactMap(\.objectValue) ?? []
+                    let wanted = marks.map { cell -> UiTableCell in
+                        let text = cell["text"]?.stringValue ?? ""
+                        return cell["mark"]?.stringValue.flatMap(UiTableMark.init(rawValue:)).map { .check($0, text) }
+                            ?? .text(text)
+                    }
+                    XCTAssertEqual(rows.map { UiTableCell.of($0[column.key], column: column) }, wanted, name)
                 }
                 if let choiceLabel = expected["choiceLabel"] {
                     XCTAssertEqual(node.choiceLabel, choiceLabel.stringValue, "\(name) \(id)")

@@ -153,7 +153,8 @@ struct PadInspectorPane: View {
                 openAsView: {
                     router.show(
                         subagent: PadSubagent(
-                            chatID: pane.model.chatID, toolUseID: pane.crumb.toolUseID, title: pane.crumb.description))
+                            chatID: pane.crumb.chatID ?? pane.model.chatID, toolUseID: pane.crumb.toolUseID,
+                            title: pane.crumb.description))
                 },
                 close: { router.inspector = nil }
             )

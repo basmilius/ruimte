@@ -144,13 +144,13 @@ final class ChatPresentationTests: XCTestCase {
         let first = item("first", "tool").setting("state", .string("running"))
         let second = item("second", "tool").setting("state", .string("running"))
         presentation.replace([first.chatItem], info: nil)
-        XCTAssertEqual(presentation.entries.map(\.id), ["tools-first"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["first"])
         presentation.upsert(second.chatItem)
         presentation.upsert(second.setting("state", .string("done")).chatItem)
-        XCTAssertEqual(presentation.entries.map(\.id), ["tools-first"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["group-first"])
         XCTAssertEqual(presentation.entries[0].items.map(\.id), ["first", "second"])
         presentation.upsert(first.setting("state", .string("error")).chatItem)
-        XCTAssertEqual(presentation.entries.map(\.id), ["tools-first"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["group-first"])
         XCTAssertEqual(presentation.entries[0].items.map(\.item.toolItem?.state), [.error, .done])
     }
 
@@ -164,11 +164,11 @@ final class ChatPresentationTests: XCTestCase {
             ].map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
         XCTAssertTrue(presentation.isAnimating)
         presentation.upsert(item("permission", "approval").setting("decision", .string("pending")).chatItem)
-        XCTAssertEqual(presentation.activityLabel, "Waiting for you")
+        XCTAssertNotNil(presentation.waitingSince)
         XCTAssertFalse(presentation.isAnimating)
         XCTAssertEqual(presentation.entries.count, 1)
         presentation.setConnected(false)
-        XCTAssertEqual(presentation.activityLabel, "Connection lost")
+        XCTAssertFalse(presentation.connected)
     }
 
     @MainActor func testOnlyTheTurnThatThinksSaysHowFarItGot() {
@@ -218,7 +218,7 @@ final class ChatPresentationTests: XCTestCase {
         presentation.replace([turn, tool, reply, note].map(\.chatItem), info: nil)
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "reply", "warning"])
         presentation.toggleTurn("turn")
-        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tools-tool", "reply", "warning"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tool", "reply", "warning"])
     }
 
     @MainActor func testASteeringMessageKeepsItsPlaceInTheTurn() {
@@ -233,7 +233,7 @@ final class ChatPresentationTests: XCTestCase {
             [turn, first, early, steer, tool, reply].map(\.chatItem),
             info: ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
         XCTAssertEqual(
-            presentation.entries.map(\.id), ["first", "early", "steer", "tools-tool", "reply", "working-turn"])
+            presentation.entries.map(\.id), ["first", "early", "steer", "working-turn", "tool", "reply"])
         presentation.replace(
             [turn.setting("state", .string("done")), first, early, steer, tool, reply].map(\.chatItem), info: nil)
         XCTAssertEqual(presentation.entries.map(\.id), ["first", "early", "steer", "fold-turn", "reply"])
@@ -250,7 +250,7 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "image", "reply"])
         XCTAssertEqual(presentation.entries[1].kind, .message)
         presentation.toggleTurn("turn")
-        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tools-tool", "image", "reply"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tool", "image", "reply"])
     }
 
     @MainActor func testSubagentTextBelongsToItsAgentAndDeltaRetainsStructure() {
@@ -491,10 +491,6 @@ final class ChatPresentationTests: XCTestCase {
         let edit = { (path: String, state: String) in
             self.tool(path, "Edit", ["file_path": .string(path)], state: state).chatTool
         }
-        XCTAssertEqual(ChatToolPresentation.turnSummary([write("a", "error")]).map(\.text), ["1 tool call"])
-        XCTAssertEqual(
-            ChatToolPresentation.turnSummary([edit("a", "done"), write("b", "error")]).map(\.text),
-            ["Edited 1 file", "1 other tool call"])
         XCTAssertEqual(
             ChatToolPresentation.groupLabel([write("a", "done"), write("b", "error")]).text, "Edited 1 file")
         XCTAssertEqual(
@@ -665,7 +661,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(ChatToolPresentation.groupLabel([command, call]).text, "2 tool calls")
         XCTAssertEqual(ChatToolPresentation.groupMark([command, call]), .lucide("terminal"))
         XCTAssertEqual(ChatToolPresentation.groupMark([call, call]), .ruimte)
-        XCTAssertEqual(ChatToolPresentation.turnSummary([command, call, command]).count, 2)
     }
 
     func testARunningRunWearsTheMarkOfItsLatestCall() {
@@ -736,17 +731,6 @@ final class ChatToolPresentationTests: XCTestCase {
         XCTAssertEqual(summary("Unknown", ["target": .string("src/app.ts")]), "src/app.ts")
         XCTAssertEqual(summary("Unknown", ["depth": .number(3), "reason": .string("why")]), "why")
         XCTAssertEqual(summary("Unknown", ["depth": .number(3)]), "")
-    }
-
-    func testTheToolRowLeavesTheProgressDescriptionToTheSubagentPreview() {
-        let item = ChatWire.item([
-            "kind": .string("tool"), "name": .string("Unknown"), "input": .object([:]),
-            "progress": .object([
-                "startedAt": .null, "description": .string("Still going"), "output": .null,
-            ]),
-        ]).chatItem
-        XCTAssertEqual(item.toolItem.map(ChatToolPresentation.summary), "")
-        XCTAssertEqual(ChatSubagents.previewOfItem(item), .tool(name: "Unknown", detail: "Still going"))
     }
 
     func testALiveCallThatNamesNothingSaysWhatItsProgressReports() {

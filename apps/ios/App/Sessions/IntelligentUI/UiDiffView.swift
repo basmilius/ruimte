@@ -9,7 +9,7 @@ struct UiDiffView: View {
     @State private var contentHeight: CGFloat = 0
     @State private var reason: String?
 
-    /// The tallest the patch stands in its tile, past which it scrolls.
+    /// The tallest the patch stands in its card, past which it scrolls.
     private static let tallest: CGFloat = 320
 
     var body: some View {
@@ -23,11 +23,30 @@ struct UiDiffView: View {
 
     private func change(_ patch: String, partial: Bool) -> some View {
         let openable = context.host.open != nil && UiLinkState.of(node, context: context).isChip
-        return VStack(alignment: .leading, spacing: 8) {
-            UiLinkRow(node: node, context: context).padding(.horizontal, 4)
+        // A card that is only this change names the file and counts its lines in its own head.
+        let counted = context.layout.totalled?.id == node.id
+        let named = counted && context.layout.summary == nil
+        return VStack(alignment: .leading, spacing: 0) {
+            if !named || !node.children.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Group {
+                        if named {
+                            UiNodesView(nodes: node.children, parent: node.type, context: context)
+                                .foregroundStyle(MobileStyle.muted)
+                        } else {
+                            UiLinkRow(node: node, context: context)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !counted, let counts = UiOpenDiff.counts(context.model.diffs[node.id]) {
+                        ChatLineCounts(added: counts.added, deleted: counts.removed).font(.caption).fixedSize()
+                    }
+                }
+                .padding(.horizontal, UiCardMetrics.padding).padding(.vertical, named ? 10 : 4)
+                UiHairline()
+            }
             if patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("No changes").font(.footnote).foregroundStyle(MobileStyle.muted)
-                    .padding(.horizontal, 4).padding(.bottom, 2)
+                Text("No changes").foregroundStyle(MobileStyle.muted).uiPartPadding()
             } else {
                 ScrollView(.vertical) {
                     ChatDiffView(diff: patch)
@@ -35,10 +54,10 @@ struct UiDiffView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .vertical)
                 .frame(height: min(Self.tallest, max(36, contentHeight)))
-                .background(UiTileStyle.inset)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipped()
             }
             if partial {
+                UiHairline()
                 UiFlowLayout(spacing: 8) {
                     Text("Only the first lines are shown.").font(.caption).foregroundStyle(MobileStyle.muted)
                     if openable {
@@ -49,11 +68,11 @@ struct UiDiffView: View {
                         .frame(minHeight: 44)
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, UiCardMetrics.padding)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile(flat: true, horizontal: 8, vertical: 8)
+        .uiFlush()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Changes in \(node.string("path") ?? "")"))
         .uiReason($reason)

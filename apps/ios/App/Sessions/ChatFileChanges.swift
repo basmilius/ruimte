@@ -47,15 +47,20 @@ enum ChatFileChanges {
     /// `@adecore/agent-contracts` reads it: nothing for another tool and for a call that names no `file_path` or, for
     /// `MultiEdit`, no `edits` list.
     private static func fromInput(name: String, input: JSONValue) -> [ChatFileChange] {
-        guard input.objectValue != nil, let path = input["file_path"]?.stringValue else { return [] }
+        guard let path = input["file_path"]?.stringValue else { return [] }
+        return replacements(name: name, input: input).map {
+            replacement(path: path, before: $0.before, after: $0.after)
+        }
+    }
+
+    private static func replacements(name: String, input: JSONValue) -> [(before: String, after: String)] {
+        guard input.objectValue != nil, input["file_path"]?.stringValue != nil else { return [] }
         switch name {
-        case "Edit": return [replacement(path: path, before: input.text("old_string"), after: input.text("new_string"))]
-        case "Write": return [replacement(path: path, before: "", after: input.text("content"))]
+        case "Edit": return [(input.text("old_string"), input.text("new_string"))]
+        case "Write": return [("", input.text("content"))]
         case "MultiEdit":
             guard let edits = input["edits"]?.arrayValue else { return [] }
-            return edits.filter { $0.objectValue != nil }.map {
-                replacement(path: path, before: $0.text("old_string"), after: $0.text("new_string"))
-            }
+            return edits.filter { $0.objectValue != nil }.map { ($0.text("old_string"), $0.text("new_string")) }
         default: return []
         }
     }
@@ -70,10 +75,85 @@ enum ChatFileChanges {
 
     /// A change that says only its diff, counted from the diff's own lines.
     private static func counted(path: String, diff: String) -> ChatFileChange {
-        let lines = diff.components(separatedBy: "\n")
-        return ChatFileChange(
-            path: path, diff: diff, added: lines.count { $0.hasPrefix("+") && !$0.hasPrefix("+++") },
-            deleted: lines.count { $0.hasPrefix("-") && !$0.hasPrefix("---") })
+        let counts = patchCounts(diff)
+        return ChatFileChange(path: path, diff: diff, added: counts.added, deleted: counts.removed)
+    }
+
+    /// The lines a patch adds and removes. A hunk says how many lines it holds, so a changed line that reads as a file
+    /// header counts and a real header does not; a patch without any hunk is counted by its signs alone.
+    static func patchCounts(_ patch: String) -> (added: Int, removed: Int) {
+        let hunk = #/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/#
+        let lines = patch.components(separatedBy: "\n")
+        guard lines.contains(where: { $0.hasPrefix("@@") && $0.firstMatch(of: hunk) != nil }) else {
+            return (
+                lines.count { $0.hasPrefix("+") && !$0.hasPrefix("+++") },
+                lines.count { $0.hasPrefix("-") && !$0.hasPrefix("---") }
+            )
+        }
+        var before = 0
+        var after = 0
+        var added = 0
+        var removed = 0
+        for line in lines {
+            if before <= 0 && after <= 0 {
+                if line.hasPrefix("@@"), let header = line.firstMatch(of: hunk) {
+                    before = header.1.flatMap { Int($0) } ?? 1
+                    after = header.2.flatMap { Int($0) } ?? 1
+                }
+            } else if line.hasPrefix("+") {
+                after -= 1
+                added += 1
+            } else if line.hasPrefix("-") {
+                before -= 1
+                removed += 1
+            } else if !line.hasPrefix("\\") {
+                before -= 1
+                after -= 1
+            }
+        }
+        return (added, removed)
+    }
+
+    // Past this many lines a side, counting is not worth the time it takes a row to draw.
+    private static let countedLines = 400
+
+    /// How many lines a call added and removed, for the end of its line: from the patches its CLI reported, else from the
+    /// text it replaced. Nil for a call that changes no file, and for a replacement too long to count.
+    static func changedLines(_ tool: ChatToolItem) -> (added: Int, removed: Int)? {
+        let patches = (tool.changes ?? []).filter { !$0.diff.isEmpty }
+        if !patches.isEmpty {
+            return patches.map { patchCounts($0.diff) }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+        }
+        let changes = replacements(name: tool.name, input: tool.input).map {
+            (before: textLines($0.before), after: textLines($0.after))
+        }
+        guard !changes.isEmpty,
+            !changes.contains(where: { !$0.before.isEmpty && max($0.before.count, $0.after.count) > countedLines })
+        else { return nil }
+        return changes.reduce((0, 0)) { sum, change in
+            let common = commonLines(change.before, change.after)
+            return (sum.0 + change.after.count - common, sum.1 + change.before.count - common)
+        }
+    }
+
+    private static func textLines(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        return (text.hasSuffix("\n") ? String(text.dropLast()) : text).components(separatedBy: "\n")
+    }
+
+    /// How many lines the two texts have in common, in order.
+    private static func commonLines(_ before: [String], _ after: [String]) -> Int {
+        guard !before.isEmpty, !after.isEmpty else { return 0 }
+        var row = [Int](repeating: 0, count: after.count + 1)
+        for line in before {
+            var diagonal = 0
+            for index in after.indices {
+                let above = row[index + 1]
+                row[index + 1] = line == after[index] ? diagonal + 1 : max(above, row[index])
+                diagonal = above
+            }
+        }
+        return row[after.count]
     }
 
     static func grouped(_ changes: [ChatFileChange]) -> [ChatFileChange] {
@@ -168,24 +248,24 @@ struct ChatFileChangeView: View {
             ChatExpansionButton(expanding: !expanded) {
                 expanded.toggle()
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: ChatLineMetrics.gap) {
                     Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.faint)
+                        .foregroundStyle(MobileStyle.faint).frame(width: ChatLineMetrics.gutter)
                     Text(change.path).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.text)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     Group {
                         if reported {
-                            Text("\(change.edits) edits").foregroundStyle(MobileStyle.faint)
+                            Text("\(change.edits) edits")
                         } else {
-                            Text("+\(change.added)").foregroundStyle(MobileStyle.positive)
-                            Text("-\(change.deleted)").foregroundStyle(MobileStyle.statusError)
+                            ChatLineCounts(added: change.added, deleted: change.deleted)
                         }
                     }
                     .fixedSize()
                 }
                 .font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, 12).frame(minHeight: 32).contentShape(Rectangle())
+                .padding(.horizontal, ChatLineMetrics.cardPadding).frame(minHeight: ChatLineMetrics.height)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
@@ -247,69 +327,65 @@ struct ChatChangedFilesRow: View {
         let moved = item.flatMap(ChatFileChanges.baseMoved)
         VStack(alignment: .leading, spacing: 0) {
             if !files.isEmpty || work.loading || work.problem != nil {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !files.isEmpty {
-                        header(files, moved: reported ? nil : moved, totals: !reported)
-                        if !reported, let moved {
-                            Text(
-                                "The branch moved from \(moved.from) to \(moved.to) this turn. Changes that came in with it count too."
-                            )
-                            .font(.caption).foregroundStyle(MobileStyle.muted)
-                            .padding(.leading, 34).padding(.trailing, 12).padding(.bottom, 10)
-                        }
-                        if expanded {
-                            let whole = heldBack
-                            ForEach(files) { change in
-                                ChatFileChangeView(change: change, whole: whole, reported: reported)
-                            }
-                        }
-                    }
-                    if work.loading { ProgressView("Loading changes…").font(.caption).padding(12) }
-                    if let problem = work.problem {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(problem).font(.caption).foregroundStyle(MobileStyle.muted)
-                            Button("Retry") { Task { await load() } }.frame(minHeight: 44)
-                        }.padding(.horizontal, 12).padding(.top, 8)
-                    }
-                }
-                .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
+                card(files, reported: reported, moved: reported ? nil : moved)
             }
         }.task(id: turn.id) { await load() }
     }
 
-    private func header(_ files: [ChatFileChange], moved: (from: String, to: String)?, totals: Bool) -> some View {
-        ChatExpansionButton(expanding: !expanded) {
-            expanded.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                Image(lucide: "file-diff", size: 14)
-                Text(
-                    moved == nil
-                        ? String(localized: "\(files.count) changed files")
-                        : String(localized: "\(files.count) folder changes this turn")
-                )
-                .font(.footnote.weight(.medium)).foregroundStyle(MobileStyle.text).lineLimit(1).layoutPriority(1)
-                if totals, (stored ?? fetched)?.truncated == true {
-                    Text("and more").foregroundStyle(MobileStyle.faint).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Group {
-                    if totals {
-                        Text("+\(files.reduce(0) { $0 + $1.added })").foregroundStyle(MobileStyle.positive)
-                        Text("-\(files.reduce(0) { $0 + $1.deleted })").foregroundStyle(MobileStyle.statusError)
+    private func card(_ files: [ChatFileChange], reported: Bool, moved: (from: String, to: String)?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !files.isEmpty {
+                let truncated = !reported && (stored ?? fetched)?.truncated == true
+                ChatLineCard(open: expanded, press: .folds { expanded.toggle() }, framed: false) {
+                    Image(lucide: "file-text", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(
+                        truncated
+                            ? String(localized: "\(files.count)+ files changed", comment: "At least this many files")
+                            : String(localized: "\(files.count) files changed")
+                    )
+                    .chatLineName()
+                    if moved != nil {
+                        Text("the branch moved", comment: "On the card of the files a turn changed, lowercase")
+                            .foregroundStyle(MobileStyle.statusNeedsYou).lineLimit(1)
+                    } else if !expanded {
+                        Text(verbatim: Self.names(files)).chatLineCode()
                     }
-                    Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.faint)
+                } side: {
+                    if !reported {
+                        ChatLineCounts(
+                            added: files.reduce(0) { $0 + $1.added }, deleted: files.reduce(0) { $0 + $1.deleted })
+                    }
+                } content: {
+                    if let moved {
+                        Text(
+                            "The branch moved from \(moved.from) to \(moved.to) this turn. Changes that came in with it count too."
+                        )
+                        .font(.footnote).foregroundStyle(MobileStyle.muted).chatCardBody()
+                    }
+                    let whole = heldBack
+                    ForEach(files) { change in
+                        ChatFileChangeView(change: change, ruled: false, whole: whole, reported: reported)
+                    }
+                    Spacer().frame(height: 8)
                 }
-                .fixedSize()
             }
-            .font(.footnote).monospacedDigit().foregroundStyle(MobileStyle.muted)
-            .padding(.horizontal, 12).frame(minHeight: 32).contentShape(Rectangle())
+            if work.loading { ProgressView("Loading changes…").font(.caption).padding(12) }
+            if let problem = work.problem {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(problem).font(.caption).foregroundStyle(MobileStyle.muted)
+                    Button("Retry") { Task { await load() } }.frame(minHeight: 44)
+                }.padding(.horizontal, 12).padding(.top, 8)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        .modifier(ChatCardFrame())
+    }
+
+    // The names a closed card still has room for on one line.
+    private static let namesShown = 3
+
+    private static func names(_ files: [ChatFileChange]) -> String {
+        files.prefix(namesShown).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
     }
 
     /// The whole diff behind a card whose later files the thread held back, until it is read.

@@ -1,0 +1,147 @@
+import RuimtePulsar
+import SwiftUI
+
+/// The first line of a card: its Summary, or the name of the one component in it, and what that adds up to at the end.
+/// The whole line folds the card.
+struct UiBlockHead: View {
+    let context: UiRenderContext
+    /// Nil when nothing stands under the head.
+    let fold: (open: Bool, toggle: () -> Void)?
+
+    var body: some View {
+        if let fold {
+            Button(action: fold.toggle) { line(open: fold.open) }
+                .buttonStyle(.plain)
+                .accessibilityValue(fold.open ? String(localized: "Expanded") : String(localized: "Collapsed"))
+        } else {
+            line(open: nil)
+        }
+    }
+
+    private func line(open: Bool?) -> some View {
+        let layout = context.layout
+        return HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
+            if let summary = layout.summary {
+                UiSummaryView(node: summary, context: context)
+            } else if let main = layout.main {
+                Image(lucide: layout.icon, size: UiCardMetrics.icon).uiOnFirstLine()
+                title(main).frame(maxWidth: main.type == "Steps" ? nil : .infinity, alignment: .leading)
+            }
+            if let totalled = layout.totalled {
+                UiHeadTotals(node: totalled, context: context, bar: layout.summary == nil).font(.caption)
+            }
+            if context.streaming { Spinner(size: 12).uiOnFirstLine() }
+            if let open {
+                Image(lucide: open ? "chevron-down" : "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
+                    .uiOnFirstLine()
+            }
+        }
+        .font(.footnote).foregroundStyle(MobileStyle.muted)
+        .padding(.horizontal, UiCardMetrics.padding).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func title(_ main: UiNode) -> some View {
+        let words = Text(UiBlockLayout.title(main))
+        return Group {
+            if main.type == "Diff", context.host.open != nil, UiLinkState.of(main, context: context).isChip {
+                UiDiffTitle(node: main, context: context, title: words)
+            } else {
+                words
+            }
+        }
+        .fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.middle)
+    }
+}
+
+/// The name of a changed file at the head of its card, which opens the whole change as its chip would.
+private struct UiDiffTitle: View {
+    let node: UiNode
+    let context: UiRenderContext
+    let title: Text
+    @State private var reason: String?
+
+    var body: some View {
+        Button {
+            Task { reason = await UiLinkOpening.open(node, context: context) }
+        } label: {
+            title.underline(true, color: MobileStyle.faint)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(String(localized: "Opens in the project"))
+        .uiReason($reason)
+    }
+}
+
+/// What the one component of a block adds up to. Nothing for a kind without a total.
+struct UiHeadTotals: View {
+    let node: UiNode
+    let context: UiRenderContext
+    /// Draws a segment per step beside the count.
+    let bar: Bool
+
+    var body: some View {
+        switch node.type {
+        case "Steps": steps
+        case "Changes":
+            let changes = node.children(of: "Change")
+            if changes.contains(where: { $0.number("added") != nil || $0.number("removed") != nil }) {
+                ChatLineCounts(added: sum(changes, "added"), deleted: sum(changes, "removed")).fixedSize()
+            }
+        case "Diff":
+            if let counts = UiOpenDiff.counts(context.model.diffs[node.id]) {
+                ChatLineCounts(added: counts.added, deleted: counts.removed).fixedSize()
+            }
+        case "Checks":
+            let checks = node.children(of: "Check")
+            let done = checks.count { $0.bool("done") == true }
+            words([
+                done > 0 ? String(localized: "\(done) done") : "",
+                done < checks.count ? String(localized: "\(checks.count - done) not") : "",
+            ])
+        case "Findings":
+            // What moved on and what still needs an answer; the others are only counted by the title.
+            let states = node.children(of: "Finding").compactMap { $0.string("state") }
+            let fixed = states.count { $0 == "fixed" }
+            let unexplained = states.count { $0 == "unexplained" }
+            words([
+                fixed > 0 ? String(localized: "\(fixed) fixed") : "",
+                unexplained > 0 ? String(localized: "\(unexplained) unexplained") : "",
+            ])
+        case "Shifts": UiShiftsLegend(node: node)
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private func words(_ parts: [String]) -> some View {
+        let said = parts.filter { !$0.isEmpty }.joined(separator: ", ")
+        if !said.isEmpty { Text(said).lineLimit(1) }
+    }
+
+    private func sum(_ nodes: [UiNode], _ key: String) -> Int {
+        Int(nodes.reduce(0) { $0 + ($1.number(key) ?? 0) })
+    }
+
+    private var steps: some View {
+        let states = node.children(of: "Step").map { UiStepState($0) }
+        let done = states.count { $0 == .done }
+        return HStack(spacing: 12) {
+            if bar {
+                HStack(spacing: 2) {
+                    ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                        Capsule().fill(state.segment).frame(height: 3)
+                    }
+                }
+                .frame(minWidth: 48, maxWidth: .infinity).accessibilityHidden(true)
+            } else {
+                Spacer(minLength: 0)
+            }
+            Text("\(UiFormat.number(Double(done))) of \(UiFormat.number(Double(states.count)))").monospacedDigit()
+                .fixedSize()
+        }
+        .frame(maxWidth: bar ? .infinity : nil)
+    }
+}

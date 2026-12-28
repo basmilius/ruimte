@@ -273,7 +273,7 @@ struct UiModelView: View {
         let alt = node.string("alt")
         let attachment = node.string("attachment")
         let label = node.altLabel(fallback: String(localized: "3D model"))
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             switch phase {
             case .drawn(let model):
                 FileModelView(model: model, name: label, toolSize: 14, toolInset: 0) {
@@ -281,16 +281,17 @@ struct UiModelView: View {
                 }
                 .frame(height: Self.height)
                 .background(UiTileStyle.tile)
-                .clipShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
             case .waiting:
                 UiModelRow(name: alt ?? attachment ?? label, loading: true, problem: nil)
             case .unavailable, .unopenable:
                 UiModelRow(name: alt ?? attachment ?? label, loading: false, problem: phase.problem)
             }
             if !caption.isEmpty {
-                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                UiHairline()
+                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).uiPartPadding()
             }
         }
+        .uiFlush()
         .task(id: attachment) {
             if case .unopenable(let refused) = phase, refused == attachment { return }
             guard let attachment, let chat else {
@@ -326,12 +327,11 @@ private struct UiModelRow: View {
                 }
             }
             .font(.footnote)
-            .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(UiTileStyle.tile, in: RoundedRectangle(cornerRadius: UiTileStyle.radius))
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(MobileStyle.faint)
             }
         }
+        .uiPartPadding()
         .accessibilityElement(children: .combine)
     }
 }

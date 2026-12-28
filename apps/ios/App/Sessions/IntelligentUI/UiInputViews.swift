@@ -18,7 +18,7 @@ struct UiChecklistView: View {
     var body: some View {
         let values = node.currentValue?.arrayValue ?? []
         let enabled = context.editable(node)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(node.children.filter { !$0.isText }) { child in
                 if child.type == "Item" && child.error == nil {
                     let value = child.props["value"] ?? .null
@@ -35,8 +35,7 @@ struct UiChecklistView: View {
     }
 }
 
-/// A tile per item, ringed in the accent while it is checked. The whole tile is the label; a link inside it keeps its
-/// own tap and checks nothing.
+/// The whole line is the label; a link inside it keeps its own tap and checks nothing.
 struct UiItemView: View {
     let node: UiNode
     let selected: Bool
@@ -45,22 +44,21 @@ struct UiItemView: View {
     let context: UiRenderContext
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
             Button(action: toggle) {
-                Image(lucide: selected ? "square-check" : "square", size: 18)
+                Image(lucide: selected ? "square-check" : "square", size: 16)
                     .foregroundStyle(selected ? MobileStyle.accent : MobileStyle.muted)
-                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
-            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
+            .uiOnFirstLine()
             .accessibilityLabel(node.label)
             .accessibilityAddTraits(.isToggle)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
             .accessibilityValue(selected ? String(localized: "On") : String(localized: "Off"))
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 UiNodesView(nodes: node.children, parent: node.type, context: context)
-                    .font(.subheadline).foregroundStyle(MobileStyle.text)
+                    .foregroundStyle(MobileStyle.text)
                     .accessibilityHidden(node.children.allSatisfy(\.isText))
                 if let detail = node.string("detail"), !detail.isEmpty {
                     Text(detail).font(.caption).foregroundStyle(MobileStyle.muted)
@@ -68,9 +66,7 @@ struct UiItemView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, UiTileStyle.padding).padding(.vertical, 8)
-        .frame(minHeight: 44)
-        .uiPickTile(picked: selected)
+        .padding(.vertical, 6).frame(minHeight: 36).contentShape(Rectangle())
         .onTapGesture { if enabled { toggle() } }
     }
 }
@@ -83,12 +79,11 @@ struct UiSwitchView: View {
         let value = node.currentValue?.boolValue ?? false
         Toggle(isOn: Binding(get: { value }, set: { context.change(node, to: .bool($0)) })) {
             UiNodesView(nodes: node.children, parent: node.type, context: context)
-                .font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text)
+                .foregroundStyle(MobileStyle.text)
         }
         .disabled(!context.editable(node))
         .accessibilityLabel(node.label)
-        .frame(minHeight: 44)
-        .uiTile(flat: true, vertical: 0)
+        .frame(minHeight: 36)
         .modifier(UiPending(complete: node.complete))
         .sensoryFeedback(.selection, trigger: value)
     }
@@ -115,9 +110,9 @@ struct UiSliderView: View {
         let binding = Binding(get: { value }, set: { move(to: $0, bound: bound) })
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(node.label).font(.subheadline).foregroundStyle(MobileStyle.text)
+                Text(node.label).foregroundStyle(MobileStyle.text)
                 Spacer(minLength: 12)
-                Text(reading).font(.subheadline).foregroundStyle(MobileStyle.muted).monospacedDigit()
+                Text(reading).foregroundStyle(MobileStyle.text).monospacedDigit()
             }
             .accessibilityHidden(true)
             Group {
@@ -132,8 +127,6 @@ struct UiSliderView: View {
             .accessibilityLabel(node.label)
             .accessibilityValue(reading)
         }
-        .frame(minHeight: 44)
-        .uiTile(flat: true)
         .modifier(UiPending(complete: node.complete))
         .sensoryFeedback(.selection, trigger: value)
     }
@@ -193,6 +186,35 @@ struct UiSliderView: View {
     }
 }
 
+/// The label at the start of a control's line and the control at the end, under the label once both do not fit.
+private struct UiControlLine<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: Control
+
+    var body: some View {
+        Group {
+            if label.isEmpty {
+                control
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        words.fixedSize()
+                        Spacer(minLength: 0)
+                        control.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        words
+                        control
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var words: some View { Text(label).foregroundStyle(MobileStyle.text).accessibilityHidden(true) }
+}
+
 /// Left aligned and never wider than its options, under its label where it has one; when the options do not fit the
 /// card, a menu of the same options.
 struct UiSegmentedView: View {
@@ -203,11 +225,7 @@ struct UiSegmentedView: View {
         let options = UiOptions(node, context: context)
         let label = node.string("label") ?? ""
         let name = label.isEmpty ? String(localized: "Options") : label
-        VStack(alignment: .leading, spacing: 6) {
-            if !label.isEmpty {
-                Text(label).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
-                    .accessibilityHidden(true)
-            }
+        UiControlLine(label: label) {
             ViewThatFits(in: .horizontal) {
                 Picker(name, selection: options.selection) { options.rows }
                     .pickerStyle(.segmented).fixedSize()
@@ -223,8 +241,8 @@ struct UiSegmentedView: View {
     }
 }
 
-/// One value out of a list whose options each take a line of explanation: a tile per option, ringed in the accent
-/// while it is the choice. Like Segmented, an Option is picked by its place.
+/// One value out of a list whose options each take a line of explanation. Like Segmented, an Option is picked by its
+/// place.
 struct UiRadioView: View {
     let node: UiNode
     let context: UiRenderContext
@@ -233,9 +251,9 @@ struct UiRadioView: View {
         let options = UiOptions(node, context: context)
         let label = node.string("label") ?? ""
         let enabled = context.editable(node)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             if !label.isEmpty {
-                Text(label).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                Text(label).foregroundStyle(MobileStyle.muted).padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
             }
             ForEach(Array(options.options.enumerated()), id: \.element.id) { index, option in
@@ -253,23 +271,20 @@ struct UiRadioView: View {
     private func row(_ option: UiNode, checked: Bool, enabled: Bool, pick: @escaping () -> Void) -> some View {
         let detail = option.string("detail") ?? ""
         return Button(action: pick) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Image(lucide: checked ? "circle-dot" : "circle", size: 18)
-                    .foregroundStyle(checked ? MobileStyle.accent : MobileStyle.muted)
-                    .frame(width: 24, height: 24)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.label).font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text)
+            HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
+                Image(lucide: checked ? "circle-dot" : "circle", size: 16)
+                    .foregroundStyle(checked ? MobileStyle.accent : MobileStyle.muted).uiOnFirstLine()
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(option.label).foregroundStyle(MobileStyle.text)
                     if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(MobileStyle.muted) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, UiTileStyle.padding).padding(.vertical, 8)
-            .frame(minHeight: 44)
-            .uiPickTile(picked: checked)
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 6).frame(minHeight: 36).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        // Not disabled, which would dim the tiles of an answered block; a change is refused there anyway.
+        // Not disabled, which would dim the options of an answered block; a change is refused there anyway.
         .allowsHitTesting(enabled)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(option.label)
@@ -299,7 +314,7 @@ struct UiTextFieldView: View {
         let multiline = node.bool("multiline") == true
         VStack(alignment: .leading, spacing: 6) {
             UiNodesView(nodes: node.children, parent: node.type, context: context)
-                .font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                .font(.caption).foregroundStyle(MobileStyle.muted)
                 .accessibilityHidden(true)
             Group {
                 if multiline {
@@ -321,7 +336,7 @@ struct UiTextFieldView: View {
             .focused($focused)
             .disabled(!context.editable(node))
             .padding(.horizontal, 10).frame(minHeight: 36)
-            .uiTile(horizontal: 0, vertical: 0)
+            .uiField()
             .frame(maxWidth: 384, alignment: .leading)
             .accessibilityLabel(node.label)
             if Double(used) >= Double(limit) * Self.countFrom {
@@ -363,7 +378,7 @@ struct UiNumberFieldView: View {
         let enabled = context.editable(node)
         VStack(alignment: .leading, spacing: 6) {
             UiNodesView(nodes: node.children, parent: node.type, context: context)
-                .font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                .font(.caption).foregroundStyle(MobileStyle.muted)
                 .accessibilityHidden(true)
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
@@ -383,12 +398,7 @@ struct UiNumberFieldView: View {
                     }
                 }
                 .padding(.horizontal, 10).frame(minHeight: 36)
-                .uiTile(horizontal: 0, vertical: 0)
-                .overlay {
-                    if refused {
-                        RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.statusError)
-                    }
-                }
+                .uiField(refused: refused)
                 .frame(maxWidth: 200, alignment: .leading)
                 if let step {
                     Stepper(node.label) {
@@ -435,11 +445,7 @@ struct UiSelectView: View {
     var body: some View {
         let options = UiOptions(node, context: context)
         let label = node.ownLabel
-        VStack(alignment: .leading, spacing: 6) {
-            if !label.isEmpty {
-                Text(label).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
-                    .accessibilityHidden(true)
-            }
+        UiControlLine(label: label) {
             Picker(label.isEmpty ? String(localized: "Options") : label, selection: options.selection) { options.rows }
                 .pickerStyle(.menu).tint(MobileStyle.text).labelsHidden()
                 .disabled(options.options.isEmpty || !context.editable(node))
@@ -463,11 +469,11 @@ struct UiButtonView: View {
             context.run(node)
         } label: {
             UiNodesView(nodes: node.children, parent: node.type, context: context)
-                .font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text)
-                .padding(.horizontal, 14).frame(minHeight: 36)
+                .fontWeight(.medium).foregroundStyle(MobileStyle.text)
+                .padding(.horizontal, 12).frame(minHeight: 32)
                 .background(UiTileStyle.tile, in: Capsule())
                 .overlay { Capsule().strokeBorder(MobileStyle.border) }
-                .frame(minHeight: 44).contentShape(Rectangle())
+                .frame(minHeight: 40).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

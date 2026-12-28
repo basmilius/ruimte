@@ -108,7 +108,7 @@ final class ChatCommandLookTests: XCTestCase {
             ChatToolSentence(text: "Used Ruimte 2 times", branded: true))
         XCTAssertEqual(
             ChatToolPresentation.groupLabel([bash("ruimte-context computer click a"), bash("ls")]).text,
-            "Ran 2 commands")
+            "Used Ruimte Computer Use once, 1 command")
         let label = ChatToolPresentation.groupLabel(clicks).attributed
         XCTAssertEqual(label[label.range(of: "Ruimte")!].inlinePresentationIntent, .stronglyEmphasized)
     }
@@ -121,23 +121,6 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(
             ChatToolBody.shellCommand(name: "PowerShell", input: .object(["command": .string("Get-ChildItem")])),
             "Get-ChildItem")
-    }
-
-    func testAFoldedTurnCountsRuimteCallsByThePartTheyWorkOn() {
-        let summary = ChatToolPresentation.turnSummary([
-            tool("Read", [:]), bash("ruimte-context node list"), bash("ruimte-context link new a b"),
-            bash("ruimte-context teleport"), bash("ls"), tool("Unknown", [:]),
-        ])
-        XCTAssertEqual(
-            summary,
-            [
-                ChatToolSentence(text: "Read 1 file"),
-                ChatToolSentence(text: "Used Ruimte Canvas 2 times", branded: true),
-                ChatToolSentence(text: "Ran 2 commands"), ChatToolSentence(text: "1 other tool call"),
-            ])
-        XCTAssertEqual(
-            String(ChatToolPresentation.turnLine(summary).characters),
-            "· Read 1 file · Used Ruimte Canvas 2 times · Ran 2 commands · 1 other tool call")
     }
 
     @MainActor func testAGeneratedImageAndACallOfRuimteHaveMarksOfTheirOwn() {
@@ -322,7 +305,7 @@ final class ChatCommandLookTests: XCTestCase {
         // The tool and the command are two looks, so a run of both is no one look's.
         XCTAssertEqual(
             ChatToolPresentation.groupLabel([tool("mcp__ruimte__node_new", [:]), bash("ruimte-context link new a b")]),
-            ChatToolSentence(text: "2 tool calls"))
+            ChatToolSentence(text: "Used Ruimte Canvas once, 1 tool", branded: true))
     }
 
     private func notifyTool(_ input: [String: JSONValue], output: String?, state: String = "done") -> ChatAgentSent? {
