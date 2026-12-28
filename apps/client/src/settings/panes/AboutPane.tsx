@@ -16,7 +16,7 @@ import { useServers, type ServerInfo } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { previewUpdate, type UpdatePreview } from '@/state/update-preview';
 import { describeUpdate, setAutoDownload, setUpdateTrack, updateTrackOf, useUpdates } from '@/state/updates';
-import { BrandSymbol } from '@/ui/Brand';
+import { BrandSymbol, Wordmark } from '@/ui/Brand';
 import { Eclipse, type EclipseOrbit } from '@/ui/Eclipse';
 import { useFocusedMachine } from '@/workspace/connections';
 
@@ -117,7 +117,9 @@ export function AboutHero() {
             <div className="relative flex flex-col items-center px-8 pt-[96px] pb-1.5 text-center">
                 <div className="flex flex-col items-center gap-1.5">
                     <BrandSymbol size={72} className="mb-2 rounded-[17px] shadow-float" />
-                    <h3 className="text-lg font-semibold text-text">Ruimte</h3>
+                    <h3 className="mb-1 text-text">
+                        <Wordmark width={118} />
+                    </h3>
                     <p className="text-xs text-text-muted">{t('about.tagline')}</p>
                     <p className="mt-2.5 text-xs text-text-muted tabular-nums">{t('about.version', { version: version ?? t('about.unknownVersion') })}</p>
                     <p className="-mt-1 text-2xs text-text-faint">

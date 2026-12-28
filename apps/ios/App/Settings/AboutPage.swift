@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The desktop's About: the light app icon in its eclipse, the version, the links of the desktop's about section, the
+/// The desktop's About: the app icon in its eclipse, the version, the links of the desktop's about section, the
 /// licenses of what the app is built with.
 struct AboutPage: View {
     @State private var eclipseAnchor: CGFloat?
@@ -12,7 +12,8 @@ struct AboutPage: View {
             Group {
                 VStack(spacing: 2) {
                     AppIconImage(size: 80).eclipseAnchor($eclipseAnchor)
-                    Text("Ruimte").font(.title3.weight(.bold)).padding(.top, 12)
+                    Image("RuimteWordmark").resizable().scaledToFit().frame(width: 118)
+                        .accessibilityLabel(Text(verbatim: "Ruimte")).padding(.top, 14).padding(.bottom, 4)
                     Text(verbatim: "\(AppVersion.marketing) (\(AppVersion.build))")
                         .font(.subheadline).monospacedDigit().foregroundStyle(MobileStyle.muted)
                 }

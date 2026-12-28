@@ -35,7 +35,7 @@ struct WatchRoot: View {
             Color.black
         } else if model.signedOut {
             MessagePage(
-                icon: "RuimteMark", title: "Not signed in", text: "Open Ruimte on your iPhone and sign in.")
+                icon: "RuimteMarkLarge", title: "Not signed in", text: "Open Ruimte on your iPhone and sign in.")
         } else if model.snapshot == nil {
             if model.stale || model.readFailed && !model.reading {
                 MessagePage(
@@ -80,7 +80,7 @@ private struct QuietPage: View {
     var body: some View {
         let waiting = model.requests.count
         VStack(spacing: 4) {
-            WatchIcon(name: waiting > 0 ? "hand" : "RuimteMark", size: 44)
+            WatchIcon(name: waiting > 0 ? "hand" : "RuimteMarkLarge", size: 44)
                 .foregroundStyle(waiting > 0 && !model.stale ? WatchStyle.needsYou : WatchStyle.text)
                 .padding(.bottom, 4)
             Text(waiting > 0 ? "\(waiting) need you" : "Nothing needs you").font(.title3.weight(.semibold))

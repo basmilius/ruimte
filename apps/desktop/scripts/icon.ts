@@ -5,10 +5,10 @@ import { join } from 'node:path';
 /*
  * Compiles `assets/AppIcon.icon` (Icon Composer) into what a macOS 26 bundle wants:
  * `Assets.car`, which carries the icon in every appearance the system tints it with, and
- * `AppIcon.icns` for whoever still asks for a file. `windows-icon.ts` writes `AppIcon.ico` from a
- * source of its own. All three land in `build/icon`, committed, so packaging never needs Xcode:
- * actool only reads `.icon` from Xcode 26 on, and the runner that builds a release may carry an
- * older one.
+ * `AppIcon.icns` for whoever still asks for a file. `icon-images.ts` renders the images of it and
+ * `windows-icon.ts` packs one of those into `AppIcon.ico`. All three land in `build/icon`, committed,
+ * so packaging never needs Xcode: actool only reads `.icon` from Xcode 26 on, and the runner that
+ * builds a release may carry an older one.
  *
  *   bun scripts/icon.ts
  */
@@ -62,10 +62,13 @@ for (const name of ['Assets.car', 'AppIcon.icns']) {
     }
 }
 
-// Windows has an icon of its own; this folder was just emptied.
-const ico = spawnSync('bun', [join(root, 'scripts', 'windows-icon.ts')], { stdio: 'inherit' });
-if (ico.status !== 0) {
-    process.exit(ico.status ?? 1);
+// `windows-icon.ts` packs one of the images `icon-images.ts` renders, and this folder was just emptied.
+for (const script of ['icon-images.ts', 'windows-icon.ts']) {
+    const run = spawnSync('bun', [join(root, 'scripts', script)], { stdio: 'inherit' });
+
+    if (run.status !== 0) {
+        process.exit(run.status ?? 1);
+    }
 }
 
 console.log(`Compiled the icon into ${out}`);

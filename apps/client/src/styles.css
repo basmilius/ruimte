@@ -120,8 +120,6 @@
     --paper-neutral: #ececef;
     /* The band under the points no other point beats; ink at a low alpha, never the accent. */
     --chart-frontier: rgb(0 0 0 / 0.07);
-    /* The word beside the icon in the title bar, between the text and its muted tone. */
-    --wordmark: #52525e;
     /* The ten colors a drawing may name. The file holds the name, never the value, so a sketch
        reads in both themes and follows the accent when it asks for it. Ink, muted and accent are
        the theme's own, declared for both themes at once below. */
@@ -195,7 +193,6 @@
     --paper-rose: #482425;
     --paper-neutral: #26262d;
     --chart-frontier: rgb(255 255 255 / 0.08);
-    --wordmark: #b4b4c0;
     --draw-red: #ff7b72;
     --draw-orange: #ffa657;
     --draw-yellow: #e3b341;
@@ -241,8 +238,6 @@
 }
 
 @theme {
-    /* Geist carries the wordmark only; the interface keeps the system font. */
-    --font-brand: 'Geist Variable', -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
     /* The hand a drawing is written in, for the text a person places by hand on a canvas as well. */
     --font-hand: 'Kalam', 'Comic Sans MS', cursive;
     /* Behind a video, a sound or a device screen: black in either theme, the way a player looks everywhere. */

@@ -15,8 +15,8 @@ import { Brand } from '@/ui/Brand';
 
 const ProjectTabs = lazyNamed(() => import('@/shell/ProjectTabs'), 'ProjectTabs');
 
-/* Without traffic lights the 18px logo centers on the icons of the views below it. */
-const BRAND_PADDING_PX = 15;
+/* Without traffic lights the wordmark starts where the icons of the views below it do. */
+const BRAND_PADDING_PX = 16;
 
 /*
  * The title bar over the whole window: Ruimte, the project, and beside them the bar of a lone cell, which

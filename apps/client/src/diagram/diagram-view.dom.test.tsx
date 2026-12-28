@@ -49,7 +49,7 @@ afterEach(async () => {
 describe('a diagram view', () => {
     test('opens the diagram it names and offers a start for an empty one', () => {
         expect(machine.requests('diagram.open')[0]).toEqual({ projectId: 'project-atlas', viewId: FLOW.id });
-        expect(page.host.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe('Flow');
+        expect(page.host.querySelector('svg[role="img"][aria-label="Flow"]')).not.toBeNull();
         expect(buttonWithText('Ask an agent', page.host)).not.toBeNull();
     });
 

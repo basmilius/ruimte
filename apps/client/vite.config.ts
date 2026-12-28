@@ -57,13 +57,10 @@ function stationHead(): Plugin {
     return {
         name: 'ruimte-station-head',
         transformIndexHtml: (html) => ({
-            // A browser prefers an SVG icon over any PNG, so the page's own mark would win over the app icon.
-            html: html.replace(/\s*<link rel="icon" href="\/favicon\.svg"[^>]*>/, ''),
+            html,
             tags: [
                 { tag: 'link', attrs: { rel: 'manifest', href: '/manifest.webmanifest' }, injectTo: 'head' },
                 { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }, injectTo: 'head' },
-                { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon-32.png' }, injectTo: 'head' },
-                { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '16x16', href: '/favicon-16.png' }, injectTo: 'head' },
                 { tag: 'meta', attrs: { name: 'apple-mobile-web-app-capable', content: 'yes' }, injectTo: 'head' },
                 { tag: 'meta', attrs: { name: 'apple-mobile-web-app-title', content: 'Ruimte' }, injectTo: 'head' },
                 // The page runs under the status bar either way on iPadOS; saying so keeps it that way, and `#root` keeps clear of it.

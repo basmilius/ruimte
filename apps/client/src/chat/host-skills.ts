@@ -2,9 +2,9 @@ import type { AgentMark, HostSkill } from '@adecore/agents-react';
 import type { SkillEntry } from '@ruimte/contracts';
 import { create } from 'zustand';
 import { orNull, readOnEveryOpen, type Transport } from '@/transport-api/transport';
-import { RUIMTE_MARK_PATHS, RUIMTE_MARK_VIEW_BOX } from '@/ui/ruimte-mark-paths';
+import { RUIMTE_MARK_PATH, RUIMTE_MARK_VIEW_BOX } from '@/ui/ruimte-mark-path';
 
-const RUIMTE_SKILL_MARK: AgentMark = { title: 'Ruimte', viewBox: RUIMTE_MARK_VIEW_BOX, path: RUIMTE_MARK_PATHS.join(' ') };
+const RUIMTE_SKILL_MARK: AgentMark = { title: 'Ruimte', viewBox: RUIMTE_MARK_VIEW_BOX, path: RUIMTE_MARK_PATH };
 
 const NO_SKILLS: readonly HostSkill[] = [];
 

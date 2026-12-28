@@ -158,7 +158,7 @@ private struct NothingPage: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            WatchIcon(name: "RuimteMark", size: 46).padding(.bottom, 4)
+            WatchIcon(name: "RuimteMarkLarge", size: 46).padding(.bottom, 4)
             Text(model.checking ? "Checking" : "Nothing needs you")
                 .font(.title3.weight(.semibold)).minimumScaleFactor(0.8).lineLimit(2)
             if model.stale {
