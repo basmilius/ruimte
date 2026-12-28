@@ -64,6 +64,14 @@ describe('searchChat', () => {
         expect(searchChat([notify], query('green'), nameOf, true).hits).toEqual([{ itemId: 'm2', field: 'text', occurrence: 0 }]);
     });
 
+    test('an update of a to-do list is not found by what its tool answered, which the thread never draws', () => {
+        const input = { todos: [{ content: 'Sort the rows', status: 'pending', activeForm: 'Sorting the rows' }] };
+        const items = [tool('list', input, 'Todos have been modified', { name: 'TodoWrite' })];
+
+        expect(keys(items, query('modified'))).toEqual([]);
+        expect(keys([tool('other', {}, 'Todos have been modified')], query('modified'))).toEqual(['other:output:0']);
+    });
+
     test('a note drawn as a bubble is found in the words the bubble shows', () => {
         const notes: ChatItem[] = [
             {

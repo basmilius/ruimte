@@ -401,7 +401,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     }, [run, watches, frame, video]);
 
     // A wait takes the picture away, and the large one must not come back by itself after the answer.
-    if (waits && enlarged) {
+    if (latest && waits && enlarged) {
         setEnlarged(false);
     }
 

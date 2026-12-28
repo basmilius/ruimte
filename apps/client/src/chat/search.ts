@@ -1,5 +1,5 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, sentMessageOf, toolLine, stripAnsi } from '@adecore/agents-react/chat';
+import { handbackReportOf, lookRunOf, sentMessageOf, todosOf, toolLine, stripAnsi } from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -66,6 +66,10 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
         case 'thinking':
             return [{ field: 'text', text: item.text }];
         case 'tool': {
+            // The updates of a list are drawn as that one list, which marks nothing to find.
+            if (todosOf(item) !== null) {
+                return [];
+            }
             const report = handbackReportOf(item);
             if (report !== null) {
                 return [{ field: 'text', text: report }];
