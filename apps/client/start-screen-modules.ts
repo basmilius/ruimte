@@ -58,6 +58,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'capture/ports.ts',
     'capture/problems.ts',
     'chat/ComputerRunCard.tsx',
+    'chat/agents/open-trees.ts',
     'chat/command-table.ts',
     'chat/dialog-state.ts',
     'chat/dialogs.ts',
