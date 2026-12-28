@@ -25,6 +25,8 @@ interface LiveQueries {
     reads: UiReads;
     /* Reads now, for a host that said the readings on screen no longer hold. */
     refresh(): void;
+    /* Whether what a written node shows was read for the inputs as they stand. */
+    settled(nodeId: string): boolean;
     nodeState(nodeId: string): UiLiveNodeState | undefined;
 }
 
@@ -65,6 +67,8 @@ interface LiveQueriesOptions {
  * value in the state the block is drawn from. A read that fails keeps the value there was.
  */
 export function useLiveQueries({ block, kept, port, closed, element }: LiveQueriesOptions): LiveQueries {
+    // The state changes in place; compiled, the inputs of the first render would stay and be read for ever.
+    'use no memo';
     const { state } = kept;
     const [held, setHeld] = useState(() => kept.readings());
     const latest = useRef(port);
@@ -211,7 +215,7 @@ export function useLiveQueries({ block, kept, port, closed, element }: LiveQueri
     const refresh = (): void => readNow.current();
 
     if (names.length === 0) {
-        return { status: null, ready: true, reads: {}, refresh, nodeState: () => undefined };
+        return { status: null, ready: true, reads: {}, refresh, settled: () => true, nodeState: () => undefined };
     }
 
     const current = names.map((name) => (held[name]?.about === about ? held[name] : undefined));
@@ -235,6 +239,7 @@ export function useLiveQueries({ block, kept, port, closed, element }: LiveQueri
         reads: Object.fromEntries(names.flatMap((name, index) => (current[index]?.readId ? [[name, current[index].readId]] : []))),
         refresh,
         ready: current.every((entry) => typeof entry?.freshAt === 'number' && entry.last.state !== 'refused'),
+        settled: (nodeId) => (queriesOf[nodeId] ?? []).every((name) => held[name]?.about === about && held[name].freshAt !== null),
         nodeState: (nodeId) => {
             const reads = queriesOf[nodeId];
 

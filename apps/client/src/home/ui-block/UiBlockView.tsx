@@ -1,10 +1,20 @@
+import { failedSendOutcome } from '@adecore/agents-react/chat';
 import { Markdown, UI_RENDERERS, UiBlockFrame, type UiRenderContext, type UiRendererProps } from '@adecore/agents-react/chat/ui';
-import { evaluateUiBlock, isUiComponent, UI_CATALOG_VERSION, uiInputValues, type UiBlock, type UiNode, type UiViewNode } from '@adecore/intelligent-ui';
+import {
+    evaluateUiBlock,
+    isUiComponent,
+    UI_CATALOG_VERSION,
+    uiChoiceLabel,
+    uiInputValues,
+    type UiBlock,
+    type UiNode,
+    type UiViewNode
+} from '@adecore/intelligent-ui';
 import { ErrorBoundary } from '@adecore/ui';
 import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
-import type { UiBlockLink, UiBlockPort } from './port';
+import type { UiBlockLink, UiBlockPort, UiReads } from './port';
 import { UiProse } from './UiProse';
 import { useBlockLinks } from './use-block-links';
 import { keptBlock, useLiveQueries, writtenIds, type KeptBlock } from './use-live-queries';
@@ -30,9 +40,13 @@ interface Picked {
     requestId: string;
     revision: string;
     choiceId: string;
-    /* The inputs it was sent with, as JSON. */
+    /* What the choice said (`choicesOf`). Its id is its place in a list, where a next reading may put another row. */
+    says: string;
+    /* The inputs and the readings it was sent with, the inputs as JSON. */
     inputs: string;
-    state: 'sending' | 'sent' | 'queued' | 'failed';
+    reads: UiReads;
+    /* `unanswered` may have arrived, `refused` did not. */
+    state: 'sending' | 'sent' | 'queued' | 'refused' | 'unanswered';
 }
 
 /* The choice a person made in each block, by the same name. It outlives the view, or a card that folded would offer an answered choice again. */
@@ -53,6 +67,34 @@ function settle(name: string, requestId: string, state: Picked['state']): void {
     if (now?.requestId === requestId) {
         pick(name, { ...now, state });
     }
+}
+
+/* What every choice on screen says to the agent when it is pressed, by its id. */
+function choicesOf(nodes: readonly UiViewNode[], into = new Map<string, string>()): Map<string, string> {
+    for (const node of nodes) {
+        if (node.type === 'Choice') {
+            into.set(node.id, JSON.stringify([uiChoiceLabel(node), node.props.context ?? null]));
+        }
+
+        choicesOf(node.children, into);
+    }
+
+    return into;
+}
+
+/* Where the pressed choice stands now, or null once nothing says what it said, or several do and none in its place. */
+function placeOf(picked: Picked, choices: ReadonlyMap<string, string>): string | null {
+    if (choices.get(picked.choiceId) === picked.says) {
+        return picked.choiceId;
+    }
+
+    const alike = [...choices].filter(([, says]) => says === picked.says);
+
+    return alike.length === 1 ? alike[0]![0] : null;
+}
+
+function hasFailed({ state }: Picked): boolean {
+    return state === 'refused' || state === 'unanswered';
 }
 
 /* Parents whose text is a label, read as it is written. */
@@ -192,32 +234,55 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, close
     );
 
     const queries = useLiveQueries({ block, kept: mine, port, closed, element });
-    const links = useBlockLinks({ block, state, port, reads: queries.reads, online: closed === null, onStale: queries.refresh });
     const evaluation = evaluateUiBlock(block, state);
     const written = writtenTexts(block.nodes);
     const ids = writtenIds(evaluation.nodes);
+    const links = useBlockLinks({
+        block,
+        state,
+        port,
+        reads: queries.reads,
+        settled: (nodeId) => queries.settled(ids.get(nodeId) ?? nodeId),
+        online: closed === null,
+        onStale: queries.refresh
+    });
     const readable = block.catalogVersion === UI_CATALOG_VERSION && (block.nodes.length > 0 || block.diagnostics.length === 0);
     const revision = block.revision ?? '';
+    const choices = choicesOf(evaluation.nodes);
     const answer = picked?.revision === revision ? picked : null;
+    const answered = answer === null ? null : placeOf(answer, choices);
+    // A choice that was sent and is no longer on screen says nothing about the ones that came for it.
+    const holds = answer !== null && !hasFailed(answer) && (answer.state === 'sending' || answered !== null);
 
     const choose = (choiceId: string): void => {
         const picks = usePicked.getState()[name];
         const before = picks?.revision === revision ? picks : undefined;
+        const place = before === undefined ? null : placeOf(before, choices);
 
-        if (before !== undefined && before.state !== 'failed') {
+        if (before !== undefined && !hasFailed(before) && (before.state === 'sending' || place !== null)) {
             return;
         }
 
         const values = uiInputValues(block, state);
         const inputs = JSON.stringify(values);
-        const again = before?.choiceId === choiceId && before.inputs === inputs;
-        const requestId = again ? before.requestId : crypto.randomUUID();
-        pick(name, { requestId, revision, choiceId, inputs, state: 'sending' });
+        const again = before !== undefined && hasFailed(before) && place === choiceId && before.inputs === inputs;
+        const picking: Picked = {
+            requestId: again ? before.requestId : crypto.randomUUID(),
+            revision,
+            // One that may have arrived is sent as it was, so the host sees the same press and not a new one.
+            choiceId: again && before.state === 'unanswered' ? before.choiceId : choiceId,
+            reads: again && before.state === 'unanswered' ? before.reads : queries.reads,
+            says: choices.get(choiceId) ?? '',
+            inputs,
+            state: 'sending'
+        };
+        const { requestId } = picking;
+        pick(name, picking);
 
-        void port.choose(choiceId, values, queries.reads, requestId).then(
+        void port.choose(picking.choiceId, values, picking.reads, requestId).then(
             (sent) => settle(name, requestId, sent),
-            () => {
-                settle(name, requestId, 'failed');
+            (e: unknown) => {
+                settle(name, requestId, failedSendOutcome(e) === 'refused' ? 'refused' : 'unanswered');
                 // It may have been refused for readings that no longer hold, and a retry needs newer ones.
                 queries.refresh();
             }
@@ -230,8 +295,8 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, close
         itemId: name,
         blockId: block.id,
         phase: 'final',
-        answer: answer === null || answer.state === 'failed' ? null : { choiceId: answer.choiceId, state: answer.state },
-        failedChoiceId: answer?.state === 'failed' ? answer.choiceId : null,
+        answer: holds ? { choiceId: answered ?? '', state: answer.state === 'sending' || answer.state === 'queued' ? answer.state : 'sent' } : null,
+        failedChoiceId: answer !== null && hasFailed(answer) ? answered : null,
         live: queries.status,
         link: links.link,
         openLink: links.open,

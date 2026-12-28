@@ -36,9 +36,12 @@ function useColumnScroll(count: ColumnCount, step: number) {
         }
 
         const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const left = ask.first * step;
+        // A jump passes nothing on its way, and a pager that is there already scrolls no more and would wait for good.
+        const passes = !still && Math.abs((scroller.current?.scrollLeft ?? left) - left) > 1;
         usePager.setState({ first: ask.first, ask: null });
-        target.current = ask.first * step;
-        scroller.current?.scrollTo({ left: target.current, behavior: still ? 'auto' : 'smooth' });
+        target.current = passes ? left : null;
+        scroller.current?.scrollTo({ left, behavior: still ? 'auto' : 'smooth' });
         // Only a new ask moves the pager; a new width is the effect above.
         // oxlint-disable-next-line react-hooks/exhaustive-deps
     }, [ask]);

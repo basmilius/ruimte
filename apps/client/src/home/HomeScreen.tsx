@@ -81,7 +81,7 @@ export function HomeScreen() {
                     </div>
                 </div>
             )}
-            <HomeDialogs />
+            <HomeDialogs machineId={machine?.id ?? null} />
         </div>
     );
 }

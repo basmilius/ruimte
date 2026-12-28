@@ -148,7 +148,8 @@ describe('what a terminal hands back', () => {
         DEFAULT_KEYS['focus-left'],
         DEFAULT_KEYS['focus-right'],
         DEFAULT_KEYS['focus-up'],
-        DEFAULT_KEYS['focus-down']
+        DEFAULT_KEYS['focus-down'],
+        DEFAULT_KEYS.home
     ];
     const kept = [
         DEFAULT_KEYS['close-cell'],

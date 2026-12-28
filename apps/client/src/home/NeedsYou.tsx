@@ -17,6 +17,8 @@ const EDGES = ['mx-1.5', 'mx-3'] as const;
 
 /* What waits on a person, one at a time and answered where it stands. It never folds, since somebody is held up. */
 export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; showMachine: boolean }) {
+    // Formatted numbers follow the locale, which the compiler cannot see.
+    'use no memo';
     const { t } = useTranslation(['home', 'shell', 'canvas']);
     useFormatLocale();
     const [shown, setShown] = useState<{ key: string; index: number } | null>(null);

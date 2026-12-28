@@ -232,15 +232,15 @@ describe('going Home', () => {
     });
 
     const conflict = { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'];
-    const kept = { flushOrKeep: async () => undefined, dispose: () => undefined };
+    const kept = { dispose: () => undefined };
 
     /* A workspace whose project leaves as `leave` says; what a disposed connection lets go of does nothing here. */
-    function showLeaving(leave: () => Promise<void>, drawings: Partial<typeof kept> = {}): void {
+    function showLeaving(leave: (options?: { dropsConflict?: boolean }) => Promise<void>): void {
         showProject('a');
         const connection = {
             endpointId: 'local',
             projects: { leave, dispose: () => undefined },
-            drawings: { ...kept, ...drawings },
+            drawings: kept,
             diagrams: kept,
             dispose: () => undefined
         };
@@ -271,7 +271,11 @@ describe('going Home', () => {
     });
 
     test('goes once the person leaves a conflict, whose edits cannot be saved', async () => {
-        showLeaving(() => Promise.reject(new Error('conflict')));
+        showLeaving(async (options) => {
+            if (options?.dropsConflict !== true) {
+                throw new Error('conflict');
+            }
+        });
         useProject.setState({ conflict });
         const going = goHome();
         useLeaveConflict.getState().answer!(true);
@@ -280,14 +284,15 @@ describe('going Home', () => {
         expect(onHome()).toBe(true);
     });
 
-    test('stays when a drawing can be kept nowhere, also after the person left a conflict of the project', async () => {
-        showLeaving(() => Promise.reject(new Error('conflict')), { flushOrKeep: () => Promise.reject(new Error('No room for the drawing')) });
+    test('stays and says why when a drawing can be kept nowhere, also after the person left a conflict of the project', async () => {
+        showLeaving(() => Promise.reject(new Error('No room for the drawing')));
         useProject.setState({ conflict });
         const going = goHome();
         useLeaveConflict.getState().answer!(true);
 
         expect(await going).toBe(false);
         expect(onHome()).toBe(false);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', description: 'No room for the drawing' }]);
     });
 
     test('leaves the window alone when another project opened while the last edits were saved', async () => {
@@ -299,6 +304,7 @@ describe('going Home', () => {
 
         expect(await going).toBe(false);
         expect(useProject.getState().current?.projectId).toBe('b');
+        expect(useProject.getState().switching).toBe(false);
     });
 });
 

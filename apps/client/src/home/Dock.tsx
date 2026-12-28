@@ -10,6 +10,7 @@ import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
 import { handOverDraft, setQuestion, useQuestion } from './asking';
 import { conversationDialog } from './conversation';
+import { PageFailure } from './EmptyPage';
 import { FirstQuestion } from './FirstQuestion';
 import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
@@ -22,7 +23,7 @@ function keepProvider(): Promise<void> {
     return Promise.resolve();
 }
 
-function Conversation({ endpointId, chatId }: { endpointId: string; chatId: string }) {
+function Conversation({ endpointId, chatId, failure }: { endpointId: string; chatId: string; failure: string | null }) {
     const { t } = useTranslation(['home', 'common']);
     const open = conversationDialog.useOpen();
     const close = (): void => conversationDialog.set(false);
@@ -36,6 +37,12 @@ function Conversation({ endpointId, chatId }: { endpointId: string; chatId: stri
                     </Dialog.Title>
                     <IconButton icon={X} label={t('common:action.close')} onClick={close} />
                 </div>
+                {/* The dialog stands over the page that says it, and nothing can be sent from here either until it is tried again. */}
+                {failure !== null && (
+                    <div className="shrink-0 px-5 pb-3">
+                        <PageFailure endpointId={endpointId} reason={failure} />
+                    </div>
+                )}
                 <HomeChatHost endpointId={endpointId}>
                     <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => askHome(endpointId, text, extras)} />
                 </HomeChatHost>
@@ -115,6 +122,14 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
     // An error is about the machine that was asked and the visit it was asked in.
     useEffect(() => () => setQuestion(machine.id, { failure: null }), [machine.id]);
 
+    // A conversation that is gone closes, or the next one would open by itself.
+    const gone = chat === null;
+    useEffect(() => {
+        if (gone) {
+            conversationDialog.set(false);
+        }
+    }, [gone]);
+
     // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
     return (
         <>
@@ -127,7 +142,7 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
                     <ChatBox endpointId={machine.id} chatId={chat.chatId} usable={usable} placeholder={placeholder} />
                 </HomeChatHost>
             )}
-            {chat !== null && <Conversation endpointId={machine.id} chatId={chat.chatId} />}
+            {chat !== null && <Conversation endpointId={machine.id} chatId={chat.chatId} failure={page.failure} />}
         </>
     );
 }

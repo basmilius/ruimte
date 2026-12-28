@@ -12,7 +12,8 @@ describe('sidebar navigation', () => {
         const navigate = sidebarNavigator({
             open: () => new Promise((resolve) => pending.push(resolve)),
             current: () => ({ endpointId: 'machine', projectId: 'project' }),
-            reveal: (value) => shown.push(value)
+            reveal: (value) => shown.push(value),
+            handOver: () => undefined
         });
         const first = navigate(target('project', 'first'));
         const second = navigate(target('project', 'second'));
@@ -31,6 +32,9 @@ describe('sidebar navigation', () => {
                 current: () => ({ endpointId: 'machine', projectId: 'project' }),
                 reveal: () => {
                     revealed = true;
+                },
+                handOver: () => {
+                    revealed = true;
                 }
             })(target('project', 'view'));
             expect(revealed).toBe(false);
@@ -43,14 +47,35 @@ describe('sidebar navigation', () => {
             { endpointId: 'machine', projectId: 'other' }
         ]) {
             let revealed = false;
+            let shown: { endpointId: string | null; projectId: string | null } = { endpointId: null, projectId: null };
             await sidebarNavigator({
-                open: async () => 'done',
-                current: () => current,
+                open: async () => {
+                    shown = current;
+
+                    return 'done';
+                },
+                current: () => shown,
                 reveal: () => {
+                    revealed = true;
+                },
+                handOver: () => {
                     revealed = true;
                 }
             })(target('project', 'view'));
             expect(revealed).toBe(false);
         }
+    });
+
+    test('a project another window has gets what was asked for there', async () => {
+        const handed: SidebarTarget[] = [];
+        await sidebarNavigator({
+            open: async () => 'done',
+            current: () => ({ endpointId: null, projectId: null }),
+            reveal: () => {
+                throw new Error('This window does not show the project');
+            },
+            handOver: (value) => handed.push(value)
+        })(target('project', 'view'));
+        expect(handed).toEqual([target('project', 'view')]);
     });
 });

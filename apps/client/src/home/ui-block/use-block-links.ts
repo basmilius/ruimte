@@ -6,6 +6,8 @@ import type { UiBlockLink, UiBlockPort, UiInputs, UiReads } from './port';
 const SETTLE_MS = 300;
 /* The link was asked for by a reading the host replaced since, so it was not checked. */
 const STALE_READ = 'stale-read';
+/* Refusals a project that opens or a switch in the settings takes away, so they hold only until the next reading. */
+const PASSING = new Set(['project-not-open', 'projects-not-reachable', 'target-unavailable', 'read-failed']);
 const UNCHECKED: UiBlockLink = { state: 'plain', code: 'link-unchecked' };
 
 interface Checked<Link> {
@@ -36,6 +38,11 @@ interface BlockLinksOptions<Link extends UiBlockLink> {
     state: UiState;
     port: UiBlockPort<Link>;
     reads: UiReads;
+    /*
+     * Whether what a node shows is from `reads`. Right after an input changed the rows of before are still on
+     * screen, and the host would take a link in one for the row that now has its place.
+     */
+    settled(nodeId: string): boolean;
     /* Whether the host can be asked now. */
     online: boolean;
     /* The host said `reads` no longer hold. */
@@ -51,13 +58,15 @@ interface BlockLinks {
  * Asks the host about every link of a block, again for a link whose target moved, and about all of them once it can
  * be asked again. A press asks once more, since what a link leads to may be closed or gone by then.
  */
-export function useBlockLinks<Link extends UiBlockLink>({ block, state, port, reads, online, onStale }: BlockLinksOptions<Link>): BlockLinks {
+export function useBlockLinks<Link extends UiBlockLink>({ block, state, port, reads, settled, online, onStale }: BlockLinksOptions<Link>): BlockLinks {
+    // The state changes in place; compiled, the targets and inputs of the first render would stay.
+    'use no memo';
     const { revision } = block;
     const [checked, setChecked] = useState<Record<string, Checked<Link>>>({});
     const latest = useRef({ port, reads });
     const asked = useRef(new Map<string, string>());
     const shown = useRef(false);
-    const targets = targetsOf(block, state);
+    const targets = Object.fromEntries(Object.entries(targetsOf(block, state)).filter(([nodeId]) => settled(nodeId)));
     const signature = JSON.stringify(targets);
     const inputs = JSON.stringify(uiInputValues(block, state));
     const readings = JSON.stringify(reads);
@@ -106,7 +115,10 @@ export function useBlockLinks<Link extends UiBlockLink>({ block, state, port, re
                 if (link === null || link.code === STALE_READ) {
                     failed = true;
                 } else {
-                    asked.current.set(nodeId, target);
+                    if (!PASSING.has(link.code ?? '')) {
+                        asked.current.set(nodeId, target);
+                    }
+
                     setChecked((before) => ({ ...before, [nodeId]: { revision, target, link } }));
                 }
             }
@@ -150,6 +162,10 @@ export function useBlockLinks<Link extends UiBlockLink>({ block, state, port, re
             }
 
             setChecked((before) => ({ ...before, [nodeId]: { revision, target: wanted, link } }));
+
+            if (PASSING.has(link.code ?? '')) {
+                asked.current.delete(nodeId);
+            }
 
             if (link.state === 'chip') {
                 port.openLink(link);

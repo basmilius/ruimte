@@ -28,7 +28,8 @@
             "ready": "Up to date",
             "loading": "Loading…",
             "offline": "Not connected",
-            "error": "Could not load project overview"
+            "error": "Could not load project overview",
+            "routines": "Could not load routines"
         },
         "unsavedFile": "Unsaved changes",
         "moveUp": "Move up",

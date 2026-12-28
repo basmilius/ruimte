@@ -8,6 +8,8 @@ export const OWN_PLACE = 'own';
 
 /* A list of the first column under its heading, folded for as long as this client keeps it so. */
 export function FoldingSection({ id, label, count, children }: { id: string; label: string; count?: number; children: ReactNode }) {
+    // Formatted numbers follow the locale, which the compiler cannot see.
+    'use no memo';
     useFormatLocale();
     const folded = useFolded(OWN_PLACE, id);
     const panel = useId();

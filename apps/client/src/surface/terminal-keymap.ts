@@ -87,7 +87,8 @@ const TERMINAL_HANDED_BACK_ROWS: readonly DefaultKeyId[] = [
     'project-settings',
     'sidebar',
     'window-new',
-    'chat-new'
+    'chat-new',
+    'home'
 ];
 
 /*

@@ -11,6 +11,8 @@ const COLUMN_NAMES = ['own', 'first', 'second'] as const;
 
 /* Which columns are in view and what waits in the first, whichever is in view. Nothing to say while all three are. */
 export function PagerBars({ className }: { className?: string }) {
+    // Formatted numbers follow the locale, which the compiler cannot see.
+    'use no memo';
     const { t } = useTranslation('home');
     useFormatLocale();
     const count = usePager((state) => state.count);

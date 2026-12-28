@@ -450,14 +450,17 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
  * is in, and the stores keep what they hold, but nothing saves any more. The project client wrote
  * what was pending and the daemon was told the project is released.
  */
-export async function leaveWorkspace(): Promise<void> {
+export async function leaveWorkspace(options?: { dropsConflict?: boolean }): Promise<void> {
     const workspace = windowWorkspace();
     if (!workspace || disposed.has(workspace.connection)) {
         return;
     }
-    await workspace.connection.projects.leave();
-    // Nothing is open under the views on screen now; a drawing client built for the next project must not open theirs.
-    stores.project.getState().setSwitching(true);
+    await workspace.connection.projects.leave(options);
+    // Another project may have opened while this one was saved, and it is not the one that leaves.
+    if (windowWorkspace() === workspace) {
+        // Nothing is open under the views on screen now; a drawing client built for the next project must not open theirs.
+        stores.project.getState().setSwitching(true);
+    }
     disposeConnection(workspace.connection);
 }
 

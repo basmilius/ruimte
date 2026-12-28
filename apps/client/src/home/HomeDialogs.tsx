@@ -9,21 +9,23 @@ import { forgetHomeDevice } from './pages';
 import { forgetDeviceDialog, settleTakeOver, takeOverDialog } from './take-over';
 import { addMachineDialog } from './ways';
 
-export function HomeDialogs() {
+export function HomeDialogs({ machineId }: { machineId: string | null }) {
     const { t } = useTranslation('home');
     const take = takeOverDialog.useRequest();
     const forget = forgetDeviceDialog.useRequest();
     const machine = addMachineDialog.useRequest();
 
     // A project that opens takes Home off the screen, and a dialog left open would hold its keys and come back with Home.
+    useEffect(() => () => addMachineDialog.set(null), []);
+
+    // These are about the Home of one machine, and another window may pick another one.
     useEffect(
         () => () => {
             takeOverDialog.set(null);
             forgetDeviceDialog.set(null);
-            addMachineDialog.set(null);
             conversationDialog.set(false);
         },
-        []
+        [machineId]
     );
 
     return (

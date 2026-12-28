@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
 import { compileUiBlock } from '@adecore/intelligent-ui';
@@ -24,6 +24,7 @@ import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
 import { usePulsarAccount } from '@/pulsar/account';
 import { anyDialogOpen } from '@/registry/dialog-state';
+import { useRoutineLists } from '@/routines/routine-list';
 import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
@@ -44,7 +45,7 @@ import { TransportError } from '@/transport-api/transport';
 import { dropMachine, showStart } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
@@ -53,7 +54,7 @@ import { chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
 import { forgetQuestions, questionOf } from './asking';
 import { conversationDialog } from './conversation';
-import { whenMet } from './pages';
+import { askHome, whenMet } from './pages';
 import { takeOverDialog } from './take-over';
 
 const STUDIO = 'home-studio';
@@ -125,6 +126,14 @@ function cardOf(id: string, title: string, ui: string, patch: Partial<HomeCard> 
 
 function pageOf(cards: HomeCard[], rev = 1): HomeState['document'] {
     return { rev, updatedAt: 1, heading: { title: 'Two builds finished', from: 'Morning report', routine: true }, cards };
+}
+
+/* A machine tells whoever watches of a change before it answers the request that made it. */
+function changeHome(patch: Partial<HomeState>): HomeState {
+    home = { ...home, ...patch };
+    studio.emit('home.changed', home);
+
+    return home;
 }
 
 function waiting(chatId: string): ChatInfo {
@@ -328,6 +337,23 @@ describe('the first column', () => {
 
         await act(async () => attic.lose());
         await until(() => text().includes('Attic: Not connected'));
+        expect(text()).not.toContain('Nothing is waiting for you.');
+    });
+});
+
+describe('a machine whose routines are not read', () => {
+    test('is not said to have nothing waiting, before they are in or when they do not come', async () => {
+        // A list read before this test would stand while its machine is asked again.
+        useRoutineLists.setState({ lists: {} });
+        const routines = Promise.withResolvers<{ routines: [] }>();
+        studio.answer('routine.list', () => routines.promise as never);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => studio.requests('routine.list').length > 0 && sectionTitled('Recent projects') !== null);
+        expect(text()).not.toContain('Nothing is waiting for you.');
+
+        await act(async () => routines.reject(new TransportError('internal', 'The routines are gone')));
+        await until(() => text().includes('Studio: Could not load routines'));
         expect(text()).not.toContain('Nothing is waiting for you.');
     });
 });
@@ -574,7 +600,7 @@ describe('the page of this device', () => {
         studio.answer('home.start', () => {
             chats = [chatInfoOf(chatId)];
 
-            return { projectId: 'chats', chatId };
+            return changeHome({ chat: { projectId: 'chats', chatId } }).chat!;
         });
         const fail = async (): Promise<{ queued: boolean }> => {
             throw new TransportError(code, 'The question did not get through');
@@ -905,6 +931,180 @@ describe('what a machine answers late, not or only once', () => {
     });
 });
 
+describe('a card whose rows move while a person is at it', () => {
+    let branch: string;
+
+    /* A card about the branch of Atlas, which every reading takes from `branch`. */
+    async function openLive(id: string, ui: string): Promise<void> {
+        branch = 'lexer';
+        home = { ...home, document: pageOf([cardOf(id, 'Live', `$git = @Query("git.status", {})\n${ui}`, { projectId: ATLAS.projectId })]) };
+        studio.answer('home.query', () => ({ state: 'fresh' as const, value: { branch }, readAt: 1, readId: `read-${branch}` }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Live')?.textContent?.includes('lexer') === true);
+    }
+
+    async function readAgain(next: string): Promise<void> {
+        branch = next;
+        await act(async () => studio.drop());
+        await act(async () => studio.reopen());
+        await until(() => sectionTitled('Live')?.textContent?.includes(next) === true);
+    }
+
+    const merge = (): HTMLButtonElement | undefined =>
+        [...(sectionTitled('Live')?.querySelectorAll('button') ?? [])].find((row) => row.textContent?.includes('Merge it'));
+    const closed = (): boolean => merge()?.getAttribute('aria-disabled') === 'true';
+
+    test('a choice that was sent does not mark the row that took its place', async () => {
+        studio.answer('home.choose', () => ({ queued: false }));
+        await openLive('moved', '<Choices><Choice context={$git.branch}>Merge it</Choice></Choices>');
+        await until(() => merge() !== undefined && !closed());
+        await clickOn(merge()!);
+        await until(() => merge()?.textContent?.includes('Sent') === true);
+
+        await readAgain('parser');
+        await until(() => !closed());
+        expect(merge()?.textContent).not.toContain('Sent');
+        await clickOn(merge()!);
+        await until(() => studio.requests('home.choose').length === 2);
+        const [first, second] = studio.requests('home.choose');
+        expect(second!.requestId).not.toBe(first!.requestId!);
+        expect(Object.values(second!.reads!)).toEqual(['read-parser']);
+    });
+
+    test('a choice that went unanswered is sent again as it was pressed, and not for another row', async () => {
+        const noAnswer = async (): Promise<{ queued: boolean }> => {
+            throw new TransportError('timeout', 'No answer');
+        };
+        studio.answer('home.choose', noAnswer);
+        await openLive('unanswered', '<Choices><Choice context={$git.branch}>Merge it</Choice></Choices>');
+        await until(() => merge() !== undefined && !closed());
+        await clickOn(merge()!);
+        await until(() => sectionTitled('Live')?.querySelector('[role="alert"]') !== null);
+        await until(() => !closed());
+        await clickOn(merge()!);
+        await until(() => studio.requests('home.choose').length === 2);
+        const [first, second] = studio.requests('home.choose');
+        expect(second).toEqual(first!);
+
+        await readAgain('parser');
+        expect(sectionTitled('Live')?.querySelector('[role="alert"]')).toBeNull();
+        await until(() => !closed());
+        await clickOn(merge()!);
+        await until(() => studio.requests('home.choose').length === 3);
+        expect(studio.requests('home.choose')[2]!.requestId).not.toBe(first!.requestId!);
+    });
+
+    const link = (): HTMLElement | undefined =>
+        [...(sectionTitled('Live')?.querySelectorAll<HTMLElement>('button') ?? [])].find((row) => /the branch/.test(row.textContent ?? ''));
+
+    test('a link in the rows of before an input changed waits for the ones after it', async () => {
+        studio.answer('home.link', () => ({ state: 'chip' as const, label: 'the branch', target: { type: 'Node' as const, id: 'docs' } }));
+        await openLive('settling', '$all = false\n<Switch value={$all}>Show all</Switch>\n<Node id={$git.branch}>the branch</Node>\n<Tag>{$git.branch}</Tag>');
+        await until(() => link() !== undefined);
+
+        jest.useFakeTimers();
+
+        try {
+            branch = 'parser';
+            await clickOn(sectionTitled('Live')!.querySelector('[role="switch"]'));
+            expect(link()).toBeUndefined();
+
+            // The rows wait for the switch to rest, and the link for the rows.
+            await act(async () => jest.advanceTimersByTime(300));
+            await untilUnderFakeClock(() => sectionTitled('Live')?.textContent?.includes('parser') === true);
+            expect(studio.requests('home.query').at(-1)).toMatchObject({ values: { $all: true } });
+            await act(async () => jest.advanceTimersByTime(300));
+            await untilUnderFakeClock(() => link() !== undefined);
+            expect(studio.requests('home.link').at(-1)).toMatchObject({ values: { $all: true }, reads: { $git: 'read-parser' } });
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a link to a closed project is asked about again with the next reading', async () => {
+        const refuse = async (): Promise<{ queued: boolean }> => {
+            throw new TransportError('stale-read', 'Read again');
+        };
+        studio.answer('home.choose', refuse);
+        studio.answer('home.link', () => ({ state: 'plain' as const, code: 'project-not-open', reason: 'Atlas is closed' }));
+        await openLive(
+            'closed-project',
+            '<Node id="docs">the branch</Node>\n<Tag>{$git.branch}</Tag>\n<Choices><Choice context={$git.branch}>Merge it</Choice></Choices>'
+        );
+        await until(() => studio.requests('home.link').length > 0 && merge() !== undefined && !closed());
+        expect(link()).toBeUndefined();
+
+        studio.answer('home.link', () => ({ state: 'chip' as const, label: 'the branch', target: { type: 'Node' as const, id: 'docs' } }));
+        branch = 'parser';
+        // A refused choice reads the card again at once, which its clock does later.
+        await clickOn(merge()!);
+        await until(() => link() !== undefined);
+    });
+});
+
+describe('asking the Home chat over a connection its machine does not know yet', () => {
+    beforeEach(() => {
+        home = { ...home, chat: { projectId: 'chats', chatId: 'asked-late' } };
+        chats = [chatInfoOf('asked-late')];
+        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'asked-late' }));
+        studio.answer('chat.send', () => ({ queued: false }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+    });
+
+    async function reconnectWith(watch: () => HomeState | Promise<HomeState>): Promise<void> {
+        await open();
+        await until(() => button('Send') !== null);
+        const before = studio.requests('home.watch').length;
+        studio.answer('home.watch', watch);
+        await act(async () => studio.drop());
+        await act(async () => studio.reopen());
+        await until(() => studio.requests('home.watch').length > before);
+    }
+
+    test('waits for the machine to know the device', async () => {
+        const known = Promise.withResolvers<HomeState>();
+        await reconnectWith(() => known.promise);
+        const asking = askHome(STUDIO, 'What is left?');
+        await act(async () => undefined);
+        expect(studio.requests('home.start')).toEqual([]);
+
+        await act(async () => known.resolve(home));
+        await asking;
+        expect(studio.requests('chat.send')).toMatchObject([{ chatId: 'asked-late', text: 'What is left?' }]);
+    });
+
+    test('is refused while the machine does not take this device, which the whole conversation says too', async () => {
+        const refuse = async (): Promise<HomeState> => {
+            throw new TransportError('home-unreadable', 'home.json is broken');
+        };
+        await reconnectWith(refuse);
+        await act(async () => conversationDialog.set(true));
+        const dialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"]');
+        await until(() => dialog()?.textContent?.includes('The file with your Home cannot be read.') === true);
+        await expect(askHome(STUDIO, 'What is left?')).rejects.toMatchObject({ code: 'not-asked' });
+        expect(studio.requests('chat.send')).toEqual([]);
+
+        studio.answer('home.watch', () => home);
+        await clickOn(button('Try again', dialog()!));
+        await until(() => dialog()?.textContent?.includes('The file with your Home cannot be read.') === false);
+        await askHome(STUDIO, 'What is left?');
+        expect(studio.requests('chat.send')).toHaveLength(1);
+        await act(async () => conversationDialog.set(false));
+    });
+
+    test('ends with the Home it was asked on', async () => {
+        const known = Promise.withResolvers<HomeState>();
+        await reconnectWith(() => known.promise);
+        const asking = askHome(STUDIO, 'What is left?');
+        const outcome = expect(asking).rejects.toMatchObject({ code: 'not-asked' });
+        await act(async () => undefined);
+        await page.unmount();
+        await outcome;
+        expect(studio.requests('home.start')).toEqual([]);
+    });
+});
+
 describe('two machines that each keep a Home', () => {
     async function openBoth(): Promise<void> {
         attic.answer('home.watch', () => home);
@@ -966,11 +1166,7 @@ describe('two machines that each keep a Home', () => {
 describe('the Home of another device', () => {
     beforeEach(() => {
         home = { ...home, devices: [...home.devices, LAPTOP] };
-        studio.answer('home.take', () => {
-            home = { ...home, document: pageOf([cardOf('trip', 'Trip', 'Leave at nine.')], home.document.rev + 1) };
-
-            return home;
-        });
+        studio.answer('home.take', () => changeHome({ document: pageOf([cardOf('trip', 'Trip', 'Leave at nine.')], home.document.rev + 1) }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
     });
 
@@ -997,6 +1193,62 @@ describe('the Home of another device', () => {
         expect(button('Travel laptop (desktop app)')).not.toBeNull();
     });
 
+    test('devices a routine wrote at one moment are told apart by the end of their id', async () => {
+        home = { ...home, devices: [...home.devices, { ...LAPTOP, id: 'laptop-7c1d' }] };
+        await open();
+
+        await until(() => [...page.host.querySelectorAll('button')].some((row) => /^Travel laptop \(desktop app, .+, 7c1d\)$/.test(row.textContent ?? '')));
+        expect([...page.host.querySelectorAll('button')].filter((row) => row.textContent?.endsWith(', ptop)'))).toHaveLength(1);
+    });
+
+    test('a page this version can show nothing of is only replaced after a question', async () => {
+        const [own, ...others] = home.devices;
+        home = { ...home, document: { ...home.document, rev: 3 }, devices: [{ ...own!, updatedAt: 8 }, ...others] };
+        await open();
+        await until(() => button('Travel laptop') !== null);
+        await clickOn(button('Travel laptop'));
+
+        await until(() => button('Replace page') !== null);
+        expect(studio.requests('home.take')).toEqual([]);
+    });
+
+    test('a takeover that is refused after a person went to another machine asks nothing there', async () => {
+        const answer = Promise.withResolvers<HomeState>();
+        studio.answer('home.take', () => answer.promise);
+        attic.answer('home.watch', () => ({ ...home, devices: home.devices.slice(0, 1) }));
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        useHome.setState({ machine: STUDIO });
+        await open();
+        await until(() => button('Travel laptop') !== null);
+        await clickOn(button('Travel laptop'));
+        await until(() => studio.requests('home.take').length === 1);
+
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => button('Attic, options for Home') !== null);
+        const watched = studio.requests('home.watch').length;
+        await act(async () => answer.reject(new TransportError('rev-conflict', 'The page moved on')));
+        await act(async () => undefined);
+        expect(takeOverDialog.get()).toBeNull();
+        expect(studio.requests('home.watch')).toHaveLength(watched);
+    });
+
+    test('a question about one page goes with it when another window picks another machine', async () => {
+        home = { ...home, chat: { projectId: 'chats', chatId: 'studio-chat' }, document: pageOf([cardOf('builds', 'Builds', 'All green.')], 4) };
+        chats = [chatInfoOf('studio-chat')];
+        attic.answer('home.watch', () => ({ ...home, chat: { projectId: 'chats', chatId: 'attic-chat' } }));
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        useHome.setState({ machine: STUDIO });
+        await open();
+        await until(() => text().includes('All green.'));
+        await takeFromMenu();
+        await until(() => button('Replace page') !== null);
+        await act(async () => conversationDialog.set(true));
+
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => takeOverDialog.get() === null);
+        expect(conversationDialog.isOpen()).toBe(false);
+    });
+
     test('a page with cards is only replaced after a question', async () => {
         home = { ...home, document: pageOf([cardOf('builds', 'Builds', 'All green.')], 4) };
         await open();
@@ -1021,7 +1273,9 @@ describe('the Home of another device', () => {
         await until(() => text().includes('All green.'));
         await takeFromMenu();
         await until(() => button('Replace page') !== null);
-        home = { ...home, document: pageOf([cardOf('builds', 'Builds', 'One is red.', { revision: '2' })], 5) };
+        await act(async () => {
+            changeHome({ document: pageOf([cardOf('builds', 'Builds', 'One is red.', { revision: '2' })], 5) });
+        });
         await clickOn(button('Replace page'));
 
         await until(() => text().includes('One is red.'));
@@ -1047,7 +1301,11 @@ describe('the Home of another device', () => {
         await clickOn(button('Remove'));
         await until(() => document.body.textContent?.includes('That device has Home open now.') === true);
 
-        studio.answer('home.forget', () => ({}));
+        studio.answer('home.forget', () => {
+            changeHome({ devices: home.devices.filter((device) => device.id !== LAPTOP.id) });
+
+            return {};
+        });
         await clickOn(button('Remove'));
         await until(() => studio.requests('home.forget').length === 2);
         expect(studio.requests('home.forget')[1]).toEqual({ deviceId: 'laptop' });

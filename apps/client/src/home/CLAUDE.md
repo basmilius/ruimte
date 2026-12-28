@@ -4,6 +4,7 @@ What a window shows outside a project. The first column is Ruimte's own and cove
 
 - `Pager.tsx` holds the three columns and `columns.ts` says how many fit. A column scrolls by itself while not all three do.
 - The own column is built from the same rows as the sidebar and the attention queue (`own-rows.ts`), so a rule about what works, waits or failed lives there and not here.
+- Only the watch of the Home on screen writes a machine's page to the state (`pages.ts`). Taking over a page, forgetting a device and starting the chat write nothing, since the machine tells every watching client before it answers.
 - `ui-block/` draws a card's block and knows only its port (`port.ts`), nothing of Home. It stands in for the block runtime `@adecore/agents-react` does not export.
 - The Home chat runs outside a project window, so its host brings the machine and project a chat otherwise takes from the workspace (`HomeChatHost.tsx`).
 

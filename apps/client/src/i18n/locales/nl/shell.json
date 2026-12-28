@@ -28,7 +28,8 @@
             "ready": "Actueel",
             "loading": "Laden…",
             "offline": "Niet verbonden",
-            "error": "Kon projectoverzicht niet laden"
+            "error": "Kon projectoverzicht niet laden",
+            "routines": "Kon routines niet laden"
         },
         "unsavedFile": "Niet-opgeslagen wijzigingen",
         "moveUp": "Omhoog",

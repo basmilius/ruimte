@@ -36,6 +36,7 @@ const CONVERSATION_HOST: ChatHostLayer = {
         query: onceMet(CHAT_HOST.intelligentUi?.query),
         link: onceMet(CHAT_HOST.intelligentUi?.link),
         diff: onceMet(CHAT_HOST.intelligentUi?.diff),
+        sendChoice: onceMet(CHAT_HOST.intelligentUi?.sendChoice),
         openLink: (endpointId, link) => void openHomeLink(endpointId, link),
         openUrl: (_endpointId, url) => openHomeUrl(url)
     },
@@ -43,6 +44,7 @@ const CONVERSATION_HOST: ChatHostLayer = {
     fork: null,
     openNewChat: null,
     fileLinks: null,
+    renderShellCodeBlock: undefined,
     useCommitLink: () => null,
     useComposerStatus: () => NO_STATUS,
     attachments: { saveToProject: undefined }

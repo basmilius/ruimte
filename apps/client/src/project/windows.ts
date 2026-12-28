@@ -161,17 +161,10 @@ export async function goHome(): Promise<boolean> {
     }
 
     try {
-        if (leavesConflict) {
-            const { drawings, diagrams } = workspace.connection;
-            await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
-            // The person let go of the project's own edits, which cannot be written while the conflict stands.
-            await fireAndForget('leaveWorkspace', leaveWorkspace());
-        } else {
-            await leaveWorkspace();
-        }
+        await leaveWorkspace({ dropsConflict: leavesConflict });
     } catch (e) {
         // A conflict that came up meanwhile has its own dialog on screen.
-        if (useProject.getState().conflict === null) {
+        if (leavesConflict || useProject.getState().conflict === null) {
             toastFailure(i18next.t('project:error.projectNotSaved'), e);
         }
 

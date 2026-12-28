@@ -10,7 +10,7 @@ import { homeDeviceId } from '@/state/home';
 import { isThisMachine } from '@/state/local-machine';
 import { useServers, type ServerInfo } from '@/state/server';
 import { transportFor } from '@/transport';
-import { TransportError, fireAndForget, isConnectionError, type Transport } from '@/transport-api/transport';
+import { TransportError, fireAndForget, isConnectionError, readOnEveryOpen, type Transport } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
@@ -19,7 +19,14 @@ import { homeErrorOf } from './home-errors';
 
 const DEVICE_NAME_LENGTH = 120;
 
+/*
+ * Only the watch of the Home on screen writes here (`useHomePage`): what it is answered with, and what the machine
+ * tells after. A machine tells a watching client of every change before it answers the request that made it, so
+ * taking over a page or starting the chat writes nothing itself.
+ */
 interface HomePages {
+    /* The machine whose Home is on screen, whether it is connected or not. */
+    shown: string | null;
     /* The last page of each machine, which stays on screen while the machine is away. */
     byEndpoint: Record<string, HomeState>;
     failures: Record<string, string>;
@@ -29,14 +36,7 @@ interface HomePages {
     retries: number;
 }
 
-const usePages = create<HomePages>(() => ({ byEndpoint: {}, failures: {}, met: {}, retries: 0 }));
-
-/* How many pages each machine told of by itself. An answer to a question from before the last one is the older of the two. */
-const told = new Map<string, number>();
-
-function toldBy(endpointId: string): number {
-    return told.get(endpointId) ?? 0;
-}
+const usePages = create<HomePages>(() => ({ shown: null, byEndpoint: {}, failures: {}, met: {}, retries: 0 }));
 
 function without<Value>(record: Record<string, Value>, key: string): Record<string, Value> {
     const { [key]: _gone, ...rest } = record;
@@ -44,50 +44,82 @@ function without<Value>(record: Record<string, Value>, key: string): Record<stri
     return rest;
 }
 
-function keep(endpointId: string, state: HomeState): void {
-    usePages.setState(({ byEndpoint }) => ({ byEndpoint: { ...byEndpoint, [endpointId]: state } }));
+/* Whether the Home of this machine is on screen, for an answer that comes after a person went on. */
+export function showsHomeOf(endpointId: string): boolean {
+    return usePages.getState().shown === endpointId;
 }
 
-/* Keeps the page a question is answered with, unless the machine told of a newer one meanwhile. */
-async function keepAnswer(endpointId: string, question: () => Promise<HomeState>): Promise<void> {
-    const before = toldBy(endpointId);
-    const state = await question();
+/* Follows the page of this device until the returned stop, asking anew whenever the link opens again. */
+function followPage(endpointId: string, link: Transport, name: string): () => void {
+    const id = homeDeviceId();
+    let ask = 0;
+    /* The machine told of a page since the last ask, and that one is newer than the answer to it. */
+    let told = false;
 
-    if (toldBy(endpointId) === before) {
-        keep(endpointId, state);
-    }
-}
+    const forget = (): void => {
+        // What is still to be answered was asked over a link that went, or for a Home that closed.
+        ask += 1;
+        usePages.setState(({ met, failures }) => ({ met: without(met, endpointId), failures: without(failures, endpointId) }));
+    };
 
-function forgetFailure(endpointId: string): void {
-    usePages.setState(({ failures }) => ({ failures: without(failures, endpointId) }));
-}
+    const watch = async (): Promise<void> => {
+        const mine = ++ask;
+        told = false;
 
-/* Says who this is, and notes that the machine knows for as long as this connection stands. */
-async function meet(endpointId: string, link: Transport, name: string): Promise<HomeState> {
-    const state = await link.request('home.watch', { device: deviceOf(name) });
+        try {
+            const state = await link.request('home.watch', { device: deviceOf(name) });
 
-    if (link.status === 'open' && usePages.getState().met[endpointId] !== link) {
-        usePages.setState(({ met }) => ({ met: { ...met, [endpointId]: link } }));
-
-        const off = link.subscribeStatus((status) => {
-            if (status !== 'open') {
-                off();
-                usePages.setState(({ met }) => (met[endpointId] === link ? { met: without(met, endpointId) } : {}));
+            if (mine === ask) {
+                usePages.setState(({ met, byEndpoint }) => ({
+                    met: { ...met, [endpointId]: link },
+                    byEndpoint: told ? byEndpoint : { ...byEndpoint, [endpointId]: state }
+                }));
             }
-        });
-    }
+        } catch (e) {
+            // A connection that went is said by the box, and the next one watches again.
+            if (mine === ask && !isConnectionError(e)) {
+                usePages.setState(({ failures }) => ({ failures: { ...failures, [endpointId]: homeErrorOf(e) } }));
+            }
+        }
+    };
 
-    return state;
+    const offChanged = link.on('home.changed', (next) => {
+        if (next.deviceId === id) {
+            told = true;
+            usePages.setState(({ byEndpoint }) => ({ byEndpoint: { ...byEndpoint, [endpointId]: next } }));
+        }
+    });
+    const offOpen = readOnEveryOpen(link, () => void watch(), forget);
+
+    return () => {
+        offChanged();
+        offOpen();
+        forget();
+
+        if (link.status === 'open') {
+            void fireAndForget('home.unwatch', link.request('home.unwatch', {}));
+        }
+    };
 }
 
 function isMet({ met }: HomePages, endpointId: string): boolean {
     return met[endpointId] !== undefined && met[endpointId] === transportFor(endpointId);
 }
 
-/* Resolves once this connection may read what stands in the Home chat, which the machine refuses to one it does not know. */
+/*
+ * Resolves once this connection may ask the Home chat something, which the machine then knows the device of. Rejects
+ * where nothing brings that about: a watch that failed, a link that is down, and a Home that is no longer on screen.
+ */
 export function whenMet(endpointId: string): Promise<void> {
-    const settled = (pages: HomePages): 'met' | 'failed' | null =>
-        isMet(pages, endpointId) ? 'met' : pages.failures[endpointId] !== undefined || transportFor(endpointId)?.status !== 'open' ? 'failed' : null;
+    const settled = (pages: HomePages): 'met' | 'failed' | null => {
+        if (isMet(pages, endpointId)) {
+            return 'met';
+        }
+
+        const over = pages.shown !== endpointId || pages.failures[endpointId] !== undefined || transportFor(endpointId)?.status !== 'open';
+
+        return over ? 'failed' : null;
+    };
 
     return new Promise((resolve, reject) => {
         const check = (pages: HomePages): boolean => {
@@ -177,38 +209,14 @@ export function useHomePage(endpointId: string | null): HomePage {
     useEffect(() => {
         const link = endpointId === null || !watches ? null : transportFor(endpointId);
 
-        if (endpointId === null || link === null) {
-            return;
-        }
-
-        const id = homeDeviceId();
-        let over = false;
-
-        const off = link.on('home.changed', (next) => {
-            if (next.deviceId === id) {
-                told.set(endpointId, toldBy(endpointId) + 1);
-                keep(endpointId, next);
-            }
-        });
-
-        keepAnswer(endpointId, () => meet(endpointId, link, name)).catch((e: unknown) => {
-            // A connection that went is said by the box, and the next one watches again.
-            if (!over && !isConnectionError(e)) {
-                usePages.setState(({ failures }) => ({ failures: { ...failures, [endpointId]: homeErrorOf(e) } }));
-            }
-        });
-
-        return () => {
-            over = true;
-            off();
-            // It was about this watch, and the next one starts without it.
-            forgetFailure(endpointId);
-
-            if (link.status === 'open') {
-                void fireAndForget('home.unwatch', link.request('home.unwatch', {}));
-            }
-        };
+        return endpointId === null || link === null ? undefined : followPage(endpointId, link, name);
     }, [endpointId, watches, name, retries]);
+
+    useEffect(() => {
+        usePages.setState({ shown: endpointId });
+
+        return () => usePages.setState({ shown: null });
+    }, [endpointId]);
 
     if (endpointId === null) {
         return { standing: 'none', state: null, failure: null };
@@ -225,27 +233,32 @@ export function useHomePage(endpointId: string | null): HomePage {
     return { standing: failure !== null ? 'failed' : state !== null && met ? 'ready' : 'loading', state, failure };
 }
 
-/* Whether an agent wrote anything on this page, which is what taking over another one would replace. */
+/* Whether there is anything on this page to show. */
 export function hasPage(state: HomeState): boolean {
     return state.document.heading !== null || state.document.cards.length > 0;
 }
 
 /*
+ * Whether taking over another page would replace something. A newer machine may keep cards here that this version
+ * leaves out, so the time the page was written counts too, and a machine that names none is not taken for empty.
+ */
+export function mayLosePage(state: HomeState): boolean {
+    return hasPage(state) || state.devices.find((device) => device.id === state.deviceId)?.updatedAt !== null;
+}
+
+/*
  * Replaces the page of this device with a copy of another one's. `changed` when the page moved on after the
- * person saw it; the newest one is on screen by then, for them to decide about again.
+ * person saw it; the machine told of the newest one by then, for them to decide about again.
  */
 export async function takeHome(machineId: string, from: string, baseRev: number): Promise<'taken' | 'changed'> {
-    const { endpointId, transport } = await connectedTransport(machineId);
-    const deviceId = homeDeviceId();
+    const { transport } = await connectedTransport(machineId);
 
     try {
-        await keepAnswer(endpointId, () => transport.request('home.take', { deviceId, from, baseRev }));
+        await transport.request('home.take', { deviceId: homeDeviceId(), from, baseRev });
 
         return 'taken';
     } catch (e) {
         if (e instanceof TransportError && e.code === 'rev-conflict') {
-            await keepAnswer(endpointId, () => meet(endpointId, transport, deviceName(thisMachine(useServers.getState().byEndpoint))));
-
             return 'changed';
         }
 
@@ -254,26 +267,17 @@ export async function takeHome(machineId: string, from: string, baseRev: number)
 }
 
 export async function forgetHomeDevice(machineId: string, deviceId: string): Promise<void> {
-    const { endpointId, transport } = await connectedTransport(machineId);
+    const { transport } = await connectedTransport(machineId);
     await transport.request('home.forget', { deviceId });
-    const state = homePageOf(endpointId);
-
-    if (state !== null) {
-        keep(endpointId, { ...state, devices: state.devices.filter((device) => device.id !== deviceId) });
-    }
 }
 
 /* The Home chat, ready to be asked something. A quiet one leaves the memory of its machine, so this goes before every question. */
 async function startHomeChat(machineId: string): Promise<HomeChat & { endpointId: string }> {
     const { endpointId, transport } = await connectedTransport(machineId);
-    const chat = await transport.request('home.start', {});
-    const now = homePageOf(endpointId);
+    // A question from a connection the machine does not know would come from no device, and could change no page.
+    await whenMet(endpointId);
 
-    if (now !== null && now.chat?.chatId !== chat.chatId) {
-        keep(endpointId, { ...now, chat });
-    }
-
-    return { ...chat, endpointId };
+    return { ...(await transport.request('home.start', {})), endpointId };
 }
 
 /*
