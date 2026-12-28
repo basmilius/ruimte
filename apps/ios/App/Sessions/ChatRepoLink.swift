@@ -30,7 +30,7 @@ struct ChatRepoLink: Hashable, Sendable {
             return nil
         }
         let named = words.wholeMatch(
-            of: /(?:(?:pr|pull request|pull|issue)\s*)?(?:[\w.-]+\/)?(?:[\w.-]+)?\s*#?(\d+)/.ignoresCase())
+            of: /(?:(?:pr|pull request|pull|issue)\s*)?(?:(?:[\w.-]+\/)?[\w.-]+(?:\s*#|\s+))?#?(\d+)/.ignoresCase())
         return named.map { String($0.1) } == number ? nil : words
     }
 }

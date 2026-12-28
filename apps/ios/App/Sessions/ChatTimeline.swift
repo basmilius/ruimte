@@ -1416,7 +1416,8 @@ private struct ChatTimelineRow: View {
 
     /// Only the chat's own reply can hand a command to a terminal, never a sub-agent's text.
     private func replySource(_ reply: ChatAssistantItem) -> ChatReplySource? {
-        record.item.parentToolUseID == nil ? ChatReplySource(itemID: reply.id, streaming: reply.streaming) : nil
+        guard !presentation.isReadBack, record.item.parentToolUseID == nil else { return nil }
+        return ChatReplySource(itemID: reply.id, streaming: reply.streaming)
     }
 
     private var content: some View {

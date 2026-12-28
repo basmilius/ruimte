@@ -171,7 +171,9 @@ struct ChatAgentSheet: View {
     private func stop(_ agent: TreeAgent, call: AgentCall, kind: SubagentStop) {
         let send = {
             // The task may have settled or gone to another agent while the question stood.
-            guard offered(call, of: agent) == kind, kind != .task || task(of: call)?.childId == agent.id else { return }
+            guard offered(call, of: agent) == kind, task(of: call).map({ $0.childId == agent.id }) != false else {
+                return
+            }
             do {
                 try await model.stopSubagent(call.toolUseID, in: agent.openedBy)
             } catch {

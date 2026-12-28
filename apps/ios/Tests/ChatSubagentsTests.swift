@@ -131,7 +131,7 @@ final class ChatSubagentsTests: XCTestCase {
 
         let given = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "open")
         XCTAssertEqual(stop(task, given, "lead", true), .task)
-        XCTAssertNil(stop(task, nil, "lead", true), "Nothing says yet which chat gave the task")
+        XCTAssertEqual(stop(task, nil, "lead", true), .task, "A closed project tells of no task")
         XCTAssertNil(stop(agent("t", extra: ["origin": .string("ruimte")]), given, "lead", false))
         XCTAssertNil(stop(task, given, "fork", true))
         let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)

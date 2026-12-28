@@ -224,12 +224,12 @@ enum ChatSubagents {
 
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
     /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
-    /// of the original, so a task has to say that `chatID` gave it.
+    /// of the original, so there is none for a task known to be of another chat.
     static func stop(_ call: AgentCall, task: AgentTask?, in chatID: String, turnRunning: Bool) -> SubagentStop? {
         guard call.status == .running else { return nil }
         if call.origin == "ruimte" {
-            guard call.childID != nil, let task, task.parentId == chatID, task.status == .open else { return nil }
-            return .task
+            if let task, task.parentId != chatID || task.status != .open { return nil }
+            return call.childID == nil ? nil : .task
         }
         if call.native { return .native }
         return turnRunning ? nil : .mark

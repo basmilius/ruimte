@@ -324,6 +324,8 @@ final class ChatPresentation {
     /// reason.
     private(set) var lastSettledTurnID: String?
     @ObservationIgnored var agentSources: ChatAgentSources?
+    /// Whether this is a sub-agent's conversation rather than the chat's own thread.
+    @ObservationIgnored var isReadBack = false
     /// The catalog of the chat's own CLI, which names the models and efforts a selection switch moved between.
     @ObservationIgnored var chatModels: () -> [ProviderModel] = { [] }
     private(set) var bookmarks: [String: ChatBookmark] = [:]

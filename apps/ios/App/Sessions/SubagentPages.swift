@@ -183,8 +183,9 @@ struct SubagentConversationPage: View {
     @State private var presentation = ChatPresentation()
     @State private var prompts: ChatPromptState
     @State private var viewportHeight: CGFloat = 700
-    /// Whether the conversation was asked for again since the chat last loaded.
-    @State private var askedAgain = false
+    /// Whether the conversation was asked for again since the chat last loaded. A chat that was there before the page
+    /// has nothing to wait for.
+    @State private var askedAgain = true
 
     private var client: any MachineRequesting { model.client }
     /// The chat whose thread this is: a delegated agent's own, else the one that started the agent.
@@ -280,10 +281,6 @@ struct SubagentConversationPage: View {
                 MobileLoadingRow(String(localized: "Loading earlier messages"))
                     .padding(.top, 8)
                     .allowsHitTesting(false)
-            } else if conversation.status == .failed, !conversation.items.isEmpty, !model.loading {
-                Button("Retry", lucideIcon: "refresh-cw", action: retry)
-                    .buttonStyle(.glass).controlSize(.small).padding(.top, 8)
-                    .accessibilityHint(conversation.error ?? "")
             }
         }
         .background(MobileStyle.surface.ignoresSafeArea())
@@ -304,6 +301,7 @@ struct SubagentConversationPage: View {
             Button("OK", role: .cancel) {}
         }
         .onAppear {
+            presentation.isReadBack = true
             presentation.agentSources = root.agentSources
             presentation.computer = root.computer
             conversation.onChange = { [presentation] change in
@@ -490,7 +488,7 @@ private struct SubagentStopButton: ViewModifier {
 
     private func send(_ kind: SubagentStop, childID: String? = nil) async {
         // The task may have settled or gone to another agent while the question stood.
-        guard stop == kind, childID == nil || childID == task?.childId else { return }
+        guard stop == kind, task.map({ $0.childId == childID }) != false else { return }
         do {
             try await model.stopSubagent(crumb.toolUseID, in: model.chatID)
         } catch {

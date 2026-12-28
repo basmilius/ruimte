@@ -26,12 +26,14 @@ import XCTest
     func testAChipKeepsOnlyTheWordsThatSayMoreThanItsNumber() throws {
         let link = try XCTUnwrap(ChatRepoLink("https://github.com/sam/weather-station/pull/222"))
         for text in [
-            "#222", "PR #222", "sam/weather-station#222", "https://github.com/sam/weather-station/pull/222", " ",
+            "#222", "PR #222", "222", "PR 222", "pull request 222", "weather-station #222", "sam/weather-station#222",
+            "https://github.com/sam/weather-station/pull/222", " ",
         ] {
             XCTAssertNil(link.words(text), text)
         }
         XCTAssertEqual(link.words("the retry fix"), "the retry fix")
         XCTAssertEqual(link.words("#1"), "#1")
+        XCTAssertEqual(link.words("PR 1222"), "PR 1222")
     }
 
     func testAGitHubLinkReadsAsAChipThatStillOpensItsAddress() {
